@@ -21,8 +21,6 @@ from dlx_tray.contracts.cloud_v1 import (
     ExtractTermsRequest,
     ExtractTermsResponse,
     MeResponse,
-    SourceSegment,
-    TranslatedSegment,
     TranslateRequest,
     TranslateResponse,
 )
@@ -34,7 +32,7 @@ from .auth import TokenStore, invalid_token
 from .cache import SegmentCache, segment_key, style_context
 from .config import CloudSettings
 from .errors import CloudError
-from .gemini import Gemini, Interactions, create_client, unavailable
+from .gemini import Gemini, Interactions, create_client, dispatch_units, unavailable
 
 LOGGER = logging.getLogger(__name__)
 BEARER = HTTPBearer(auto_error=False)
@@ -71,8 +69,16 @@ type TokenDep = Annotated[str, Depends(_authenticate)]
 
 def _error_response(error: CloudError) -> JSONResponse:
     body = ErrorResponse(code=error.code, message=error.message)
-    headers = {"WWW-Authenticate": "Bearer"} if error.status == 401 else None
-    return JSONResponse(body.model_dump(mode="json"), status_code=error.status, headers=headers)
+    headers: dict[str, str] = {}
+    if error.status == 401:
+        headers["WWW-Authenticate"] = "Bearer"
+    if error.retry_after is not None:
+        headers["Retry-After"] = str(error.retry_after)
+    return JSONResponse(
+        body.model_dump(mode="json"),
+        status_code=error.status,
+        headers=headers or None,
+    )
 
 
 def _quota_headers(response: Response, remaining: MeResponse) -> None:
@@ -99,7 +105,7 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
         try:
             with create_client(api_key) as client:
                 instance.state.services = Services(
-                    TokenStore(db, pepper),
+                    TokenStore(db, pepper, requests_per_minute=settings.requests_per_minute),
                     SegmentCache(db, settings.cache_ttl_days),
                     Gemini(cast(Interactions, client.interactions), settings.max_body_size),
                 )
@@ -108,7 +114,13 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
             instance.state.services = None
             db.close()
 
-    instance = FastAPI(title="DLX Tray Cloud", lifespan=lifespan)
+    instance = FastAPI(
+        title="DLX Tray Cloud",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
 
     @instance.exception_handler(CloudError)
     async def cloud_error(_request: Request, error: CloudError) -> JSONResponse:
@@ -127,9 +139,12 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
     async def format_body_limit(request: Request, call_next: RequestResponseEndpoint) -> Response:
         response = await call_next(request)
         if response.status_code == 413:
-            return _error_response(
+            response = _error_response(
                 CloudError(413, ErrorCode.PAYLOAD_TOO_LARGE, "Request body is too large.")
             )
+        response.headers.setdefault("Cache-Control", "no-store")
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
         return response
 
     @instance.get("/health")
@@ -148,22 +163,19 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
         tier = request.analysis_tier
         services.tokens.check_tier(token, tier)
         model = settings.model_for(tier)
-        results: dict[int, TranslatedSegment] = {}
-        misses: list[SourceSegment] = []
-        missing_keys: dict[int, str] = {}
-        glossaries: dict[int, tuple[tuple[str, str], ...]] = {}
-        for segment in request.segments:
-            glossary = matched_glossary(segment.text, request.glossary)
-            key = segment_key(request, segment, model, glossary)
-            hit = services.cache.get(key, segment.index)
-            if hit is None:
-                missing_keys[segment.index] = key
-                glossaries[segment.index] = glossary
-                misses.append(segment)
-            else:
-                results[segment.index] = hit
+        all_glossaries = {
+            segment.index: matched_glossary(segment.text, request.glossary)
+            for segment in request.segments
+        }
+        keys = {
+            segment.index: segment_key(request, segment, model, all_glossaries[segment.index])
+            for segment in request.segments
+        }
+        results = services.cache.get_many(keys)
+        misses = [segment for segment in request.segments if segment.index not in results]
 
         if misses:
+            glossaries = {segment.index: all_glossaries[segment.index] for segment in misses}
             hint = style_context(request)
             units = (
                 sum(utf16_len(segment.text) for segment in misses)
@@ -175,12 +187,14 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
                     for source, target in pairs
                 )
             )
+            charged = dispatch_units(tier, units)
             translated, remaining = services.gemini.translate(
                 request,
                 misses,
                 glossaries,
                 model,
-                lambda: services.tokens.reserve(token, tier, units),
+                lambda: services.tokens.reserve(token, tier, charged),
+                input_units=units,
             )
             private_inputs = {segment.text.strip() for segment in misses}
             private_inputs.update(text.strip() for text in request.context_before)
@@ -188,14 +202,18 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
                 private_inputs.add(hint)
             private_inputs.update(source for pairs in glossaries.values() for source, _ in pairs)
             batch_targets = {target for pairs in glossaries.values() for _, target in pairs}
+            source_by_index = {segment.index: segment.text for segment in misses}
+            can_share = not (request.include_notes and request.context_before)
             for result in translated:
-                expected_targets = {target for _, target in glossaries[result.index]}
-                services.cache.put(
-                    missing_keys[result.index],
-                    result,
-                    tier,
-                    private_inputs | (batch_targets - expected_targets),
-                )
+                if can_share:
+                    expected_targets = {target for _, target in glossaries[result.index]}
+                    services.cache.put(
+                        keys[result.index],
+                        result,
+                        source_by_index[result.index],
+                        tier,
+                        private_inputs | (batch_targets - expected_targets),
+                    )
                 results[result.index] = result
         else:
             remaining = services.tokens.remaining(token, tier)
@@ -212,8 +230,12 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
     ) -> ExtractTermsResponse:
         tier = AnalysisTier.DEEP
         units = sum(map(utf16_len, request.segments))
+        charged = dispatch_units(tier, units)
         result, remaining = services.gemini.extract_terms(
-            request, settings.model_for(tier), lambda: services.tokens.reserve(token, tier, units)
+            request,
+            settings.model_for(tier),
+            lambda: services.tokens.reserve(token, tier, charged),
+            input_units=units,
         )
         _quota_headers(response, remaining)
         return result

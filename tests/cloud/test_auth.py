@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from google.cloud.firestore import Client
 
+from dlx_cloud.app import Services, create_app
 from dlx_cloud.auth import TokenStore
 from dlx_cloud.cli import main
 from dlx_cloud.config import CloudSettings
@@ -48,6 +49,74 @@ def test_health_and_bearer_errors(harness: Harness, http: TestClient) -> None:
         assert response.headers["WWW-Authenticate"] == "Bearer"
         assert response.json()["code"] == code
     assert all(token not in repr(fields) for fields in harness.db.data.values())
+
+
+def test_negative_auth_cache_suppresses_repeated_firestore_reads(
+    monkeypatch: pytest.MonkeyPatch, harness: Harness
+) -> None:
+    monkeypatch.setattr("dlx_cloud.auth.NEGATIVE_CACHE_CAPACITY", 2)
+    store = harness.services.tokens
+    unknown_a = f"dlxt_{'a' * 43}"
+    unknown_b = f"dlxt_{'b' * 43}"
+    revoked, revoked_key = harness.issue(active=False)
+    key_a = hmac.digest(PEPPER.encode(), unknown_a.encode(), hashlib.sha256).hex()
+
+    for _ in range(3):
+        with pytest.raises(CloudError) as err_a:
+            store.authenticate("Bearer", unknown_a)
+        assert err_a.value.code == "invalid_token"
+        with pytest.raises(CloudError) as err_revoked:
+            store.authenticate("Bearer", revoked)
+        assert err_revoked.value.code == "token_revoked"
+
+    assert harness.db.reads["api_tokens", key_a] == 1
+    assert harness.db.reads["api_tokens", revoked_key] == 1
+
+    # Evict the oldest negative entry (unknown_a) when capacity (2) is exceeded.
+    with pytest.raises(CloudError):
+        store.authenticate("Bearer", unknown_b)
+    with pytest.raises(CloudError):
+        store.authenticate("Bearer", unknown_a)
+    assert harness.db.reads["api_tokens", key_a] == 2
+
+    # Expiry after NEGATIVE_CACHE_SECONDS (15s) triggers a fresh read.
+    harness.clock.elapsed = 15
+    with pytest.raises(CloudError):
+        store.authenticate("Bearer", unknown_a)
+    assert harness.db.reads["api_tokens", key_a] == 3
+
+
+def test_per_token_sliding_window_rate_limit(
+    monkeypatch: pytest.MonkeyPatch, harness: Harness
+) -> None:
+    monkeypatch.setattr("dlx_cloud.auth.RATE_LIMIT_CAPACITY", 1)
+    client_db = cast(Client, harness.db)
+    tokens = TokenStore(
+        client_db,
+        PEPPER,
+        requests_per_minute=2,
+        now=harness.clock.utc_now,
+        monotonic=harness.clock.monotonic,
+    )
+    services = Services(tokens, harness.services.cache, harness.services.gemini)
+    first, _ = harness.issue()
+    second, _ = harness.issue()
+    with TestClient(create_app(harness.settings, services)) as http:
+        assert http.get("/v1/me", headers=headers(first)).status_code == 200
+        harness.clock.elapsed = 10.0
+        assert http.get("/v1/me", headers=headers(first)).status_code == 200
+        harness.clock.elapsed = 10.2
+        limited = http.get("/v1/me", headers=headers(first))
+        assert limited.status_code == 429
+        assert limited.json()["code"] == "rate_limited"
+        assert limited.headers["Retry-After"] == "50"
+
+        # Once 60s elapse since the first call, one slot reopens.
+        harness.clock.elapsed = 60.0
+        assert http.get("/v1/me", headers=headers(first)).status_code == 200
+
+        # Bounded window capacity evicts the oldest token's deque cleanly.
+        assert http.get("/v1/me", headers=headers(second)).status_code == 200
 
 
 def test_auth_cache_deadline_and_token_expiry(harness: Harness) -> None:
@@ -178,6 +247,8 @@ def test_auth_cache_is_bounded(monkeypatch: pytest.MonkeyPatch, harness: Harness
     assert harness.db.reads["api_tokens", key] == 2
 
 
-def test_token_store_requires_pepper(harness: Harness) -> None:
+def test_token_store_requires_pepper_and_positive_rate(harness: Harness) -> None:
     with pytest.raises(ValueError, match="PEPPER"):
         TokenStore(cast(Client, harness.db), "short")
+    with pytest.raises(ValueError, match="requests_per_minute"):
+        TokenStore(cast(Client, harness.db), PEPPER, requests_per_minute=0)

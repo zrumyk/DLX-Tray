@@ -60,12 +60,12 @@ def test_gemini_sdk_wire_and_startup(
         assert response.json()["segments"][0]["text"] == "Wire translation"
     assert harness.db.closes == 1
     assert len(calls) == 4 and not statuses
-    assert harness.services.tokens.inspect(key)[1] == (24, 24)
+    assert harness.services.tokens.inspect(key)[1] == (2_000, 2_000)
     assert issued not in caplog.text
     for body in calls:
         assert body["model"] == "gemini-4-hydrogen-test"
         assert body["store"] is False
-        assert body["generation_config"] == {"thinking_level": "low", "max_output_tokens": 32_768}
+        assert body["generation_config"] == {"thinking_level": "low", "max_output_tokens": 4_096}
         assert body["response_format"]["mime_type"] == "application/json"
         assert body["response_format"]["schema"]["properties"]["segments"]["type"] == "array"
         assert "response_mime_type" not in body and "tools" not in body

@@ -15,12 +15,13 @@ docker run --rm -p 127.0.0.1:8080:8080 -e PORT=8080 dlx-cloud
 In a second terminal, `Invoke-RestMethod http://127.0.0.1:8080/health` should return
 `{"status":"ok"}`. The health endpoint checks the process. Use `/health` on public
 Cloud Run URLs because their frontend can intercept `/healthz`. Both paths work
-for container-local probes. The authenticated routes need the
+for container-local probes. Interactive OpenAPI routes (`/docs`, `/redoc`, `/openapi.json`)
+are disabled, and all responses send `Cache-Control: no-store`. The authenticated routes need the
 credentials below and return 503 when either secret is absent. For a credential-free test of the
 whole API, run `uv run --locked pytest tests/cloud --cov=dlx_cloud --cov-fail-under=85` from the
 repository root.
 
-## Configure the service
+## Configure and deploy the service
 
 | Environment variable | Value |
 | --- | --- |
@@ -32,12 +33,31 @@ repository root.
 | `DLX_CLOUD_MODEL_DEEP` | Defaults to `gemini-4-neon`. |
 | `DLX_CLOUD_CACHE_TTL_DAYS` | Defaults to 60 days. |
 | `DLX_CLOUD_MAX_BODY_SIZE` | Maximum POST body size in bytes. Defaults to 524288. |
+| `DLX_CLOUD_REQUESTS_PER_MINUTE` | Per-token sliding-window request limit. Defaults to 120. |
 
-Use Cloud Run's service identity for Firestore access via Application Default Credentials and
-supply both secrets from Secret Manager. The image listens on the injected `PORT` and runs as a
-non-root user. Enable a Firestore TTL policy for the `expires_at` field of the
-`translation_cache` collection group. The proxy treats expired documents as misses while
-Firestore deletes them asynchronously.
+Provision a dedicated user-managed service account (never the default Compute Engine service
+account), grant it Firestore data access on the target database plus `roles/secretmanager.secretAccessor`
+bound individually to the two secrets, and deploy the deny-all `cloud/firestore.rules` ruleset so
+Firebase client/mobile SDKs cannot read or write Firestore directly. Enable a Firestore TTL policy
+for the `expires_at` field of the `translation_cache` collection group. The proxy treats expired
+documents as misses while Firestore deletes them asynchronously.
+
+Build from the repository root (`.gcloudignore` restricts the upload archive to the server build
+inputs) and deploy by image digest with bounded scaling and concurrency:
+
+```bash
+gcloud run deploy dlx-cloud \
+  --image "$IMAGE_DIGEST" \
+  --region europe-central2 \
+  --service-account "dlx-cloud-run@${PROJECT_ID}.iam.gserviceaccount.com" \
+  --set-secrets "DLX_CLOUD_TOKEN_PEPPER=dlx-token-pepper:latest,DLX_CLOUD_GEMINI_API_KEY=dlx-gemini-api-key:latest" \
+  --max-instances 5 \
+  --concurrency 20 \
+  --timeout 260 \
+  --cpu 1 \
+  --memory 512Mi \
+  --allow-unauthenticated
+```
 
 ## Administer tokens
 
@@ -71,16 +91,18 @@ Send the personal token in the `Authorization: Bearer …` header of `/v1` reque
 
 Both POST endpoints return `X-Quota-Daily-Remaining` and `X-Quota-Monthly-Remaining`
 on success. Quotas reset at UTC day and month boundaries. Shared cache hits cost zero quota.
-Each Gemini dispatch, including the single retry of a malformed response, reserves its source
-UTF-16 units and those of any forwarded context, style hint, and glossary entries before the
-call. The configured body limit also caps the expanded input sent to Gemini. Requests
-rejected before dispatch cost zero quota.
+Each Gemini dispatch, including the single retry of a malformed response, reserves the larger of
+a per-tier minimum (`500` UTF-16 units for `standard`, `1,500` for `deep`) and the combined UTF-16
+units of the uncached segments plus any forwarded context, style hint, and glossary entries before
+the call. Output token ceilings scale with the input size up to the tier cap, and the configured
+body limit caps the expanded input sent to Gemini. Requests rejected before dispatch cost zero quota.
 
 Gemini Interactions use `store=False`. Shared Firestore documents contain translated output,
 notes, language and model-tier metadata, and timestamps under a SHA-256 key. The cache omits
-caller identity and source fields. Results containing a complete verbatim copy of submitted
-source or context passages bypass the cache. A glossary target can be cached for a result
-whose cache key incorporates that glossary mapping.
+caller identity and source fields. Requests that combine `include_notes` with `context_before`,
+outputs that echo submitted source or context strings (case-insensitively), and abnormally expanded
+outputs bypass the shared server cache (desktop clients still cache locally). A glossary target can
+be cached for a result whose cache key incorporates that glossary mapping.
 
 See the [Gemini Interactions API](https://aistudio.google.com/docs/interactions-overview) and the
 [Firestore TTL guide](https://docs.cloud.google.com/firestore/native/docs/ttl).

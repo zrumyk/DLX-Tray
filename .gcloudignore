@@ -1,0 +1,26 @@
+# Allowlist only files needed to build cloud/Dockerfile in Cloud Build.
+*
+**/__pycache__/
+!pyproject.toml
+!uv.lock
+!cloud/
+cloud/*
+!cloud/Dockerfile
+!cloud/Dockerfile.dockerignore
+!cloud/dlx_cloud/
+cloud/dlx_cloud/*
+!cloud/dlx_cloud/*.py
+!src/
+src/*
+!src/dlx_tray/
+src/dlx_tray/*
+!src/dlx_tray/__init__.py
+!src/dlx_tray/contracts/
+src/dlx_tray/contracts/*
+!src/dlx_tray/contracts/*.py
+!src/dlx_tray/core/
+src/dlx_tray/core/*
+!src/dlx_tray/core/__init__.py
+!src/dlx_tray/core/models.py
+!src/dlx_tray/core/chunker.py
+!src/dlx_tray/core/profiles.py

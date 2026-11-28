@@ -18,6 +18,7 @@ class CloudSettings(BaseSettings):
     model_deep: str = "gemini-4-neon"
     cache_ttl_days: int = Field(default=60, ge=1)
     max_body_size: int = Field(default=512 * 1024, ge=1)
+    requests_per_minute: int = Field(default=120, ge=1)
 
     def model_for(self, tier: AnalysisTier) -> str:
         return self.model_deep if tier is AnalysisTier.DEEP else self.model_standard

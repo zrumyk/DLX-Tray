@@ -1,9 +1,14 @@
 """Prepare bounded, deduplicated Pass-1 requests from a translation snapshot."""
 
 from collections.abc import Iterable, Iterator
+from itertools import islice
 from threading import Event
 
-from dlx_tray.contracts.cloud_v1 import EXTRACT_TERMS_MAX_UNITS, ExtractTermsRequest
+from dlx_tray.contracts.cloud_v1 import (
+    EXTRACT_TERMS_MAX_SEGMENTS,
+    EXTRACT_TERMS_MAX_UNITS,
+    ExtractTermsRequest,
+)
 from dlx_tray.core.chunker import HARD_MAX_UNITS, MIN_MAX_UNITS, split_segment, utf16_len
 from dlx_tray.core.models import Language, TranslationCancelledError
 
@@ -68,4 +73,8 @@ def extraction_request(
         for chunk in split_segment(text, HARD_MAX_UNITS)
         if chunk.translatable
     )
-    return ExtractTermsRequest(source_lang=source, target_lang=target, segments=list(sample))
+    return ExtractTermsRequest(
+        source_lang=source,
+        target_lang=target,
+        segments=list(islice(sample, EXTRACT_TERMS_MAX_SEGMENTS)),
+    )

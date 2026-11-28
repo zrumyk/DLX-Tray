@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import math
 import re
 import secrets
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from datetime import UTC, datetime
 from hmac import digest
 from threading import Lock
@@ -26,7 +27,11 @@ if TYPE_CHECKING:
 TOKEN_PATTERN = re.compile(r"dlxt_[A-Za-z0-9_-]{43}")
 HASH_PATTERN = re.compile(r"[a-f0-9]{64}")
 AUTH_CACHE_SECONDS = 60
+NEGATIVE_CACHE_SECONDS = 15
 AUTH_CACHE_CAPACITY = 1024
+NEGATIVE_CACHE_CAPACITY = 4096
+RATE_LIMIT_WINDOW_SECONDS = 60.0
+RATE_LIMIT_CAPACITY = 4096
 
 
 def utc_now() -> datetime:
@@ -97,17 +102,23 @@ class TokenStore:
         db: firestore.Client,
         pepper: str,
         *,
+        requests_per_minute: int = 120,
         now: Callable[[], datetime] = utc_now,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         if len(pepper) < 32:
             raise ValueError("DLX_CLOUD_TOKEN_PEPPER must contain at least 32 characters.")
+        if requests_per_minute < 1:
+            raise ValueError("requests_per_minute must be at least 1.")
         self._db = db
         self._tokens = db.collection("api_tokens")
         self._pepper = pepper
+        self._requests_per_minute = requests_per_minute
         self._now = now
         self._monotonic = monotonic
         self._cache: OrderedDict[str, tuple[float, TokenRecord]] = OrderedDict()
+        self._negative_cache: OrderedDict[str, tuple[float, CloudError]] = OrderedDict()
+        self._request_windows: OrderedDict[str, deque[float]] = OrderedDict()
         self._lock = Lock()
 
     def _read(self, key: str, transaction: firestore.Transaction | None = None) -> TokenRecord:
@@ -119,25 +130,66 @@ class TokenStore:
         except ValidationError:
             raise invalid_token() from None
 
+    def _check_rate_limit(self, key: str, started: float) -> None:
+        window = self._request_windows.get(key)
+        if window is None:
+            window = deque()
+            self._request_windows[key] = window
+        else:
+            self._request_windows.move_to_end(key)
+        cutoff = started - RATE_LIMIT_WINDOW_SECONDS
+        while window and window[0] <= cutoff:
+            window.popleft()
+        if len(window) >= self._requests_per_minute:
+            retry_after = max(1, math.ceil(window[0] + RATE_LIMIT_WINDOW_SECONDS - started))
+            raise CloudError(
+                429,
+                ErrorCode.RATE_LIMITED,
+                "Request rate limit exceeded.",
+                retry_after=retry_after,
+            )
+        window.append(started)
+        if len(self._request_windows) > RATE_LIMIT_CAPACITY:
+            self._request_windows.popitem(last=False)
+
     def authenticate(self, scheme: str, token: str) -> str:
         if scheme.lower() != "bearer" or TOKEN_PATTERN.fullmatch(token) is None:
             raise invalid_token()
         key = token_hash(self._pepper, token)
         started = self._monotonic()
         with self._lock:
+            negative = self._negative_cache.get(key)
+            if negative is not None:
+                if negative[0] > started:
+                    self._negative_cache.move_to_end(key)
+                    raise negative[1]
+                self._negative_cache.pop(key, None)
             entry = self._cache.get(key)
-            if entry is not None and entry[0] > started:
-                self._cache.move_to_end(key)
-                entry[1].authorize(self._now(), AnalysisTier.STANDARD)
-                return key
+            if entry is not None:
+                if entry[0] > started:
+                    self._cache.move_to_end(key)
+                    entry[1].authorize(self._now(), AnalysisTier.STANDARD)
+                    self._check_rate_limit(key, started)
+                    return key
+                self._cache.pop(key, None)
 
-        record = self._read(key)
-        record.authorize(self._now(), AnalysisTier.STANDARD)
+        try:
+            record = self._read(key)
+            record.authorize(self._now(), AnalysisTier.STANDARD)
+        except CloudError as exc:
+            if exc.status == 401:
+                with self._lock:
+                    self._negative_cache[key] = (started + NEGATIVE_CACHE_SECONDS, exc)
+                    self._negative_cache.move_to_end(key)
+                    if len(self._negative_cache) > NEGATIVE_CACHE_CAPACITY:
+                        self._negative_cache.popitem(last=False)
+            raise
         with self._lock:
             self._cache[key] = (started + AUTH_CACHE_SECONDS, record)
             self._cache.move_to_end(key)
             if len(self._cache) > AUTH_CACHE_CAPACITY:
                 self._cache.popitem(last=False)
+            self._check_rate_limit(key, started)
         return key
 
     def check_tier(self, key: str, tier: AnalysisTier) -> None:
@@ -185,6 +237,8 @@ class TokenStore:
     def create(self, record: TokenRecord) -> tuple[str, str]:
         token, key = self._new_token()
         self._tokens.document(key).create(record.model_dump())
+        with self._lock:
+            self._negative_cache.pop(key, None)
         return token, key
 
     def list(self) -> list[tuple[str, TokenRecord]]:
@@ -201,6 +255,7 @@ class TokenStore:
         self._tokens.document(key).update({"active": False})
         with self._lock:
             self._cache.pop(key, None)
+            self._request_windows.pop(key, None)
 
     def rotate(self, key: str) -> tuple[str, str]:
         token, new_key = self._new_token()
@@ -216,4 +271,6 @@ class TokenStore:
         run_transaction(self._db, replace)
         with self._lock:
             self._cache.pop(key, None)
+            self._request_windows.pop(key, None)
+            self._negative_cache.pop(new_key, None)
         return token, new_key

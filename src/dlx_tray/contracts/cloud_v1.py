@@ -18,6 +18,14 @@ from dlx_tray.core.models import (
 from dlx_tray.core.profiles import PROVIDER_LIMITS
 
 EXTRACT_TERMS_MAX_UNITS = 60_000
+EXTRACT_TERMS_MAX_SEGMENTS = 2_000
+MAX_SOURCE_TERM_CHARS = 250
+MAX_TARGET_TERM_CHARS = 500
+MAX_TERM_CATEGORY_CHARS = 80
+MAX_TERM_NOTE_CHARS = 500
+MAX_EXTRACTED_TERMS = 200
+MAX_NOTE_CHARS = 1_000
+MAX_SEGMENT_NOTES = 12
 
 
 def _unicode_text(text: str) -> str:
@@ -70,14 +78,14 @@ class SourceSegment(CloudModel):
 
 
 class GlossaryTerm(CloudModel):
-    source_term: Nonblank
-    target_term: Nonblank
+    source_term: Annotated[str, Field(max_length=MAX_SOURCE_TERM_CHARS), AfterValidator(_nonblank)]
+    target_term: Annotated[str, Field(max_length=MAX_TARGET_TERM_CHARS), AfterValidator(_nonblank)]
     priority: Annotated[int, Field(strict=True)] = 0
 
 
 class Note(CloudModel):
     kind: NoteKind
-    text: Nonblank
+    text: Annotated[str, Field(max_length=MAX_NOTE_CHARS), AfterValidator(_nonblank)]
 
 
 class _SourceRequest(CloudModel):
@@ -120,7 +128,7 @@ class TranslatedSegment(CloudModel):
     index: Count
     text: Nonblank
     detected_source: Language | None = None
-    notes: list[Note] = Field(default_factory=list)
+    notes: list[Note] = Field(default_factory=list, max_length=MAX_SEGMENT_NOTES)
     cached: bool = False
 
 
@@ -134,7 +142,7 @@ class TranslateResponse(CloudModel):
 
 
 class ExtractTermsRequest(_SourceRequest):
-    segments: list[Nonblank] = Field(min_length=1)
+    segments: list[Nonblank] = Field(min_length=1, max_length=EXTRACT_TERMS_MAX_SEGMENTS)
 
     @model_validator(mode="after")
     def _validate_budget(self) -> Self:
@@ -144,12 +152,14 @@ class ExtractTermsRequest(_SourceRequest):
 
 
 class ExtractedTerm(CloudModel):
-    source_term: Nonblank
-    target_term: Nonblank
-    category: Nonblank
+    source_term: Annotated[str, Field(max_length=MAX_SOURCE_TERM_CHARS), AfterValidator(_nonblank)]
+    target_term: Annotated[str, Field(max_length=MAX_TARGET_TERM_CHARS), AfterValidator(_nonblank)]
+    category: Annotated[str, Field(max_length=MAX_TERM_CATEGORY_CHARS), AfterValidator(_nonblank)]
     count: Annotated[int, Field(strict=True, ge=1)]
-    note: str | None = None
+    note: (
+        Annotated[str, Field(max_length=MAX_TERM_NOTE_CHARS), AfterValidator(_unicode_text)] | None
+    ) = None
 
 
 class ExtractTermsResponse(CloudModel):
-    terms: list[ExtractedTerm]
+    terms: list[ExtractedTerm] = Field(max_length=MAX_EXTRACTED_TERMS)
