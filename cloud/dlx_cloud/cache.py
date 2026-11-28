@@ -17,7 +17,7 @@ from dlx_tray.core.models import AnalysisTier
 from .auth import utc_now
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Mapping
 
     from google.cloud.firestore import Client
 
@@ -58,20 +58,18 @@ def segment_key(
 
 class SegmentCache:
     def __init__(self, db: Client, ttl_days: int, *, now: Callable[[], datetime] = utc_now) -> None:
+        self._db = db
         self._collection = db.collection("translation_cache")
         self._lifetime = timedelta(days=ttl_days)
         self._now = now
 
-    def get(self, key: str, index: int) -> TranslatedSegment | None:
-        try:
-            data = self._collection.document(key).get().to_dict()
-        except GoogleAPIError:
-            LOGGER.warning("Segment cache read failed")
-            return None
+    def _parse_entry(
+        self, data: dict[str, object] | None, index: int, now: datetime
+    ) -> TranslatedSegment | None:
         if data is None:
             return None
         expires = data.get("expires_at")
-        if not isinstance(expires, datetime) or expires.tzinfo is None or expires <= self._now():
+        if not isinstance(expires, datetime) or expires.tzinfo is None or expires <= now:
             return None
         try:
             return TranslatedSegment.model_validate(
@@ -87,16 +85,45 @@ class SegmentCache:
             LOGGER.warning("Invalid segment cache entry")
             return None
 
+    def get_many(self, keys_by_index: Mapping[int, str]) -> dict[int, TranslatedSegment]:
+        if not keys_by_index:
+            return {}
+        unique_refs = [
+            self._collection.document(key) for key in dict.fromkeys(keys_by_index.values())
+        ]
+        try:
+            snapshots = {
+                snapshot.id: snapshot.to_dict() for snapshot in self._db.get_all(unique_refs)
+            }
+        except GoogleAPIError:
+            LOGGER.warning("Segment cache read failed")
+            return {}
+        now = self._now()
+        hits: dict[int, TranslatedSegment] = {}
+        for index, key in keys_by_index.items():
+            segment = self._parse_entry(snapshots.get(key), index, now)
+            if segment is not None:
+                hits[index] = segment
+        return hits
+
+    def get(self, key: str, index: int) -> TranslatedSegment | None:
+        return self.get_many({index: key}).get(index)
+
     def put(
         self,
         key: str,
         result: TranslatedSegment,
+        source_text: str,
         tier: AnalysisTier,
         private_inputs: Iterable[str],
     ) -> None:
-        # A model may copy prompt inputs into one of its output fields.
+        # A model may echo prompt inputs or expand short segments under prompt injection.
         output = [result.text, *(note.text for note in result.notes)]
-        if any(value in field for value in private_inputs for field in output):
+        folded_outputs = [field.casefold() for field in output]
+        folded_inputs = [value.casefold() for value in private_inputs if value]
+        if any(value in field for value in folded_inputs for field in folded_outputs):
+            return
+        if len(result.text) > max(len(source_text) * 6, len(source_text) + 256):
             return
         now = self._now()
         try:

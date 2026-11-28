@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from dlx_tray.fileio import txt
 from dlx_tray.fileio.txt import read_txt, write_txt
 
 
@@ -109,3 +110,11 @@ def test_failed_write_keeps_existing_contents_and_cleans_up(tmp_path: Path) -> N
 
     assert destination.read_bytes() == b"Existing text"
     assert list(tmp_path.iterdir()) == [destination]
+
+
+def test_read_txt_rejects_oversized_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(txt, "MAX_INPUT_FILE_BYTES", 8)
+    oversized = tmp_path / "oversized.txt"
+    oversized.write_bytes(b"123456789")
+    with pytest.raises(ValueError, match="maximum supported size"):
+        read_txt(oversized)

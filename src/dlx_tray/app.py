@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import sys
 from collections.abc import Callable
 from contextlib import ExitStack
 from functools import partial
@@ -45,7 +44,7 @@ from dlx_tray.secrets import (
 )
 from dlx_tray.services import autostart
 from dlx_tray.services.cache import TranslationCache
-from dlx_tray.services.deeplx_process import DLXProcess, resolve_binary
+from dlx_tray.services.deeplx_process import DLXProcess, resolve_binary, resolve_lock_file
 from dlx_tray.services.diagnostics import markdown_report
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui.localization import interface_language
@@ -249,14 +248,10 @@ def _run_window(
         nonlocal export
         if export is not None:
             return
-        if getattr(sys, "frozen", False):
-            lock_path = Path(__file__).with_name("resources") / "deeplx.lock.json"
-        else:
-            lock_path = Path(__file__).resolve().parents[2] / "scripts" / "deeplx.lock.json"
         collect = partial(
             markdown_report,
             binary=resolve_binary(),
-            dlx_lock=lock_path,
+            dlx_lock=resolve_lock_file(),
             log_path=config.app_data_dir() / "logs" / "dlx-tray.log",
             provider=window.diagnostic_provider,
             dlx_status=(dlx_connection or "starting") if uses_dlx() else "disabled",
@@ -500,7 +495,9 @@ def _run_window(
         if not uses_dlx() or dlx_connection is not None:
             return
         if settings.deeplx_url is not None:
-            token = settings.deeplx_token.get_secret_value() if settings.deeplx_token else ""
+            token = (
+                settings.deeplx_token.get_secret_value().strip() if settings.deeplx_token else ""
+            )
             dlx = stack.enter_context(
                 DeeplxTranslator(str(settings.deeplx_url), token, diagnostics=diagnostics)
             )

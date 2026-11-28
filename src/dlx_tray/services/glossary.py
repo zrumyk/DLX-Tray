@@ -13,11 +13,16 @@ from itertools import islice
 from pathlib import Path
 from threading import Lock
 
+from dlx_tray.contracts.cloud_v1 import MAX_SOURCE_TERM_CHARS, MAX_TARGET_TERM_CHARS
 from dlx_tray.contracts.glossary_match import MAX_BLOCK_TERMS, canonical_term, matching_terms
 from dlx_tray.core.models import GlossaryEntry, Language
 from dlx_tray.fileio.txt import write_txt
 
 _COLUMNS = ("source_term", "target_term", "pos", "notes", "priority")
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_STRIPPED_FORMULA_PREFIXES = ("=", "+", "-", "@")
+MAX_GLOSSARY_FILE_BYTES = 10 * 1024 * 1024
+MAX_CSV_FIELD_CHARS = 1_048_576
 _CSV_READ_LOCK = Lock()
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS glossaries (
@@ -61,10 +66,18 @@ def validate_entries(entries: Iterable[GlossaryEntry]) -> tuple[GlossaryEntry, .
     result = {}
     for entry in entries:
         source, target = entry.source_term.strip(), entry.target_term.strip()
-        fields = (source, target, entry.pos or "", entry.notes or "")
-        if not source or not target or any("\0" in field for field in fields):
-            raise GlossaryFormatError("Invalid glossary term")
         key = canonical_term(source)
+        fields = (source, target, entry.pos or "", entry.notes or "")
+        if (
+            not source
+            or not key
+            or not target
+            or len(source) > MAX_SOURCE_TERM_CHARS
+            or len(key) > MAX_SOURCE_TERM_CHARS
+            or len(target) > MAX_TARGET_TERM_CHARS
+            or any("\0" in field for field in fields)
+        ):
+            raise GlossaryFormatError("Invalid glossary term")
         if key in result:
             raise GlossaryFormatError("Duplicate glossary term")
         if not -(2**63) <= entry.priority < 2**63:
@@ -89,9 +102,17 @@ class GlossaryMatcher:
         for layer, entries in enumerate((document, saved)):
             for entry in entries:
                 key = canonical_term(entry.source_term)
+                target = entry.target_term.strip()
+                if (
+                    not key
+                    or not target
+                    or len(key) > MAX_SOURCE_TERM_CHARS
+                    or len(entry.target_term) > MAX_TARGET_TERM_CHARS
+                ):
+                    continue
                 old = winners.get(key)
                 rank = (layer, -entry.priority, entry.target_term)
-                if key and (old is None or rank < (old[0], -old[1].priority, old[1].target_term)):
+                if old is None or rank < (old[0], -old[1].priority, old[1].target_term):
                     winners[key] = (layer, replace(entry, source_term=key))
         self._entries = {
             entry.source_term: entry
@@ -115,12 +136,34 @@ def _delimiter(path: Path) -> str:
             raise GlossaryFormatError("Expected a CSV or TSV file")
 
 
+def _is_formula_text(value: str) -> bool:
+    return value.startswith(_FORMULA_PREFIXES) or value.lstrip().startswith(
+        _STRIPPED_FORMULA_PREFIXES
+    )
+
+
+def _needs_csv_escape(value: str) -> bool:
+    return bool(value) and _is_formula_text(value.lstrip("'"))
+
+
+def _safe_csv_cell(value: str | None) -> str | None:
+    if value is not None and _needs_csv_escape(value):
+        return f"'{value}"
+    return value
+
+
+def _unescape_csv_cell(value: str) -> str:
+    if value.startswith("'") and _needs_csv_escape(value):
+        return value[1:]
+    return value
+
+
 @contextmanager
 def _read_rows(path: Path, delimiter: str) -> Iterator[Iterator[list[str]]]:
+    if path.stat().st_size > MAX_GLOSSARY_FILE_BYTES:
+        raise GlossaryFormatError("Glossary file exceeds 10 MiB")
     with path.open(encoding="utf-8-sig", newline="") as stream, _CSV_READ_LOCK:
-        # SQLite values can exceed csv's default 128 Ki-character field limit.
-        # The limit is process-wide, and a C long is 32 bits on Windows.
-        previous_limit = csv.field_size_limit(2**31 - 1)
+        previous_limit = csv.field_size_limit(MAX_CSV_FIELD_CHARS)
         try:
             yield csv.reader(stream, delimiter=delimiter, strict=True)
         finally:
@@ -132,11 +175,15 @@ class GlossaryStore:
         self._path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(path)) as connection:
+            connection.execute("PRAGMA trusted_schema = OFF")
+            connection.execute("PRAGMA secure_delete = ON")
             connection.executescript(_SCHEMA)
 
     @contextmanager
     def _connect(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
         with closing(sqlite3.connect(self._path)) as connection, connection:
+            connection.execute("PRAGMA trusted_schema = OFF")
+            connection.execute("PRAGMA secure_delete = ON")
             connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield connection
@@ -266,15 +313,19 @@ class GlossaryStore:
                     if len(row) != len(header):
                         raise GlossaryFormatError("Invalid glossary row length")
                     fields = dict(zip(header, row, strict=True))
+                    pos = fields.get("pos")
+                    notes = fields.get("notes")
                     entries.append(
                         GlossaryEntry(
-                            fields["source_term"],
-                            fields["target_term"],
+                            _unescape_csv_cell(fields["source_term"]),
+                            _unescape_csv_cell(fields["target_term"]),
                             int(fields.get("priority") or "0"),
-                            fields.get("pos") or None,
-                            fields.get("notes") or None,
+                            _unescape_csv_cell(pos) if pos else None,
+                            _unescape_csv_cell(notes) if notes else None,
                         )
                     )
+        except GlossaryFormatError:
+            raise
         except (csv.Error, ValueError) as exc:
             raise GlossaryFormatError("Invalid CSV or TSV glossary") from exc
         return self.save(glossary, entries)
@@ -284,7 +335,13 @@ class GlossaryStore:
         writer = csv.writer(output, delimiter=_delimiter(path))
         writer.writerow(_COLUMNS)
         writer.writerows(
-            (e.source_term, e.target_term, e.pos, e.notes, e.priority)
+            (
+                _safe_csv_cell(e.source_term),
+                _safe_csv_cell(e.target_term),
+                _safe_csv_cell(e.pos),
+                _safe_csv_cell(e.notes),
+                e.priority,
+            )
             for e in self.entries(glossary_id)
         )
         write_txt(path, output.getvalue())

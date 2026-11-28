@@ -28,6 +28,7 @@ _SAFE_MESSAGES = re.compile(
     r"|DLX started on http://127\.0\.0\.1:\d+ \(pid \d+, attempt \d+\)"
     r"|DLX stopped \(pid \d+\)"
     r"|DLX exited with code -?\d+ during startup \(attempt \d+\)"
+    r"|Bundled DLX failed SHA-256 verification"
     r"|DLX answered HTTP \d{3}"
     r"|DLX request timed out after \d+ s"
     r"|DeepL translation failed: (?:TooManyRequestsException|AuthorizationException|"

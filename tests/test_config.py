@@ -252,6 +252,9 @@ def test_round_trip_keeps_preferences_and_excludes_runtime_fields(
         ("SOURCE_LANG", "EN-US"),
         ("DEEPLX_PORT", "65536"),
         ("DEEPLX_URL", "ftp://localhost"),
+        ("CLOUD_URL", "http://cloud.example"),
+        ("CLOUD_URL", "http://0.0.0.0:8080"),
+        ("CLOUD_URL", "https://user:pass@cloud.example"),
         ("LOG_LEVEL", "verbose"),
     ],
 )
@@ -261,6 +264,30 @@ def test_invalid_override_is_rejected(
     monkeypatch.setenv(f"DLX_{name}", value)
     with pytest.raises(ValidationError, match=name.lower()):
         Settings.load()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://cloud.example/v1",
+        "http://127.0.0.1:8080",
+        "http://localhost:8080",
+        "http://[::1]:8080",
+    ],
+)
+def test_allowed_cloud_urls_and_remote_deeplx_https_requirement(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    monkeypatch.setenv("DLX_CLOUD_URL", url)
+    assert Settings.load().cloud_url is not None
+
+    monkeypatch.setenv("DLX_DEEPLX_URL", "http://remote.example:1188")
+    monkeypatch.setenv("DLX_DEEPLX_TOKEN", "secret-token")
+    with pytest.raises(ValidationError, match="https://"):
+        Settings.load()
+
+    monkeypatch.setenv("DLX_DEEPLX_URL", "https://remote.example:1188")
+    assert Settings.load().deeplx_url is not None
 
 
 def test_invalid_language_is_not_echoed_in_error(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import BinaryIO
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from docx import Document
@@ -13,6 +14,7 @@ from docx.oxml.ns import nsdecls, qn
 from docx.shared import Inches
 
 from dlx_tray.core.models import NoteKind, PhilologicalNote
+from dlx_tray.fileio import docx_io
 from dlx_tray.fileio.docx_io import translate_docx
 from dlx_tray.fileio.translation import SourceFile
 
@@ -369,3 +371,48 @@ def test_save_error_cleans_up_and_preserves_destination(
 
     assert destination.read_bytes() == b"original destination"
     assert set(tmp_path.iterdir()) == {source, destination}
+
+
+def test_sanitizes_xml_control_characters_in_translated_runs_and_notes(tmp_path: Path) -> None:
+    source = tmp_path / "control.docx"
+    destination = tmp_path / "control-out.docx"
+    document = Document()
+    document.add_paragraph("Original paragraph")
+    document.save(str(source))
+
+    translate_docx(
+        source,
+        destination,
+        lambda _: "Clean\tline\nbreak\x0cformfeed\x0bvertical\x00nul",
+        segment_notes=((PhilologicalNote(NoteKind.GRAMMAR, "Note\x0cwith\x0bcontrols"),),),
+        include_notes_comments=True,
+    )
+
+    reopened = Document(str(destination))
+    assert reopened.paragraphs[0].text == "Clean\tline\nbreak\ufffdformfeed\ufffdvertical\ufffdnul"
+    assert [comment.text for comment in reopened.comments] == ["Note\ufffdwith\ufffdcontrols"]
+
+
+def test_docx_archive_guards_reject_corrupt_many_entry_and_zip_bomb_packages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    corrupt = tmp_path / "corrupt.docx"
+    corrupt.write_bytes(b"not a zip archive")
+    with pytest.raises(ValueError, match="Invalid DOCX archive"):
+        translate_docx(corrupt, tmp_path / "out.docx", str.upper)
+
+    monkeypatch.setattr(docx_io, "MAX_DOCX_ARCHIVE_ENTRIES", 3)
+    many = tmp_path / "many.docx"
+    with ZipFile(many, "w") as archive:
+        for index in range(4):
+            archive.writestr(f"part-{index}.xml", "<x/>")
+    with pytest.raises(ValueError, match="too many entries"):
+        translate_docx(many, tmp_path / "out.docx", str.upper)
+
+    monkeypatch.setattr(docx_io, "MAX_DOCX_ARCHIVE_ENTRIES", 5_000)
+    monkeypatch.setattr(docx_io, "MAX_DOCX_UNCOMPRESSED_BYTES", 1_024)
+    bomb = tmp_path / "bomb.docx"
+    with ZipFile(bomb, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", b"0" * 8_192)
+    with pytest.raises(ValueError, match="safety limit"):
+        translate_docx(bomb, tmp_path / "out.docx", str.upper)

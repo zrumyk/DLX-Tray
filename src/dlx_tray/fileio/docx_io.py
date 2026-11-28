@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
+from io import BytesIO
 from pathlib import Path
 from re import compile as re_compile
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING
+from zipfile import BadZipFile, ZipFile
 
 import lxml.etree as etree
 from docx import Document
@@ -20,6 +22,8 @@ from docx.text.paragraph import Paragraph
 
 from dlx_tray import APP_NAME
 from dlx_tray.core.models import PhilologicalNote
+
+from .txt import MAX_INPUT_FILE_BYTES, check_input_file_size
 
 if TYPE_CHECKING:
     from docx.document import Document as WordDocument
@@ -36,6 +40,26 @@ _EXCLUDED_FIELD_CONTAINERS = {
     qn(f"w:{tag}") for tag in ("del", "fldSimple", "moveFrom", "txbxContent")
 }
 _INVALID_XML_CHARACTERS = re_compile(r"[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+MAX_DOCX_UNCOMPRESSED_BYTES = 128 * 1024 * 1024
+MAX_DOCX_ARCHIVE_ENTRIES = 5_000
+
+
+def sanitize_xml_text(text: str) -> str:
+    return _INVALID_XML_CHARACTERS.sub("\ufffd", text)
+
+
+def validate_docx_package(package: bytes) -> None:
+    if len(package) > MAX_INPUT_FILE_BYTES:
+        raise ValueError("Input file exceeds the maximum supported size.")
+    try:
+        with ZipFile(BytesIO(package)) as archive:
+            infos = archive.infolist()
+    except BadZipFile as exc:
+        raise ValueError("Invalid DOCX archive.") from exc
+    if len(infos) > MAX_DOCX_ARCHIVE_ENTRIES:
+        raise ValueError("DOCX archive contains too many entries.")
+    if sum(max(0, info.file_size) for info in infos) > MAX_DOCX_UNCOMPRESSED_BYTES:
+        raise ValueError("DOCX uncompressed content exceeds the safety limit.")
 
 
 def translate_docx(
@@ -52,8 +76,10 @@ def translate_docx(
     save failure leaves the destination untouched. Returning the original text preserves
     its runs, so a caller can skip a segment without changing it.
     """
-    with source.open("rb") as stream:
-        document = Document(stream)
+    check_input_file_size(source)
+    package = source.read_bytes()
+    validate_docx_package(package)
+    document = Document(BytesIO(package))
 
     _translate_document(document, translate, segment_notes if include_notes_comments else ())
     _save_docx(document, destination)
@@ -71,7 +97,7 @@ class _NoteComments:
         notes = next(self._notes, ())
         if not notes:
             return
-        text = _INVALID_XML_CHARACTERS.sub("\ufffd", "\n".join(note.text for note in notes))
+        text = sanitize_xml_text("\n".join(note.text for note in notes))
         comments = self._document.comments
         if self._next_id is None:
             self._next_id = max((comment.comment_id for comment in comments), default=-1) + 1
@@ -246,7 +272,7 @@ def _replace_runs(
         weights[style] += sum(not char.isspace() for char in text)
         representatives.setdefault(style, run)
     dominant = representatives[max(weights, key=weights.__getitem__)]
-    dominant.text = translation
+    dominant.text = sanitize_xml_text(translation)
     for run in runs:
         if run is not dominant:
             container.remove(run)

@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- Require `https://` for non-loopback Cloud AI and authenticated external DLX server URLs, and
+  enforce bounded input file and archive sizes when opening documents or glossaries.
+
+### Fixed
+- Sanitize XML-incompatible control characters before writing Word translations, escape leading
+  spreadsheet formula prefixes when exporting CSV or TSV glossaries, verify the bundled DLX
+  executable SHA-256 before launch without exposing its token on the command line, and enable
+  SQLite `secure_delete` on local history, cache, and glossary stores.
+
 ## [3.0.0] - 2026-11-28
 
 ### Added

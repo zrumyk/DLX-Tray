@@ -237,3 +237,47 @@ def test_concurrent_inserts_enforce_limit(tmp_path: Path) -> None:
     entries = HistoryStore(path, 5).list()
     assert [entry.id for entry in entries] == [20, 19, 18, 17, 16]
     assert len({entry.source_text for entry in entries}) == 5
+
+
+def test_secure_delete_scrubs_removed_entries_and_disables_trusted_schema(tmp_path: Path) -> None:
+    path = tmp_path / "history.sqlite3"
+    store = HistoryStore(path, 1)
+    first_secret = "CONFIDENTIAL_HISTORY_FIRST_" + "A" * 200
+    second_secret = "CONFIDENTIAL_HISTORY_SECOND_" + "B" * 200
+    third_secret = "CONFIDENTIAL_HISTORY_THIRD_" + "C" * 200
+
+    _add(store, first_secret, "target-1")
+    assert first_secret.encode() in path.read_bytes()
+
+    # Auto-pruning on add() overwrites the pruned row on disk.
+    _add(store, second_secret, "target-2")
+    assert first_secret.encode() not in path.read_bytes()
+    assert second_secret.encode() in path.read_bytes()
+
+    # Explicit delete() overwrites the deleted row on disk.
+    (remaining,) = store.list()
+    store.delete(remaining.id)
+    assert second_secret.encode() not in path.read_bytes()
+
+    # Explicit clear() overwrites all rows on disk.
+    _add(store, third_secret, "target-3")
+    assert third_secret.encode() in path.read_bytes()
+    store.clear()
+    assert third_secret.encode() not in path.read_bytes()
+
+    # PRAGMA trusted_schema = OFF prevents schema-embedded UDF execution.
+    with closing(sqlite3.connect(path, autocommit=False)) as raw, raw:
+        raw.execute(
+            "CREATE TRIGGER untrusted_udf AFTER INSERT ON history "
+            "BEGIN SELECT casefold(NEW.source_text); END"
+        )
+    with closing(store._connect()) as guarded:  # pyright: ignore[reportPrivateUsage]
+        assert guarded.execute("PRAGMA trusted_schema").fetchone() == (0,)
+        assert guarded.execute("PRAGMA secure_delete").fetchone() == (1,)
+        guarded.create_function("casefold", 1, str.casefold, deterministic=True)
+        with pytest.raises(sqlite3.OperationalError, match="unsafe use of casefold"):
+            guarded.execute(
+                "INSERT INTO history (created_at, source_lang, target_lang, source_text, "
+                "target_text, file_name, provider, annotations) "
+                "VALUES ('2026-11-28T00:00:00+00:00', 'EN', 'UK', 's', 't', NULL, 'dlx', NULL)"
+            )

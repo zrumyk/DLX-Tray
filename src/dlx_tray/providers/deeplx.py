@@ -11,6 +11,7 @@ from typing import Any, Literal, Self
 
 import httpx
 
+from dlx_tray.config import is_loopback_host
 from dlx_tray.core.chunker import DLX_MAX_UNITS, utf16_len
 from dlx_tray.core.diagnostics import DiagnosticTimeline, ProviderAttempt
 from dlx_tray.core.models import (
@@ -62,12 +63,15 @@ class DeeplxTranslator:
         url = httpx.URL(base_url)
         if url.scheme not in ("http", "https"):
             raise ValueError("DLX URL must start with http:// or https://")
+        clean_token = token.strip()
+        if clean_token and url.scheme != "https" and not is_loopback_host(url.host):
+            raise ValueError("Authenticated remote DLX URL must use https://")
         path, separator, query = url.raw_path.partition(b"?")
         self._url = url.copy_with(
             raw_path=path.rstrip(b"/") + b"/translate" + separator + query,
             fragment=None,
         )
-        self._headers = {"Authorization": f"Bearer {token}"} if token else {}
+        self._headers = {"Authorization": f"Bearer {clean_token}"} if clean_token else {}
         self._timeout = timeout
         self._diagnostics = diagnostics
         self._owns_client = client is None
@@ -81,7 +85,9 @@ class DeeplxTranslator:
         self._next_cooldown = _INITIAL_COOLDOWN
         # trust_env=False: on Windows httpx would pick up the system proxy from the registry and
         # send loopback requests (and the token) through it.
-        self._client = client if client is not None else httpx.Client(trust_env=False)
+        self._client = (
+            client if client is not None else httpx.Client(trust_env=False, follow_redirects=False)
+        )
 
     @property
     def name(self) -> str:
@@ -204,10 +210,9 @@ class DeeplxTranslator:
                 self._record_attempt(started, response)
 
         assert response is not None
-        body = _json_or_none(response)
         if response.status_code != httpx.codes.OK:
-            raise _status_error(response, body)
-        return _parse_success(body, count)
+            raise _status_error(response)
+        return _parse_success(_json_or_none(response), count)
 
     def _record_attempt(self, started: float, response: httpx.Response | None) -> None:
         assert self._diagnostics is not None
@@ -239,15 +244,7 @@ def _json_or_none(response: httpx.Response) -> Any:
         return None
 
 
-def _message(body: Any, fallback: str) -> str:
-    if isinstance(body, dict):
-        message = body.get("message")
-        if isinstance(message, str) and message:
-            return message
-    return fallback
-
-
-def _status_error(response: httpx.Response, body: Any) -> TranslationError:
+def _status_error(response: httpx.Response) -> TranslationError:
     status = response.status_code
     too_large = status == httpx.codes.REQUEST_ENTITY_TOO_LARGE
     # A 413 means the server rejected a request that passed local validation.
@@ -259,12 +256,11 @@ def _status_error(response: httpx.Response, body: Any) -> TranslationError:
     if status == httpx.codes.TOO_MANY_REQUESTS:
         retry_after = parse_retry_after(response.headers.get("Retry-After"))
         return RateLimitedError("The DLX request was rate-limited (HTTP 429)", retry_after)
-    message = _message(body, f"HTTP {status}")
     if too_large:
-        return TextTooLongError(message)
+        return TextTooLongError("DLX rejected the request as too large (HTTP 413)")
     if status >= httpx.codes.INTERNAL_SERVER_ERROR:
-        return ProviderUnavailableError(message)
-    return TranslationError(message)
+        return ProviderUnavailableError(f"DLX error (HTTP {status})")
+    return TranslationError(f"DLX error (HTTP {status})")
 
 
 def _parse_success(body: Any, count: int) -> list[TranslationResult]:

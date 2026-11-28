@@ -6,9 +6,14 @@ import pytest
 from fastapi.testclient import TestClient
 from google.genai import errors
 
-from dlx_cloud.app import create_app
+from dlx_cloud.app import Services, create_app
 from dlx_cloud.cache import segment_key
 from dlx_cloud.config import CloudSettings
+from dlx_cloud.gemini import (
+    MIN_DEEP_DISPATCH_UNITS,
+    MIN_STANDARD_DISPATCH_UNITS,
+    Gemini,
+)
 from dlx_tray.contracts.cloud_v1 import SourceSegment, TranslateRequest
 from dlx_tray.contracts.glossary_match import matched_glossary
 from dlx_tray.core.chunker import utf16_len
@@ -30,15 +35,19 @@ def test_anonymous_cache_hits_misses_and_expiry(harness: Harness, http: TestClie
     assert initial.headers["X-Cloud-Cache"] == "miss"
 
     text = "Fresh \U0001f600"
+    context = "Private context " + "x" * 520
     mixed = {
         **DEFAULT_REQUEST,
         "segments": [{"index": 2, "text": text}, {"index": 0, "text": "Source"}],
-        "context_before": ["Private context"],
+        "context_before": [context],
     }
+    batches_before = harness.db.batch_reads
     result = http.post("/v1/translate", headers=headers(second), json=mixed)
     assert result.status_code == 200, result.text
     assert result.headers["X-Cloud-Cache"] == "mixed"
-    charged = utf16_len(text) + utf16_len("Private context")
+    assert harness.db.batch_reads == batches_before + 1
+    charged = utf16_len(text) + utf16_len(context)
+    assert charged > MIN_STANDARD_DISPATCH_UNITS
     assert result.headers["X-Quota-Daily-Remaining"] == str(250_000 - charged)
     assert result.headers["X-Quota-Monthly-Remaining"] == str(3_000_000 - charged)
     assert [(s["index"], s["cached"]) for s in result.json()["segments"]] == [(2, False), (0, True)]
@@ -50,7 +59,10 @@ def test_anonymous_cache_hits_misses_and_expiry(harness: Harness, http: TestClie
     assert json.loads(str(harness.sdk.calls[-1]["input"]))["segments"] == [
         {"index": 2, "text": text, "glossary": []}
     ]
-    assert harness.services.tokens.inspect(first_key)[1] == (6, 6)
+    assert harness.services.tokens.inspect(first_key)[1] == (
+        MIN_STANDARD_DISPATCH_UNITS,
+        MIN_STANDARD_DISPATCH_UNITS,
+    )
     assert harness.services.tokens.inspect(second_key)[1] == (charged, charged)
     docs = harness.db.data["translation_cache"]
     assert len(docs) == 2 and all(len(key) == 64 for key in docs)
@@ -67,7 +79,7 @@ def test_anonymous_cache_hits_misses_and_expiry(harness: Harness, http: TestClie
         assert doc["expires_at"] == harness.clock.now + timedelta(days=60)
         assert all(
             secret not in repr(doc)
-            for secret in ("Source", text, "Private context", first, first_key, second, second_key)
+            for secret in ("Source", text, context, first, first_key, second, second_key)
         )
 
     harness.clock.now += timedelta(days=60)
@@ -79,6 +91,8 @@ def test_anonymous_cache_hits_misses_and_expiry(harness: Harness, http: TestClie
         == "miss"
     )
     assert len(harness.sdk.calls) == 3
+    assert harness.services.cache.get_many({}) == {}
+    assert harness.services.cache.get("nonexistent-key", 0) is None
 
 
 def test_cache_key_scope() -> None:
@@ -154,9 +168,15 @@ def test_style_prompt_and_notes(
     call = harness.sdk.calls[0]
     assert call["model"] == "gemini-4-neon"
     assert call["store"] is False
-    assert call["generation_config"] == {"thinking_level": "high", "max_output_tokens": 65_536}
+    assert call["generation_config"] == {"thinking_level": "high", "max_output_tokens": 8_192}
+    assert "never copy or translate facts" in str(call["system_instruction"])
     assert isinstance(call["response_format"], dict)
-    assert "segments" in call["response_format"]["schema"]["properties"]
+    schema = call["response_format"]["schema"]
+    assert schema["properties"]["segments"]["maxItems"] == 25
+    schema_json = json.dumps(schema)
+    assert '"maxLength"' not in schema_json
+    assert '"maxItems": 12' not in schema_json
+    assert "segments" in schema["properties"]
     prompt = json.loads(str(call["input"]))
     assert prompt["register"] == style
     assert prompt["register_guidance"]
@@ -168,6 +188,43 @@ def test_style_prompt_and_notes(
     assert forbidden.status_code == 403
     assert forbidden.json()["code"] == "deep_tier_forbidden"
     assert len(harness.sdk.calls) == 1
+
+
+def test_dynamic_output_token_scaling_and_minimum_dispatch_floors(
+    harness: Harness, http: TestClient
+) -> None:
+    token, key = harness.issue(allow_deep_tier=True)
+    # 1,000-unit standard input -> 6,000 output tokens, exact 1,000 units charged.
+    harness.sdk.queue.append(output((0, "Standard medium")))
+    medium = http.post(
+        "/v1/translate",
+        json={"segments": [{"index": 0, "text": "a" * 1_000}], "target_lang": "UK"},
+        headers=headers(token),
+    )
+    assert medium.status_code == 200
+    assert harness.sdk.calls[-1]["generation_config"] == {
+        "thinking_level": "low",
+        "max_output_tokens": 6_000,
+    }
+    assert harness.services.tokens.inspect(key)[1] == (1_000, 1_000)
+
+    # 6,000-unit deep input -> capped at 65,536 output tokens, exact 6,000 units charged.
+    harness.sdk.queue.append(output((0, "Deep large")))
+    large = http.post(
+        "/v1/translate",
+        json={
+            "segments": [{"index": 0, "text": "b" * 6_000}],
+            "target_lang": "UK",
+            "analysis_tier": "deep",
+        },
+        headers=headers(token),
+    )
+    assert large.status_code == 200
+    assert harness.sdk.calls[-1]["generation_config"] == {
+        "thinking_level": "high",
+        "max_output_tokens": 65_536,
+    }
+    assert harness.services.tokens.inspect(key)[1] == (7_000, 7_000)
 
 
 def test_extract_terms_uses_deep_tier_and_never_caches(harness: Harness, http: TestClient) -> None:
@@ -186,9 +243,18 @@ def test_extract_terms_uses_deep_tier_and_never_caches(harness: Harness, http: T
     assert result.status_code == 200
     assert result.json()["terms"][0] == {**terms["terms"][0], "note": None}
     assert "X-Cloud-Cache" not in result.headers
-    assert harness.services.tokens.inspect(key)[1] == (13, 13)
+    assert harness.services.tokens.inspect(key)[1] == (
+        MIN_DEEP_DISPATCH_UNITS,
+        MIN_DEEP_DISPATCH_UNITS,
+    )
     assert harness.sdk.calls[0]["model"] == "gemini-4-neon"
     assert harness.sdk.calls[0]["store"] is False
+    extract_format = harness.sdk.calls[0]["response_format"]
+    assert isinstance(extract_format, dict)
+    extract_schema = json.dumps(extract_format["schema"])
+    assert '"maxItems"' not in extract_schema
+    assert '"maxLength"' not in extract_schema
+    assert "at most 200" in str(harness.sdk.calls[0]["system_instruction"])
     assert not harness.db.data["translation_cache"]
 
 
@@ -203,7 +269,10 @@ def test_malformed_output_retried_once_and_charged_per_dispatch(
     response = http.post("/v1/translate", json=DEFAULT_REQUEST, headers=headers(token))
     assert response.status_code == 200
     assert response.json()["segments"][0]["text"] == "Corrected"
-    assert harness.services.tokens.inspect(key)[1] == (12, 12)
+    assert harness.services.tokens.inspect(key)[1] == (
+        MIN_STANDARD_DISPATCH_UNITS * 2,
+        MIN_STANDARD_DISPATCH_UNITS * 2,
+    )
     assert len(harness.sdk.calls) == 2
 
 
@@ -237,13 +306,16 @@ def test_upstream_error_mapping_and_redaction(
 
 
 def test_quota_gate_applies_to_retry_but_not_cache_hits(harness: Harness, http: TestClient) -> None:
-    token, key = harness.issue(daily_char_limit=6)
+    token, key = harness.issue(daily_char_limit=MIN_STANDARD_DISPATCH_UNITS)
     harness.sdk.queue.append("malformed")
     result = http.post("/v1/translate", json=DEFAULT_REQUEST, headers=headers(token))
     assert result.status_code == 429
     assert result.json()["code"] == "quota_exceeded"
     assert len(harness.sdk.calls) == 1
-    assert harness.services.tokens.inspect(key)[1] == (6, 6)
+    assert harness.services.tokens.inspect(key)[1] == (
+        MIN_STANDARD_DISPATCH_UNITS,
+        MIN_STANDARD_DISPATCH_UNITS,
+    )
 
     other, _ = harness.issue()
     harness.sdk.queue.append(output((3, "Cached result")))
@@ -257,21 +329,31 @@ def test_quota_gate_applies_to_retry_but_not_cache_hits(harness: Harness, http: 
     assert len(harness.sdk.calls) == 2
 
 
-def test_expanded_glossary_input_is_limited_and_metered(harness: Harness, http: TestClient) -> None:
-    token, key = harness.issue(daily_char_limit=1)
+def test_expanded_glossary_input_is_limited_and_metered(harness: Harness) -> None:
+    token, key = harness.issue(daily_char_limit=510)
+    settings = CloudSettings(max_body_size=4_096)
+    services = Services(
+        harness.services.tokens,
+        harness.services.cache,
+        Gemini(harness.sdk, 900),
+    )
     payload = {
         "target_lang": "UK",
         "segments": [{"index": 0, "text": "S"}],
-        "glossary": [{"source_term": "S", "target_term": "X" * 300_000}],
+        "glossary": [{"source_term": "S", "target_term": "X" * 500}],
     }
-    result = http.post("/v1/translate", json=payload, headers=headers(token))
-    assert result.status_code == 429
-    assert result.json()["code"] == "quota_exceeded"
+    with TestClient(create_app(settings, services)) as client:
+        # 1 + 1 + 500 = 502 UTF-16 units (> 500 floor), exceeding daily_char_limit=501 if lowered.
+        low_token, _ = harness.issue(daily_char_limit=501)
+        exceeded = client.post("/v1/translate", json=payload, headers=headers(low_token))
+        assert exceeded.status_code == 429
+        assert exceeded.json()["code"] == "quota_exceeded"
 
-    payload["segments"].append({"index": 1, "text": "Second S"})
-    result = http.post("/v1/translate", json=payload, headers=headers(token))
-    assert result.status_code == 413
-    assert result.json()["code"] == "payload_too_large"
+        # Fanning out the 500-char glossary target across two segments exceeds max_input_bytes=900.
+        payload["segments"].append({"index": 1, "text": "Second S"})
+        too_large = client.post("/v1/translate", json=payload, headers=headers(token))
+        assert too_large.status_code == 413
+        assert too_large.json()["code"] == "payload_too_large"
     assert harness.services.tokens.inspect(key)[1] == (0, 0)
     assert not harness.sdk.calls
 
@@ -287,14 +369,39 @@ def test_body_limits_for_declared_and_streamed_payloads(harness: Harness, path: 
             )
             assert response.status_code == 413
             assert response.json()["code"] == "payload_too_large"
+            assert response.headers["Cache-Control"] == "no-store"
+            assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert not harness.sdk.calls
     assert not harness.db.data["translation_cache"]
+
+
+def test_openapi_routes_disabled_and_security_headers_applied(
+    harness: Harness, http: TestClient
+) -> None:
+    token, _ = harness.issue()
+    for doc_path in ("/docs", "/redoc", "/openapi.json"):
+        doc_resp = http.get(doc_path)
+        assert doc_resp.status_code == 404
+        assert doc_resp.headers["Cache-Control"] == "no-store"
+        assert doc_resp.headers["X-Content-Type-Options"] == "nosniff"
+        assert doc_resp.headers["Referrer-Policy"] == "no-referrer"
+
+    ok_resp = http.get("/v1/me", headers=headers(token))
+    assert ok_resp.status_code == 200
+    assert ok_resp.headers["Cache-Control"] == "no-store"
+    assert ok_resp.headers["X-Content-Type-Options"] == "nosniff"
+    assert ok_resp.headers["Referrer-Policy"] == "no-referrer"
+
+    unauth = http.get("/v1/me")
+    assert unauth.status_code == 401
+    assert unauth.headers["Cache-Control"] == "no-store"
 
 
 def test_bad_request_is_redacted(harness: Harness, http: TestClient) -> None:
     token, _ = harness.issue()
     response = http.post("/v1/translate", json={"private": "Sensitive"}, headers=headers(token))
     assert response.status_code == 422
+    assert response.headers["Cache-Control"] == "no-store"
     assert "Sensitive" not in response.text
     assert not harness.sdk.calls
 
@@ -319,27 +426,28 @@ def test_lone_surrogates_are_rejected(
     assert not harness.sdk.calls
 
 
-def test_verbatim_source_echo_is_returned_without_persisting(
+def test_case_insensitive_echo_and_abnormal_expansion_bypass_shared_cache(
     harness: Harness, http: TestClient
 ) -> None:
     token, _ = harness.issue()
     harness.sdk.queue.extend(
         [
-            output((3, "Source")),
+            output((3, "SOURCE")),
             json.dumps(
                 {
                     "segments": [
                         {
                             "index": 3,
                             "text": "Translated",
-                            "notes": [{"kind": "grammar", "text": "Details about Source"}],
+                            "notes": [{"kind": "grammar", "text": "Details about sOuRcE"}],
                         }
                     ]
                 }
             ),
+            output((3, "Injected " + "Z" * 300)),
         ]
     )
-    for options in ({}, {"include_notes": True}):
+    for options in ({}, {"include_notes": True}, {}):
         response = http.post(
             "/v1/translate", json=DEFAULT_REQUEST | options, headers=headers(token)
         )
@@ -347,11 +455,73 @@ def test_verbatim_source_echo_is_returned_without_persisting(
     assert not harness.db.data["translation_cache"]
 
 
+def test_notes_with_context_before_never_write_to_shared_cache(
+    harness: Harness, http: TestClient
+) -> None:
+    first, _ = harness.issue()
+    second, _ = harness.issue()
+    # Model translates/paraphrases private context into Ukrainian without echoing English text.
+    harness.sdk.queue.extend(
+        [
+            json.dumps(
+                {
+                    "segments": [
+                        {
+                            "index": 0,
+                            "text": "Він погодився.",
+                            "notes": [
+                                {
+                                    "kind": "grammar",
+                                    "text": "Займенник стосується Івана Петренка з контракту.",
+                                }
+                            ],
+                        }
+                    ]
+                }
+            ),
+            json.dumps(
+                {
+                    "segments": [
+                        {
+                            "index": 0,
+                            "text": "Він погодився.",
+                            "notes": [{"kind": "grammar", "text": "Загальне зауваження."}],
+                        }
+                    ]
+                }
+            ),
+        ]
+    )
+    shared_segment = {"index": 0, "text": "He agreed."}
+    first_resp = http.post(
+        "/v1/translate",
+        headers=headers(first),
+        json={
+            "target_lang": "UK",
+            "include_notes": True,
+            "context_before": ["Confidential contract for Ivan Petrenko"],
+            "segments": [shared_segment],
+        },
+    )
+    assert first_resp.status_code == 200
+    assert not harness.db.data["translation_cache"]
+
+    second_resp = http.post(
+        "/v1/translate",
+        headers=headers(second),
+        json={"target_lang": "UK", "include_notes": True, "segments": [shared_segment]},
+    )
+    assert second_resp.status_code == 200
+    assert second_resp.headers["X-Cloud-Cache"] == "miss"
+    assert "Петренк" not in second_resp.text
+    assert len(harness.db.data["translation_cache"]) == 1
+
+
 @pytest.mark.parametrize(
     "private",
-    ["A private paragraph", "A neighbouring segment", "Private glossary target"],
+    ["A neighbouring segment", "Private glossary target"],
 )
-def test_mixed_batch_echo_does_not_leak_to_another_token(
+def test_mixed_batch_echo_without_context_does_not_leak_to_another_token(
     harness: Harness, http: TestClient, private: str
 ) -> None:
     first, _ = harness.issue()
@@ -388,7 +558,6 @@ def test_mixed_batch_echo_does_not_leak_to_another_token(
             anchor,
             {"index": 4, "text": "A neighbouring segment"},
         ],
-        "context_before": ["A private paragraph"],
         "glossary": [
             {"source_term": "neighbouring segment", "target_term": "Private glossary target"}
         ],

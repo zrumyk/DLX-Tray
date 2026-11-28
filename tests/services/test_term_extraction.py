@@ -5,6 +5,7 @@ from threading import Event
 import pytest
 from pydantic import ValidationError
 
+from dlx_tray.contracts.cloud_v1 import EXTRACT_TERMS_MAX_SEGMENTS
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import Language, TranslationCancelledError
 from dlx_tray.services.term_extraction import extraction_request
@@ -65,3 +66,9 @@ def test_extraction_cancels_before_building_request() -> None:
     cancel.set()
     with pytest.raises(TranslationCancelledError):
         extraction_request(["text"], Language.EN, Language.UK, cancel=cancel)
+
+
+def test_extraction_caps_segment_count_to_contract_limit() -> None:
+    segments = [f"term-{i}" for i in range(EXTRACT_TERMS_MAX_SEGMENTS + 150)]
+    request = extraction_request(segments, Language.EN, Language.UK, cancel=Event())
+    assert len(request.segments) == EXTRACT_TERMS_MAX_SEGMENTS

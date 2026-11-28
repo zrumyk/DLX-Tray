@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass
 from threading import RLock
@@ -122,6 +123,7 @@ class FirestoreFake:
         self.data: dict[str, dict[str, dict[str, object]]] = {}
         self.lock = RLock()
         self.reads: Counter[tuple[str, str]] = Counter()
+        self.batch_reads = 0
         self.read_errors: set[str] = set()
         self.write_errors: set[str] = set()
         self.aborts = 0
@@ -130,6 +132,11 @@ class FirestoreFake:
     def collection(self, name: str) -> Collection:
         self.data.setdefault(name, {})
         return Collection(self, name)
+
+    def get_all(self, references: Iterable[Document]) -> list[Snapshot]:
+        with self.lock:
+            self.batch_reads += 1
+            return [ref.get() for ref in references]
 
     def transaction(self) -> Transaction:
         return Transaction(self)

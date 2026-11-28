@@ -76,6 +76,8 @@ class TranslationCache:
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
         with closing(sqlite3.connect(self._path, timeout=1.0)) as connection, connection:
+            connection.execute("PRAGMA trusted_schema = OFF")
+            connection.execute("PRAGMA secure_delete = ON")
             if connection.execute("PRAGMA user_version").fetchone()[0] < _SCHEMA_VERSION:
                 self._migrate(connection)
             yield connection

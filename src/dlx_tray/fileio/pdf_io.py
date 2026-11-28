@@ -11,8 +11,8 @@ from docx import Document
 
 from dlx_tray.core.models import PhilologicalNote
 
-from .docx_io import _NoteComments, _save_docx
-from .txt import write_txt
+from .docx_io import _NoteComments, _save_docx, sanitize_xml_text
+from .txt import check_input_file_size, write_txt
 
 
 class NoTextLayerError(ValueError):
@@ -33,6 +33,7 @@ class _Line:
 
 def read_pdf(path: Path) -> list[str]:
     """Return reconstructed paragraphs in page order, or raise if there is no text layer."""
+    check_input_file_size(path)
     paragraphs: list[str] = []
     with pdfplumber.open(path) as pdf:
         for page in pdf.pages:
@@ -125,7 +126,7 @@ def write_pdf_translation(
     comments = _NoteComments(document, segment_notes) if include_notes_comments else None
     for text in paragraphs:
         paragraph = document.add_paragraph()
-        run = paragraph.add_run(text)
+        run = paragraph.add_run(sanitize_xml_text(text))
         if comments is not None:
             comments.attach(run._r, run._r)
     _save_docx(document, destination)

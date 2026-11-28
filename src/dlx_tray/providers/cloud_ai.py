@@ -10,6 +10,7 @@ from time import monotonic
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from dlx_tray.config import is_loopback_host
 from dlx_tray.contracts.cloud_v1 import (
     ErrorCode,
     ErrorResponse,
@@ -59,6 +60,11 @@ class CloudAiTranslator:
         timeout: float = DEFAULT_TIMEOUT,
         diagnostics: DiagnosticTimeline | None = None,
     ) -> None:
+        url = httpx.URL(base_url)
+        if url.scheme not in ("http", "https") or not url.host:
+            raise ValueError("Cloud AI URL must start with https:// or http://localhost")
+        if url.scheme != "https" and not is_loopback_host(url.host):
+            raise ValueError("Cloud AI URL must use https:// unless targeting localhost")
         self._base_url = base_url
         self._token = token
         self._timeout = httpx.Timeout(timeout, connect=min(timeout, 10.0))
@@ -177,7 +183,10 @@ class CloudAiTranslator:
         self, method: str, path: str, body: BaseModel | None, cancel: Event | None
     ) -> httpx.Response:
         async with httpx.AsyncClient(
-            base_url=self._base_url, timeout=self._timeout, trust_env=True
+            base_url=self._base_url,
+            timeout=self._timeout,
+            trust_env=True,
+            follow_redirects=False,
         ) as client:
             request = client.request(
                 method,

@@ -147,3 +147,22 @@ def test_extended_cache_key_tracks_only_effective_options() -> None:
         replace(options, include_notes=True),
     ):
         assert key(changed) != baseline
+
+
+def test_cache_secure_delete_scrubs_expired_translations_on_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 10**18
+    monkeypatch.setattr(cache, "time_ns", lambda: now)
+    path = tmp_path / "cache.db"
+    store = TranslationCache(path)
+    secret_translation = "CONFIDENTIAL_CACHE_TRANSLATION_" + "Z" * 200
+    store.store(b"k1", TranslationResult(secret_translation, Language.EN, "dlx"))
+    assert secret_translation.encode() in path.read_bytes()
+
+    now += cache.TTL_NS + 1
+    store.store(b"k2", TranslationResult("Fresh", Language.EN, "dlx"))
+    assert secret_translation.encode() not in path.read_bytes()
+    with store._connection() as connection:  # pyright: ignore[reportPrivateUsage]
+        assert connection.execute("PRAGMA trusted_schema").fetchone() == (0,)
+        assert connection.execute("PRAGMA secure_delete").fetchone() == (1,)

@@ -77,7 +77,13 @@ def harness() -> Harness:
     clock = Clock()
     settings = CloudSettings()
     services = Services(
-        TokenStore(client, PEPPER, now=clock.utc_now, monotonic=clock.monotonic),
+        TokenStore(
+            client,
+            PEPPER,
+            requests_per_minute=settings.requests_per_minute,
+            now=clock.utc_now,
+            monotonic=clock.monotonic,
+        ),
         SegmentCache(client, 60, now=clock.utc_now),
         Gemini(sdk, settings.max_body_size),
     )

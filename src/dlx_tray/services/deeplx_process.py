@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+import os
+import re
 import secrets
 import socket
 import subprocess
@@ -23,12 +27,14 @@ if sys.platform == "win32":
 log = logging.getLogger(__name__)
 
 BINARY_NAME = "deeplx.exe"
+LOCK_FILE_NAME = "deeplx.lock.json"
 HOST = "127.0.0.1"
 DEFAULT_STARTUP_TIMEOUT = 5.0
 STOP_TIMEOUT = 5.0
 # A process that exits during startup most likely lost the race for its port: try another one.
 START_ATTEMPTS = 3
 _POLL_INTERVAL = 0.1
+_SHA256_HEX = re.compile(r"[a-f0-9]{64}")
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -45,6 +51,37 @@ def resolve_binary() -> Path:
             candidates.insert(0, Path(bundle) / BINARY_NAME)
         return next((path for path in candidates if path.is_file()), candidates[-1])
     return _REPO_ROOT / "vendor" / BINARY_NAME
+
+
+def resolve_lock_file() -> Path:
+    """Where ``deeplx.lock.json`` lives in packaged and source runs."""
+    if getattr(sys, "frozen", False):
+        bundle = getattr(sys, "_MEIPASS", None)
+        if bundle:
+            candidate = Path(bundle) / "dlx_tray" / "resources" / LOCK_FILE_NAME
+            if candidate.is_file():
+                return candidate
+        return Path(__file__).resolve().parent.parent / "resources" / LOCK_FILE_NAME
+    return _REPO_ROOT / "scripts" / LOCK_FILE_NAME
+
+
+def _verify_bundled_binary(binary: Path, lock_path: Path) -> None:
+    try:
+        lock = json.loads(lock_path.read_text(encoding="utf-8"))
+        if not isinstance(lock, dict):
+            raise ValueError("invalid lock format")
+        build = lock.get("source_build") or lock.get("patched_build") or lock
+        expected = build.get("sha256") if isinstance(build, dict) else None
+        if not isinstance(expected, str) or _SHA256_HEX.fullmatch(expected.lower()) is None:
+            raise ValueError("missing lock digest")
+        with binary.open("rb") as stream:
+            actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    except (OSError, ValueError):
+        log.warning("Bundled DLX failed SHA-256 verification")
+        raise ProviderUnavailableError("Bundled DLX failed SHA-256 verification") from None
+    if actual != expected.lower():
+        log.warning("Bundled DLX failed SHA-256 verification")
+        raise ProviderUnavailableError("Bundled DLX failed SHA-256 verification")
 
 
 def free_port(host: str = HOST) -> int:
@@ -67,10 +104,13 @@ class DLXProcess:
         command: Sequence[str] | None = None,
         *,
         startup_timeout: float = DEFAULT_STARTUP_TIMEOUT,
+        lock_file: Path | None = None,
     ) -> None:
         self._command = list(command) if command is not None else [str(resolve_binary())]
         if not self._command:
             raise ValueError("command must name the DLX program")
+        self._verify_bundled = command is None or lock_file is not None
+        self._lock_file = lock_file
         self._startup_timeout = startup_timeout
         self._process: subprocess.Popen[bytes] | None = None
         self._job: _JobObject | None = None
@@ -99,14 +139,17 @@ class DLXProcess:
     def start(self) -> None:
         """Spawn DLX and wait until ``GET /`` answers 200.
 
-        Raises ``ProviderUnavailableError`` if the binary is missing, keeps exiting, or doesn't
-        answer within ``startup_timeout``. Nothing is left running after a failure.
+        Raises ``ProviderUnavailableError`` if the binary is missing, fails SHA-256 verification,
+        keeps exiting, or doesn't answer within ``startup_timeout``. Nothing is left running after
+        a failure.
         """
         if self._process is not None:
             raise RuntimeError("DLX is already started")
         program = Path(self._command[0])
         if not program.is_file():
             raise ProviderUnavailableError(f"DLX binary not found: {program}")
+        if self._verify_bundled:
+            _verify_bundled_binary(program, self._lock_file or resolve_lock_file())
         exit_code: int | None = None
         for attempt in range(1, START_ATTEMPTS + 1):
             exit_code = self._start_once()
@@ -148,10 +191,11 @@ class DLXProcess:
     def _start_once(self) -> int | None:
         """One spawn + health check. Returns the exit code if DLX died during startup."""
         self._port, self._token = free_port(), secrets.token_urlsafe(24)
-        args = [*self._command, "-ip", HOST, "-port", str(self._port), "-token", self._token]
+        args = [*self._command, "-ip", HOST, "-port", str(self._port)]
         try:
             self._process = subprocess.Popen(
                 args,
+                env={**os.environ, "TOKEN": self._token},
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
