@@ -190,8 +190,9 @@ def test_logging_excludes_input_and_server_supplied_details(
 def test_413_is_text_too_long(mock: respx.MockRouter, dlx: DeeplxTranslator) -> None:
     message = "text exceeds maximum length: 1501 characters (anonymous oneshot limit is 1500)"
     mock.post(URL).mock(return_value=httpx.Response(413, json={"code": 413, "message": message}))
-    with pytest.raises(TextTooLongError, match="exceeds maximum length"):
+    with pytest.raises(TextTooLongError, match="HTTP 413") as info:
         translate(dlx, "Hello")
+    assert message not in str(info.value)
 
 
 @pytest.mark.parametrize(("headers", "retry_after"), [({}, 15.0), ({"Retry-After": "12"}, 12.0)])
@@ -213,8 +214,9 @@ def test_429_is_rate_limited(
 def test_5xx_is_unavailable(mock: respx.MockRouter, dlx: DeeplxTranslator, status: int) -> None:
     body = {"code": status, "message": "Translation failed"}
     mock.post(URL).mock(return_value=httpx.Response(status, json=body))
-    with pytest.raises(ProviderUnavailableError, match="Translation failed"):
+    with pytest.raises(ProviderUnavailableError, match=f"HTTP {status}") as info:
         translate(dlx, "Hello")
+    assert body["message"] not in str(info.value)
 
 
 def test_other_4xx_is_plain_translation_error(
@@ -344,6 +346,15 @@ def test_owned_client_ignores_proxy_environment(monkeypatch: pytest.MonkeyPatch)
 def test_rejects_url_without_http_scheme(url: str) -> None:
     with pytest.raises(ValueError, match="http://"):
         DeeplxTranslator(url, TOKEN)
+
+
+def test_rejects_cleartext_remote_url_with_token() -> None:
+    with pytest.raises(ValueError, match="https://"):
+        DeeplxTranslator("http://remote.example:1188", TOKEN)
+    with DeeplxTranslator("https://remote.example:1188", TOKEN):
+        pass
+    with DeeplxTranslator("http://remote.example:1188", ""):
+        pass
 
 
 def test_413_logged_once_as_error(

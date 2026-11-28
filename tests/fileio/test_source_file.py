@@ -1,10 +1,12 @@
 """Check file snapshot and export validation independently of Qt."""
 
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from docx import Document
 
+from dlx_tray.fileio import docx_io, txt
 from dlx_tray.fileio.translation import EmptyFileError, SourceFile, SourceOverwriteError
 
 
@@ -69,3 +71,21 @@ def test_txt_snapshot_preserves_mixed_paragraph_separators(tmp_path: Path) -> No
     destination = tmp_path / "translated.txt"
     source.save(destination, ("One\r\ncontinued", "Two", "Three"))
     assert destination.read_bytes() == b"\r\n  One\r\ncontinued\r\n \t\r\n  Two\r\rThree\n "
+
+
+def test_source_file_enforces_size_and_docx_zip_bomb_limits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(docx_io, "MAX_DOCX_UNCOMPRESSED_BYTES", 512)
+    bomb = tmp_path / "bomb.docx"
+    with ZipFile(bomb, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", b"A" * 4_096)
+    with pytest.raises(ValueError, match="safety limit"):
+        SourceFile.read(bomb)
+
+    monkeypatch.setattr(txt, "MAX_INPUT_FILE_BYTES", 4)
+    monkeypatch.setattr(docx_io, "MAX_INPUT_FILE_BYTES", 4)
+    big_docx = tmp_path / "big.docx"
+    big_docx.write_bytes(b"12345")
+    with pytest.raises(ValueError, match="maximum supported size"):
+        SourceFile.read(big_docx)

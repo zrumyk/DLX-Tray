@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import locale
 import os
@@ -11,7 +12,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Literal, Self
 
-from pydantic import AnyHttpUrl, Field, PrivateAttr, SecretStr, field_validator
+from pydantic import AnyHttpUrl, Field, PrivateAttr, SecretStr, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     DotEnvSettingsSource,
@@ -41,6 +42,18 @@ type ProviderMode = Literal["automatic", "cloud_only", "dlx_only", "official_onl
 DEFAULT_SELECTION_HOTKEY = "Ctrl+C,C"
 _SETTINGS_VERSION = 2
 _LEGACY_REQUEST_DELAY = 2.5
+
+
+def is_loopback_host(host: str | None) -> bool:
+    if not host:
+        return False
+    normalized = host.strip("[]").lower()
+    if normalized == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(normalized).is_loopback
+    except ValueError:
+        return False
 
 
 def app_data_dir() -> Path:
@@ -146,7 +159,21 @@ class Settings(BaseSettings):
             for part in (value.username, value.password, value.query, value.fragment)
         ):
             raise ValueError("Cloud AI URL may not contain credentials, a query, or a fragment")
+        if value is not None and value.scheme != "https" and not is_loopback_host(value.host):
+            raise ValueError("Cloud AI URL must use https:// unless targeting localhost")
         return value
+
+    @model_validator(mode="after")
+    def _validate_deeplx_transport(self) -> Self:
+        if (
+            self.deeplx_url is not None
+            and self.deeplx_token is not None
+            and self.deeplx_token.get_secret_value().strip()
+            and self.deeplx_url.scheme != "https"
+            and not is_loopback_host(self.deeplx_url.host)
+        ):
+            raise ValueError("Authenticated remote DLX URL must use https://")
+        return self
 
     @field_validator("style_context")
     @classmethod

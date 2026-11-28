@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import signal
 import socket
@@ -14,7 +16,12 @@ import pytest
 
 from dlx_tray.core.models import ProviderUnavailableError
 from dlx_tray.services import deeplx_process
-from dlx_tray.services.deeplx_process import DLXProcess, free_port, resolve_binary
+from dlx_tray.services.deeplx_process import (
+    DLXProcess,
+    free_port,
+    resolve_binary,
+    resolve_lock_file,
+)
 from tests.services.procs import (
     FAKE_COMMAND,
     answers,
@@ -81,6 +88,7 @@ def test_start_health_check_and_stop(fake_mode: pytest.MonkeyPatch) -> None:
         assert banner["ip"] == "127.0.0.1"
         assert dlx.base_url == f"http://127.0.0.1:{banner['port']}"
         assert banner["token"] == dlx.token
+        assert banner["token_in_argv"] is False
         assert len(dlx.token) >= 32
     finally:
         dlx.stop()
@@ -159,6 +167,46 @@ def test_default_command_is_the_resolved_binary(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(deeplx_process, "resolve_binary", lambda: Path("Z:/nowhere/deeplx.exe"))
     with pytest.raises(ProviderUnavailableError, match="nowhere"):
         DLXProcess().start()
+
+
+def test_bundled_binary_sha256_verification_blocks_tampered_executable(
+    fake_mode: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = Path(__file__).resolve().parents[2]
+    assert resolve_lock_file() == root / "scripts" / "deeplx.lock.json"
+
+    bundle = tmp_path / "_internal"
+    bundled_lock = bundle / "dlx_tray" / "resources" / "deeplx.lock.json"
+    bundled_lock.parent.mkdir(parents=True)
+    bundled_lock.write_text("{}", encoding="utf-8")
+    fake_mode.setattr(sys, "frozen", True, raising=False)
+    fake_mode.setattr(sys, "_MEIPASS", str(bundle), raising=False)
+    assert resolve_lock_file() == bundled_lock
+    bundled_lock.unlink()
+    assert resolve_lock_file().name == "deeplx.lock.json"
+    fake_mode.setattr(sys, "frozen", False, raising=False)
+
+    program = Path(FAKE_COMMAND[0])
+    digest = hashlib.sha256(program.read_bytes()).hexdigest()
+    valid_lock = tmp_path / "valid.lock.json"
+    valid_lock.write_text(json.dumps({"source_build": {"sha256": digest}}), encoding="utf-8")
+    with DLXProcess(FAKE_COMMAND, lock_file=valid_lock) as verified:
+        assert verified.is_running()
+
+    bad_cases = [
+        tmp_path / "missing.lock.json",
+        tmp_path / "not-object.lock.json",
+        tmp_path / "missing-digest.lock.json",
+        tmp_path / "wrong-digest.lock.json",
+    ]
+    bad_cases[1].write_text("[]", encoding="utf-8")
+    bad_cases[2].write_text('{"sha256": "short"}', encoding="utf-8")
+    bad_cases[3].write_text(json.dumps({"sha256": "0" * 64}), encoding="utf-8")
+    for bad_lock in bad_cases:
+        dlx = DLXProcess(FAKE_COMMAND, lock_file=bad_lock)
+        with pytest.raises(ProviderUnavailableError, match="SHA-256 verification"):
+            dlx.start()
+        assert not dlx.is_running()
 
 
 def test_binary_that_cannot_be_executed(tmp_path: Path) -> None:

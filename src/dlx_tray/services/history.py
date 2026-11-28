@@ -61,6 +61,8 @@ class HistoryStore:
 
     def _migrate(self) -> None:
         with closing(sqlite3.connect(self._path)) as connection, connection:
+            connection.execute("PRAGMA trusted_schema = OFF")
+            connection.execute("PRAGMA secure_delete = ON")
             version = connection.execute("PRAGMA user_version").fetchone()[0]
             if version == _SCHEMA_VERSION:
                 return
@@ -76,7 +78,10 @@ class HistoryStore:
                 raise ValueError("Unsupported translation history schema")
 
     def _connect(self) -> sqlite3.Connection:
-        return sqlite3.connect(self._path, autocommit=False)
+        connection = sqlite3.connect(self._path, autocommit=False)
+        connection.execute("PRAGMA trusted_schema = OFF")
+        connection.execute("PRAGMA secure_delete = ON")
+        return connection
 
     def add(
         self,

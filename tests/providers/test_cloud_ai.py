@@ -237,3 +237,26 @@ def test_invalid_responses_fail_the_entire_batch(
     with pytest.raises(ProviderUnavailableError) as error:
         client.translate_block(BLOCK, Language.AUTO, Language.UK, TranslationOptions(), _dispatch())
     assert SECRET not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    ["http://cloud.example/run", "http://0.0.0.0:8080", "ftp://localhost:8080", ""],
+)
+def test_rejects_cleartext_remote_urls_and_refuses_redirects(
+    respx_mock: respx.MockRouter, bad_url: str
+) -> None:
+    with pytest.raises(ValueError, match="Cloud AI URL"):
+        CloudAiTranslator(bad_url, SECRET)
+
+    for loopback in ("http://127.0.0.1:8080", "http://localhost:8080", "http://[::1]:8080"):
+        assert CloudAiTranslator(loopback, SECRET).name == "cloud_ai"
+
+    redirect_target = respx_mock.get("http://attacker.example/v1/me").respond(200)
+    respx_mock.get(f"{URL}/v1/me").respond(
+        302, headers={"Location": "http://attacker.example/v1/me"}
+    )
+    client = CloudAiTranslator(URL, SECRET)
+    with pytest.raises(TranslationError, match="HTTP 302"):
+        client.check_token()
+    assert not redirect_target.called

@@ -1,8 +1,9 @@
 """A stand-in for ``deeplx.exe`` that only knows ``GET /``: used to test DLXProcess.
 
-Takes DLX's flags (``-ip``, ``-port``, ``-token``). ``FAKE_DLX_MODE`` picks the behaviour:
-``ok`` (default) serves ``GET /`` with the flags it got, ``exit`` exits with code 3 at once,
-``hang`` never listens. ``FAKE_DLX_PIDFILE`` makes it write its pid there first.
+Takes DLX's flags (``-ip``, ``-port``) and reads ``TOKEN`` from the environment (or ``-token``).
+``FAKE_DLX_MODE`` picks the behaviour: ``ok`` (default) serves ``GET /`` with the flags it got,
+``exit`` exits with code 3 at once, ``hang`` never listens. ``FAKE_DLX_PIDFILE`` makes it write
+its pid there first.
 """
 
 from __future__ import annotations
@@ -20,14 +21,17 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("-ip", required=True)
     parser.add_argument("-port", type=int, required=True)
-    parser.add_argument("-token", required=True)
-    argv = sys.argv[1:]
+    parser.add_argument("-token", default=None)
+    argv = list(sys.argv[1:])
+    token_in_argv = "-token" in argv or any(arg.startswith("-token=") for arg in argv)
     if "-token" in argv:
         token_index = argv.index("-token")
         if token_index + 1 < len(argv):
-            # DLX treats a leading hyphen in the token as part of the value.
             argv[token_index : token_index + 2] = [f"-token={argv[token_index + 1]}"]
     args = parser.parse_args(argv)
+    token = args.token if args.token is not None else os.environ.get("TOKEN")
+    if not token:
+        sys.exit(2)
 
     pidfile = os.environ.get("FAKE_DLX_PIDFILE")
     if pidfile:
@@ -39,7 +43,14 @@ def main() -> None:
         while True:
             time.sleep(60)
 
-    banner = json.dumps({"ip": args.ip, "port": args.port, "token": args.token}).encode()
+    banner = json.dumps(
+        {
+            "ip": args.ip,
+            "port": args.port,
+            "token": token,
+            "token_in_argv": token_in_argv,
+        }
+    ).encode()
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:

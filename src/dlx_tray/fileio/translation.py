@@ -10,9 +10,9 @@ from docx import Document
 from dlx_tray.core.chunker import paragraphs
 from dlx_tray.core.models import PhilologicalNote
 
-from .docx_io import _save_docx, _translate_document
+from .docx_io import _save_docx, _translate_document, validate_docx_package
 from .pdf_io import read_pdf, write_pdf_translation
-from .txt import read_txt, write_txt
+from .txt import check_input_file_size, read_txt, write_txt
 
 FILE_SUFFIXES = (".txt", ".docx", ".pdf")
 
@@ -57,7 +57,9 @@ class SourceFile:
             case ".pdf":
                 return cls(path, tuple(read_pdf(path)))
             case ".docx":
+                check_input_file_size(path)
                 package = path.read_bytes()
+                validate_docx_package(package)
                 segments: list[str] = []
 
                 def collect(text: str) -> str:

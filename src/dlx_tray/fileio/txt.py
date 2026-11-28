@@ -7,10 +7,17 @@ from tempfile import NamedTemporaryFile
 from charset_normalizer import from_bytes
 
 _UNMARKED_UNICODE = {"utf_16_le", "utf_16_be", "utf_32_le", "utf_32_be"}
+MAX_INPUT_FILE_BYTES = 64 * 1024 * 1024
+
+
+def check_input_file_size(path: Path) -> None:
+    if path.stat().st_size > MAX_INPUT_FILE_BYTES:
+        raise ValueError("Input file exceeds the maximum supported size.")
 
 
 def read_txt(path: Path) -> str:
     """Read Unicode text or infer its encoding, raising ValueError if decoding fails."""
+    check_input_file_size(path)
     data = path.read_bytes()
     # A little-endian UTF-32 BOM starts with the same bytes as a UTF-16 BOM.
     if data.startswith((BOM_UTF32_LE, BOM_UTF32_BE)):

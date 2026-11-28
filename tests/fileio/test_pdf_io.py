@@ -6,7 +6,8 @@ import pytest
 from docx import Document
 
 from dlx_tray.core.models import NoteKind, PhilologicalNote
-from dlx_tray.fileio.pdf_io import read_pdf, translate_pdf
+from dlx_tray.fileio import txt
+from dlx_tray.fileio.pdf_io import read_pdf, translate_pdf, write_pdf_translation
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 SOURCE = FIXTURES / "field_notes.pdf"
@@ -93,3 +94,17 @@ def test_callback_failure_keeps_existing_output(tmp_path: Path, suffix: str) -> 
 def test_translate_pdf_rejects_unsupported_format_before_opening(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=r"\.docx or \.txt"):
         translate_pdf(tmp_path / "missing.pdf", tmp_path / "output.pdf", str.upper)
+
+
+def test_pdf_docx_export_sanitizes_control_chars_and_read_enforces_size_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "sanitized.docx"
+    write_pdf_translation(destination, ["First\x0cpage\x0bbreak\x00end"])
+    assert [p.text for p in Document(str(destination)).paragraphs] == [
+        "First\ufffdpage\ufffdbreak\ufffdend"
+    ]
+
+    monkeypatch.setattr(txt, "MAX_INPUT_FILE_BYTES", 10)
+    with pytest.raises(ValueError, match="maximum supported size"):
+        read_pdf(SOURCE)
