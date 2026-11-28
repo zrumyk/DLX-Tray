@@ -6,16 +6,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Changed
-- Require `https://` for non-loopback Cloud AI and authenticated external DLX server URLs, and
-  enforce bounded input file and archive sizes when opening documents or glossaries.
-
-### Fixed
-- Sanitize XML-incompatible control characters before writing Word translations, escape leading
-  spreadsheet formula prefixes when exporting CSV or TSV glossaries, verify the bundled DLX
-  executable SHA-256 before launch without exposing its token on the command line, and enable
-  SQLite `secure_delete` on local history, cache, and glossary stores.
-
 ## [3.0.0] - 2026-11-28
 
 ### Added
@@ -41,9 +31,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   while preserving their order in the preview and exported file.
 - Cloud AI settings have a dedicated section with a masked token, quota check, and hybrid
   threshold. The new controls and notes views are available in Ukrainian.
+- Require `https://` for non-loopback Cloud AI and authenticated external DLX server URLs, and
+  enforce bounded input file and archive sizes when opening documents or glossaries.
+- Apply per-token Cloud AI request limits on each instance and minimum quota charges for Gemini
+  requests.
 
 ### Fixed
 - Added `/health` for public Cloud Run health checks. Existing container probes can use `/healthz`.
+- Sanitize XML-incompatible control characters before writing Word translations, escape leading
+  spreadsheet formula prefixes when exporting CSV or TSV glossaries, verify the bundled DLX
+  executable SHA-256 before launch and pass its token through the environment. Enable SQLite
+  `secure_delete` on local history, cache, and glossary stores.
+- Skip shared Firestore cache writes for Cloud AI requests that combine notes with preceding context.
 
 ## [2.0.0] - 2026-11-28
 

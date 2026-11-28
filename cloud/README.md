@@ -33,7 +33,7 @@ repository root.
 | `DLX_CLOUD_MODEL_DEEP` | Defaults to `gemini-4-neon`. |
 | `DLX_CLOUD_CACHE_TTL_DAYS` | Defaults to 60 days. |
 | `DLX_CLOUD_MAX_BODY_SIZE` | Maximum POST body size in bytes. Defaults to 524288. |
-| `DLX_CLOUD_REQUESTS_PER_MINUTE` | Per-token sliding-window request limit. Defaults to 120. |
+| `DLX_CLOUD_REQUESTS_PER_MINUTE` | Per-token sliding-window request limit within each Cloud Run instance. Defaults to 120. |
 
 Provision a dedicated user-managed service account (never the default Compute Engine service
 account), grant it Firestore data access on the target database plus `roles/secretmanager.secretAccessor`
@@ -101,8 +101,8 @@ Gemini Interactions use `store=False`. Shared Firestore documents contain transl
 notes, language and model-tier metadata, and timestamps under a SHA-256 key. The cache omits
 caller identity and source fields. Requests that combine `include_notes` with `context_before`,
 outputs that echo submitted source or context strings (case-insensitively), and abnormally expanded
-outputs bypass the shared server cache (desktop clients still cache locally). A glossary target can
-be cached for a result whose cache key incorporates that glossary mapping.
+outputs are excluded from writes to the shared server cache. Desktop clients still cache locally.
+A glossary target can be cached for a result whose cache key incorporates that glossary mapping.
 
 See the [Gemini Interactions API](https://aistudio.google.com/docs/interactions-overview) and the
 [Firestore TTL guide](https://docs.cloud.google.com/firestore/native/docs/ttl).
