@@ -213,7 +213,7 @@ and maximum are 60,000.
 | `0.9.0` | Completed | PyInstaller packaging, Inno Setup installer, and GitHub Releases |
 | `1.0.0` | Completed | First stable release with audited bundled DLX, About dialog, and diagnostics |
 | `2.0.0` | **Released** | Segment cache, 2-worker DLX concurrency, provider selection, visible retry waits, system tray, `Ctrl+C,C` global hotkey, and optional Windows autostart |
-| `3.0.0` | **Released** | Hybrid pipeline (`DLX` + `Cloud AI` + `DeepL`), adaptive LLM context blocks, philological registers & *підрядник*, two-pass glossaries, philological notes Inspector & DOCX comments, Cloud Run + Firestore + Gemini 4 proxy |
+| `3.0.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Hybrid pipeline (`DLX` + `Cloud AI` + `DeepL`), adaptive LLM context blocks, philological registers & *підрядник*, two-pass glossaries, philological notes Inspector & DOCX comments, Cloud Run + Firestore + Gemini 4 proxy |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 
