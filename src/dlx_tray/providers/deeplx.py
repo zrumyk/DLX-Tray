@@ -63,14 +63,15 @@ class DeeplxTranslator:
         url = httpx.URL(base_url)
         if url.scheme not in ("http", "https"):
             raise ValueError("DLX URL must start with http:// or https://")
-        if token and url.scheme != "https" and not is_loopback_host(url.host):
+        clean_token = token.strip()
+        if clean_token and url.scheme != "https" and not is_loopback_host(url.host):
             raise ValueError("Authenticated remote DLX URL must use https://")
         path, separator, query = url.raw_path.partition(b"?")
         self._url = url.copy_with(
             raw_path=path.rstrip(b"/") + b"/translate" + separator + query,
             fragment=None,
         )
-        self._headers = {"Authorization": f"Bearer {token}"} if token else {}
+        self._headers = {"Authorization": f"Bearer {clean_token}"} if clean_token else {}
         self._timeout = timeout
         self._diagnostics = diagnostics
         self._owns_client = client is None

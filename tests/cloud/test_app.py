@@ -171,7 +171,12 @@ def test_style_prompt_and_notes(
     assert call["generation_config"] == {"thinking_level": "high", "max_output_tokens": 8_192}
     assert "never copy or translate facts" in str(call["system_instruction"])
     assert isinstance(call["response_format"], dict)
-    assert "segments" in call["response_format"]["schema"]["properties"]
+    schema = call["response_format"]["schema"]
+    assert schema["properties"]["segments"]["maxItems"] == 25
+    schema_json = json.dumps(schema)
+    assert '"maxLength"' not in schema_json
+    assert '"maxItems": 12' not in schema_json
+    assert "segments" in schema["properties"]
     prompt = json.loads(str(call["input"]))
     assert prompt["register"] == style
     assert prompt["register_guidance"]
@@ -244,6 +249,12 @@ def test_extract_terms_uses_deep_tier_and_never_caches(harness: Harness, http: T
     )
     assert harness.sdk.calls[0]["model"] == "gemini-4-neon"
     assert harness.sdk.calls[0]["store"] is False
+    extract_format = harness.sdk.calls[0]["response_format"]
+    assert isinstance(extract_format, dict)
+    extract_schema = json.dumps(extract_format["schema"])
+    assert '"maxItems"' not in extract_schema
+    assert '"maxLength"' not in extract_schema
+    assert "at most 200" in str(harness.sdk.calls[0]["system_instruction"])
     assert not harness.db.data["translation_cache"]
 
 

@@ -66,16 +66,18 @@ def validate_entries(entries: Iterable[GlossaryEntry]) -> tuple[GlossaryEntry, .
     result = {}
     for entry in entries:
         source, target = entry.source_term.strip(), entry.target_term.strip()
+        key = canonical_term(source)
         fields = (source, target, entry.pos or "", entry.notes or "")
         if (
             not source
+            or not key
             or not target
             or len(source) > MAX_SOURCE_TERM_CHARS
+            or len(key) > MAX_SOURCE_TERM_CHARS
             or len(target) > MAX_TARGET_TERM_CHARS
             or any("\0" in field for field in fields)
         ):
             raise GlossaryFormatError("Invalid glossary term")
-        key = canonical_term(source)
         if key in result:
             raise GlossaryFormatError("Duplicate glossary term")
         if not -(2**63) <= entry.priority < 2**63:
@@ -100,9 +102,17 @@ class GlossaryMatcher:
         for layer, entries in enumerate((document, saved)):
             for entry in entries:
                 key = canonical_term(entry.source_term)
+                target = entry.target_term.strip()
+                if (
+                    not key
+                    or not target
+                    or len(key) > MAX_SOURCE_TERM_CHARS
+                    or len(entry.target_term) > MAX_TARGET_TERM_CHARS
+                ):
+                    continue
                 old = winners.get(key)
                 rank = (layer, -entry.priority, entry.target_term)
-                if key and (old is None or rank < (old[0], -old[1].priority, old[1].target_term)):
+                if old is None or rank < (old[0], -old[1].priority, old[1].target_term):
                     winners[key] = (layer, replace(entry, source_term=key))
         self._entries = {
             entry.source_term: entry
@@ -132,14 +142,18 @@ def _is_formula_text(value: str) -> bool:
     )
 
 
+def _needs_csv_escape(value: str) -> bool:
+    return bool(value) and _is_formula_text(value.lstrip("'"))
+
+
 def _safe_csv_cell(value: str | None) -> str | None:
-    if value is not None and _is_formula_text(value):
+    if value is not None and _needs_csv_escape(value):
         return f"'{value}"
     return value
 
 
 def _unescape_csv_cell(value: str) -> str:
-    if value.startswith("'") and _is_formula_text(value[1:]):
+    if value.startswith("'") and _needs_csv_escape(value):
         return value[1:]
     return value
 

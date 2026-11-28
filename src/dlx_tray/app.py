@@ -495,7 +495,9 @@ def _run_window(
         if not uses_dlx() or dlx_connection is not None:
             return
         if settings.deeplx_url is not None:
-            token = settings.deeplx_token.get_secret_value() if settings.deeplx_token else ""
+            token = (
+                settings.deeplx_token.get_secret_value().strip() if settings.deeplx_token else ""
+            )
             dlx = stack.enter_context(
                 DeeplxTranslator(str(settings.deeplx_url), token, diagnostics=diagnostics)
             )

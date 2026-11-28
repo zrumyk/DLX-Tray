@@ -160,6 +160,7 @@ def test_csv_formula_injection_escaped_on_export_and_round_trips(
     store = GlossaryStore(tmp_path / "glossaries.sqlite3")
     entries = (
         GlossaryEntry('=HYPERLINK("https://evil.example","x")', "+SUM(1,2)", 1, "-suffix", "@note"),
+        GlossaryEntry("'=quoted-formula", "'-quoted-dash", 2, "'+pos", "' -quoted-space"),
         GlossaryEntry("'tis", "архаїзм", 0, "adv.", " =leading-space-formula"),
     )
     saved = store.save(GLOSSARY, entries)
@@ -170,8 +171,9 @@ def test_csv_formula_injection_escaped_on_export_and_round_trips(
     delimiter = "," if suffix == ".csv" else "\t"
     with path.open(encoding="utf-8", newline="") as stream:
         rows = list(csv.reader(stream, delimiter=delimiter))
-    assert rows[1][:4] == ["'tis", "архаїзм", "adv.", "' =leading-space-formula"]
-    assert rows[2][:4] == [
+    assert rows[1][:4] == ["''=quoted-formula", "''-quoted-dash", "''+pos", "'' -quoted-space"]
+    assert rows[2][:4] == ["'tis", "архаїзм", "adv.", "' =leading-space-formula"]
+    assert rows[3][:4] == [
         '\'=HYPERLINK("https://evil.example","x")',
         "'+SUM(1,2)",
         "'-suffix",
@@ -191,7 +193,19 @@ def test_glossary_size_term_length_and_secure_delete_guards(
     with pytest.raises(GlossaryFormatError):
         store.save(GLOSSARY, [GlossaryEntry("s" * (MAX_SOURCE_TERM_CHARS + 1), "ok")])
     with pytest.raises(GlossaryFormatError):
+        store.save(GLOSSARY, [GlossaryEntry("a" * (MAX_SOURCE_TERM_CHARS - 1) + "\u00df", "ok")])
+    with pytest.raises(GlossaryFormatError):
         store.save(GLOSSARY, [GlossaryEntry("ok", "t" * (MAX_TARGET_TERM_CHARS + 1))])
+
+    # Legacy oversized entries in GlossaryMatcher are safely ignored rather than failing blocks.
+    legacy = GlossaryMatcher(
+        [
+            GlossaryEntry("s" * (MAX_SOURCE_TERM_CHARS + 5), "oversized"),
+            GlossaryEntry("valid", "t" * (MAX_TARGET_TERM_CHARS + 5)),
+            GlossaryEntry("kept", "збережено"),
+        ]
+    )
+    assert [e.source_term for e in legacy.for_block(["kept valid"])] == ["kept"]
 
     secret = "CONFIDENTIAL_GLOSSARY_SECRET_" + "X" * 120
     saved = store.save(GLOSSARY, [GlossaryEntry("marker", secret)])
