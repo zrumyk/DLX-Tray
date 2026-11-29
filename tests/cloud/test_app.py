@@ -75,6 +75,39 @@ def independent_paragraph(topic: str) -> str:
     return f"{topic} records describe the results of recent renovations. " * 5
 
 
+def test_mixed_docx_block_cleans_leaked_tags_before_return_and_shared_cache(
+    harness: Harness, http: TestClient
+) -> None:
+    token, _ = harness.issue()
+    marked = 'See <hl id="1">the appendix</hl>'
+    payload = DEFAULT_REQUEST | {
+        "segments": [
+            {"index": 0, "text": marked, "hyperlink_markup": True},
+            {"index": 1, "text": independent_paragraph("Archive") * 2},
+        ]
+    }
+    linked_draft = 'See <hl id="1">annex</hl>'
+    leaked = '&lt;hl id="1"&gt;Translated &amp; valid&lt;/hl&gt;'
+    harness.sdk.queue.append(output((0, linked_draft), (1, leaked)))
+    response = http.post("/v1/translate", headers=headers(token), json=payload)
+    assert response.status_code == 200, response.text
+    assert [segment["text"] for segment in response.json()["segments"]] == [
+        linked_draft,
+        "Translated &amp; valid",
+    ]
+    docs = list(harness.db.data.get("translation_cache", {}).values())
+    assert len(docs) == 1
+    assert docs[0]["translation"] == "Translated &amp; valid"
+
+    wrong = {"index": 1, "text": '<hl id="1">Repaired</hl>', "reason": "Missing meaning"}
+    harness.sdk.queue.extend([json.dumps({"repairs": [wrong]}), json.dumps({"repairs": []})])
+    response = http.post(
+        "/v1/polish", headers=headers(token), json=payload | {"drafts": [linked_draft, "Valid"]}
+    )
+    assert response.status_code == 200 and response.json() == {"repairs": []}
+    assert len(harness.sdk.calls) == 3
+
+
 def test_anonymous_cache_hits_misses_and_expiry(harness: Harness, http: TestClient) -> None:
     first, first_key = harness.issue(label="first user")
     second, second_key = harness.issue(label="second user")

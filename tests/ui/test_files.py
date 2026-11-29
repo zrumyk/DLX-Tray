@@ -93,7 +93,7 @@ def test_ai_docx_sends_linked_paragraph_and_keeps_previews_and_history_plain(
             json={
                 "segments": [
                     {"index": 0, "text": 'Подробиці див. в <hl id="1">додатку</hl>.'},
-                    {"index": 1, "text": "Другий абзац."},
+                    {"index": 1, "text": '<hl id="1">Другий</hl> абзац.'},
                 ]
             },
         )

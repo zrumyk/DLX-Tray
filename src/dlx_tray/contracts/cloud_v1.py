@@ -15,7 +15,13 @@ from dlx_tray.contracts.glossary_match import (
     GlossaryPair,
     glossary_sense,
 )
-from dlx_tray.contracts.hyperlinks import hyperlink_ids, plain_hyperlink_text
+from dlx_tray.contracts.hyperlinks import (
+    contains_hyperlink_markup,
+    hyperlink_ids,
+    plain_hyperlink_text,
+    strip_model_hyperlink_tags,
+    strip_residual_hyperlinks,
+)
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import (
     MAX_DOCUMENT_BRIEF_CHARS,
@@ -202,6 +208,33 @@ class TranslateResponse(CloudModel):
         _validate_indexes(self.segments)
         return self
 
+    def clean_hyperlink_results(self, sources: Sequence[SourceSegment]) -> list[TranslatedSegment]:
+        if not any(source.hyperlink_markup for source in sources):
+            return self.segments
+        indexed = {source.index: source for source in sources}
+        cleaned = []
+        for segment in self.segments:
+            source = indexed[segment.index]
+            if not source.hyperlink_markup and contains_hyperlink_markup(source.text):
+                # A plain source may deliberately discuss literal tags.
+                cleaned.append(segment)
+                continue
+            clean_note = (
+                strip_residual_hyperlinks if source.hyperlink_markup else strip_model_hyperlink_tags
+            )
+            notes = [
+                note.model_copy(update={"text": text})
+                for note in segment.notes
+                if (text := clean_note(note.text)).strip()
+            ]
+            text = (
+                segment.text
+                if source.hyperlink_markup
+                else strip_model_hyperlink_tags(segment.text)
+            )
+            cleaned.append(segment.model_copy(update={"text": text, "notes": notes}))
+        return cleaned
+
 
 class PolishRequest(TranslateRequest):
     drafts: list[Nonblank] = Field(min_length=1, max_length=25)
@@ -230,6 +263,7 @@ class PolishResponse(CloudModel):
 
     def matches(self, request: PolishRequest) -> bool:
         sources = {segment.index: segment for segment in request.segments}
+        projected = any(source.hyperlink_markup for source in request.segments)
         for repair in self.repairs:
             source = sources.get(repair.index)
             if source is None:
@@ -238,6 +272,12 @@ class PolishResponse(CloudModel):
                 expected = hyperlink_ids(source.text)
                 if not expected or hyperlink_ids(repair.text) != expected:
                     return False
+            elif (
+                projected
+                and not contains_hyperlink_markup(source.text)
+                and contains_hyperlink_markup(repair.text)
+            ):
+                return False
         return True
 
 

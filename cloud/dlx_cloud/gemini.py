@@ -328,7 +328,12 @@ class Gemini:
                 ],
             },
             response_model=TranslateResponse,
-            validate=lambda response: {segment.index for segment in response.segments} == indexes,
+            validate=lambda response: (
+                {segment.index for segment in response.segments} == indexes
+                and all(
+                    segment.text.strip() for segment in response.clean_hyperlink_results(segments)
+                )
+            ),
             reserve=reserve,
             thinking_level=cloud_thinking_level(
                 request.analysis_tier, request.stylistic_register, request.include_notes
@@ -345,7 +350,7 @@ class Gemini:
                     ),
                 }
             )
-            for segment in result.segments
+            for segment in result.clean_hyperlink_results(segments)
         ], remaining
 
     def polish(

@@ -7,7 +7,14 @@ from docx import Document
 
 from dlx_tray.core.models import NoteKind, PhilologicalNote
 from dlx_tray.fileio import txt
-from dlx_tray.fileio.pdf_io import read_pdf, translate_pdf, write_pdf_translation
+from dlx_tray.fileio.pdf_io import (
+    _document_paragraphs,
+    _Line,
+    _Page,
+    read_pdf,
+    translate_pdf,
+    write_pdf_translation,
+)
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 SOURCE = FIXTURES / "field_notes.pdf"
@@ -52,10 +59,37 @@ def test_cross_page_sentence_exports_once_without_merging_structural_boundaries(
         "one at each station.",
         "The last instrument was an altimeter, which needed calibration.",
     ]
-    assert read_pdf(source) == expected
+    actual = read_pdf(source)
+    assert [
+        paragraph
+        for paragraph in actual
+        if paragraph != "Journal of field surveys" and not paragraph.isdecimal()
+    ] == expected
+    assert actual[:6] == [
+        "Journal of field surveys",
+        "Field report",
+        expected[1],
+        "1",
+        "Journal of field surveys",
+        "The survey also covered",
+    ]
+    assert [paragraph for paragraph in actual if paragraph.isdecimal()] == list(
+        map(str, range(1, 8))
+    )
+    assert actual.count("Journal of field surveys") == 7
     destination = tmp_path / f"translated{suffix}"
     translate_pdf(source, destination, str.upper)
-    assert _read_export(destination) == [text.upper() for text in expected]
+    assert _read_export(destination) == [text.upper() for text in actual]
+
+
+def test_pdf_does_not_merge_ukrainian_list_markers_or_a_page_ending_high() -> None:
+    fragments = [
+        _Page(800, [_Line("Спостереження охоплювало", 72, 700, 710)]),
+        _Page(800, [_Line("\u0430) перший пункт", 72, 90, 100)]),
+        _Page(800, [_Line("ще один абзац", 72, 90, 100)]),
+        _Page(800, [_Line("нижній регістр.", 72, 90, 100)]),
+    ]
+    assert _document_paragraphs(fragments) == [page.lines[0].text for page in fragments]
 
 
 def test_pdf_notes_are_aligned_to_exported_paragraphs_and_skipped_in_txt(tmp_path: Path) -> None:

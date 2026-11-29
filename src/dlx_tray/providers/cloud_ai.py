@@ -6,6 +6,7 @@ import asyncio
 import re
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import replace
 from threading import Event, Lock
 from time import monotonic
 
@@ -30,7 +31,6 @@ from dlx_tray.contracts.cloud_v1 import (
     TranslateRequest,
     TranslateResponse,
 )
-from dlx_tray.contracts.hyperlinks import strip_residual_hyperlinks
 from dlx_tray.core.diagnostics import DiagnosticTimeline, ProviderAttempt
 from dlx_tray.core.models import (
     AnalysisTier,
@@ -50,7 +50,7 @@ from dlx_tray.core.models import (
     TranslationOptions,
     TranslationResult,
 )
-from dlx_tray.core.retry import RequestDispatch
+from dlx_tray.core.retry import RequestDispatch, wait_for_request_start
 from dlx_tray.providers.base import parse_retry_after
 
 PROVIDER_NAME = "cloud_ai"
@@ -150,9 +150,13 @@ class CloudAiTranslator:
         response, headers = self._request(
             "POST", "v1/translate", TranslateResponse, request, dispatch.cancel
         )
-        indexed = {segment.index: segment for segment in response.segments}
-        if indexed.keys() != {segment.index for segment in block.segments}:
+        if {item.index for item in response.segments} != {
+            segment.index for segment in block.segments
+        }:
             raise ProviderUnavailableError("Cloud AI returned mismatched segment indexes")
+        indexed = {item.index: item for item in response.clean_hyperlink_results(request.segments)}
+        if any(not item.text.strip() for item in indexed.values()):
+            raise ProviderUnavailableError("Cloud AI returned a blank segment translation")
         epoch = headers.get(CLOUD_CACHE_EPOCH_HEADER, DEFAULT_CLOUD_CACHE_EPOCH)
         if not re.fullmatch(r"v2|[0-9a-f]{12}", epoch):
             raise ProviderUnavailableError("Cloud AI returned an invalid cache epoch")
@@ -161,7 +165,7 @@ class CloudAiTranslator:
             self._editorial_repairs(
                 request,
                 [indexed[segment.index].text for segment in block.segments],
-                dispatch.cancel,
+                dispatch,
             )
             if options.editorial_check
             else {}
@@ -169,29 +173,33 @@ class CloudAiTranslator:
         results = []
         for segment in block.segments:
             item = indexed[segment.index]
+            text = repairs.get(item.index, item.text)
+            # Draft notes can quote or describe wording removed by an editorial repair.
             notes = (
-                PhilologicalNote(
-                    note.kind,
-                    strip_residual_hyperlinks(note.text) if segment.hyperlink_markup else note.text,
-                )
-                for note in item.notes
+                tuple(PhilologicalNote(note.kind, note.text) for note in item.notes)
+                if text == item.text
+                else ()
             )
             result = TranslationResult(
-                repairs.get(item.index, item.text),
+                text,
                 item.detected_source if item.detected_source is not Language.AUTO else None,
                 self.name,
-                tuple(note for note in notes if note.text.strip()),
+                notes,
                 cloud_cache_epoch=epoch,
             )
             results.append(IndexedResult(item.index, result))
         return results
 
     def _editorial_repairs(
-        self, request: TranslateRequest, drafts: list[str], cancel: Event
+        self, request: TranslateRequest, drafts: list[str], dispatch: RequestDispatch
     ) -> dict[int, str]:
         try:
             review = PolishRequest(**request.model_dump(), drafts=drafts)
-            response, _ = self._request("POST", "v1/polish", PolishResponse, review, cancel)
+            if dispatch.clock is not None:
+                wait_for_request_start(replace(dispatch, on_start=lambda: None))
+            response, _ = self._request(
+                "POST", "v1/polish", PolishResponse, review, dispatch.cancel
+            )
         except TranslationCancelledError:
             raise
         except (TranslationError, ValidationError):

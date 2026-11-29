@@ -1,5 +1,6 @@
 """Reconstruct paragraphs from a PDF text layer and export their translations."""
 
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
@@ -16,8 +17,9 @@ from .docx_io import _NoteComments, _save_docx, sanitize_xml_text
 from .txt import check_input_file_size, write_txt
 
 _LIST_MARKER = re_compile(
-    r"^(?:[•◦▪‣●\u2013\u2014*-]|\(?\d+(?:\.\d+)*[.)]|\(?[a-zA-Z][.)]|\(?[ivxlIVXL]+[.)])\s"
+    r"^(?:[•◦▪‣●\u2013\u2014*-]|\(?\d+(?:\.\d+)*[.)]|\(?[^\W\d_][.)]|\(?[ivxlIVXL]+[.)])\s"
 )
+_PAGE_NUMBER = re_compile(r"(?:page\s+)?\d+(?:\s*(?:of|/)\s*\d+)?")
 _SENTENCE_END = tuple('.!?…:;»”"。！？')  # noqa: RUF001
 _CONTINUATION_PUNCTUATION = ",)]"
 
@@ -39,12 +41,29 @@ class _Line:
         return self.bottom - self.top
 
 
+@dataclass(frozen=True, slots=True)
+class _Page:
+    height: float
+    lines: list[_Line]
+
+    def margin_line(self, *, header: bool) -> str:
+        if not self.lines:
+            return ""
+        line = self.lines[0 if header else -1]
+        margin = line.bottom if header else self.height - line.top
+        if margin > 0.1 * self.height:
+            return ""
+        if len(self.lines) > 1:
+            gap = self.lines[1].top - line.bottom if header else line.top - self.lines[-2].bottom
+            if gap < 1.5 * line.height:
+                return ""
+        return line.text.casefold()
+
+
 def read_pdf(path: Path) -> list[str]:
     """Return reconstructed paragraphs in page order, or raise if there is no text layer."""
     check_input_file_size(path)
-    paragraphs: list[str] = []
-    previous_line: _Line | None = None
-    previous_body = False
+    pages: list[_Page] = []
     with pdfplumber.open(path) as pdf:
         for page in pdf.pages:
             lines = [
@@ -58,23 +77,57 @@ def read_pdf(path: Path) -> list[str]:
                 for line in page.extract_text_lines()
                 if (text := line["text"].strip())
             ]
+            pages.append(_Page(page.height, lines))
             page.close()
-            current = _page_paragraphs(lines)
-            if not lines:
-                previous_line = None
-                continue
-            if previous_line is not None and previous_body and _continues(previous_line, lines[0]):
-                continuation = current.pop(0)
-                separator = "" if continuation[0] in _CONTINUATION_PUNCTUATION else " "
-                paragraphs[-1] += separator + continuation
-            previous_line = lines[-1]
-            previous_body = not previous_line.bold and not _LIST_MARKER.match(
-                current[-1] if current else paragraphs[-1]
-            )
-            paragraphs.extend(current)
 
+    paragraphs = _document_paragraphs(pages)
     if not paragraphs:
         raise NoTextLayerError("The PDF has no extractable text layer.")
+    return paragraphs
+
+
+def _document_paragraphs(pages: list[_Page]) -> list[str]:
+    headers = Counter(page.margin_line(header=True) for page in pages)
+    footers = Counter(page.margin_line(header=False) for page in pages)
+    paragraphs: list[str] = []
+    previous: tuple[int, _Line] | None = None
+    for page in pages:
+        lines = page.lines
+        header = page.margin_line(header=True)
+        footer = page.margin_line(header=False)
+        has_header = bool(header and (headers[header] > 1 or _PAGE_NUMBER.fullmatch(header)))
+        has_footer = bool(footer and (footers[footer] > 1 or _PAGE_NUMBER.fullmatch(footer))) and (
+            not has_header or len(lines) > 1
+        )
+        body = lines[int(has_header) : len(lines) - int(has_footer)]
+        if has_header:
+            paragraphs.append(lines[0].text)
+
+        next_previous: tuple[int, _Line] | None = None
+        if body:
+            current = _page_paragraphs(body)
+            position = len(paragraphs) + len(current) - 1
+            if (
+                previous is not None
+                and body[0].top <= 0.3 * page.height
+                and _continues(previous[1], body[0])
+            ):
+                continuation = current.pop(0)
+                separator = "" if continuation[0] in _CONTINUATION_PUNCTUATION else " "
+                paragraphs[previous[0]] += separator + continuation
+                position = len(paragraphs) + len(current) - 1 if current else previous[0]
+            paragraphs.extend(current)
+            last = body[-1]
+            if (
+                last.bottom >= 0.7 * page.height
+                and not last.bold
+                and not _LIST_MARKER.match(paragraphs[position])
+            ):
+                next_previous = position, last
+        previous = next_previous
+
+        if has_footer:
+            paragraphs.append(lines[-1].text)
     return paragraphs
 
 
