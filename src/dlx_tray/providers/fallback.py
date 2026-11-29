@@ -7,8 +7,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from threading import Event, Lock
 from time import monotonic
+from xml.sax.saxutils import escape
 
 from dlx_tray.contracts.cloud_v1 import DEFAULT_CLOUD_CACHE_EPOCH
+from dlx_tray.contracts.hyperlinks import plain_hyperlink_text
 from dlx_tray.core import chunker
 from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
@@ -142,6 +144,10 @@ class FallbackTranslator:
                 if isinstance(provider, BlockTranslator):
                     wait_for_request_start(control)
                     return provider.translate_block(block, source, target, options, control)
+                if any(segment.hyperlink_markup for segment in block.segments):
+                    return _translate_without_markup(
+                        provider, block, source, target, formality, control
+                    )
                 return _translate_segments(provider, block, source, target, formality, control)
             except FALLBACK_ERRORS as exc:
                 if isinstance(exc, CloudQuotaExceededError):
@@ -189,6 +195,32 @@ class BlockFallbackTranslator(FallbackTranslator):
         return self._translate(
             block, source, target, formality, options, dispatch, on_provider, on_rate_limit
         )
+
+
+def _translate_without_markup(
+    provider: Translator,
+    block: ContextBlock,
+    source: Language,
+    target: Language,
+    formality: Formality,
+    dispatch: RequestDispatch,
+) -> list[IndexedResult]:
+    linked = {segment.index for segment in block.segments if segment.hyperlink_markup}
+    plain = ContextBlock(
+        tuple(
+            replace(segment, text=plain_hyperlink_text(segment.text), hyperlink_markup=False)
+            if segment.index in linked
+            else segment
+            for segment in block.segments
+        )
+    )
+    results = _translate_segments(provider, plain, source, target, formality, dispatch)
+    return [
+        replace(item, result=replace(item.result, text=escape(item.result.text)))
+        if item.index in linked
+        else item
+        for item in results
+    ]
 
 
 def _translate_segments(

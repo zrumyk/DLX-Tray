@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Enable **Editorial check** in AI mode to check a draft for demonstrable translation defects
+  using additional quota. Segments without identified defects keep their original draft.
 - Standard Cloud AI tokens can extract document terms with Hydrogen. Review the document brief,
   citation forms, parts of speech, and sense notes before applying them to the translation.
 
@@ -26,6 +28,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   passes part-of-speech and sense hints to the translation model.
 
 ### Fixed
+- PDF import reconnects sentences split across pages. AI translates supported Word paragraphs
+  containing hyperlinks as a unit and preserves the links when saving the translation.
 - AI translations reuse cached dialogue only in matching source context. Edited document briefs
   and Cloud prompt or model updates refresh cached translations. Partial Cloud cache hits keep
   surrounding paragraphs available to the model.

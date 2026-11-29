@@ -215,6 +215,7 @@ class MainWindow(QMainWindow):
         self._worker: TranslationWorker | FileIOWorker | TermExtractionWorker | None = None
         self._file: SourceFile | None = None
         self._file_translations: tuple[str, ...] | None = None
+        self._file_hyperlink_budget = 0
         self._file_notes: tuple[tuple[PhilologicalNote, ...], ...] = ()
         self._annotations: TranslationAnnotations | None = None
         self._history_annotations = False
@@ -316,6 +317,10 @@ class MainWindow(QMainWindow):
         self.notes_toggle.setChecked(philology_options.include_notes)
         self.deep_toggle = QCheckBox(self.tr("Deep analysis"))
         self.deep_toggle.setChecked(philology_options.analysis_tier is AnalysisTier.DEEP)
+        self.editorial_toggle = QCheckBox(self.tr("Editorial check"))
+        self.editorial_toggle.setToolTip(
+            self.tr("Check for translation defects using extra AI quota.")
+        )
         self.context_hint = QLineEdit(philology_options.style_context)
         self.context_hint.setValidator(
             QRegularExpressionValidator(QRegularExpression(r".{0,200}"), self.context_hint)
@@ -355,6 +360,7 @@ class MainWindow(QMainWindow):
         analysis.setContentsMargins(0, 0, 0, 0)
         analysis.addWidget(self.notes_toggle)
         analysis.addWidget(self.deep_toggle)
+        analysis.addWidget(self.editorial_toggle)
         analysis.addWidget(self.context_hint, 1)
         toolbar = QVBoxLayout()
         toolbar.addLayout(top)
@@ -474,6 +480,7 @@ class MainWindow(QMainWindow):
             else AnalysisTier.STANDARD,
             style_context=self.context_hint.text(),
             include_notes=self.notes_toggle.isChecked(),
+            editorial_check=self.editorial_toggle.isChecked(),
         )
 
     def _clear_inspector(self) -> None:
@@ -822,7 +829,9 @@ class MainWindow(QMainWindow):
             )
             return
 
-        operation: Callable[[], None] = partial(source.save, destination, translations)
+        operation: Callable[[], None] = partial(
+            source.save, destination, translations, hyperlink_budget=self._file_hyperlink_budget
+        )
         if destination.suffix.lower() == ".docx" and any(self._file_notes):
             options = QMessageBox(self)
             options.setWindowTitle(self.tr("Word export options"))
@@ -841,6 +850,7 @@ class MainWindow(QMainWindow):
                     translations,
                     segment_notes=self._file_notes,
                     include_notes_comments=True,
+                    hyperlink_budget=self._file_hyperlink_budget,
                 )
         worker = FileIOWorker(operation)
         worker.finished.connect(self._show_saved_file)
@@ -937,6 +947,7 @@ class MainWindow(QMainWindow):
             self.register_picker,
             self.notes_toggle,
             self.deep_toggle,
+            self.editorial_toggle,
             self.context_hint,
         ):
             control.setEnabled(available)
@@ -1418,21 +1429,22 @@ class MainWindow(QMainWindow):
 
     @Slot(object)
     def _show_finished(self, result: JobResult | FileJobResult) -> None:
+        source_preview = _editor_text(self.source_editor)
         if isinstance(result, FileJobResult):
             self._file_translations = result.translations
+            self._file_hyperlink_budget = result.hyperlink_budget
             self._file_unsaved = result.translations is not None
+            source = self._file
+            if source is not None:
+                rendered_source = result.source_preview or source.assemble(source.segments)
+                if rendered_source != source_preview:
+                    self.source_editor.setPlainText(rendered_source)
+                source_preview = rendered_source
             result = result.preview
             self._file_notes = result.segment_notes
         self._append_result(result.text)
         if result.annotations is not None and not result.cancelled:
-            source = self._file
-            self._set_annotations(
-                result.annotations,
-                source.assemble(source.segments)
-                if source is not None
-                else _editor_text(self.source_editor),
-                result.text,
-            )
+            self._set_annotations(result.annotations, source_preview, result.text)
         detected = result.detected_source
         if (
             not result.cancelled

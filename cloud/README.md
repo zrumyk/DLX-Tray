@@ -1,6 +1,6 @@
 # DLX Tray Cloud AI proxy
 
-The service provides translation and document term extraction for authorized team members.
+The service provides translation, document term extraction, and editorial checks for authorized team members.
 It runs separately from the Windows desktop app.
 
 ## Run locally
@@ -96,9 +96,17 @@ Send the personal token in the `Authorization: Bearer …` header of `/v1` reque
   `thinking_level: "medium"`. Requests without the header receive the v3.0 term fields. The proxy
   resamples legacy input above 45,000 units, up to the former 60,000-unit request limit.
 - `POST /v1/translate` accepts the reviewed `document_brief` of up to 600 characters on each block.
-  Update the proxy before enabling the expanded term review workflow on the desktop.
+  AI DOCX segments can set `hyperlink_markup: true` and include paired `<hl id="n">…</hl>`
+  placeholders around link labels.
+- `POST /v1/polish` accepts a translation block and its positional `drafts` array. It returns
+  only indexed repairs with reasons. An empty `repairs` array keeps the entire draft.
+  Hydrogen uses medium thinking and charges standard quota units for source, draft, and
+  forwarded context. The editorial check never uses a shared cache.
 
-Both POST endpoints return `X-Quota-Daily-Remaining` and `X-Quota-Monthly-Remaining`
+Update the proxy before using the expanded term review, AI DOCX links, or editorial checks
+on the desktop.
+
+All POST endpoints return `X-Quota-Daily-Remaining` and `X-Quota-Monthly-Remaining`
 on success. Quotas reset at UTC day and month boundaries. Shared cache hits cost zero quota.
 Each Gemini dispatch, including the single retry of a malformed response, reserves the larger of
 a per-tier minimum (`500` UTF-16 units for `standard`, `1,500` for `deep`) and the combined UTF-16
@@ -115,6 +123,7 @@ notes, language and model-tier metadata, and timestamps under a SHA-256 key. The
 caller identity and source fields. Pass 1 bypasses the shared cache. Pass 2 skips shared caching for
 context-dependent segments with earlier source context or a document brief, and for notes with
 forwarded preceding context, bridges, or a brief. The key includes the brief for eligible outputs.
+Pass 2 also skips shared caching for DOCX segments carrying hyperlink placeholders.
 The write filter rejects whole-source echoes, abnormal expansion, and substrings of 16 or more
 characters from private inputs. It allows an exact source translation when the segment's glossary
 explicitly maps the full source to itself. Desktop clients also cache locally.

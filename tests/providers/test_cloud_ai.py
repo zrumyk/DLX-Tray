@@ -45,6 +45,51 @@ def _dispatch(cancel: Event | None = None) -> RequestDispatch:
     return RequestDispatch(cancel or Event(), 0, 1, event_sleep)
 
 
+def test_opt_in_editorial_check_applies_only_listed_repairs(
+    respx_mock: respx.MockRouter, tmp_path: Path
+) -> None:
+    drafts = respx_mock.post(f"{URL}/v1/translate").respond(
+        200,
+        json={"segments": [{"index": 1, "text": "Clean draft"}, {"index": 0, "text": "Defect"}]},
+    )
+    polish = respx_mock.post(f"{URL}/v1/polish").respond(
+        200, json={"repairs": [{"index": 0, "text": "Repaired", "reason": "Wrong meaning"}]}
+    )
+    job = TranslationJob(
+        translator=CloudAiTranslator(URL, SECRET),
+        request_delay=0,
+        cache=TranslationCache(tmp_path / "cache.db"),
+    )
+    text = "Source one\n\nSource two"
+    default = job.run(text, Language.EN, Language.UK)
+    assert default.text == "Defect\n\nClean draft"
+    assert not polish.called
+    checked = job.run(
+        text, Language.EN, Language.UK, options=TranslationOptions(editorial_check=True)
+    )
+    assert checked.text == "Repaired\n\nClean draft"
+    assert drafts.call_count == 2 and polish.call_count == 1
+    assert job.run(text, Language.EN, Language.UK).text == default.text
+    assert drafts.call_count == 2
+    assert json.loads(polish.calls.last.request.content)["drafts"] == ["Defect", "Clean draft"]
+
+
+def test_polish_cannot_drop_link_ids_or_introduce_markup(respx_mock: respx.MockRouter) -> None:
+    text = 'See <hl id="1">example</hl>'
+    block = ContextBlock((IndexedSegment(3, text, hyperlink_markup=True),))
+    draft = respx_mock.post(f"{URL}/v1/translate").respond(
+        200, json={"segments": [{"index": 3, "text": text}]}
+    )
+    respx_mock.post(f"{URL}/v1/polish").respond(
+        200, json={"repairs": [{"index": 3, "text": "Missing links", "reason": "Wrong meaning"}]}
+    )
+    with pytest.raises(TranslationError, match="invalid editorial repairs"):
+        CloudAiTranslator(URL, SECRET).translate_block(
+            block, Language.EN, Language.UK, TranslationOptions(editorial_check=True), _dispatch()
+        )
+    assert json.loads(draft.calls.last.request.content)["segments"][0]["hyperlink_markup"] is True
+
+
 def test_pipeline_does_not_redispatch_incomplete_cloud_result(respx_mock: respx.MockRouter) -> None:
     route = respx_mock.post(f"{URL}/v1/translate").respond(
         424, json={"code": "upstream_incomplete", "message": "Incomplete response"}

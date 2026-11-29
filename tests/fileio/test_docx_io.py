@@ -19,6 +19,78 @@ from dlx_tray.fileio.docx_io import translate_docx
 from dlx_tray.fileio.translation import SourceFile
 
 
+@pytest.mark.parametrize("comments", [False, True])
+def test_ai_docx_moves_link_wrappers_and_anchors_comments_outside_links(
+    tmp_path: Path, comments: bool
+) -> None:
+    source = tmp_path / "source.docx"
+    destination = tmp_path / "translated.docx"
+    document = Document()
+    paragraph = document.add_paragraph(style="Subtitle")
+    for label in ("Smith & Co.", "Archive"):
+        link = OxmlElement("w:hyperlink")
+        link.set(qn("w:anchor"), label.split()[0])
+        link.add_r().text = label
+        paragraph._p.append(link)
+        if label.startswith("Smith"):
+            paragraph.add_run(" cites the ").bold = True
+    document.save(str(source))
+    snapshot = SourceFile.read(source)
+    budget = 8_000
+    assert snapshot.segments == ("Smith & Co.", " cites the ", "Archive")
+    assert snapshot.ai_segments(16) == (snapshot.segments, frozenset())
+    assert snapshot.ai_segments(budget) == (
+        ('<hl id="1">Smith &amp; Co.</hl> cites the <hl id="2">Archive</hl>',),
+        frozenset({0}),
+    )
+
+    snapshot.save(
+        destination,
+        ('<hl id="2">Архів</hl> цитує <hl id="1">Smith &amp; Co.</hl>',),
+        hyperlink_budget=budget,
+        segment_notes=((PhilologicalNote(NoteKind.GRAMMAR, "Whole paragraph"),),),
+        include_notes_comments=comments,
+    )
+    reopened = Document(str(destination))
+    (translated,) = reopened.paragraphs
+    assert translated.text == "Архів цитує Smith & Co."
+    assert translated.style is not None and translated.style.name == "Subtitle"
+    assert [link.fragment for link in translated.hyperlinks] == ["Archive", "Smith"]
+    assert [run.text for run in translated.runs if run.bold] == [" цитує "]
+    tags = [child.tag for child in translated._p]
+    anchors = [qn("w:hyperlink"), qn("w:r"), qn("w:hyperlink")]
+    if comments:
+        assert tags == [
+            qn("w:pPr"),
+            qn("w:commentRangeStart"),
+            *anchors,
+            qn("w:commentRangeEnd"),
+            qn("w:r"),
+        ]
+        assert [comment.text for comment in reopened.comments] == ["Whole paragraph"]
+    else:
+        assert tags == [qn("w:pPr"), *anchors]
+        assert list(reopened.comments) == []
+
+
+def test_ai_docx_strips_malformed_hyperlink_tags_on_fallback(tmp_path: Path) -> None:
+    source, destination = tmp_path / "source.docx", tmp_path / "translated.docx"
+    document = Document()
+    paragraph = document.add_paragraph("See ")
+    paragraph.runs[0].italic = True
+    hyperlink = OxmlElement("w:hyperlink")
+    hyperlink.set(qn("w:anchor"), "Appendix")
+    hyperlink.add_r().text = "appendix"
+    paragraph._p.append(hyperlink)
+    document.save(str(source))
+    snapshot = SourceFile.read(source)
+    snapshot.save(destination, ('Дивіться <HL id="4">додаток</hl>.',), hyperlink_budget=8_000)
+    (translated,) = Document(str(destination)).paragraphs
+    assert translated.text == "Дивіться додаток."
+    assert translated.runs[0].italic
+    assert not translated.hyperlinks
+
+
 def test_export_notes_preserves_existing_comments_and_hoists_hyperlink_anchors(
     tmp_path: Path,
 ) -> None:

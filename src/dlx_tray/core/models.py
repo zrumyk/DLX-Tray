@@ -153,6 +153,8 @@ class TranslationOptions:
     include_notes: bool = False
     document_glossary: tuple[GlossaryEntry, ...] = ()
     document_brief: str = ""
+    hyperlink_markup: bool = False
+    editorial_check: bool = False
 
     def __post_init__(self) -> None:
         style_context = " ".join(self.style_context.split())
@@ -169,6 +171,7 @@ DEFAULT_TRANSLATION_OPTIONS = TranslationOptions()
 class IndexedSegment:
     index: int
     text: str
+    hyperlink_markup: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,6 +254,10 @@ class CloudDeepTierForbiddenError(CloudAuthError):
 
 class CloudQuotaExceededError(TranslationError):
     """The Cloud AI character quota is exhausted."""
+
+
+class CloudEditorialCheckError(TranslationError):
+    """The optional Cloud AI editorial check failed after translation."""
 
 
 class DlxAuthError(AuthError):

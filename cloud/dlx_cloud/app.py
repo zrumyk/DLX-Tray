@@ -29,6 +29,8 @@ from dlx_tray.contracts.cloud_v1 import (
     ExtractTermsRequest,
     ExtractTermsResponse,
     MeResponse,
+    PolishRequest,
+    PolishResponse,
     SourceSegment,
     TranslateRequest,
     TranslateResponse,
@@ -124,7 +126,7 @@ def _dispatch_blocks(
 
 def _next_block_context(request: TranslateRequest, offset: int, budget: int) -> list[str]:
     preceding = request.context_before + [
-        segment.text for segment in request.segments[max(0, offset - 2) : offset]
+        segment.visible_text for segment in request.segments[max(0, offset - 2) : offset]
     ]
     return list(preceding_context(preceding[-2:], budget))
 
@@ -221,7 +223,7 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
         services.tokens.check_tier(token, tier)
         model = settings.model_for(tier)
         all_glossaries = {
-            segment.index: matched_glossary(segment.text, request.glossary)
+            segment.index: matched_glossary(segment.visible_text, request.glossary)
             for segment in request.segments
         }
         profile = cloud_profile(tier, request.stylistic_register, request.include_notes)
@@ -235,7 +237,9 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
             if not (request.include_notes and (context or request.document_brief)):
                 for position, segment in enumerate(planned, start=offset):
                     has_context = has_request_context or position > 0
-                    if not has_context or not is_context_dependent(segment.text):
+                    if not segment.hyperlink_markup and (
+                        not has_context or not is_context_dependent(segment.text)
+                    ):
                         shareable.add(segment.index)
         keys = {
             segment.index: segment_key(request, segment, model, all_glossaries[segment.index])
@@ -282,6 +286,7 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
                 segment_order=[segment.index for segment in planned[first : last + 1]],
             )
             private_inputs = {segment.text.strip() for segment in block}
+            private_inputs.update(segment.visible_text.strip() for segment in block)
             private_inputs.update(text.strip() for text in context)
             private_inputs.update(segment.text.strip() for segment in bridges)
             if request.document_brief:
@@ -335,6 +340,38 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
         response.headers[CLOUD_CACHE_EPOCH_HEADER] = epoch
         _quota_headers(response, remaining)
         return TranslateResponse(segments=[results[segment.index] for segment in request.segments])
+
+    @instance.post("/v1/polish", max_body_size=settings.max_body_size)
+    def polish(
+        request: PolishRequest, response: Response, token: TokenDep, services: ServiceDep
+    ) -> PolishResponse:
+        tier = AnalysisTier.STANDARD
+        services.tokens.check_tier(token, tier)
+        glossaries = {
+            segment.index: matched_glossary(segment.visible_text, request.glossary)
+            for segment in request.segments
+        }
+        units = (
+            sum(utf16_len(segment.text) for segment in request.segments)
+            + sum(map(utf16_len, request.drafts))
+            + sum(map(utf16_len, request.context_before))
+            + utf16_len(style_context(request))
+            + utf16_len(request.document_brief)
+            + sum(
+                utf16_len(field)
+                for terms in glossaries.values()
+                for term in terms
+                for field in term
+            )
+        )
+        result, remaining = services.gemini.polish(
+            request,
+            glossaries,
+            settings.model_for(tier),
+            partial(services.tokens.reserve, token, tier, dispatch_units(tier, units)),
+        )
+        _quota_headers(response, remaining)
+        return result
 
     @instance.post(
         "/v1/extract-terms",

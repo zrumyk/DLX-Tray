@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from dlx_tray.core.models import (
     AuthError,
     CloudDeepTierForbiddenError,
+    CloudEditorialCheckError,
     CloudQuotaExceededError,
     DlxAuthError,
     DlxForbiddenError,
@@ -111,6 +112,8 @@ class ErrorDialog(QDialog):
             )
         if isinstance(error, CloudDeepTierForbiddenError):
             return self.tr("The Cloud AI token does not allow deep analysis.")
+        if isinstance(error, CloudEditorialCheckError):
+            return self.tr("Cloud AI could not complete the editorial check.")
         if isinstance(error, CloudQuotaExceededError):
             return self.tr("The Cloud AI character quota is exhausted.")
         if isinstance(error, AuthError):

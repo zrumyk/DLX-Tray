@@ -35,6 +35,29 @@ def test_read_pdf_reports_missing_text_layer() -> None:
         read_pdf(FIXTURES / "scanned_field_notes.pdf")
 
 
+@pytest.mark.parametrize("suffix", [".docx", ".txt"])
+def test_cross_page_sentence_exports_once_without_merging_structural_boundaries(
+    tmp_path: Path, suffix: str
+) -> None:
+    source = FIXTURES / "page_continuations.pdf"
+    expected = [
+        "Field report",
+        "We followed the river until the path turned toward the old bridge.",
+        "The survey also covered",
+        "i. the water level",
+        "before the gates opened.",
+        "The final observation concerned",
+        "seasonal rainfall",
+        "The team recorded three figures:",
+        "one at each station.",
+        "The last instrument was an altimeter, which needed calibration.",
+    ]
+    assert read_pdf(source) == expected
+    destination = tmp_path / f"translated{suffix}"
+    translate_pdf(source, destination, str.upper)
+    assert _read_export(destination) == [text.upper() for text in expected]
+
+
 def test_pdf_notes_are_aligned_to_exported_paragraphs_and_skipped_in_txt(tmp_path: Path) -> None:
     docx = tmp_path / "pdf-comments.docx"
     txt = tmp_path / "pdf-comments.txt"

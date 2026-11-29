@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
+from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
 from re import compile as re_compile
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING
+from xml.sax.saxutils import escape
 from zipfile import BadZipFile, ZipFile
 
 import lxml.etree as etree
@@ -21,6 +23,8 @@ from docx.table import _Cell
 from docx.text.paragraph import Paragraph
 
 from dlx_tray import APP_NAME
+from dlx_tray.contracts.hyperlinks import hyperlink_spans, strip_residual_hyperlinks
+from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import PhilologicalNote
 
 from .txt import MAX_INPUT_FILE_BYTES, check_input_file_size
@@ -123,9 +127,14 @@ def _translate_document(
     document: WordDocument,
     translate: Callable[[str], str],
     notes: Sequence[tuple[PhilologicalNote, ...]] = (),
+    *,
+    hyperlink_budget: int = 0,
+    translate_linked: Callable[[str], str] | None = None,
 ) -> None:
     comments = _NoteComments(document, notes) if notes else None
-    _translate_story(document.iter_inner_content(), translate, comments)
+    _translate_story(
+        document.iter_inner_content(), translate, comments, hyperlink_budget, translate_linked
+    )
     for blocks in _header_footer_blocks(document):
         _translate_story(blocks, translate)
 
@@ -186,10 +195,89 @@ def _translate_story(
     blocks: Iterator[Paragraph | Table],
     translate: Callable[[str], str],
     comments: _NoteComments | None = None,
+    hyperlink_budget: int = 0,
+    translate_linked: Callable[[str], str] | None = None,
 ) -> None:
     field_depth = 0
     for paragraph in _paragraphs(blocks):
+        if (
+            hyperlink_budget
+            and not field_depth
+            and _translate_hyperlinked_paragraph(
+                paragraph._p, translate_linked or translate, comments, hyperlink_budget
+            )
+        ):
+            continue
         field_depth = _translate_container(paragraph._p, translate, field_depth, comments)
+
+
+def _text_run(element: etree._Element) -> bool:
+    return isinstance(element, CT_R) and all(_is_text_child(child) for child in element)
+
+
+def _translate_hyperlinked_paragraph(
+    paragraph: CT_P,
+    translate: Callable[[str], str],
+    comments: _NoteComments | None,
+    budget: int,
+) -> bool:
+    # Fields, drawings and text range boundaries keep their original run-level traversal.
+    children = list(paragraph)[1:] if paragraph.pPr is not None else list(paragraph)
+    links: dict[str, CT_Hyperlink] = {}
+    pieces: list[str] = []
+    for child in children:
+        if isinstance(child, CT_R) and _text_run(child):
+            pieces.append(escape(child.text))
+        elif isinstance(child, CT_Hyperlink) and all(map(_text_run, child)) and child.text.strip():
+            key = str(len(links) + 1)
+            links[key] = child
+            pieces.append(f'<hl id="{key}">{escape(child.text)}</hl>')
+        else:
+            return False
+    if not links:
+        return False
+    source = "".join(pieces)
+    if utf16_len(source) > budget:
+        return False
+    replacement = translate(source)
+    anchors = (
+        children
+        if replacement == source
+        else _replace_linked_paragraph(paragraph, links, replacement)
+    )
+    if comments is not None:
+        comments.attach(anchors[0], anchors[-1])
+    return True
+
+
+def _replace_linked_paragraph(
+    paragraph: CT_P, links: dict[str, CT_Hyperlink], translation: str
+) -> list[etree._Element]:
+    spans = hyperlink_spans(translation)
+    if spans is None or {key for key, _ in spans if key is not None} != links.keys():
+        spans = [(None, strip_residual_hyperlinks(translation))]
+    plain_runs = [child for child in paragraph if isinstance(child, CT_R)]
+    template = (
+        _dominant_run(plain_runs, [run.text for run in plain_runs]).rPr if plain_runs else None
+    )
+    for child in list(paragraph):
+        if child is not paragraph.pPr:
+            paragraph.remove(child)
+    anchors: list[etree._Element] = []
+    for key, text in spans:
+        if key is None:
+            run = paragraph.add_r()
+            if template is not None:
+                run.append(deepcopy(template))
+            run.text = sanitize_xml_text(text)
+            anchors.append(run)
+        else:
+            link = links[key]
+            runs = link.r_lst
+            _replace_runs(link, runs, [run.text for run in runs], text)
+            paragraph.append(link)
+            anchors.append(link)
+    return anchors
 
 
 def _translate_container(
@@ -200,7 +288,7 @@ def _translate_container(
 ) -> int:
     runs: list[CT_R] = []
     for child in list(container):
-        if not field_depth and isinstance(child, CT_R) and all(_is_text_child(n) for n in child):
+        if not field_depth and isinstance(child, CT_R) and _text_run(child):
             runs.append(child)
             continue
 
@@ -258,6 +346,15 @@ def _translate_runs(
 def _replace_runs(
     container: CT_P | CT_Hyperlink, runs: list[CT_R], texts: list[str], translation: str
 ) -> CT_R:
+    dominant = _dominant_run(runs, texts)
+    dominant.text = sanitize_xml_text(translation)
+    for run in runs:
+        if run is not dominant:
+            container.remove(run)
+    return dominant
+
+
+def _dominant_run(runs: list[CT_R], texts: list[str]) -> CT_R:
     # Word may split one formatting style across several runs. Weight the combined style
     # by its text, with the first occurrence winning a tie.
     weights: Counter[bytes] = Counter()
@@ -271,9 +368,4 @@ def _replace_runs(
         )
         weights[style] += sum(not char.isspace() for char in text)
         representatives.setdefault(style, run)
-    dominant = representatives[max(weights, key=weights.__getitem__)]
-    dominant.text = sanitize_xml_text(translation)
-    for run in runs:
-        if run is not dominant:
-            container.remove(run)
-    return dominant
+    return representatives[max(weights, key=weights.__getitem__)]

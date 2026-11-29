@@ -14,6 +14,7 @@ from pydantic import TypeAdapter
 from dlx_tray.contracts.cloud_v1 import DEFAULT_CLOUD_CACHE_EPOCH
 from dlx_tray.contracts.context_key import is_context_dependent
 from dlx_tray.contracts.glossary_match import matched_glossary
+from dlx_tray.contracts.hyperlinks import plain_hyperlink_text
 from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
     Formality,
@@ -49,7 +50,8 @@ def translation_key(
     if provider == "cloud_ai":
         formality = Formality.DEFAULT
     fields = (provider, source.value, target.value, formality.value, text)
-    terms = matched_glossary(text, options.glossary) if options.glossary else ()
+    visible = plain_hyperlink_text(text) if options.hyperlink_markup else text
+    terms = matched_glossary(visible, options.glossary) if options.glossary else ()
     # Keep the original digest for legacy translations with equivalent settings.
     if (
         provider == "cloud_ai"
@@ -69,9 +71,11 @@ def translation_key(
         )
     if provider == "cloud_ai":
         context_fields = (cloud_cache_epoch, options.document_brief)
-        if is_context_dependent(text):
+        if is_context_dependent(visible):
             context_fields += (preceding_source.strip()[-300:],)
         fields = (*context_fields, *fields)
+    if options.hyperlink_markup:
+        fields += ("docx-hyperlinks",)
     digest = hashlib.sha256()
     for field in fields:
         encoded = field.encode("utf-8", "surrogatepass")

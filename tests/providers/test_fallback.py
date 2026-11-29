@@ -10,20 +10,49 @@ import requests
 
 from dlx_tray.core.models import (
     AuthError,
+    ContextBlock,
     Formality,
+    IndexedSegment,
     Language,
     ProviderUnavailableError,
     RateLimitedError,
+    TranslationOptions,
     TranslationResult,
 )
 from dlx_tray.core.pipeline import JobResult, TranslationJob
-from dlx_tray.core.retry import RequestDispatch, RetryPolicy
+from dlx_tray.core.retry import RequestDispatch, RetryPolicy, event_sleep
 from dlx_tray.providers import deeplx, fallback
-from dlx_tray.providers.base import Translator
+from dlx_tray.providers.base import BlockTranslator, Translator
 from dlx_tray.providers.deepl_official import DeepLOfficialTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
-from dlx_tray.providers.fallback import FallbackTranslator
+from dlx_tray.providers.fallback import BlockFallbackTranslator, FallbackTranslator
 from tests.fakes.fake_dlx import FakeDLXFactory
+
+
+def test_block_fallback_sends_only_plain_text_for_projected_docx_segments() -> None:
+    primary = Mock(spec=BlockTranslator)
+    primary.name = "cloud_ai"
+    primary.translate_block.side_effect = ProviderUnavailableError("fixture")
+    secondary = Mock(spec=Translator)
+    secondary.name = "deepl"
+    secondary.translate.return_value = [
+        TranslationResult("A & B", Language.EN, "deepl"),
+        TranslationResult("A literal <hl> element", Language.EN, "deepl"),
+    ]
+    original = 'See <hl id="1">A &amp; B</hl>'
+    literal = "A literal <hl> element"
+    block = ContextBlock((IndexedSegment(0, original, True), IndexedSegment(1, literal)))
+    result = BlockFallbackTranslator(primary, secondary).translate_block(
+        block,
+        Language.EN,
+        Language.UK,
+        TranslationOptions(),
+        RequestDispatch(Event(), 0, 1, event_sleep),
+    )
+    secondary.translate.assert_called_once_with(
+        ["See A & B", literal], Language.EN, Language.UK, Formality.DEFAULT
+    )
+    assert [item.result.text for item in result] == ["A &amp; B", literal]
 
 
 def test_parallel_fallback_serializes_calls_to_the_official_sdk(

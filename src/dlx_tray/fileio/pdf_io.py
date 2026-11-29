@@ -4,6 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
+from re import compile as re_compile
 from statistics import median_low
 
 import pdfplumber
@@ -13,6 +14,12 @@ from dlx_tray.core.models import PhilologicalNote
 
 from .docx_io import _NoteComments, _save_docx, sanitize_xml_text
 from .txt import check_input_file_size, write_txt
+
+_LIST_MARKER = re_compile(
+    r"^(?:[•◦▪‣●\u2013\u2014*-]|\(?\d+(?:\.\d+)*[.)]|\(?[a-zA-Z][.)]|\(?[ivxlIVXL]+[.)])\s"
+)
+_SENTENCE_END = tuple('.!?…:;»”"。！？')  # noqa: RUF001
+_CONTINUATION_PUNCTUATION = ",)]"
 
 
 class NoTextLayerError(ValueError):
@@ -25,6 +32,7 @@ class _Line:
     left: float
     top: float
     bottom: float
+    bold: bool = False
 
     @property
     def height(self) -> float:
@@ -35,19 +43,52 @@ def read_pdf(path: Path) -> list[str]:
     """Return reconstructed paragraphs in page order, or raise if there is no text layer."""
     check_input_file_size(path)
     paragraphs: list[str] = []
+    previous_line: _Line | None = None
+    previous_body = False
     with pdfplumber.open(path) as pdf:
         for page in pdf.pages:
             lines = [
-                _Line(text, line["x0"], line["top"], line["bottom"])
-                for line in page.extract_text_lines(return_chars=False)
+                _Line(
+                    text,
+                    line["x0"],
+                    line["top"],
+                    line["bottom"],
+                    all("bold" in char.get("fontname", "").lower() for char in line["chars"]),
+                )
+                for line in page.extract_text_lines()
                 if (text := line["text"].strip())
             ]
             page.close()
-            paragraphs.extend(_page_paragraphs(lines))
+            current = _page_paragraphs(lines)
+            if not lines:
+                previous_line = None
+                continue
+            if previous_line is not None and previous_body and _continues(previous_line, lines[0]):
+                continuation = current.pop(0)
+                separator = "" if continuation[0] in _CONTINUATION_PUNCTUATION else " "
+                paragraphs[-1] += separator + continuation
+            previous_line = lines[-1]
+            previous_body = not previous_line.bold and not _LIST_MARKER.match(
+                current[-1] if current else paragraphs[-1]
+            )
+            paragraphs.extend(current)
 
     if not paragraphs:
         raise NoTextLayerError("The PDF has no extractable text layer.")
     return paragraphs
+
+
+def _continues(previous: _Line, current: _Line) -> bool:
+    height = min(previous.height, current.height)
+    return (
+        height > 0
+        and not previous.text.endswith(_SENTENCE_END)
+        and not current.bold
+        and not _LIST_MARKER.match(current.text)
+        and (current.text[0].islower() or current.text[0] in _CONTINUATION_PUNCTUATION)
+        and abs(previous.height - current.height) <= 0.2 * height
+        and abs(previous.left - current.left) <= 0.5 * height
+    )
 
 
 def _page_paragraphs(lines: list[_Line]) -> list[str]:
@@ -78,6 +119,8 @@ def _page_paragraphs(lines: list[_Line]) -> list[str]:
             current.top - previous.bottom > gap_limit * height
             or current.left - previous.left > 0.5 * height
             or abs(current.height - previous.height) > 0.35 * height
+            or _LIST_MARKER.match(current.text)
+            or current.bold != previous.bold
         ):
             paragraphs.append(" ".join(paragraph))
             paragraph.clear()

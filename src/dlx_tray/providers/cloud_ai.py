@@ -24,15 +24,19 @@ from dlx_tray.contracts.cloud_v1 import (
     ExtractTermsResponse,
     GlossaryTerm,
     MeResponse,
+    PolishRequest,
+    PolishResponse,
     SourceSegment,
     TranslateRequest,
     TranslateResponse,
 )
+from dlx_tray.contracts.hyperlinks import strip_residual_hyperlinks
 from dlx_tray.core.diagnostics import DiagnosticTimeline, ProviderAttempt
 from dlx_tray.core.models import (
     AnalysisTier,
     CloudAuthError,
     CloudDeepTierForbiddenError,
+    CloudEditorialCheckError,
     CloudQuotaExceededError,
     ContextBlock,
     IndexedResult,
@@ -128,7 +132,10 @@ class CloudAiTranslator:
             request = TranslateRequest(
                 source_lang=source,
                 target_lang=target,
-                segments=[SourceSegment(index=s.index, text=s.text) for s in block.segments],
+                segments=[
+                    SourceSegment(index=s.index, text=s.text, hyperlink_markup=s.hyperlink_markup)
+                    for s in block.segments
+                ],
                 context_before=list(block.context_before),
                 register=options.register,
                 style_context=options.style_context,
@@ -150,18 +157,49 @@ class CloudAiTranslator:
         if not re.fullmatch(r"v2|[0-9a-f]{12}", epoch):
             raise ProviderUnavailableError("Cloud AI returned an invalid cache epoch")
         self._observe_cache_epoch(previous, epoch)
+        repairs = (
+            self._editorial_repairs(
+                request,
+                [indexed[segment.index].text for segment in block.segments],
+                dispatch.cancel,
+            )
+            if options.editorial_check
+            else {}
+        )
         results = []
         for segment in block.segments:
             item = indexed[segment.index]
+            notes = (
+                PhilologicalNote(
+                    note.kind,
+                    strip_residual_hyperlinks(note.text) if segment.hyperlink_markup else note.text,
+                )
+                for note in item.notes
+            )
             result = TranslationResult(
-                item.text,
+                repairs.get(item.index, item.text),
                 item.detected_source if item.detected_source is not Language.AUTO else None,
                 self.name,
-                tuple(PhilologicalNote(note.kind, note.text) for note in item.notes),
+                tuple(note for note in notes if note.text.strip()),
                 cloud_cache_epoch=epoch,
             )
             results.append(IndexedResult(item.index, result))
         return results
+
+    def _editorial_repairs(
+        self, request: TranslateRequest, drafts: list[str], cancel: Event
+    ) -> dict[int, str]:
+        try:
+            review = PolishRequest(**request.model_dump(), drafts=drafts)
+            response, _ = self._request("POST", "v1/polish", PolishResponse, review, cancel)
+        except TranslationCancelledError:
+            raise
+        except (TranslationError, ValidationError):
+            # Retrying through the normal provider policy could rebill a completed draft.
+            raise CloudEditorialCheckError("Cloud AI editorial check failed") from None
+        if not response.matches(review):
+            raise CloudEditorialCheckError("Cloud AI returned invalid editorial repairs")
+        return {repair.index: repair.text for repair in response.repairs}
 
     def _request[T: BaseModel](
         self,
@@ -193,7 +231,9 @@ class CloudAiTranslator:
                 headers = response.headers if response is not None else {}
                 cache = headers.get("X-Cloud-Cache")
                 tier = None
-                if isinstance(body, TranslateRequest):
+                if isinstance(body, PolishRequest):
+                    tier = AnalysisTier.STANDARD
+                elif isinstance(body, TranslateRequest):
                     tier = body.analysis_tier
                 elif isinstance(body, ExtractTermsRequest):
                     tier = AnalysisTier.STANDARD

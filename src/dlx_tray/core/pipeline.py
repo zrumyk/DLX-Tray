@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from dlx_tray.contracts.cloud_v1 import DEFAULT_CLOUD_CACHE_EPOCH
 from dlx_tray.contracts.context_key import is_context_dependent, preceding_context
 from dlx_tray.contracts.glossary_match import MAX_BLOCK_TERMS
+from dlx_tray.contracts.hyperlinks import plain_hyperlink_text
 from dlx_tray.core import chunker
 from dlx_tray.core.diagnostics import DiagnosticTimeline, LocalCache, SharedResult
 from dlx_tray.core.models import (
@@ -217,6 +218,7 @@ class TranslationJob:
         file_segment: bool = False,
         pacing: RequestPacing | None = None,
         file_segments: Sequence[str] | None = None,
+        file_hyperlinks: frozenset[int] = frozenset(),
         on_segment: Callable[[str], None] | None = None,
         options: TranslationOptions | None = None,
     ) -> JobResult:
@@ -341,11 +343,15 @@ class TranslationJob:
                     assert profile is not None and attempt.clock is not None
                     block = ContextBlock(
                         tuple(
-                            IndexedSegment(piece.request_index, piece.chunk.text)
+                            IndexedSegment(
+                                piece.request_index,
+                                piece.chunk.text,
+                                piece.segment.source.index in file_hyperlinks,
+                            )
                             for piece in pieces
                         ),
                         _preceding_context(
-                            segments, pieces[0].segment.source.index, profile.context_units
+                            visible_segments, pieces[0].segment.source.index, profile.context_units
                         ),
                     )
                     block_options = (
@@ -453,6 +459,16 @@ class TranslationJob:
             segments = chunker.paragraphs(text)
         else:
             segments = [Chunk(text, "", 0)]
+        visible_segments = (
+            [
+                replace(segment, text=plain_hyperlink_text(segment.text))
+                if segment.index in file_hyperlinks
+                else segment
+                for segment in segments
+            ]
+            if file_hyperlinks
+            else segments
+        )
         count_segments = self.uses_segments or file_segments is not None
         legacy_chunks = None if count_segments else chunker.split(text, max_units)
         total = (
@@ -461,8 +477,9 @@ class TranslationJob:
             else sum(piece.translatable for piece in legacy_chunks)
         )
         processed = 0
-        cache = self.cache
-        flights = self.flights
+        editorial = block_translator and options.editorial_check
+        cache = None if editorial else self.cache
+        flights = None if editorial else self.flights
 
         def plan(scopes: ExitStack) -> Iterator[Work[_Piece]]:
             # Keep original indexes for intact segments. Split continuations get their own IDs.
@@ -475,17 +492,20 @@ class TranslationJob:
                     yield Work(_Piece(blank, group, first=True, last=True))
                     continue
                 group.preceding_source = previous_source
-                previous_source = segment.text
-                context_dependent = uses_cloud and is_context_dependent(segment.text)
+                visible_text = visible_segments[segment_index].text
+                previous_source = visible_text
+                context_dependent = uses_cloud and is_context_dependent(visible_text)
                 segment_options: TranslationOptions | None = options
                 if glossary_matcher is not None:
                     if chunker.utf16_len(segment.text.strip()) <= max_units:
                         segment_options = replace(
-                            wire_options, glossary=glossary_matcher.for_block((segment.text,))
+                            wire_options, glossary=glossary_matcher.for_block((visible_text,))
                         )
                     else:
                         # A split segment has separate glossary caps for each continuation.
                         segment_options = None
+                if segment_options is not None and segment.index in file_hyperlinks:
+                    segment_options = replace(segment_options, hyperlink_markup=True)
                 group.cache_options = segment_options
                 shared = None
                 epoch = cloud_epoch()
