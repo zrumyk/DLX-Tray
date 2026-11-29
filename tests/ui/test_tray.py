@@ -36,7 +36,7 @@ def test_accepted_exit_stops_activation_before_profile_cleanup(
 ) -> None:
     monkeypatch.setattr(config, "app_data_dir", lambda: tmp_path)
     monkeypatch.setattr(app, "get_deepl_api_key", lambda _override: None)
-    settings = Settings(provider_mode="official_only")
+    settings = Settings(dlx_mode="official_only", selection_hotkey="")
     with single_instance(tmp_path) as primary, ExitStack() as stack:
         assert primary is not None
 
@@ -102,7 +102,7 @@ def test_autostart_uses_tray_when_available(
                     raise
 
             QTimer.singleShot(0, check_window)
-            settings = Settings(provider_mode="official_only")
+            settings = Settings(dlx_mode="official_only", selection_hotkey="")
             assert app._run_window(qapp, settings, stack, primary, start_in_tray=True) == 0
     finally:
         qapp.setWindowIcon(icon)
@@ -171,7 +171,9 @@ def test_tooltip_reuses_provider_state_until_cooldown_expires(
 ) -> None:
     window = tray_window
     window.show()
-    window.set_dlx_connection("Using external DLX server")
+    window.ai_button.click()
+    window.set_dlx_connection("Using Cloud AI")
+    window.set_selection_status("Using external DLX server")
     window._show_provider("deepl")
     window.close()
     now = 100.0
@@ -180,7 +182,8 @@ def test_tooltip_reuses_provider_state_until_cooldown_expires(
     tray = window.findChild(QSystemTrayIcon)
     assert tray is not None
     assert "Provider: DeepL API" in tray.toolTip()
-    assert "Using external DLX server" in tray.toolTip()
+    assert "Using Cloud AI" in tray.toolTip()
+    assert "Selection hotkey: Using external DLX server" in tray.toolTip()
     assert "DLX cooldown: 10 s" in tray.toolTip()
     now = 111.0
     window._tray_timer.timeout.emit()

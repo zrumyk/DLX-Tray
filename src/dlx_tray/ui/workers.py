@@ -14,9 +14,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 from dlx_tray.contracts.cloud_v1 import EXTRACT_TERMS_MAX_UNITS
 from dlx_tray.core import chunker
 from dlx_tray.core.models import (
-    AnalysisTier,
     Chunk,
-    CloudDeepTierForbiddenError,
     Formality,
     Language,
     TranslationCancelledError,
@@ -36,64 +34,6 @@ from dlx_tray.services.history import HistoryStore
 from dlx_tray.services.term_extraction import extraction_request
 
 log = logging.getLogger(__name__)
-
-
-class SelectionNotesWorker(QObject):
-    finished = Signal(object)
-    failed = Signal(object)
-
-    def __init__(
-        self,
-        job: TranslationJob,
-        cloud: CloudAiTranslator,
-        text: str,
-        source: Language,
-        target: Language,
-    ) -> None:
-        super().__init__()
-        self._job = job
-        self._cloud = cloud
-        self._text = text
-        self._source = source
-        self._target = target
-        self._cancel = Event()
-
-    def cancel(self) -> None:
-        self._cancel.set()
-
-    @Slot()
-    def run(self) -> None:
-        options = self._job.default_options
-        tier = options.analysis_tier
-
-        def request(tier: AnalysisTier) -> JobResult:
-            return self._job.run(
-                self._text,
-                self._source,
-                self._target,
-                cancel=self._cancel,
-                options=replace(options, analysis_tier=tier),
-            )
-
-        try:
-            if (
-                tier is AnalysisTier.DEEP
-                and not self._cloud.check_token(cancel=self._cancel).allow_deep_tier
-            ):
-                tier = AnalysisTier.STANDARD
-            result = request(tier)
-            if isinstance(result.error, CloudDeepTierForbiddenError) and tier is AnalysisTier.DEEP:
-                result = request(AnalysisTier.STANDARD)
-        except TranslationCancelledError:
-            self.finished.emit(None)
-        except Exception as exc:
-            log.warning("Selection notes failed (%s)", type(exc).__name__)
-            self.failed.emit(type(exc))
-        else:
-            if result.error is not None:
-                self.failed.emit(type(result.error))
-            else:
-                self.finished.emit(None if self._cancel.is_set() else result.segment_notes)
 
 
 class FileIOWorker(QObject):

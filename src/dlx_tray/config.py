@@ -37,10 +37,10 @@ from dlx_tray.core.retry import DEFAULT_REQUEST_DELAY
 type UiLanguage = Literal["en", "uk"]
 type Theme = Literal["system", "light", "dark"]
 type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
-type ProviderMode = Literal["automatic", "cloud_only", "dlx_only", "official_only"]
+type DlxMode = Literal["dlx_with_deepl_fallback", "dlx_only", "official_only"]
 
 DEFAULT_SELECTION_HOTKEY = "Ctrl+C,C"
-_SETTINGS_VERSION = 2
+_SETTINGS_VERSION = 3
 _LEGACY_REQUEST_DELAY = 2.5
 
 
@@ -93,15 +93,22 @@ def _write_preferences(path: Path, data: dict[str, object]) -> None:
 
 
 def _needs_migration(data: dict[str, object]) -> bool:
-    return "settings_version" not in data or data["settings_version"] == 1
+    return data.get("settings_version", 1) in (1, 2)
 
 
 def _migrate_preferences(data: dict[str, object]) -> None:
     if "settings_version" not in data and data.get("request_delay") == _LEGACY_REQUEST_DELAY:
         data["request_delay"] = DEFAULT_REQUEST_DELAY
-    if _needs_migration(data):
-        data["settings_version"] = _SETTINGS_VERSION
-        data.pop("cloud_api_token", None)
+    if not _needs_migration(data):
+        return
+    legacy_mode = data.pop("provider_mode", "automatic")
+    if "dlx_mode" not in data:
+        data["dlx_mode"] = (
+            "dlx_with_deepl_fallback" if legacy_mode in ("automatic", "cloud_only") else legacy_mode
+        )
+    data["settings_version"] = _SETTINGS_VERSION
+    data.pop("hybrid_dlx_threshold", None)
+    data.pop("cloud_api_token", None)
 
 
 class Settings(BaseSettings):
@@ -119,9 +126,8 @@ class Settings(BaseSettings):
     source_lang: Language = Language.AUTO
     target_lang: Language = Language.UK
     window_geometry: str | None = None
-    provider_mode: ProviderMode = "automatic"
+    dlx_mode: DlxMode = "dlx_with_deepl_fallback"
     cloud_url: AnyHttpUrl | None = None
-    hybrid_dlx_threshold: int = Field(default=DLX_MAX_UNITS, ge=0, le=DLX_MAX_UNITS)
     term_extraction_budget: int = Field(
         default=EXTRACT_TERMS_MAX_UNITS, ge=MIN_MAX_UNITS, le=EXTRACT_TERMS_MAX_UNITS
     )
@@ -279,7 +285,8 @@ class Settings(BaseSettings):
                 settings = cls._with_overrides(data, overrides)
                 settings._migration_error = type(exc).__name__
                 return settings
-        if data.get("settings_version") == 1:
+        # Reading without a write still understands profiles with legacy provider settings.
+        if "settings_version" in data or "provider_mode" in data:
             _migrate_preferences(data)
         return cls._with_overrides(data, overrides)
 
@@ -305,8 +312,8 @@ class Settings(BaseSettings):
                 saved = {name: value for name, value in saved.items() if name not in preserve}
             if preserve or self._migration_error is not None:
                 existing = _read_preferences(path)
+                _migrate_preferences(existing)
                 if self._migration_error is not None:
-                    _migrate_preferences(existing)
                     saved["settings_version"] = existing["settings_version"]
                 saved.update({name: existing[name] for name in preserve & existing.keys()})
 

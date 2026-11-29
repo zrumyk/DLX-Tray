@@ -465,12 +465,28 @@
         <translation>Інспектор</translation>
     </message>
     <message>
+        <source>DLX</source>
+        <translation>DLX</translation>
+    </message>
+    <message>
+        <source>AI</source>
+        <translation>AI</translation>
+    </message>
+    <message>
+        <source>Extract terms…</source>
+        <translation>Виділити терміни…</translation>
+    </message>
+    <message>
         <source>Translation progress</source>
         <translation>Перебіг перекладу</translation>
     </message>
     <message>
         <source>Cancel</source>
         <translation>Скасувати</translation>
+    </message>
+    <message>
+        <source>Selection hotkey: {status}</source>
+        <translation>Гаряча клавіша перекладу виділення: {status}</translation>
     </message>
     <message>
         <source>Opened translation from history.</source>
@@ -749,6 +765,10 @@
         <translation>Символи рахуються в кодових одиницях UTF-16.</translation>
     </message>
     <message>
+        <source>{chars} characters · Segments: {segments}</source>
+        <translation>{chars} симв. · Сегменти: {segments}</translation>
+    </message>
+    <message>
         <source>{chars} characters · {chunks} chunks</source>
         <translation>Символів: {chars} · Фрагментів: {chunks}</translation>
     </message>
@@ -811,10 +831,6 @@
     <message>
         <source>Clear glossary selection ({name})</source>
         <translation>Скасувати вибір глосарія ({name})</translation>
-    </message>
-    <message>
-        <source>Configure Cloud AI in Automatic or Cloud AI only mode to extract terms.</source>
-        <translation>Для виділення термінів налаштуйте Cloud AI в автоматичному режимі або в режимі «Лише Cloud AI».</translation>
     </message>
     <message>
         <source>Rate limited. Retrying in {seconds} s.</source>
@@ -903,44 +919,40 @@
         <translation>Переклад виділеного тексту</translation>
     </message>
     <message>
-        <source>Translating…</source>
-        <translation>Переклад…</translation>
-    </message>
-    <message>
         <source>Translation</source>
         <translation>Переклад</translation>
-    </message>
-    <message>
-        <source>Philological notes</source>
-        <translation>Філологічні примітки</translation>
     </message>
     <message>
         <source>&amp;Copy</source>
         <translation>&amp;Копіювати</translation>
     </message>
     <message>
-        <source>Explain / Notes</source>
-        <translation>Пояснення / примітки</translation>
-    </message>
-    <message>
         <source>Translation complete.</source>
         <translation>Переклад завершено.</translation>
     </message>
     <message>
-        <source>Loading notes…</source>
-        <translation>Завантаження приміток…</translation>
+        <source>Translating with DLX…</source>
+        <translation>Переклад через DLX…</translation>
     </message>
     <message>
-        <source>No notes returned.</source>
-        <translation>Приміток немає.</translation>
+        <source>Open in AI</source>
+        <translation>Відкрити в AI</translation>
     </message>
     <message>
-        <source>Could not load notes. Close and reopen Notes to retry.</source>
-        <translation>Не вдалося завантажити примітки. Закрийте й відкрийте їх, щоб повторити спробу.</translation>
+        <source>DLX is unavailable. Check the connection and try again.</source>
+        <translation>DLX недоступний. Перевірте підключення й повторіть спробу.</translation>
     </message>
     <message>
-        <source>Translation failed. Check the provider and try again.</source>
-        <translation>Не вдалося виконати переклад. Перевірте провайдера й повторіть спробу.</translation>
+        <source>DLX is rate-limited. Try again in {seconds} s.</source>
+        <translation>DLX обмежив частоту запитів. Повторіть спробу через {seconds} с.</translation>
+    </message>
+    <message>
+        <source>DLX was rate-limited. Try again.</source>
+        <translation>Обмеження частоти запитів DLX минуло. Повторіть спробу.</translation>
+    </message>
+    <message>
+        <source>DLX translation failed. Check Settings and try again.</source>
+        <translation>Не вдалося перекласти через DLX. Перевірте налаштування й повторіть спробу.</translation>
     </message>
     <message>
         <source>Translation complete. Could not save to history.</source>
@@ -966,10 +978,6 @@
         <translation>Налаштування збережено. Не вдалося змінити автозапуск Windows.</translation>
     </message>
     <message>
-        <source>Translation &amp;provider</source>
-        <translation>Пров&amp;айдер перекладу</translation>
-    </message>
-    <message>
         <source>Official DeepL API only</source>
         <translation>Лише офіційний API DeepL</translation>
     </message>
@@ -988,6 +996,14 @@
     <message>
         <source>Settings</source>
         <translation>Налаштування</translation>
+    </message>
+    <message>
+        <source>DLX with DeepL API fallback</source>
+        <translation>DLX із резервним DeepL API</translation>
+    </message>
+    <message>
+        <source>&amp;DLX mode backend</source>
+        <translation>Сервіс для режиму &amp;DLX</translation>
     </message>
     <message>
         <source>Cloud AI</source>
@@ -1158,14 +1174,6 @@
         <translation>Введіть щонайменше 0 повторних спроб і ліміт історії щонайменше 1.</translation>
     </message>
     <message>
-        <source>Automatic (DLX, Cloud AI, DeepL API)</source>
-        <translation>Автоматично (DLX, Cloud AI, DeepL API)</translation>
-    </message>
-    <message>
-        <source>Cloud AI only</source>
-        <translation>Лише Cloud AI</translation>
-    </message>
-    <message>
         <source>Cloud AI server &amp;URL</source>
         <translation>&amp;URL сервера Cloud AI</translation>
     </message>
@@ -1184,10 +1192,6 @@
     <message>
         <source>Cloud AI &amp;token</source>
         <translation>&amp;Токен Cloud AI</translation>
-    </message>
-    <message>
-        <source>DLX &amp;threshold (UTF-16 units)</source>
-        <translation>&amp;Поріг DLX (одиниці UTF-16)</translation>
     </message>
     <message>
         <source>Enter a valid Cloud AI server URL.</source>
@@ -1267,10 +1271,6 @@
     <message>
         <source>Using Cloud AI</source>
         <translation>Використовується Cloud AI</translation>
-    </message>
-    <message>
-        <source>Automatic translation with Cloud AI</source>
-        <translation>Автоматичний переклад із Cloud AI</translation>
     </message>
 </context>
 <context>

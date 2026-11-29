@@ -29,7 +29,6 @@ from PySide6.QtWidgets import (
 
 from dlx_tray.config import Settings
 from dlx_tray.contracts.cloud_v1 import MeResponse
-from dlx_tray.core.chunker import DLX_MAX_UNITS
 from dlx_tray.core.models import AuthError, CloudAuthError, Formality
 
 log = logging.getLogger(__name__)
@@ -87,13 +86,12 @@ class SettingsDialog(QDialog):
         layout = QVBoxLayout(self)
         form = QFormLayout()
         layout.addLayout(form)
-        self.provider_mode = QComboBox()
-        self.provider_mode.addItem(self.tr("Automatic (DLX, Cloud AI, DeepL API)"), "automatic")
-        self.provider_mode.addItem(self.tr("Official DeepL API only"), "official_only")
-        self.provider_mode.addItem(self.tr("DLX only"), "dlx_only")
-        self.provider_mode.addItem(self.tr("Cloud AI only"), "cloud_only")
-        self.provider_mode.setCurrentIndex(self.provider_mode.findData(settings.provider_mode))
-        self._add(form, self.tr("Translation &provider"), self.provider_mode, "provider_mode")
+        self.dlx_mode = QComboBox()
+        self.dlx_mode.addItem(self.tr("DLX with DeepL API fallback"), "dlx_with_deepl_fallback")
+        self.dlx_mode.addItem(self.tr("Official DeepL API only"), "official_only")
+        self.dlx_mode.addItem(self.tr("DLX only"), "dlx_only")
+        self.dlx_mode.setCurrentIndex(self.dlx_mode.findData(settings.dlx_mode))
+        self._add(form, self.tr("&DLX mode backend"), self.dlx_mode, "dlx_mode")
 
         cloud_group = QGroupBox(self.tr("Cloud AI"))
         cloud_form = QFormLayout(cloud_group)
@@ -120,15 +118,6 @@ class SettingsDialog(QDialog):
         self.cloud_status = QLabel()
         self.cloud_status.setWordWrap(True)
         cloud_form.addRow("", self.cloud_status)
-        self.hybrid_threshold = QSpinBox()
-        self.hybrid_threshold.setRange(0, DLX_MAX_UNITS)
-        self.hybrid_threshold.setValue(settings.hybrid_dlx_threshold)
-        self._add(
-            cloud_form,
-            self.tr("DLX &threshold (UTF-16 units)"),
-            self.hybrid_threshold,
-            "hybrid_dlx_threshold",
-        )
 
         self.chunk_size = QSpinBox()
         self.chunk_size.setRange(200, 1500)
@@ -251,7 +240,7 @@ class SettingsDialog(QDialog):
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
         self.api_key.textChanged.connect(self._update_key_controls)
-        self.provider_mode.currentIndexChanged.connect(self._update_key_controls)
+        self.dlx_mode.currentIndexChanged.connect(self._update_key_controls)
         self.cloud_url.textChanged.connect(self._update_cloud_controls)
         self.cloud_token.textChanged.connect(self._update_cloud_controls)
         self._update_key_controls()
@@ -291,7 +280,7 @@ class SettingsDialog(QDialog):
         has_key = self._effective_key() is not None
         self.formality.setEnabled(
             has_key
-            and self.provider_mode.currentData() in {"automatic", "official_only"}
+            and self.dlx_mode.currentData() in {"dlx_with_deepl_fallback", "official_only"}
             and not self._settings.is_overridden("formality")
         )
         self.test_button.setEnabled(has_key and self._operation is None)
@@ -453,14 +442,13 @@ class SettingsDialog(QDialog):
             return
         token = self._effective_cloud_token()
         settings.cloud_api_token = SecretStr(token) if token is not None else None
-        settings.hybrid_dlx_threshold = self.hybrid_threshold.value()
         try:
             settings.selection_hotkey = self.selection_hotkey.text()
         except ValueError:
             self.save_status.setText(self.tr("Enter Ctrl+C,C or Ctrl+Shift plus a letter."))
             self.selection_hotkey.setFocus()
             return
-        settings.provider_mode = self.provider_mode.currentData()
+        settings.dlx_mode = self.dlx_mode.currentData()
         settings.chunk_size = self.chunk_size.value()
         if self.delay.value() != self._initial_delay:
             settings.request_delay = self.delay.value()

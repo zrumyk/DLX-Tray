@@ -13,7 +13,7 @@ from pydantic_settings import SettingsError
 from PySide6.QtCore import QByteArray, QCoreApplication, QRect, Qt, QThread
 from PySide6.QtGui import QCursor, QIcon
 from PySide6.QtNetwork import QLocalServer
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from dlx_tray import APP_NAME, __version__, config
 from dlx_tray.config import Settings
@@ -21,19 +21,19 @@ from dlx_tray.contracts.cloud_v1 import MeResponse
 from dlx_tray.core.diagnostics import DiagnosticTimeline, DLXConnection
 from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
+    Formality,
     ProviderUnavailableError,
     TranslationOptions,
 )
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RetryPolicy, event_sleep
-from dlx_tray.core.router import HybridRouter
 from dlx_tray.core.single_flight import SingleFlight
-from dlx_tray.fileio.translation import SourceFile
 from dlx_tray.logging_setup import file_logging
 from dlx_tray.providers.base import BlockTranslator, Translator
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.providers.deepl_official import DeepLOfficialTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
+from dlx_tray.providers.fallback import FallbackTranslator
 from dlx_tray.secrets import (
     delete_cloud_api_token,
     delete_deepl_api_key,
@@ -54,7 +54,7 @@ from dlx_tray.ui.selection_popup import SelectionPopup
 from dlx_tray.ui.settings_dialog import SettingsDialog
 from dlx_tray.ui.single_instance import single_instance
 from dlx_tray.ui.theme import apply_theme
-from dlx_tray.ui.workers import SelectionNotesWorker, TranslationWorker
+from dlx_tray.ui.workers import TranslationWorker
 
 log = logging.getLogger(__name__)
 
@@ -162,16 +162,14 @@ def _run_window(
         return None
 
     cloud = make_cloud()
-    retired_providers: list[DeepLOfficialTranslator] = []
     dlx: DeeplxTranslator | None = None
     job: TranslationJob | None = None
-    provider_status = ""
     dlx_status = QCoreApplication.translate("Startup", "Starting DLX…")
     dlx_connection: DLXConnection | None = None
     startup: _DLXStartup | None = None
 
     def uses_dlx() -> bool:
-        return settings.provider_mode in {"automatic", "dlx_only"}
+        return settings.dlx_mode != "official_only" or bool(settings.selection_hotkey)
 
     def cooldown_deadline() -> float:
         return dlx.cooldown_deadline if dlx is not None and uses_dlx() else 0.0
@@ -186,42 +184,39 @@ def _run_window(
                 QCoreApplication.translate("Startup", "Could not enable the selection hotkey.")
             )
 
-    def popup_closed() -> None:
-        nonlocal popup
-        popup = None
-        close_retired_providers()
-
     def translate_selection(text: str) -> None:
         nonlocal popup
-        if popup is not None or window.is_closed:
+        if popup is not None or window.is_closed or QApplication.activeModalWidget() is not None:
             return
-        if settings.provider_mode == "cloud_only" and cloud is None:
-            window.restore_from_tray()
-            open_settings()
-            return
-        selection_job = select_job(text)
         languages = window.selected_languages
         history = partial(HistoryStore, history_path, settings.history_limit)
         worker = (
             TranslationWorker(
-                selection_job,
+                make_job(dlx),
                 text,
                 *languages,
-                settings.formality,
+                Formality.DEFAULT,
                 history if settings.history_enabled else None,
             )
-            if selection_job is not None
+            if dlx is not None
             else None
         )
-        make_notes_worker = None
-        if cloud is not None and settings.provider_mode in {"automatic", "cloud_only"}:
-            options = TranslationOptions(
-                analysis_tier=window.philology_options.analysis_tier, include_notes=True
-            )
-            make_notes_worker = partial(
-                SelectionNotesWorker, make_job(cloud, options), cloud, text, *languages
-            )
-        popup = SelectionPopup(worker, provider_status, window, make_notes_worker=make_notes_worker)
+        popup = SelectionPopup(
+            worker,
+            dlx_status,
+            window,
+            cooldown_deadline=cooldown_deadline,
+            can_open_in_ai=cloud is not None,
+        )
+
+        def popup_closed(result: int) -> None:
+            nonlocal popup
+            popup = None
+            if result == QDialog.DialogCode.Accepted:
+                window.open_selection_in_ai(text)
+
+        popup.set_main_window_busy(window.is_busy)
+        window.busy_changed.connect(popup.set_main_window_busy)
         popup.finished.connect(popup_closed)
         if screen := app.screenAt(QCursor.pos()):
             popup.move(screen.availableGeometry().center() - popup.rect().center())
@@ -288,40 +283,27 @@ def _run_window(
 
     stack.callback(close_official)
 
-    def close_retired_providers() -> None:
-        while retired_providers:
-            retired_providers.pop().close()
-
-    def retire(provider: DeepLOfficialTranslator | None) -> None:
-        if provider is not None:
-            if popup is None:
-                provider.close()
-            else:
-                retired_providers.append(provider)
-
-    stack.callback(close_retired_providers)
-
     def select_job(
-        content: str | SourceFile,
         options: TranslationOptions = DEFAULT_TRANSLATION_OPTIONS,
     ) -> TranslationJob | None:
-        router = HybridRouter(
-            mode=settings.provider_mode,
-            threshold=settings.hybrid_dlx_threshold,
-            dlx=dlx,
-            cloud=cloud,
-            official=official,
-            dlx_starting=dlx_connection == "starting",
-        )
-        translator = router.select_route(
-            content if isinstance(content, str) else "",
-            file=isinstance(content, SourceFile),
-            options=options,
-        )
+        translator: Translator | BlockTranslator | None
+        if window.ai_mode:
+            translator = cloud
+        elif settings.dlx_mode == "official_only":
+            translator = official
+        elif settings.dlx_mode == "dlx_only":
+            translator = dlx
+        elif dlx_connection == "starting":
+            translator = None
+        elif dlx is not None and official is not None:
+            translator = FallbackTranslator(dlx, official)
+        else:
+            translator = dlx or official
         return make_job(translator, options) if translator is not None else None
 
     def make_job(
-        translator: Translator | BlockTranslator, options: TranslationOptions
+        translator: Translator | BlockTranslator,
+        options: TranslationOptions = DEFAULT_TRANSLATION_OPTIONS,
     ) -> TranslationJob:
         uses_cloud_blocks = isinstance(translator, BlockTranslator)
         return TranslationJob(
@@ -338,16 +320,16 @@ def _run_window(
         )
 
     def refresh_job() -> None:
-        nonlocal job, provider_status
+        nonlocal job
         requires_settings = False
-        if settings.provider_mode == "official_only":
+        if not window.ai_mode and settings.dlx_mode == "official_only":
             requires_settings = official is None
             status = (
                 QCoreApplication.translate("Startup", "Add a DeepL API key in Settings")
                 if requires_settings
                 else QCoreApplication.translate("Startup", "Using the official DeepL API")
             )
-        elif settings.provider_mode == "cloud_only":
+        elif window.ai_mode:
             requires_settings = cloud is None
             status = (
                 QCoreApplication.translate(
@@ -356,12 +338,9 @@ def _run_window(
                 if requires_settings
                 else QCoreApplication.translate("Startup", "Using Cloud AI")
             )
-        elif settings.provider_mode == "automatic" and cloud is not None:
-            status = QCoreApplication.translate("Startup", "Automatic translation with Cloud AI")
         else:
             status = dlx_status
-        provider_status = status
-        job = select_job("")
+        job = select_job()
         window.set_dlx_connection(
             status,
             job,
@@ -369,17 +348,17 @@ def _run_window(
             formality=settings.formality,
             requires_settings=requires_settings,
             can_add_api_key=(
-                settings.provider_mode == "automatic"
-                and cloud is None
+                not window.ai_mode
+                and settings.dlx_mode == "dlx_with_deepl_fallback"
                 and dlx is not None
                 and api_key is None
             ),
             select_job=select_job,
         )
-        window.set_glossary_provider(
-            cloud if settings.provider_mode in {"automatic", "cloud_only"} else None,
-            settings.term_extraction_budget,
-        )
+        window.set_glossary_provider(cloud, settings.term_extraction_budget)
+        window.set_selection_status(dlx_status if settings.selection_hotkey else "")
+
+    window.mode_changed.connect(refresh_job)
 
     def save_preferences(updated: Settings, key: str | None) -> str | None:
         nonlocal settings, official, api_key, cloud, cloud_token
@@ -436,7 +415,7 @@ def _run_window(
                     "SettingsDialog", "Preferences saved. Could not update the stored API key."
                 )
             else:
-                retire(official)
+                close_official()
                 api_key = key
                 official = (
                     DeepLOfficialTranslator(key, diagnostics=diagnostics)
@@ -475,7 +454,7 @@ def _run_window(
             set_autostart=autostart.set_registered if autostart_supported else None,
             parent=window,
         )
-        if settings.provider_mode == "cloud_only" and cloud is None:
+        if window.ai_mode and cloud is None:
             if cloud_token is None:
                 dialog.cloud_token.setFocus()
             else:
@@ -524,8 +503,7 @@ def _run_window(
             else:
                 dlx_status = QCoreApplication.translate("Startup", "DLX unavailable")
                 dlx_connection = "unavailable"
-            if uses_dlx():
-                refresh_job()
+            refresh_job()
 
         connection = worker.finished.connect(startup_finished, Qt.ConnectionType.QueuedConnection)
         stack.callback(worker.disconnect, connection)

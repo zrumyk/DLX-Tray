@@ -7,6 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Changed
+- The main window starts in **DLX** mode. Choose **AI** to show Cloud AI controls for the
+  current session. Settings keeps a separate backend preference for DLX mode and migrates
+  existing profiles with their credentials, glossaries, and translation history intact.
+- The selection shortcut always translates through DLX and shows its errors and cooldown.
+  **Open in AI** moves the selected text to the main window with notes enabled. Translation
+  starts when you choose **Translate**.
 - Cloud AI adapts Gemini's thinking level to the translation register and notes setting. It uses
   more focused translation prompts and anchors philological notes to the translated phrase.
 - Cloud AI applies glossary entries to regular English, German, and Ukrainian inflections and
