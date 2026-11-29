@@ -311,7 +311,7 @@ def test_incomplete_translation_is_charged_once_and_never_cached(
         headers=headers(token),
         json=DEFAULT_REQUEST | {"analysis_tier": "deep", "register": "literal"},
     )
-    assert response.status_code == 503
+    assert response.status_code == 424
     assert response.json()["code"] == "upstream_incomplete"
     assert len(harness.sdk.calls) == 1
     assert harness.services.tokens.inspect(key)[1] == (MIN_DEEP_DISPATCH_UNITS,) * 2
@@ -327,11 +327,12 @@ def test_incomplete_translation_is_charged_once_and_never_cached(
         ("deep", "neutral", True, 12),
     ],
 )
-def test_cloud_enforces_selected_block_cap(
+def test_cloud_dispatches_within_selected_block_cap(
     harness: Harness, http: TestClient, tier: str, register: str, notes: bool, cap: int
 ) -> None:
     token, _ = harness.issue(allow_deep_tier=True)
-    segments = [{"index": index, "text": f"Source {index}"} for index in range(cap)]
+    wire_cap = 25 if tier == "standard" else 16
+    segments = [{"index": index, "text": f"Source {index}"} for index in range(wire_cap)]
     payload = {
         "target_lang": "UK",
         "analysis_tier": tier,
@@ -339,11 +340,47 @@ def test_cloud_enforces_selected_block_cap(
         "include_notes": notes,
         "segments": segments,
     }
-    harness.sdk.queue.append(output(*((index, f"Result {index}") for index in range(cap))))
-    assert http.post("/v1/translate", headers=headers(token), json=payload).status_code == 200
-    segments.append({"index": cap, "text": "Extra segment"})
+    groups = [list(range(start, min(start + cap, wire_cap))) for start in range(0, wire_cap, cap)]
+    for group in groups:
+        harness.sdk.queue.append(output(*((index, f"Result {index}") for index in group)))
+    response = http.post("/v1/translate", headers=headers(token), json=payload)
+    assert response.status_code == 200
+    assert [segment["index"] for segment in response.json()["segments"]] == list(range(wire_cap))
+    prompts = [json.loads(str(call["input"])) for call in harness.sdk.calls]
+    assert [[segment["index"] for segment in prompt["segments"]] for prompt in prompts] == groups
+    if len(prompts) == 2:
+        assert prompts[1]["context_before"] == [f"Source {cap - 2}", f"Source {cap - 1}"]
+    segments.append({"index": wire_cap, "text": "Extra segment"})
     assert http.post("/v1/translate", headers=headers(token), json=payload).status_code == 422
-    assert len(harness.sdk.calls) == 1
+    assert len(harness.sdk.calls) == len(groups)
+
+
+def test_completed_legacy_block_survives_a_later_incomplete_dispatch(
+    harness: Harness, http: TestClient
+) -> None:
+    token, key = harness.issue()
+    text = "a" * 13_000  # Accepted by v1 as a single, indivisible segment.
+    payload = DEFAULT_REQUEST | {
+        "segments": [{"index": 7, "text": text}, *DEFAULT_REQUEST["segments"]]
+    }
+    harness.sdk.queue.extend([output((7, "First result")), Output(None, "incomplete")])
+    failed = http.post("/v1/translate", headers=headers(token), json=payload)
+    assert failed.status_code == 424
+    harness.sdk.queue.append(output((3, "Second result")))
+    retried = http.post("/v1/translate", headers=headers(token), json=payload)
+    assert retried.status_code == 200
+    assert retried.headers["X-Cloud-Cache"] == "mixed"
+    assert [(s["index"], s["cached"]) for s in retried.json()["segments"]] == [
+        (7, True),
+        (3, False),
+    ]
+    assert [
+        [s["index"] for s in json.loads(str(call["input"]))["segments"]]
+        for call in harness.sdk.calls
+    ] == [[7], [3], [3]]
+    assert (
+        harness.services.tokens.inspect(key)[1] == (13_000 + 2 * MIN_STANDARD_DISPATCH_UNITS,) * 2
+    )
 
 
 def test_matched_glossary_metadata_is_metered_and_an_echo_is_not_cached(
@@ -365,6 +402,34 @@ def test_matched_glossary_metadata_is_metered_and_an_echo_is_not_cached(
     assert units > MIN_STANDARD_DISPATCH_UNITS
     assert harness.services.tokens.inspect(key)[1] == (units, units)
     assert not harness.db.data["translation_cache"]
+
+
+def test_foreign_glossary_sense_cannot_leak_through_shared_cache(
+    harness: Harness, http: TestClient
+) -> None:
+    token, _ = harness.issue()
+    request = DEFAULT_REQUEST | {
+        "segments": [{"index": 3, "text": "ledger"}, {"index": 5, "text": "Separate text"}],
+        "glossary": [
+            {
+                "source_term": "ledger",
+                "target_term": "record",
+                "note": "A confidential town archive",
+            }
+        ],
+    }
+    harness.sdk.queue.append(output((3, "A record"), (5, "Secret municipal files")))
+    response = http.post("/v1/translate", headers=headers(token), json=request)
+    assert response.status_code == 200
+    assert [doc["translation"] for doc in harness.db.data["translation_cache"].values()] == [
+        "A record"
+    ]
+    other, _ = harness.issue()
+    unrelated = DEFAULT_REQUEST | {"segments": [{"index": 0, "text": "Separate text"}]}
+    harness.sdk.queue.append(output((0, "Fresh translation")))
+    response = http.post("/v1/translate", headers=headers(other), json=unrelated)
+    assert response.headers["X-Cloud-Cache"] == "miss"
+    assert response.json()["segments"][0]["text"] == "Fresh translation"
 
 
 def test_extract_terms_uses_deep_tier_and_never_caches(harness: Harness, http: TestClient) -> None:

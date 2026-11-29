@@ -45,10 +45,10 @@ def _dispatch(cancel: Event | None = None) -> RequestDispatch:
 
 def test_pipeline_does_not_redispatch_incomplete_cloud_result(respx_mock: respx.MockRouter) -> None:
     route = respx_mock.post(f"{URL}/v1/translate").respond(
-        503, json={"code": "upstream_incomplete", "message": "Incomplete response"}
+        424, json={"code": "upstream_incomplete", "message": "Incomplete response"}
     )
     job = TranslationJob(
-        translator=CloudAiTranslator(URL, SECRET), sleep=lambda seconds, cancel: False
+        translator=CloudAiTranslator(URL, SECRET), sleep=lambda seconds, cancel: True
     )
     result = job.run("source", Language.EN, Language.UK)
     assert isinstance(result.error, TranslationError)

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, Literal, cast
 
 from fastapi import Depends, FastAPI, Request, Response
@@ -21,12 +22,14 @@ from dlx_tray.contracts.cloud_v1 import (
     ExtractTermsRequest,
     ExtractTermsResponse,
     MeResponse,
+    SourceSegment,
     TranslateRequest,
     TranslateResponse,
 )
 from dlx_tray.contracts.glossary_match import matched_glossary
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import AnalysisTier
+from dlx_tray.core.profiles import ProviderProfile, cloud_profile
 
 from .auth import TokenStore, invalid_token
 from .cache import SegmentCache, segment_key, style_context
@@ -84,6 +87,37 @@ def _error_response(error: CloudError) -> JSONResponse:
 def _quota_headers(response: Response, remaining: MeResponse) -> None:
     response.headers["X-Quota-Daily-Remaining"] = str(remaining.daily_chars_remaining)
     response.headers["X-Quota-Monthly-Remaining"] = str(remaining.monthly_chars_remaining)
+
+
+def _dispatch_blocks(
+    segments: list[SourceSegment], profile: ProviderProfile
+) -> Iterator[list[SourceSegment]]:
+    """Keep the v1 envelope while bounding each Gemini request."""
+    block: list[SourceSegment] = []
+    units = 0
+    for segment in segments:
+        size = utf16_len(segment.text)
+        if block and (len(block) == profile.max_segments or units + size > profile.max_units):
+            yield block
+            block = []
+            units = 0
+        # Legacy clients can send a long, indivisible segment within the v1 hard limit.
+        block.append(segment)
+        units += size
+    if block:
+        yield block
+
+
+def _next_block_context(request: TranslateRequest, index: int, budget: int) -> list[str]:
+    offset = next(i for i, segment in enumerate(request.segments) if segment.index == index)
+    preceding = request.context_before + [s.text for s in request.segments[:offset]]
+    context: list[str] = []
+    for text in reversed(preceding[-2:]):
+        budget -= utf16_len(text)
+        if budget < 0:
+            break
+        context.append(text)
+    return context[::-1]
 
 
 def create_app(settings: CloudSettings | None = None, services: Services | None = None) -> FastAPI:
@@ -172,14 +206,24 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
             for segment in request.segments
         }
         results = services.cache.get_many(keys)
-        misses = [segment for segment in request.segments if segment.index not in results]
+        cache_hits = len(results)
+        profile = cloud_profile(tier, request.stylistic_register, request.include_notes)
+        remaining: MeResponse | None = None
+        hint = style_context(request)
 
-        if misses:
-            glossaries = {segment.index: all_glossaries[segment.index] for segment in misses}
-            hint = style_context(request)
+        for block_number, planned in enumerate(_dispatch_blocks(request.segments, profile)):
+            block = [segment for segment in planned if segment.index not in results]
+            if not block:
+                continue
+            context = (
+                _next_block_context(request, planned[0].index, profile.context_units)
+                if block_number
+                else request.context_before
+            )
+            glossaries = {segment.index: all_glossaries[segment.index] for segment in block}
             units = (
-                sum(utf16_len(segment.text) for segment in misses)
-                + sum(map(utf16_len, request.context_before))
+                sum(utf16_len(segment.text) for segment in block)
+                + sum(map(utf16_len, context))
                 + utf16_len(hint)
                 + sum(
                     utf16_len(field)
@@ -190,14 +234,14 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
             )
             charged = dispatch_units(tier, units)
             translated, remaining = services.gemini.translate(
-                request,
-                misses,
+                request.model_copy(update={"context_before": context}),
+                block,
                 glossaries,
                 model,
-                lambda: services.tokens.reserve(token, tier, charged),
+                partial(services.tokens.reserve, token, tier, charged),
             )
-            private_inputs = {segment.text.strip() for segment in misses}
-            private_inputs.update(text.strip() for text in request.context_before)
+            private_inputs = {segment.text.strip() for segment in block}
+            private_inputs.update(text.strip() for text in context)
             if hint:
                 private_inputs.add(hint)
             private_inputs.update(
@@ -208,11 +252,16 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
                 if field
             )
             batch_targets = {term.target for terms in glossaries.values() for term in terms}
-            source_by_index = {segment.index: segment.text for segment in misses}
-            can_share = not (request.include_notes and request.context_before)
+            batch_sense_terms = {
+                term for terms in glossaries.values() for term in terms if term.pos or term.note
+            }
+            source_by_index = {segment.index: segment.text for segment in block}
+            can_share = not (request.include_notes and context)
             for result in translated:
-                if can_share:
-                    expected_targets = {term.target for term in glossaries[result.index]}
+                terms = glossaries[result.index]
+                # Another segment's free-form sense metadata is absent from this cache key.
+                if can_share and batch_sense_terms.issubset(terms):
+                    expected_targets = {term.target for term in terms}
                     services.cache.put(
                         keys[result.index],
                         result,
@@ -221,11 +270,11 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
                         private_inputs | (batch_targets - expected_targets),
                     )
                 results[result.index] = result
-        else:
+        if remaining is None:
             remaining = services.tokens.remaining(token, tier)
 
         response.headers["X-Cloud-Cache"] = (
-            "hit" if not misses else "miss" if len(misses) == len(request.segments) else "mixed"
+            "miss" if not cache_hits else "hit" if cache_hits == len(request.segments) else "mixed"
         )
         _quota_headers(response, remaining)
         return TranslateResponse(segments=[results[segment.index] for segment in request.segments])

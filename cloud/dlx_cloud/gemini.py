@@ -234,7 +234,7 @@ class Gemini:
                 if result.status == "incomplete":
                     LOGGER.warning("Incomplete Gemini response")
                     raise CloudError(
-                        503, ErrorCode.UPSTREAM_INCOMPLETE, "Gemini did not complete the response."
+                        424, ErrorCode.UPSTREAM_INCOMPLETE, "Gemini did not complete the response."
                     )
                 response = response_model.model_validate_json(result.output_text or "")
                 if validate(response):

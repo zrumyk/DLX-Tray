@@ -15,6 +15,7 @@ MAX_GLOSSARY_POS_CHARS = 80
 MAX_GLOSSARY_NOTE_CHARS = 500
 _MIN_STEM_CHARS = 4
 _LETTERS = re.compile(r"[^\W\d_]+")
+_LATIN = re.compile(r"[a-zà-öø-ÿ]+")
 _UKRAINIAN = re.compile(r"[а-щьюяєіїґ]+")
 _LATIN_ENDINGS = ("est", "ing", "ed", "em", "en", "er", "es", "e", "n", "s")
 _UKRAINIAN_ENDINGS = (
@@ -108,9 +109,11 @@ def _word_pattern(match: re.Match[str]) -> str:
             ),
             word,
         )
-    else:
+    elif _LATIN.fullmatch(word):
         endings = _LATIN_ENDINGS
         stem = word
+    else:
+        return re.escape(word)
     return rf"{re.escape(stem)}(?:{'|'.join(endings)})?"
 
 

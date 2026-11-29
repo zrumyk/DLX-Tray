@@ -21,7 +21,7 @@ from dlx_tray.core.models import (
     NoteKind,
     StylisticRegister,
 )
-from dlx_tray.core.profiles import cloud_profile
+from dlx_tray.core.profiles import PROVIDER_LIMITS
 
 EXTRACT_TERMS_MAX_UNITS = 60_000
 EXTRACT_TERMS_MAX_SEGMENTS = 2_000
@@ -146,13 +146,10 @@ class TranslateRequest(_SourceRequest):
     @model_validator(mode="after")
     def _validate_block(self) -> Self:
         _validate_indexes(self.segments)
-        profile = cloud_profile(self.analysis_tier, self.stylistic_register, self.include_notes)
-        if (
-            len(self.segments) > profile.max_segments
-            or sum(utf16_len(s.text) for s in self.segments) > profile.max_units
-        ):
+        units, _, count, context_units = PROVIDER_LIMITS["cloud_ai", self.analysis_tier]
+        if len(self.segments) > count or sum(utf16_len(s.text) for s in self.segments) > units:
             raise ValueError("segments exceed the analysis tier budget")
-        if sum(map(utf16_len, self.context_before)) > profile.context_units:
+        if sum(map(utf16_len, self.context_before)) > context_units:
             raise ValueError("context_before exceeds the analysis tier budget")
         return self
 

@@ -232,7 +232,7 @@ def _response_error(response: httpx.Response) -> TranslationError:
                 "Cloud AI rate limit reached",
                 parse_retry_after(response.headers.get("Retry-After")),
             )
-        case 503 if code is ErrorCode.UPSTREAM_INCOMPLETE:
+        case 424 if code is ErrorCode.UPSTREAM_INCOMPLETE:
             return TranslationError("Cloud AI could not complete the response")
         case status if status >= 500:
             return ProviderUnavailableError("Cloud AI is unavailable")
