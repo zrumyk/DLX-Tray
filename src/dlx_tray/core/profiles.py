@@ -4,9 +4,10 @@ from dataclasses import dataclass
 from typing import Literal
 
 from dlx_tray.core.chunker import DLX_MAX_UNITS, HARD_MAX_UNITS, MIN_MAX_UNITS
-from dlx_tray.core.models import AnalysisTier
+from dlx_tray.core.models import AnalysisTier, StylisticRegister
 
 type ProviderName = Literal["dlx", "deepl", "cloud_ai"]
+type ThinkingLevel = Literal["low", "medium"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,10 +42,34 @@ PROVIDER_LIMITS = {
     ("dlx", AnalysisTier.STANDARD): (DLX_MAX_UNITS, 2, 2, 0),
     ("deepl", AnalysisTier.STANDARD): (10_000, 1, 20, 0),
     ("cloud_ai", AnalysisTier.STANDARD): (HARD_MAX_UNITS, 4, 25, 1_500),
-    ("cloud_ai", AnalysisTier.DEEP): (12_000, 2, 12, 2_000),
+    ("cloud_ai", AnalysisTier.DEEP): (12_000, 2, 16, 2_000),
 }
 
 DLX_PROFILE = ProviderProfile("dlx", DLX_MAX_UNITS, 2, 2)
 DEEPL_PROFILE = ProviderProfile("deepl", 5_000, 1, 20)
 CLOUD_STANDARD_PROFILE = ProviderProfile("cloud_ai", 12_000, 3, 25, 1_500)
-CLOUD_DEEP_PROFILE = ProviderProfile("cloud_ai", 8_000, 2, 12, 2_000, AnalysisTier.DEEP)
+CLOUD_STANDARD_MEDIUM_PROFILE = ProviderProfile("cloud_ai", 12_000, 3, 20, 1_500)
+CLOUD_DEEP_PROFILE = ProviderProfile("cloud_ai", 10_000, 2, 16, 2_000, AnalysisTier.DEEP)
+CLOUD_DEEP_MEDIUM_PROFILE = ProviderProfile("cloud_ai", 8_000, 2, 12, 2_000, AnalysisTier.DEEP)
+
+
+def cloud_thinking_level(
+    tier: AnalysisTier, register: StylisticRegister, include_notes: bool
+) -> ThinkingLevel:
+    if include_notes or register is StylisticRegister.LITERAL:
+        return "medium"
+    if tier is AnalysisTier.STANDARD and register in (
+        StylisticRegister.LITERARY,
+        StylisticRegister.ACADEMIC,
+    ):
+        return "medium"
+    return "low"
+
+
+def cloud_profile(
+    tier: AnalysisTier, register: StylisticRegister, include_notes: bool
+) -> ProviderProfile:
+    medium = cloud_thinking_level(tier, register, include_notes) == "medium"
+    if tier is AnalysisTier.DEEP:
+        return CLOUD_DEEP_MEDIUM_PROFILE if medium else CLOUD_DEEP_PROFILE
+    return CLOUD_STANDARD_MEDIUM_PROFILE if medium else CLOUD_STANDARD_PROFILE

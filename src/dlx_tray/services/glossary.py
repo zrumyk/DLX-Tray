@@ -14,7 +14,12 @@ from pathlib import Path
 from threading import Lock
 
 from dlx_tray.contracts.cloud_v1 import MAX_SOURCE_TERM_CHARS, MAX_TARGET_TERM_CHARS
-from dlx_tray.contracts.glossary_match import MAX_BLOCK_TERMS, canonical_term, matching_terms
+from dlx_tray.contracts.glossary_match import (
+    MAX_BLOCK_TERMS,
+    canonical_term,
+    glossary_sense,
+    matching_terms,
+)
 from dlx_tray.core.models import GlossaryEntry, Language
 from dlx_tray.fileio.txt import write_txt
 
@@ -111,8 +116,13 @@ class GlossaryMatcher:
                 ):
                     continue
                 old = winners.get(key)
-                rank = (layer, -entry.priority, entry.target_term)
-                if old is None or rank < (old[0], -old[1].priority, old[1].target_term):
+                rank = (layer, -entry.priority, entry.target_term, *glossary_sense(entry))
+                if old is None or rank < (
+                    old[0],
+                    -old[1].priority,
+                    old[1].target_term,
+                    *glossary_sense(old[1]),
+                ):
                     winners[key] = (layer, replace(entry, source_term=key))
         self._entries = {
             entry.source_term: entry

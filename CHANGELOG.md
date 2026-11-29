@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- Cloud AI adapts Gemini's thinking level to the translation register and notes setting. It uses
+  more focused translation prompts and anchors philological notes to the translated phrase.
+- Cloud AI applies glossary entries to regular English, German, and Ukrainian inflections and
+  passes part-of-speech and sense hints to the translation model.
+
 ## [3.0.0] - 2026-11-28
 
 ### Added

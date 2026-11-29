@@ -54,7 +54,7 @@ def translation_key(
         or terms
     ):
         fields += (
-            "v1",
+            "v2" if provider == "cloud_ai" else "v1",
             options.analysis_tier.value,
             options.register.value,
             options.style_context,

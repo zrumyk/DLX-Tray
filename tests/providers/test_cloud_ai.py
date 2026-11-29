@@ -30,6 +30,7 @@ from dlx_tray.core.models import (
     TranslationError,
     TranslationOptions,
 )
+from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RequestDispatch, event_sleep
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 
@@ -40,6 +41,19 @@ BLOCK = ContextBlock((IndexedSegment(7, "private source"), IndexedSegment(3, "mo
 
 def _dispatch(cancel: Event | None = None) -> RequestDispatch:
     return RequestDispatch(cancel or Event(), 0, 1, event_sleep)
+
+
+def test_pipeline_does_not_redispatch_incomplete_cloud_result(respx_mock: respx.MockRouter) -> None:
+    route = respx_mock.post(f"{URL}/v1/translate").respond(
+        424, json={"code": "upstream_incomplete", "message": "Incomplete response"}
+    )
+    job = TranslationJob(
+        translator=CloudAiTranslator(URL, SECRET), sleep=lambda seconds, cancel: True
+    )
+    result = job.run("source", Language.EN, Language.UK)
+    assert isinstance(result.error, TranslationError)
+    assert str(result.error) == "Cloud AI could not complete the response"
+    assert route.call_count == 1
 
 
 def test_batch_preserves_indexes_and_sends_notes_glossary_and_context(
@@ -65,7 +79,7 @@ def test_batch_preserves_indexes_and_sends_notes_glossary_and_context(
         analysis_tier=AnalysisTier.DEEP,
         register=StylisticRegister.LITERARY,
         style_context="Book chapter",
-        glossary=(GlossaryEntry("private source", "private target", 3),),
+        glossary=(GlossaryEntry("private source", "private target", 3, "noun", "sense"),),
         include_notes=True,
     )
     client = CloudAiTranslator(URL, SECRET, diagnostics=diagnostics)
@@ -86,7 +100,13 @@ def test_batch_preserves_indexes_and_sends_notes_glossary_and_context(
         "register": "literary",
         "style_context": "Book chapter",
         "glossary": [
-            {"source_term": "private source", "target_term": "private target", "priority": 3}
+            {
+                "source_term": "private source",
+                "target_term": "private target",
+                "priority": 3,
+                "pos": "noun",
+                "note": "sense",
+            }
         ],
         "include_notes": True,
         "analysis_tier": "deep",

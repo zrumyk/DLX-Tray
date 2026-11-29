@@ -7,7 +7,13 @@ from typing import Annotated, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from dlx_tray.contracts.glossary_match import MAX_BLOCK_TERMS
+from dlx_tray.contracts.glossary_match import (
+    MAX_BLOCK_TERMS,
+    MAX_GLOSSARY_NOTE_CHARS,
+    MAX_GLOSSARY_POS_CHARS,
+    GlossaryPair,
+    glossary_sense,
+)
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import (
     AnalysisTier,
@@ -57,6 +63,7 @@ class ErrorCode(StrEnum):
     DEEP_TIER_FORBIDDEN = "deep_tier_forbidden"
     PAYLOAD_TOO_LARGE = "payload_too_large"
     RATE_LIMITED = "rate_limited"
+    UPSTREAM_INCOMPLETE = "upstream_incomplete"
     UPSTREAM_UNAVAILABLE = "upstream_unavailable"
 
 
@@ -81,6 +88,29 @@ class GlossaryTerm(CloudModel):
     source_term: Annotated[str, Field(max_length=MAX_SOURCE_TERM_CHARS), AfterValidator(_nonblank)]
     target_term: Annotated[str, Field(max_length=MAX_TARGET_TERM_CHARS), AfterValidator(_nonblank)]
     priority: Annotated[int, Field(strict=True)] = 0
+    pos: (
+        Annotated[str, Field(max_length=MAX_GLOSSARY_POS_CHARS), AfterValidator(_unicode_text)]
+        | None
+    ) = None
+    note: (
+        Annotated[str, Field(max_length=MAX_GLOSSARY_NOTE_CHARS), AfterValidator(_unicode_text)]
+        | None
+    ) = None
+
+    @property
+    def notes(self) -> str | None:
+        return self.note
+
+    @classmethod
+    def from_entry(cls, entry: GlossaryPair) -> Self:
+        pos, note = glossary_sense(entry)
+        return cls(
+            source_term=entry.source_term,
+            target_term=entry.target_term,
+            priority=entry.priority,
+            pos=pos or None,
+            note=note or None,
+        )
 
 
 class Note(CloudModel):
