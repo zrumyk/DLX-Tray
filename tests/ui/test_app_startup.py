@@ -1469,10 +1469,12 @@ def test_cloud_settings_verify_and_store_token_outside_settings_json(
             "allow_deep_tier": True,
             "daily_chars_remaining": 100,
             "monthly_chars_remaining": 1000,
+            "cache_epoch": "0123456789ab",
         },
     )
     translated = respx_mock.post("https://cloud.example/v1/translate").respond(
-        json={"segments": [{"index": 0, "text": "Translated after save"}]}
+        json={"segments": [{"index": 0, "text": "Translated after save"}]},
+        headers={"X-Cloud-Cache-Epoch": "abcdef987654"},
     )
 
     def edit(dialog: SettingsDialog) -> None:
@@ -1491,10 +1493,20 @@ def test_cloud_settings_verify_and_store_token_outside_settings_json(
         window.ai_button.click()
         _edit_settings(window, edit)
         assert status.text() == "Using Cloud AI"
+        assert (
+            Settings.load(tmp_path / "settings.json", env_file=None).cloud_cache_epoch
+            == "0123456789ab"
+        )
         window.source_editor.setPlainText("Immediately use new settings")
         window.translate_button.click()
         qtbot.waitUntil(window.translate_button.isEnabled)
         assert window.result_editor.toPlainText() == "Translated after save"
+        qtbot.waitUntil(
+            lambda: (
+                Settings.load(tmp_path / "settings.json", env_file=None).cloud_cache_epoch
+                == "abcdef987654"
+            )
+        )
 
     run_window(Settings(dlx_mode="official_only", selection_hotkey=""), check)
     assert route.calls.last.request.headers["Authorization"] == "Bearer cloud-vault-fixture"
@@ -1506,6 +1518,78 @@ def test_cloud_settings_verify_and_store_token_outside_settings_json(
     saved = (tmp_path / "settings.json").read_text(encoding="utf-8")
     assert "cloud-vault-fixture" not in saved
     assert "hybrid_dlx_threshold" not in json.loads(saved)
+    assert json.loads(saved)["cloud_cache_epoch"] == "abcdef987654"
+
+
+def test_same_url_token_verification_refreshes_existing_cache_epoch(
+    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    qtbot: QtBot,
+    respx_mock: respx.MockRouter,
+    tmp_path: Path,
+    vault: Mock,
+) -> None:
+    old_epoch, new_epoch = "0123456789ab", "abcdef987654"
+    vault.get_password.side_effect = lambda _service, name: (
+        "before" if name == "cloud_api_token" else None
+    )
+    vault._read_credential.return_value = {"UserName": "cloud_api_token"}
+    settings = Settings.model_validate(
+        {
+            "dlx_mode": "official_only",
+            "selection_hotkey": "",
+            "cloud_url": "https://cloud.example",
+            "cloud_cache_epoch": old_epoch,
+        }
+    )
+    path = tmp_path / "settings.json"
+    settings.save(path)
+    me = respx_mock.get("https://cloud.example/v1/me").respond(
+        json={
+            "label": "Example account",
+            "allow_deep_tier": False,
+            "daily_chars_remaining": 100,
+            "monthly_chars_remaining": 500,
+            "cache_epoch": new_epoch,
+        }
+    )
+    route = respx_mock.post("https://cloud.example/v1/translate").mock(
+        side_effect=[
+            httpx.Response(
+                200,
+                json={"segments": [{"index": 0, "text": "Earlier"}]},
+                headers={"X-Cloud-Cache-Epoch": old_epoch},
+            ),
+            httpx.Response(
+                200,
+                json={"segments": [{"index": 0, "text": "Refreshed"}]},
+                headers={"X-Cloud-Cache-Epoch": new_epoch},
+            ),
+        ]
+    )
+
+    def edit(dialog: SettingsDialog) -> None:
+        dialog.cloud_token.setText("after")
+        dialog.test_cloud_button.click()
+        qtbot.waitUntil(lambda: "accepted the token" in dialog.cloud_status.text())
+
+    def check(window: MainWindow, _status: QLabel) -> None:
+        window.ai_button.click()
+        window.source_editor.setPlainText("Existing cached source")
+        window.translate_button.click()
+        qtbot.waitUntil(window.translate_button.isEnabled)
+        assert window.result_editor.toPlainText() == "Earlier"
+        _edit_settings(window, edit)
+        assert Settings.load(path, env_file=None).cloud_cache_epoch == new_epoch
+        window.translate_button.click()
+        qtbot.waitUntil(window.translate_button.isEnabled)
+        assert window.result_editor.toPlainText() == "Refreshed"
+
+    run_window(settings, check)
+    assert me.calls.last.request.headers["Authorization"] == "Bearer after"
+    assert [call.request.headers["Authorization"] for call in route.calls] == [
+        "Bearer before",
+        "Bearer after",
+    ]
 
 
 @pytest.mark.parametrize("failure", ["vault", "preferences"])

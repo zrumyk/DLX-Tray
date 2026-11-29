@@ -8,6 +8,7 @@ from dataclasses import replace
 from threading import Event, Lock
 from time import monotonic
 
+from dlx_tray.contracts.cloud_v1 import DEFAULT_CLOUD_CACHE_EPOCH
 from dlx_tray.core import chunker
 from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
@@ -32,6 +33,7 @@ from dlx_tray.core.retry import (
     wait_for_request_start,
 )
 from dlx_tray.providers.base import BlockTranslator, Translator
+from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.providers.deepl_official import DeepLOfficialTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
 
@@ -61,6 +63,17 @@ class FallbackTranslator:
 
     def provider_names(self) -> tuple[str, ...]:
         return tuple(provider.name for provider in self._providers)
+
+    @property
+    def cache_epoch(self) -> str:
+        return next(
+            (
+                provider.cache_epoch
+                for provider in self._providers
+                if isinstance(provider, CloudAiTranslator)
+            ),
+            DEFAULT_CLOUD_CACHE_EPOCH,
+        )
 
     @property
     def has_dlx(self) -> bool:

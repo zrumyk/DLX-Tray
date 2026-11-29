@@ -204,6 +204,7 @@ class TranslationResult:
     detected_source: Language | None
     provider: str
     notes: tuple[PhilologicalNote, ...] = ()
+    cloud_cache_epoch: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import re
+from collections.abc import Callable
 from contextlib import suppress
-from threading import Event
+from threading import Event, Lock
 from time import monotonic
 
 import httpx
@@ -12,6 +14,8 @@ from pydantic import BaseModel, ValidationError
 
 from dlx_tray.config import is_loopback_host
 from dlx_tray.contracts.cloud_v1 import (
+    CLOUD_CACHE_EPOCH_HEADER,
+    DEFAULT_CLOUD_CACHE_EPOCH,
     EXTRACT_TERMS_BRIEF_FORMAT,
     EXTRACT_TERMS_FORMAT_HEADER,
     ErrorCode,
@@ -61,6 +65,8 @@ class CloudAiTranslator:
         *,
         timeout: float = DEFAULT_TIMEOUT,
         diagnostics: DiagnosticTimeline | None = None,
+        cache_epoch: str = DEFAULT_CLOUD_CACHE_EPOCH,
+        on_cache_epoch: Callable[[CloudAiTranslator, str], None] | None = None,
     ) -> None:
         url = httpx.URL(base_url)
         if url.scheme not in ("http", "https") or not url.host:
@@ -71,14 +77,42 @@ class CloudAiTranslator:
         self._token = token
         self._timeout = httpx.Timeout(timeout, connect=min(timeout, 10.0))
         self._diagnostics = diagnostics
+        self._cache_epoch = cache_epoch
+        self._on_cache_epoch = on_cache_epoch
+        self._epoch_lock = Lock()
 
-    def check_token(self, *, cancel: Event | None = None) -> MeResponse:
-        return self._request("GET", "v1/me", MeResponse, cancel=cancel)
+    @property
+    def cache_epoch(self) -> str:
+        with self._epoch_lock:
+            return self._cache_epoch
+
+    def _observe_cache_epoch(self, previous: str, epoch: str) -> None:
+        with self._epoch_lock:
+            # A request started before an observed rollout may finish after it.
+            if self._cache_epoch != previous or epoch == previous:
+                return
+            self._cache_epoch = epoch
+        if self._on_cache_epoch is not None:
+            self._on_cache_epoch(self, epoch)
+
+    def check_token(
+        self, *, cancel: Event | None = None, candidate: str | None = None
+    ) -> MeResponse:
+        previous = self.cache_epoch
+        checker = (
+            self
+            if candidate is None or candidate == self._token
+            else CloudAiTranslator(self._base_url, candidate, timeout=5.0)
+        )
+        account, _ = checker._request("GET", "v1/me", MeResponse, cancel=cancel)
+        self._observe_cache_epoch(previous, account.cache_epoch)
+        return account
 
     def extract_terms(
         self, request: ExtractTermsRequest, *, cancel: Event | None = None
     ) -> ExtractTermsResponse:
-        return self._request("POST", "v1/extract-terms", ExtractTermsResponse, request, cancel)
+        result, _ = self._request("POST", "v1/extract-terms", ExtractTermsResponse, request, cancel)
+        return result
 
     def translate_block(
         self,
@@ -105,12 +139,17 @@ class CloudAiTranslator:
             )
         except ValidationError:
             raise TranslationError("Invalid Cloud AI translation block") from None
-        response = self._request(
+        previous = self.cache_epoch
+        response, headers = self._request(
             "POST", "v1/translate", TranslateResponse, request, dispatch.cancel
         )
         indexed = {segment.index: segment for segment in response.segments}
         if indexed.keys() != {segment.index for segment in block.segments}:
             raise ProviderUnavailableError("Cloud AI returned mismatched segment indexes")
+        epoch = headers.get(CLOUD_CACHE_EPOCH_HEADER, DEFAULT_CLOUD_CACHE_EPOCH)
+        if not re.fullmatch(r"v2|[0-9a-f]{12}", epoch):
+            raise ProviderUnavailableError("Cloud AI returned an invalid cache epoch")
+        self._observe_cache_epoch(previous, epoch)
         results = []
         for segment in block.segments:
             item = indexed[segment.index]
@@ -119,6 +158,7 @@ class CloudAiTranslator:
                 item.detected_source if item.detected_source is not Language.AUTO else None,
                 self.name,
                 tuple(PhilologicalNote(note.kind, note.text) for note in item.notes),
+                cloud_cache_epoch=epoch,
             )
             results.append(IndexedResult(item.index, result))
         return results
@@ -130,7 +170,7 @@ class CloudAiTranslator:
         response_type: type[T],
         body: BaseModel | None = None,
         cancel: Event | None = None,
-    ) -> T:
+    ) -> tuple[T, httpx.Headers]:
         if cancel is not None and cancel.is_set():
             raise TranslationCancelledError("Cancelled before Cloud AI request")
         if (
@@ -173,7 +213,7 @@ class CloudAiTranslator:
         if not response.is_success:
             raise _response_error(response)
         try:
-            return response_type.model_validate_json(response.content)
+            return response_type.model_validate_json(response.content), response.headers
         except ValidationError:
             raise ProviderUnavailableError("Cloud AI returned an invalid response") from None
 
@@ -182,11 +222,13 @@ class CloudAiTranslator:
     ) -> httpx.Response:
         async with httpx.AsyncClient(
             base_url=self._base_url,
-            timeout=self._timeout,
+            timeout=min(self._timeout.read or 5.0, 5.0) if path == "v1/me" else self._timeout,
             trust_env=True,
             follow_redirects=False,
         ) as client:
             headers = {"Authorization": f"Bearer {self._token}"}
+            if path == "v1/me":
+                headers[CLOUD_CACHE_EPOCH_HEADER] = "1"
             if isinstance(body, ExtractTermsRequest):
                 headers[EXTRACT_TERMS_FORMAT_HEADER] = EXTRACT_TERMS_BRIEF_FORMAT
             request = client.request(

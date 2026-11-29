@@ -25,6 +25,7 @@ from dlx_tray.core.models import (
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.profiles import CLOUD_DEEP_PROFILE, CLOUD_STANDARD_PROFILE, ProviderProfile
 from dlx_tray.core.retry import RequestDispatch
+from dlx_tray.core.single_flight import SingleFlight
 from dlx_tray.services.cache import TranslationCache, translation_key
 
 
@@ -66,7 +67,9 @@ def test_block_packing_preserves_file_segments_and_uses_cached_context(
     cache = TranslationCache(tmp_path / "cache.db")
     source, target = Language.EN, Language.UK
     options = TranslationOptions(include_notes=True)
-    key = translation_key("cloud_ai", source, target, Formality.DEFAULT, "cached", options)
+    key = translation_key(
+        "cloud_ai", source, target, Formality.DEFAULT, "cached", options, preceding_source="bcd"
+    )
     note = PhilologicalNote(NoteKind.IDIOM, "Cached note")
     cache.store(key, TranslationResult("CACHED", source, "cloud_ai", (note,)))
     profile = ProviderProfile("cloud_ai", 9, 1, 25, 7)
@@ -86,7 +89,7 @@ def test_block_packing_preserves_file_segments_and_uses_cached_context(
     assert [[s.index for s in block.segments] for block in adapter.blocks] == [[0, 1], [3, 4], [5]]
     assert [block.context_before for block in adapter.blocks] == [
         (),
-        ("d", "cached"),
+        ("cached",),
         ("e", "fghij"),
     ]
     assert result.segment_notes == ((), (), (note,), (), (), ())
@@ -114,13 +117,67 @@ def test_glossary_packing_preserves_each_segments_cache_key(tmp_path: Path) -> N
     assert set(union) == {replace(reviewed, source_term="term0"), terms[1], terms[2]}
     assert all(not option.document_glossary for option in adapter.options)
 
-    result = job.run("", Language.EN, Language.UK, file_segments=pair, options=options)
+    result = job.run("", Language.EN, Language.UK, file_segments=[crowded, *pair], options=options)
     assert result.error is None and len(adapter.blocks) == 2
     updated = replace(options, document_glossary=(replace(reviewed, target_term="edited"),))
-    job.run("", Language.EN, Language.UK, file_segments=pair, options=updated)
-    assert len(adapter.blocks) == 3
+    job.run("", Language.EN, Language.UK, file_segments=[crowded, *pair], options=updated)
+    assert len(adapter.blocks) == 4
     assert [s.text for s in adapter.blocks[-1].segments] == pair[:1]
     assert adapter.options[-1].glossary[0].target_term == "edited"
+
+
+@pytest.mark.parametrize("blank_rows", [(), ("", " ")])
+def test_repeated_dialogue_uses_its_own_scene_with_cache_and_single_flight(
+    tmp_path: Path, blank_rows: tuple[str, ...]
+) -> None:
+    scenes = {"Elena spoke.": "Я була готова.", "Maksym spoke.": "Я був готовий."}
+    line = "I was ready."
+
+    def send(block: ContextBlock) -> list[IndexedResult]:
+        context = block.context_before[-1] if block.context_before else ""
+        output = []
+        for segment in block.segments:
+            answer = scenes[context] if segment.text == line else segment.text.upper()
+            output.append(IndexedResult(segment.index, TranslationResult(answer, None, "cloud_ai")))
+            context = segment.text
+        return output
+
+    adapter = FakeBlocks(send)
+    cache = TranslationCache(tmp_path / "cache.db")
+    job = TranslationJob(translator=adapter, cache=cache, flights=SingleFlight(), request_delay=0)
+    source = [text for scene in scenes for text in (scene, *blank_rows, line)]
+    expected = "".join(
+        scene.upper() + "".join(blank_rows) + translation for scene, translation in scenes.items()
+    )
+    initial = job.run("", Language.EN, Language.UK, file_segments=source)
+    assert initial.error is None and initial.text == expected
+    assert sorted(segment.index for block in adapter.blocks for segment in block.segments) == [
+        index for index, text in enumerate(source) if text.strip()
+    ]
+    if not blank_rows:
+        # The identical utterances stay in the same block and reach the provider separately.
+        assert len(adapter.blocks) == 1
+    adapter.blocks.clear()
+    repeated = job.run("", Language.EN, Language.UK, file_segments=source)
+    assert repeated.error is None and repeated.text == expected
+    assert not adapter.blocks
+
+
+def test_editing_brief_invalidate_long_segment_cache(tmp_path: Path) -> None:
+    adapter = FakeBlocks()
+    job = TranslationJob(translator=adapter, cache=TranslationCache(tmp_path / "cache.db"))
+    text = "Historical records describe the renovation. " * 12
+    assert utf16_len(text) >= 400
+    for brief in ("", "First-person narrator.", "First-person narrator.", "Third-person narrator."):
+        result = job.run(
+            text, Language.EN, Language.UK, options=TranslationOptions(document_brief=brief)
+        )
+        assert result.error is None and result.text == text.upper()
+    assert [options.document_brief for options in adapter.options] == [
+        "",
+        "First-person narrator.",
+        "Third-person narrator.",
+    ]
 
 
 def test_glossary_matches_split_continuations_independently(tmp_path: Path) -> None:

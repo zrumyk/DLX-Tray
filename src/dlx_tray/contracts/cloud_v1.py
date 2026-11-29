@@ -63,6 +63,10 @@ type DocumentBrief = Annotated[
     AfterValidator(normalize_document_brief),
 ]
 type Count = Annotated[int, Field(strict=True, ge=0)]
+type CacheEpoch = Annotated[str, Field(pattern=r"^(?:v2|[0-9a-f]{12})$")]
+
+CLOUD_CACHE_EPOCH_HEADER = "X-Cloud-Cache-Epoch"
+DEFAULT_CLOUD_CACHE_EPOCH = "v2"
 
 
 class CloudModel(BaseModel):
@@ -90,6 +94,7 @@ class MeResponse(CloudModel):
     allow_deep_tier: bool
     daily_chars_remaining: Count
     monthly_chars_remaining: Count
+    cache_epoch: CacheEpoch = DEFAULT_CLOUD_CACHE_EPOCH
 
 
 class SourceSegment(CloudModel):

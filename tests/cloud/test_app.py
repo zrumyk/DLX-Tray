@@ -1,5 +1,6 @@
 import json
 from datetime import timedelta
+from hashlib import sha256
 from typing import Any
 
 import pytest
@@ -7,13 +8,13 @@ from fastapi.testclient import TestClient
 from google.genai import errors
 
 from dlx_cloud.app import Services, create_app
-from dlx_cloud.cache import segment_key
+from dlx_cloud.cache import PROMPT_SCHEMA_VERSION, segment_key
 from dlx_cloud.config import CloudSettings
 from dlx_cloud.gemini import (
     MIN_STANDARD_DISPATCH_UNITS,
     Gemini,
 )
-from dlx_tray.contracts.cloud_v1 import SourceSegment, TranslateRequest
+from dlx_tray.contracts.cloud_v1 import CLOUD_CACHE_EPOCH_HEADER, SourceSegment, TranslateRequest
 from dlx_tray.contracts.glossary_match import matched_glossary
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import StylisticRegister
@@ -25,19 +26,25 @@ def output(*segments: tuple[int, str]) -> str:
     return json.dumps({"segments": [{"index": index, "text": text} for index, text in segments]})
 
 
+def independent_paragraph(topic: str) -> str:
+    return f"{topic} records describe the results of recent renovations. " * 5
+
+
 def test_anonymous_cache_hits_misses_and_expiry(harness: Harness, http: TestClient) -> None:
     first, first_key = harness.issue(label="first user")
     second, second_key = harness.issue(label="second user")
     harness.sdk.queue.extend([output((3, "Translation")), output((2, "New translation"))])
-    initial = http.post("/v1/translate", headers=headers(first), json=DEFAULT_REQUEST)
+    source = independent_paragraph("Archive").strip()
+    initial_payload = DEFAULT_REQUEST | {"segments": [{"index": 3, "text": source}]}
+    initial = http.post("/v1/translate", headers=headers(first), json=initial_payload)
     assert initial.status_code == 200, initial.text
     assert initial.headers["X-Cloud-Cache"] == "miss"
 
-    text = "Fresh \U0001f600"
+    text = independent_paragraph("Fresh") + "\U0001f600"
     context = "Private context " + "x" * 520
     mixed = {
         **DEFAULT_REQUEST,
-        "segments": [{"index": 2, "text": text}, {"index": 0, "text": "Source"}],
+        "segments": [{"index": 2, "text": text}, {"index": 0, "text": source}],
         "context_before": [context],
     }
     batches_before = harness.db.batch_reads
@@ -78,13 +85,13 @@ def test_anonymous_cache_hits_misses_and_expiry(harness: Harness, http: TestClie
         assert doc["expires_at"] == harness.clock.now + timedelta(days=60)
         assert all(
             secret not in repr(doc)
-            for secret in ("Source", text, context, first, first_key, second, second_key)
+            for secret in (source, text, context, first, first_key, second, second_key)
         )
 
     harness.clock.now += timedelta(days=60)
     harness.sdk.queue.append(output((3, "Recomputed")))
     assert (
-        http.post("/v1/translate", headers=headers(first), json=DEFAULT_REQUEST).headers[
+        http.post("/v1/translate", headers=headers(first), json=initial_payload).headers[
             "X-Cloud-Cache"
         ]
         == "miss"
@@ -876,7 +883,7 @@ def test_notes_with_context_before_never_write_to_shared_cache(
 
 @pytest.mark.parametrize(
     "private",
-    ["A neighbouring segment", "Private glossary target"],
+    [independent_paragraph("A neighbouring segment").strip(), "Private glossary target"],
 )
 def test_mixed_batch_echo_without_context_does_not_leak_to_another_token(
     harness: Harness, http: TestClient, private: str
@@ -901,8 +908,8 @@ def test_mixed_batch_echo_without_context_does_not_leak_to_another_token(
             output((3, "Independent translation")),
         ]
     )
-    cached_segment = {"index": 1, "text": "Previously translated"}
-    anchor = {"index": 3, "text": "Shared anchor"}
+    cached_segment = {"index": 1, "text": independent_paragraph("Geology").strip()}
+    anchor = {"index": 3, "text": independent_paragraph("Shared anchor").strip()}
     options = {"target_lang": "UK", "include_notes": True}
     warm = http.post(
         "/v1/translate", headers=headers(first), json={**options, "segments": [cached_segment]}
@@ -911,9 +918,9 @@ def test_mixed_batch_echo_without_context_does_not_leak_to_another_token(
     payload = {
         **options,
         "segments": [
-            cached_segment,
             anchor,
-            {"index": 4, "text": "A neighbouring segment"},
+            {"index": 4, "text": independent_paragraph("A neighbouring segment").strip()},
+            cached_segment,
         ],
         "glossary": [
             {"source_term": "neighbouring segment", "target_term": "Private glossary target"}
@@ -922,7 +929,7 @@ def test_mixed_batch_echo_without_context_does_not_leak_to_another_token(
     initial = http.post("/v1/translate", headers=headers(first), json=payload)
     assert initial.status_code == 200
     assert initial.headers["X-Cloud-Cache"] == "mixed"
-    assert private in initial.json()["segments"][1]["notes"][0]["text"]
+    assert private in initial.json()["segments"][0]["notes"][0]["text"]
     assert len(harness.db.data["translation_cache"]) == 2
     response = http.post(
         "/v1/translate", headers=headers(second), json={**options, "segments": [anchor]}
@@ -931,6 +938,117 @@ def test_mixed_batch_echo_without_context_does_not_leak_to_another_token(
     assert response.headers["X-Cloud-Cache"] == "miss"
     assert response.json()["segments"][0]["text"] == "Independent translation"
     assert private not in response.text
+
+
+@pytest.mark.parametrize(
+    "short,translation", [("I", "Розділ I"), ("1", "Число 1"), ("Kant", "Kant")]
+)
+def test_short_private_inputs_do_not_drop_shared_batch(
+    harness: Harness, http: TestClient, short: str, translation: str
+) -> None:
+    token, _ = harness.issue()
+    options = {
+        "target_lang": "UK",
+        "segments": [
+            {"index": 2, "text": short},
+            {"index": 3, "text": independent_paragraph("Architecture").strip()},
+        ],
+        "glossary": [{"source_term": "Kant", "target_term": "Kant"}] if short == "Kant" else [],
+    }
+    harness.sdk.queue.append(output((2, translation), (3, f"Illustration of {short} 1")))
+    assert http.post("/v1/translate", headers=headers(token), json=options).status_code == 200
+    again = http.post("/v1/translate", headers=headers(token), json=options)
+    assert again.headers["X-Cloud-Cache"] == "hit"
+    assert all(segment["cached"] for segment in again.json()["segments"])
+
+
+def test_context_dependent_segments_ignore_warm_shared_cache(
+    harness: Harness, http: TestClient
+) -> None:
+    token, _ = harness.issue()
+    payload = {"target_lang": "UK", "segments": [{"index": 3, "text": "I was ready."}]}
+    harness.sdk.queue.extend(
+        [output((3, "Я готовий.")), output((3, "Я була готова.")), output((3, "Я був готовий."))]
+    )
+    first = http.post("/v1/translate", headers=headers(token), json=payload)
+    assert first.status_code == 200
+    for context, expected in (
+        ("Elena spoke.", "Я була готова."),
+        ("Maksym spoke.", "Я був готовий."),
+    ):
+        result = http.post(
+            "/v1/translate", headers=headers(token), json=payload | {"context_before": [context]}
+        )
+        assert result.headers["X-Cloud-Cache"] == "miss"
+        assert result.json()["segments"][0]["text"] == expected
+    assert len(harness.db.data["translation_cache"]) == 1
+
+
+@pytest.mark.parametrize("notes", [False, True])
+def test_partial_hits_preserve_context_and_bridge_and_meter_dispatched_text(
+    harness: Harness, http: TestClient, notes: bool
+) -> None:
+    token, key = harness.issue()
+    texts = [
+        independent_paragraph(topic).strip()
+        for topic in ("Maritime", "Railway", "Municipal", "Factory", "Medical")
+    ]
+    indexes = [5, 4, 3, 8, 2]  # Request order need not match index order.
+    segments = [{"index": index, "text": text} for index, text in zip(indexes, texts, strict=True)]
+    opts = {"target_lang": "UK", "include_notes": notes}
+    harness.sdk.queue.append(output(*[(index, "Qualified translation") for index in (5, 4, 8)]))
+    warm = http.post(
+        "/v1/translate",
+        headers=headers(token),
+        json=opts | {"segments": [segments[i] for i in (0, 1, 3)]},
+    )
+    assert warm.status_code == 200
+    before = harness.services.tokens.inspect(key)[1][0]
+
+    # A bridge echo disqualifies an otherwise shareable translation.
+    harness.sdk.queue.append(output((3, f"We saw {texts[3]} here"), (2, "Qualified translation")))
+    result = http.post(
+        "/v1/translate",
+        headers=headers(token),
+        json=opts
+        | {
+            "segments": segments,
+            "context_before": [] if notes else ["Stale external context"],
+        },
+    )
+    assert result.headers["X-Cloud-Cache"] == "mixed"
+    assert [segment["cached"] for segment in result.json()["segments"]] == [
+        True,
+        True,
+        False,
+        True,
+        False,
+    ]
+    prompt = json.loads(str(harness.sdk.calls[-1]["input"]))
+    assert prompt["context_before"] == texts[:2]
+    assert prompt["bridge_segments"] == [segments[3]]
+    assert prompt["segment_order"] == [3, 8, 2]
+    assert [segment["index"] for segment in prompt["segments"]] == [3, 2]
+    assert harness.services.tokens.inspect(key)[1][0] - before == sum(map(utf16_len, texts))
+    assert len(harness.db.data["translation_cache"]) == (3 if notes else 4)
+
+
+def test_cloud_cache_epoch_is_advertised_without_breaking_legacy_me(
+    harness: Harness, http: TestClient
+) -> None:
+    token, _ = harness.issue()
+    models = (harness.settings.model_standard, harness.settings.model_deep)
+    expected = sha256("\0".join((PROMPT_SCHEMA_VERSION, *models)).encode()).hexdigest()[:12]
+    legacy = http.get("/v1/me", headers=headers(token))
+    assert "cache_epoch" not in legacy.json()
+    assert legacy.headers[CLOUD_CACHE_EPOCH_HEADER] == expected
+    account = http.get("/v1/me", headers=headers(token) | {CLOUD_CACHE_EPOCH_HEADER: "1"})
+    assert account.json()["cache_epoch"] == expected
+    harness.sdk.queue.append(output((3, "Translated")))
+    for cache in ("miss", "hit"):
+        result = http.post("/v1/translate", headers=headers(token), json=DEFAULT_REQUEST)
+        assert result.headers[CLOUD_CACHE_EPOCH_HEADER] == expected
+        assert result.headers["X-Cloud-Cache"] == cache
 
 
 def test_cache_faults_are_safe_misses(
