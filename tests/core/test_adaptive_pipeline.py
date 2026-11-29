@@ -17,6 +17,7 @@ from dlx_tray.core.models import (
     Language,
     NoteKind,
     PhilologicalNote,
+    StylisticRegister,
     TranslationError,
     TranslationOptions,
     TranslationResult,
@@ -251,6 +252,26 @@ def test_deep_budget_splits_and_rejoins_oversized_segments() -> None:
         (previous[1:],),
         (previous[1:],),
     ]
+
+
+@pytest.mark.parametrize(
+    ("options", "cap"),
+    [
+        (TranslationOptions(), 25),
+        (TranslationOptions(register=StylisticRegister.ACADEMIC), 20),
+        (TranslationOptions(analysis_tier=AnalysisTier.DEEP), 16),
+        (TranslationOptions(analysis_tier=AnalysisTier.DEEP, include_notes=True), 12),
+    ],
+)
+def test_desktop_packs_to_the_selected_thinking_level_cap(
+    options: TranslationOptions, cap: int
+) -> None:
+    adapter = FakeBlocks()
+    job = TranslationJob(translator=adapter, request_delay=0)
+    segments = [f"segment {index}" for index in range(cap + 1)]
+    result = job.run("", Language.EN, Language.UK, file_segments=segments, options=options)
+    assert result.error is None
+    assert sorted(len(block.segments) for block in adapter.blocks) == [1, cap]
 
 
 @pytest.mark.parametrize(

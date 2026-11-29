@@ -96,12 +96,7 @@ class CloudAiTranslator:
                 context_before=list(block.context_before),
                 register=options.register,
                 style_context=options.style_context,
-                glossary=[
-                    GlossaryTerm(
-                        source_term=t.source_term, target_term=t.target_term, priority=t.priority
-                    )
-                    for t in options.glossary
-                ],
+                glossary=[GlossaryTerm.from_entry(term) for term in options.glossary],
                 include_notes=options.include_notes,
                 analysis_tier=options.analysis_tier,
             )
@@ -192,7 +187,7 @@ class CloudAiTranslator:
                 method,
                 path,
                 headers={"Authorization": f"Bearer {self._token}"},
-                json=body.model_dump(mode="json") if body is not None else None,
+                json=body.model_dump(mode="json", exclude_none=True) if body is not None else None,
             )
             if cancel is None:
                 return await request
@@ -237,6 +232,8 @@ def _response_error(response: httpx.Response) -> TranslationError:
                 "Cloud AI rate limit reached",
                 parse_retry_after(response.headers.get("Retry-After")),
             )
+        case 503 if code is ErrorCode.UPSTREAM_INCOMPLETE:
+            return TranslationError("Cloud AI could not complete the response")
         case status if status >= 500:
             return ProviderUnavailableError("Cloud AI is unavailable")
         case _:

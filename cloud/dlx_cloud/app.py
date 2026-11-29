@@ -182,9 +182,10 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
                 + sum(map(utf16_len, request.context_before))
                 + utf16_len(hint)
                 + sum(
-                    utf16_len(source) + utf16_len(target)
-                    for pairs in glossaries.values()
-                    for source, target in pairs
+                    utf16_len(field)
+                    for terms in glossaries.values()
+                    for term in terms
+                    for field in term
                 )
             )
             charged = dispatch_units(tier, units)
@@ -194,19 +195,24 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
                 glossaries,
                 model,
                 lambda: services.tokens.reserve(token, tier, charged),
-                input_units=units,
             )
             private_inputs = {segment.text.strip() for segment in misses}
             private_inputs.update(text.strip() for text in request.context_before)
             if hint:
                 private_inputs.add(hint)
-            private_inputs.update(source for pairs in glossaries.values() for source, _ in pairs)
-            batch_targets = {target for pairs in glossaries.values() for _, target in pairs}
+            private_inputs.update(
+                field
+                for terms in glossaries.values()
+                for term in terms
+                for field in (term.source, term.pos, term.note)
+                if field
+            )
+            batch_targets = {term.target for terms in glossaries.values() for term in terms}
             source_by_index = {segment.index: segment.text for segment in misses}
             can_share = not (request.include_notes and request.context_before)
             for result in translated:
                 if can_share:
-                    expected_targets = {target for _, target in glossaries[result.index]}
+                    expected_targets = {term.target for term in glossaries[result.index]}
                     services.cache.put(
                         keys[result.index],
                         result,
@@ -235,7 +241,6 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
             request,
             settings.model_for(tier),
             lambda: services.tokens.reserve(token, tier, charged),
-            input_units=units,
         )
         _quota_headers(response, remaining)
         return result

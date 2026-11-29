@@ -19,7 +19,7 @@ from dlx_tray.contracts.glossary_match import matched_glossary
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import StylisticRegister
 
-from .conftest import DEFAULT_REQUEST, Harness, headers
+from .conftest import DEFAULT_REQUEST, Harness, Output, headers
 
 
 def output(*segments: tuple[int, str]) -> str:
@@ -126,6 +126,8 @@ def test_cache_key_scope() -> None:
         key(register="literal"),
         key(include_notes=True),
         key(glossary=[{"source_term": "magic", "target_term": "Different"}]),
+        key(glossary=[{"source_term": "magic", "target_term": "Target", "pos": "noun"}]),
+        key(glossary=[{"source_term": "magic", "target_term": "Target", "note": "sense"}]),
     ):
         assert changed != baseline
 
@@ -143,7 +145,7 @@ def test_style_prompt_and_notes(
                         "index": 3,
                         "text": "Translation",
                         "detected_source": "EN",
-                        "notes": [{"kind": "idiom", "text": "An explanation"}],
+                        "notes": [{"kind": "idiom", "text": "«Translation» — An explanation"}],
                         "cached": True,
                     }
                 ]
@@ -157,22 +159,30 @@ def test_style_prompt_and_notes(
         "analysis_tier": "deep",
         "include_notes": True,
         "glossary": [
-            {"source_term": "Source", "target_term": "Glossary target"},
+            {
+                "source_term": "Source",
+                "target_term": "Glossary target",
+                "pos": "noun",
+                "note": "historical sense",
+            },
             {"source_term": "unmatched", "target_term": "Do not forward"},
         ],
     }
     response = http.post("/v1/translate", json=payload, headers=headers(token))
     assert response.status_code == 200, response.text
-    assert response.json()["segments"][0]["notes"] == [{"kind": "idiom", "text": "An explanation"}]
+    assert response.json()["segments"][0]["notes"] == [
+        {"kind": "idiom", "text": "«Translation» — An explanation"}
+    ]
     assert response.json()["segments"][0]["cached"] is False
     call = harness.sdk.calls[0]
     assert call["model"] == "gemini-4-neon"
     assert call["store"] is False
-    assert call["generation_config"] == {"thinking_level": "high", "max_output_tokens": 8_192}
-    assert "never copy or translate facts" in str(call["system_instruction"])
+    assert call["generation_config"] == {"thinking_level": "medium", "max_output_tokens": 65_536}
+    assert "never copy or translate facts" in str(call["system_instruction"]).lower()
+    assert "exact short translated span" in str(call["system_instruction"])
     assert isinstance(call["response_format"], dict)
     schema = call["response_format"]["schema"]
-    assert schema["properties"]["segments"]["maxItems"] == 25
+    assert schema["properties"]["segments"]["maxItems"] == 1
     schema_json = json.dumps(schema)
     assert '"maxLength"' not in schema_json
     assert '"maxItems": 12' not in schema_json
@@ -181,7 +191,9 @@ def test_style_prompt_and_notes(
     assert prompt["register"] == style
     assert prompt["register_guidance"]
     assert prompt["style_context"] == "middle ages"
-    assert prompt["segments"][0]["glossary"] == [["source", "Glossary target"]]
+    assert prompt["segments"][0]["glossary"] == [
+        {"source": "source", "target": "Glossary target", "pos": "noun", "note": "historical sense"}
+    ]
 
     other, _ = harness.issue()
     forbidden = http.post("/v1/translate", json=payload, headers=headers(other))
@@ -190,11 +202,9 @@ def test_style_prompt_and_notes(
     assert len(harness.sdk.calls) == 1
 
 
-def test_dynamic_output_token_scaling_and_minimum_dispatch_floors(
-    harness: Harness, http: TestClient
-) -> None:
+def test_full_output_token_ceilings_and_quota_units(harness: Harness, http: TestClient) -> None:
     token, key = harness.issue(allow_deep_tier=True)
-    # 1,000-unit standard input -> 6,000 output tokens, exact 1,000 units charged.
+    # Use the full ceiling even for this short input.
     harness.sdk.queue.append(output((0, "Standard medium")))
     medium = http.post(
         "/v1/translate",
@@ -204,11 +214,10 @@ def test_dynamic_output_token_scaling_and_minimum_dispatch_floors(
     assert medium.status_code == 200
     assert harness.sdk.calls[-1]["generation_config"] == {
         "thinking_level": "low",
-        "max_output_tokens": 6_000,
+        "max_output_tokens": 32_768,
     }
     assert harness.services.tokens.inspect(key)[1] == (1_000, 1_000)
 
-    # 6,000-unit deep input -> capped at 65,536 output tokens, exact 6,000 units charged.
     harness.sdk.queue.append(output((0, "Deep large")))
     large = http.post(
         "/v1/translate",
@@ -221,10 +230,141 @@ def test_dynamic_output_token_scaling_and_minimum_dispatch_floors(
     )
     assert large.status_code == 200
     assert harness.sdk.calls[-1]["generation_config"] == {
-        "thinking_level": "high",
+        "thinking_level": "low",
         "max_output_tokens": 65_536,
     }
     assert harness.services.tokens.inspect(key)[1] == (7_000, 7_000)
+
+
+@pytest.mark.parametrize(
+    ("tier", "register", "notes", "thinking"),
+    [
+        ("standard", StylisticRegister.NEUTRAL, False, "low"),
+        ("standard", StylisticRegister.JOURNALISTIC, False, "low"),
+        ("standard", StylisticRegister.OFFICIAL, False, "low"),
+        ("standard", StylisticRegister.LITERARY, False, "medium"),
+        ("standard", StylisticRegister.ACADEMIC, False, "medium"),
+        ("standard", StylisticRegister.LITERAL, False, "medium"),
+        ("standard", StylisticRegister.NEUTRAL, True, "medium"),
+        ("deep", StylisticRegister.LITERARY, False, "low"),
+        ("deep", StylisticRegister.ACADEMIC, False, "low"),
+        ("deep", StylisticRegister.LITERAL, False, "medium"),
+        ("deep", StylisticRegister.NEUTRAL, True, "medium"),
+    ],
+)
+@pytest.mark.parametrize("auto", [True, False])
+def test_thinking_route_and_lean_schema(
+    harness: Harness,
+    http: TestClient,
+    tier: str,
+    register: StylisticRegister,
+    notes: bool,
+    thinking: str,
+    auto: bool,
+) -> None:
+    token, _ = harness.issue(allow_deep_tier=True)
+    harness.sdk.queue.append(output((3, "Translation")))
+    response = http.post(
+        "/v1/translate",
+        headers=headers(token),
+        json=DEFAULT_REQUEST
+        | {
+            "source_lang": "auto" if auto else "EN",
+            "analysis_tier": tier,
+            "register": register,
+            "include_notes": notes,
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["segments"][0] == {
+        "index": 3,
+        "text": "Translation",
+        "detected_source": None,
+        "notes": [],
+        "cached": False,
+    }
+    (call,) = harness.sdk.calls
+    assert call["model"] == ("gemini-4-hydrogen" if tier == "standard" else "gemini-4-neon")
+    assert isinstance(call["generation_config"], dict)
+    assert call["generation_config"]["thinking_level"] == thinking
+    assert isinstance(call["response_format"], dict)
+    definitions = call["response_format"]["schema"]["$defs"]
+    fields = {"index", "text"}
+    if notes:
+        fields.add("notes")
+    if auto:
+        fields.add("detected_source")
+    assert set(definitions["TranslatedSegment"]["properties"]) == fields
+    assert set(definitions["TranslatedSegment"]["required"]) == fields
+    assert ("Language" in definitions) is auto
+    assert ("Note" in definitions) is notes
+    assert ("exact short translated span" in str(call["system_instruction"])) is notes
+
+
+def test_incomplete_translation_is_charged_once_and_never_cached(
+    harness: Harness, http: TestClient
+) -> None:
+    token, key = harness.issue(allow_deep_tier=True)
+    harness.sdk.queue.append(Output(output((3, "Apparently valid JSON")), "incomplete"))
+    response = http.post(
+        "/v1/translate",
+        headers=headers(token),
+        json=DEFAULT_REQUEST | {"analysis_tier": "deep", "register": "literal"},
+    )
+    assert response.status_code == 503
+    assert response.json()["code"] == "upstream_incomplete"
+    assert len(harness.sdk.calls) == 1
+    assert harness.services.tokens.inspect(key)[1] == (MIN_DEEP_DISPATCH_UNITS,) * 2
+    assert not harness.db.data.get("translation_cache")
+
+
+@pytest.mark.parametrize(
+    ("tier", "register", "notes", "cap"),
+    [
+        ("standard", "neutral", False, 25),
+        ("standard", "academic", False, 20),
+        ("deep", "neutral", False, 16),
+        ("deep", "neutral", True, 12),
+    ],
+)
+def test_cloud_enforces_selected_block_cap(
+    harness: Harness, http: TestClient, tier: str, register: str, notes: bool, cap: int
+) -> None:
+    token, _ = harness.issue(allow_deep_tier=True)
+    segments = [{"index": index, "text": f"Source {index}"} for index in range(cap)]
+    payload = {
+        "target_lang": "UK",
+        "analysis_tier": tier,
+        "register": register,
+        "include_notes": notes,
+        "segments": segments,
+    }
+    harness.sdk.queue.append(output(*((index, f"Result {index}") for index in range(cap))))
+    assert http.post("/v1/translate", headers=headers(token), json=payload).status_code == 200
+    segments.append({"index": cap, "text": "Extra segment"})
+    assert http.post("/v1/translate", headers=headers(token), json=payload).status_code == 422
+    assert len(harness.sdk.calls) == 1
+
+
+def test_matched_glossary_metadata_is_metered_and_an_echo_is_not_cached(
+    harness: Harness, http: TestClient
+) -> None:
+    token, key = harness.issue()
+    note = "Historical sense " + "\U0001f600" * 245
+    term = {"source_term": "ledger", "target_term": "Book", "pos": "noun", "note": note}
+    text = "The ledgers were missing."
+    harness.sdk.queue.append(output((3, note)))
+    response = http.post(
+        "/v1/translate",
+        headers=headers(token),
+        json=DEFAULT_REQUEST | {"glossary": [term], "segments": [{"index": 3, "text": text}]},
+    )
+    assert response.status_code == 200
+    assert response.headers["X-Cloud-Cache"] == "miss"
+    units = utf16_len(text) + sum(map(utf16_len, term.values()))
+    assert units > MIN_STANDARD_DISPATCH_UNITS
+    assert harness.services.tokens.inspect(key)[1] == (units, units)
+    assert not harness.db.data["translation_cache"]
 
 
 def test_extract_terms_uses_deep_tier_and_never_caches(harness: Harness, http: TestClient) -> None:
@@ -335,7 +475,7 @@ def test_expanded_glossary_input_is_limited_and_metered(harness: Harness) -> Non
     services = Services(
         harness.services.tokens,
         harness.services.cache,
-        Gemini(harness.sdk, 900),
+        Gemini(harness.sdk, 1_100),
     )
     payload = {
         "target_lang": "UK",
@@ -349,7 +489,7 @@ def test_expanded_glossary_input_is_limited_and_metered(harness: Harness) -> Non
         assert exceeded.status_code == 429
         assert exceeded.json()["code"] == "quota_exceeded"
 
-        # Fanning out the 500-char glossary target across two segments exceeds max_input_bytes=900.
+        # Fanning out the 500-char glossary target across two segments exceeds max_input_bytes.
         payload["segments"].append({"index": 1, "text": "Second S"})
         too_large = client.post("/v1/translate", json=payload, headers=headers(token))
         assert too_large.status_code == 413

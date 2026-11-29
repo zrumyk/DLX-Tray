@@ -144,6 +144,8 @@ def test_extended_cache_key_tracks_only_effective_options() -> None:
         replace(options, register=StylisticRegister.ACADEMIC),
         replace(options, style_context="Historical prose"),
         replace(options, glossary=(GlossaryEntry("Term", "Поняття"),)),
+        replace(options, glossary=(replace(options.glossary[0], pos="noun"),)),
+        replace(options, glossary=(replace(options.glossary[0], notes="historical sense"),)),
         replace(options, include_notes=True),
     ):
         assert key(changed) != baseline

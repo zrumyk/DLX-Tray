@@ -35,11 +35,10 @@ from dlx_tray.core.models import (
 )
 from dlx_tray.core.parallel import SharedAttempt, Work, ordered_attempts
 from dlx_tray.core.profiles import (
-    CLOUD_DEEP_PROFILE,
-    CLOUD_STANDARD_PROFILE,
     DEEPL_PROFILE,
     DLX_PROFILE,
     ProviderProfile,
+    cloud_profile,
 )
 from dlx_tray.core.retry import (
     DEFAULT_REQUEST_DELAY,
@@ -176,9 +175,7 @@ class TranslationJob:
         if self.profile is not None:
             return self.profile
         if isinstance(self.translator, BlockTranslator):
-            if options.analysis_tier == CLOUD_DEEP_PROFILE.analysis_tier:
-                return CLOUD_DEEP_PROFILE
-            return CLOUD_STANDARD_PROFILE
+            return cloud_profile(options.analysis_tier, options.register, options.include_notes)
         if isinstance(self.translator, DeepLOfficialTranslator):
             return DEEPL_PROFILE
         if self._has_dlx:

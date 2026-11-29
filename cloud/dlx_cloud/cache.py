@@ -22,8 +22,9 @@ if TYPE_CHECKING:
     from google.cloud.firestore import Client
 
     from dlx_tray.contracts.cloud_v1 import SourceSegment
+    from dlx_tray.contracts.glossary_match import MatchedTerm
 
-PROMPT_SCHEMA_VERSION = "v1"
+PROMPT_SCHEMA_VERSION = "v2"
 LOGGER = logging.getLogger(__name__)
 
 
@@ -35,7 +36,7 @@ def segment_key(
     request: TranslateRequest,
     segment: SourceSegment,
     model: str,
-    glossary: tuple[tuple[str, str], ...],
+    glossary: tuple[MatchedTerm, ...],
 ) -> str:
     hasher = sha256()
     for value in (

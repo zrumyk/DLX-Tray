@@ -7,7 +7,13 @@ from typing import Annotated, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from dlx_tray.contracts.glossary_match import MAX_BLOCK_TERMS
+from dlx_tray.contracts.glossary_match import (
+    MAX_BLOCK_TERMS,
+    MAX_GLOSSARY_NOTE_CHARS,
+    MAX_GLOSSARY_POS_CHARS,
+    GlossaryPair,
+    glossary_sense,
+)
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import (
     AnalysisTier,
@@ -15,7 +21,7 @@ from dlx_tray.core.models import (
     NoteKind,
     StylisticRegister,
 )
-from dlx_tray.core.profiles import PROVIDER_LIMITS
+from dlx_tray.core.profiles import cloud_profile
 
 EXTRACT_TERMS_MAX_UNITS = 60_000
 EXTRACT_TERMS_MAX_SEGMENTS = 2_000
@@ -57,6 +63,7 @@ class ErrorCode(StrEnum):
     DEEP_TIER_FORBIDDEN = "deep_tier_forbidden"
     PAYLOAD_TOO_LARGE = "payload_too_large"
     RATE_LIMITED = "rate_limited"
+    UPSTREAM_INCOMPLETE = "upstream_incomplete"
     UPSTREAM_UNAVAILABLE = "upstream_unavailable"
 
 
@@ -81,6 +88,29 @@ class GlossaryTerm(CloudModel):
     source_term: Annotated[str, Field(max_length=MAX_SOURCE_TERM_CHARS), AfterValidator(_nonblank)]
     target_term: Annotated[str, Field(max_length=MAX_TARGET_TERM_CHARS), AfterValidator(_nonblank)]
     priority: Annotated[int, Field(strict=True)] = 0
+    pos: (
+        Annotated[str, Field(max_length=MAX_GLOSSARY_POS_CHARS), AfterValidator(_unicode_text)]
+        | None
+    ) = None
+    note: (
+        Annotated[str, Field(max_length=MAX_GLOSSARY_NOTE_CHARS), AfterValidator(_unicode_text)]
+        | None
+    ) = None
+
+    @property
+    def notes(self) -> str | None:
+        return self.note
+
+    @classmethod
+    def from_entry(cls, entry: GlossaryPair) -> Self:
+        pos, note = glossary_sense(entry)
+        return cls(
+            source_term=entry.source_term,
+            target_term=entry.target_term,
+            priority=entry.priority,
+            pos=pos or None,
+            note=note or None,
+        )
 
 
 class Note(CloudModel):
@@ -116,10 +146,13 @@ class TranslateRequest(_SourceRequest):
     @model_validator(mode="after")
     def _validate_block(self) -> Self:
         _validate_indexes(self.segments)
-        units, _, count, context_units = PROVIDER_LIMITS["cloud_ai", self.analysis_tier]
-        if len(self.segments) > count or sum(utf16_len(s.text) for s in self.segments) > units:
+        profile = cloud_profile(self.analysis_tier, self.stylistic_register, self.include_notes)
+        if (
+            len(self.segments) > profile.max_segments
+            or sum(utf16_len(s.text) for s in self.segments) > profile.max_units
+        ):
             raise ValueError("segments exceed the analysis tier budget")
-        if sum(map(utf16_len, self.context_before)) > context_units:
+        if sum(map(utf16_len, self.context_before)) > profile.context_units:
             raise ValueError("context_before exceeds the analysis tier budget")
         return self
 

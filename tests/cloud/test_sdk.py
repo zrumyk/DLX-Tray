@@ -1,5 +1,6 @@
 import json
 from collections import deque
+from functools import partial
 
 import httpx2
 import pytest
@@ -9,6 +10,7 @@ from google.genai.types import HttpOptions
 from pydantic import SecretStr
 
 from dlx_cloud.app import create_app
+from dlx_cloud.auth import TokenStore
 from dlx_cloud.config import CloudSettings
 
 from .conftest import DEFAULT_REQUEST, PEPPER, Harness, headers
@@ -47,6 +49,7 @@ def test_gemini_sdk_wire_and_startup(
         return real_client(api_key=api_key, vertexai=vertexai, http_options=http_options)
 
     monkeypatch.setattr(CloudSettings, "firestore", lambda _: harness.db)
+    monkeypatch.setattr("dlx_cloud.app.TokenStore", partial(TokenStore, now=harness.clock.utc_now))
     monkeypatch.setattr(genai, "Client", mock_transport)
     settings = CloudSettings(
         token_pepper=SecretStr(PEPPER),
@@ -65,7 +68,7 @@ def test_gemini_sdk_wire_and_startup(
     for body in calls:
         assert body["model"] == "gemini-4-hydrogen-test"
         assert body["store"] is False
-        assert body["generation_config"] == {"thinking_level": "low", "max_output_tokens": 4_096}
+        assert body["generation_config"] == {"thinking_level": "low", "max_output_tokens": 32_768}
         assert body["response_format"]["mime_type"] == "application/json"
         assert body["response_format"]["schema"]["properties"]["segments"]["type"] == "array"
         assert "response_mime_type" not in body and "tools" not in body

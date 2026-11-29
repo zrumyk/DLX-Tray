@@ -33,19 +33,20 @@ class Clock:
 @dataclass
 class Output:
     output_text: str | None
+    status: str = "completed"
 
 
 class FakeInteractions:
     def __init__(self) -> None:
         self.calls: list[dict[str, object]] = []
-        self.queue: list[str | Exception | None] = []
+        self.queue: list[Output | str | Exception | None] = []
 
     def create(self, **body: object) -> Output:
         self.calls.append(body)
         result = self.queue.pop(0)
         if isinstance(result, Exception):
             raise result
-        return Output(result)
+        return result if isinstance(result, Output) else Output(result)
 
 
 @dataclass
