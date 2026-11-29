@@ -6,6 +6,7 @@ import asyncio
 import re
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import replace
 from threading import Event, Lock
 from time import monotonic
 
@@ -24,6 +25,8 @@ from dlx_tray.contracts.cloud_v1 import (
     ExtractTermsResponse,
     GlossaryTerm,
     MeResponse,
+    PolishRequest,
+    PolishResponse,
     SourceSegment,
     TranslateRequest,
     TranslateResponse,
@@ -33,6 +36,7 @@ from dlx_tray.core.models import (
     AnalysisTier,
     CloudAuthError,
     CloudDeepTierForbiddenError,
+    CloudEditorialCheckError,
     CloudQuotaExceededError,
     ContextBlock,
     IndexedResult,
@@ -46,7 +50,7 @@ from dlx_tray.core.models import (
     TranslationOptions,
     TranslationResult,
 )
-from dlx_tray.core.retry import RequestDispatch
+from dlx_tray.core.retry import RequestDispatch, wait_for_request_start
 from dlx_tray.providers.base import parse_retry_after
 
 PROVIDER_NAME = "cloud_ai"
@@ -128,7 +132,10 @@ class CloudAiTranslator:
             request = TranslateRequest(
                 source_lang=source,
                 target_lang=target,
-                segments=[SourceSegment(index=s.index, text=s.text) for s in block.segments],
+                segments=[
+                    SourceSegment(index=s.index, text=s.text, hyperlink_markup=s.hyperlink_markup)
+                    for s in block.segments
+                ],
                 context_before=list(block.context_before),
                 register=options.register,
                 style_context=options.style_context,
@@ -143,25 +150,64 @@ class CloudAiTranslator:
         response, headers = self._request(
             "POST", "v1/translate", TranslateResponse, request, dispatch.cancel
         )
-        indexed = {segment.index: segment for segment in response.segments}
-        if indexed.keys() != {segment.index for segment in block.segments}:
+        if {item.index for item in response.segments} != {
+            segment.index for segment in block.segments
+        }:
             raise ProviderUnavailableError("Cloud AI returned mismatched segment indexes")
+        indexed = {item.index: item for item in response.clean_hyperlink_results(request.segments)}
+        if any(not item.text.strip() for item in indexed.values()):
+            raise ProviderUnavailableError("Cloud AI returned a blank segment translation")
         epoch = headers.get(CLOUD_CACHE_EPOCH_HEADER, DEFAULT_CLOUD_CACHE_EPOCH)
         if not re.fullmatch(r"v2|[0-9a-f]{12}", epoch):
             raise ProviderUnavailableError("Cloud AI returned an invalid cache epoch")
         self._observe_cache_epoch(previous, epoch)
+        repairs = (
+            self._editorial_repairs(
+                request,
+                [indexed[segment.index].text for segment in block.segments],
+                dispatch,
+            )
+            if options.editorial_check
+            else {}
+        )
         results = []
         for segment in block.segments:
             item = indexed[segment.index]
+            text = repairs.get(item.index, item.text)
+            # Draft notes can quote or describe wording removed by an editorial repair.
+            notes = (
+                tuple(PhilologicalNote(note.kind, note.text) for note in item.notes)
+                if text == item.text
+                else ()
+            )
             result = TranslationResult(
-                item.text,
+                text,
                 item.detected_source if item.detected_source is not Language.AUTO else None,
                 self.name,
-                tuple(PhilologicalNote(note.kind, note.text) for note in item.notes),
+                notes,
                 cloud_cache_epoch=epoch,
             )
             results.append(IndexedResult(item.index, result))
         return results
+
+    def _editorial_repairs(
+        self, request: TranslateRequest, drafts: list[str], dispatch: RequestDispatch
+    ) -> dict[int, str]:
+        try:
+            review = PolishRequest(**request.model_dump(), drafts=drafts)
+            if dispatch.clock is not None:
+                wait_for_request_start(replace(dispatch, on_start=lambda: None))
+            response, _ = self._request(
+                "POST", "v1/polish", PolishResponse, review, dispatch.cancel
+            )
+        except TranslationCancelledError:
+            raise
+        except (TranslationError, ValidationError):
+            # Retrying through the normal provider policy could rebill a completed draft.
+            raise CloudEditorialCheckError("Cloud AI editorial check failed") from None
+        if not response.matches(review):
+            raise CloudEditorialCheckError("Cloud AI returned invalid editorial repairs")
+        return {repair.index: repair.text for repair in response.repairs}
 
     def _request[T: BaseModel](
         self,
@@ -193,7 +239,9 @@ class CloudAiTranslator:
                 headers = response.headers if response is not None else {}
                 cache = headers.get("X-Cloud-Cache")
                 tier = None
-                if isinstance(body, TranslateRequest):
+                if isinstance(body, PolishRequest):
+                    tier = AnalysisTier.STANDARD
+                elif isinstance(body, TranslateRequest):
                     tier = body.analysis_tier
                 elif isinstance(body, ExtractTermsRequest):
                     tier = AnalysisTier.STANDARD

@@ -84,6 +84,28 @@ class SourceFile:
         )
         return self.txt_prefix + completed + partial
 
+    def ai_segments(self, budget: int) -> tuple[tuple[str, ...], frozenset[int]]:
+        if self.docx_package is None:
+            return self.segments, frozenset()
+        segments: list[str] = []
+        linked: set[int] = set()
+
+        def collect(text: str) -> str:
+            segments.append(text)
+            return text
+
+        def collect_linked(text: str) -> str:
+            linked.add(len(segments))
+            return collect(text)
+
+        _translate_document(
+            Document(BytesIO(self.docx_package)),
+            collect,
+            hyperlink_budget=budget,
+            translate_linked=collect_linked,
+        )
+        return tuple(segments), frozenset(linked)
+
     def save(
         self,
         destination: Path,
@@ -91,9 +113,12 @@ class SourceFile:
         *,
         segment_notes: Sequence[tuple[PhilologicalNote, ...]] = (),
         include_notes_comments: bool = False,
+        hyperlink_budget: int = 0,
     ) -> None:
         suffix = destination.suffix.lower()
-        if suffix not in self.output_suffixes or len(translations) != len(self.segments):
+        if suffix not in self.output_suffixes or (
+            not (self.docx_package and hyperlink_budget) and len(translations) != len(self.segments)
+        ):
             raise ValueError("Invalid file translation export.")
         try:
             same_file = destination.samefile(self.path)
@@ -105,11 +130,21 @@ class SourceFile:
         if self.docx_package is not None:
             document = Document(BytesIO(self.docx_package))
             replacements = iter(translations)
+
+            def replace_segment(_source: str) -> str:
+                replacement = next(replacements, None)
+                if replacement is None:
+                    raise ValueError("Invalid file translation export.")
+                return replacement
+
             _translate_document(
                 document,
-                lambda _: next(replacements),
+                replace_segment,
                 segment_notes if include_notes_comments else (),
+                hyperlink_budget=hyperlink_budget,
             )
+            if next(replacements, None) is not None:
+                raise ValueError("Invalid file translation export.")
             _save_docx(document, destination)
         elif self.path.suffix.lower() == ".pdf":
             write_pdf_translation(

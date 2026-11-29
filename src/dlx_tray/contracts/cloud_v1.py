@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from enum import StrEnum
 from typing import Annotated, ClassVar, Literal, Self
 
@@ -13,6 +14,13 @@ from dlx_tray.contracts.glossary_match import (
     MAX_GLOSSARY_POS_CHARS,
     GlossaryPair,
     glossary_sense,
+)
+from dlx_tray.contracts.hyperlinks import (
+    contains_hyperlink_markup,
+    hyperlink_ids,
+    plain_hyperlink_text,
+    strip_model_hyperlink_tags,
+    strip_residual_hyperlinks,
 )
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import (
@@ -100,6 +108,17 @@ class MeResponse(CloudModel):
 class SourceSegment(CloudModel):
     index: Count
     text: Nonblank
+    hyperlink_markup: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
+
+    @model_validator(mode="after")
+    def _valid_markup(self) -> Self:
+        if self.hyperlink_markup and not hyperlink_ids(self.text):
+            raise ValueError("invalid hyperlink placeholders")
+        return self
+
+    @property
+    def visible_text(self) -> str:
+        return plain_hyperlink_text(self.text) if self.hyperlink_markup else self.text
 
 
 class GlossaryTerm(CloudModel):
@@ -147,7 +166,7 @@ class _SourceRequest(CloudModel):
         return self
 
 
-def _validate_indexes(segments: list[SourceSegment] | list[TranslatedSegment]) -> None:
+def _validate_indexes(segments: Sequence[SourceSegment | TranslatedSegment]) -> None:
     if len({segment.index for segment in segments}) != len(segments):
         raise ValueError("segment indexes must be unique")
 
@@ -188,6 +207,78 @@ class TranslateResponse(CloudModel):
     def _unique_indexes(self) -> Self:
         _validate_indexes(self.segments)
         return self
+
+    def clean_hyperlink_results(self, sources: Sequence[SourceSegment]) -> list[TranslatedSegment]:
+        if not any(source.hyperlink_markup for source in sources):
+            return self.segments
+        indexed = {source.index: source for source in sources}
+        cleaned = []
+        for segment in self.segments:
+            source = indexed[segment.index]
+            if not source.hyperlink_markup and contains_hyperlink_markup(source.text):
+                # A plain source may deliberately discuss literal tags.
+                cleaned.append(segment)
+                continue
+            clean_note = (
+                strip_residual_hyperlinks if source.hyperlink_markup else strip_model_hyperlink_tags
+            )
+            notes = [
+                note.model_copy(update={"text": text})
+                for note in segment.notes
+                if (text := clean_note(note.text)).strip()
+            ]
+            text = (
+                segment.text
+                if source.hyperlink_markup
+                else strip_model_hyperlink_tags(segment.text)
+            )
+            cleaned.append(segment.model_copy(update={"text": text, "notes": notes}))
+        return cleaned
+
+
+class PolishRequest(TranslateRequest):
+    drafts: list[Nonblank] = Field(min_length=1, max_length=25)
+
+    @model_validator(mode="after")
+    def _validate_drafts(self) -> Self:
+        if len(self.drafts) != len(self.segments) or sum(map(utf16_len, self.drafts)) > 48_000:
+            raise ValueError("drafts must match source segments and fit the editorial budget")
+        return self
+
+
+class EditorialRepair(CloudModel):
+    index: Count
+    text: Nonblank
+    reason: Annotated[str, Field(max_length=500), AfterValidator(_nonblank)]
+
+
+class PolishResponse(CloudModel):
+    repairs: list[EditorialRepair] = Field(max_length=25)
+
+    @model_validator(mode="after")
+    def _unique_repairs(self) -> Self:
+        if len({repair.index for repair in self.repairs}) != len(self.repairs):
+            raise ValueError("repair indexes must be unique")
+        return self
+
+    def matches(self, request: PolishRequest) -> bool:
+        sources = {segment.index: segment for segment in request.segments}
+        projected = any(source.hyperlink_markup for source in request.segments)
+        for repair in self.repairs:
+            source = sources.get(repair.index)
+            if source is None:
+                return False
+            if source.hyperlink_markup:
+                expected = hyperlink_ids(source.text)
+                if not expected or hyperlink_ids(repair.text) != expected:
+                    return False
+            elif (
+                projected
+                and not contains_hyperlink_markup(source.text)
+                and contains_hyperlink_markup(repair.text)
+            ):
+                return False
+        return True
 
 
 class ExtractTermsRequest(_SourceRequest):

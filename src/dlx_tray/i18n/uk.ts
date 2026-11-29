@@ -141,6 +141,10 @@
         <translation>Токен Cloud AI не дозволяє глибокий аналіз.</translation>
     </message>
     <message>
+        <source>Cloud AI could not complete the editorial check.</source>
+        <translation>Хмарний ШІ не зміг завершити редакторську перевірку.</translation>
+    </message>
+    <message>
         <source>The Cloud AI character quota is exhausted.</source>
         <translation>Ліміт символів Cloud AI вичерпано.</translation>
     </message>
@@ -463,6 +467,14 @@
     <message>
         <source>Deep analysis</source>
         <translation>Поглиблений аналіз</translation>
+    </message>
+    <message>
+        <source>Editorial check</source>
+        <translation>Редакторська перевірка</translation>
+    </message>
+    <message>
+        <source>Check for translation defects using extra AI quota.</source>
+        <translation>Перевірити переклад на помилки з додатковою витратою квоти ШІ.</translation>
     </message>
     <message>
         <source>Context hint</source>

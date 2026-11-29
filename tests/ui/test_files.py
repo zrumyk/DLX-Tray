@@ -10,6 +10,8 @@ import httpx
 import pytest
 import respx
 from docx import Document
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QTextCursor
 from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QMessageBox
@@ -24,6 +26,7 @@ from dlx_tray.providers import deeplx
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services.cache import TranslationCache
+from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui.error_dialog import ErrorDialog
 from dlx_tray.ui.main_window import MainWindow
 
@@ -54,6 +57,97 @@ def _save(window: MainWindow, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, pat
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_: (str(path), ""))
     window.save_file_action.trigger()
     qtbot.waitUntil(window.open_file_action.isEnabled, timeout=5000)
+
+
+def test_ai_docx_sends_linked_paragraph_and_keeps_previews_and_history_plain(
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    respx_mock: respx.MockRouter,
+    file_window: Callable[[TranslationJob], MainWindow],
+    fake_dlx: FakeDLXFactory,
+) -> None:
+    file = tmp_path / "linked.docx"
+    document = Document()
+    paragraph = document.add_paragraph("See ")
+    link = OxmlElement("w:hyperlink")
+    link.set(qn("w:anchor"), "appendix")
+    link.add_r().text = "the appendix"
+    paragraph._p.append(link)
+    paragraph.add_run(" for details.")
+    document.add_paragraph("Second paragraph.")
+    document.save(str(file))
+
+    def draft(request: httpx.Request) -> httpx.Response:
+        segments = json.loads(request.content)["segments"]
+        assert segments == [
+            {
+                "index": 0,
+                "text": 'See <hl id="1">the appendix</hl> for details.',
+                "hyperlink_markup": True,
+            },
+            {"index": 1, "text": "Second paragraph."},
+        ]
+        return httpx.Response(
+            200,
+            json={
+                "segments": [
+                    {"index": 0, "text": 'Подробиці див. в <hl id="1">додатку</hl>.'},
+                    {"index": 1, "text": '<hl id="1">Другий</hl> абзац.'},
+                ]
+            },
+        )
+
+    respx_mock.post("https://cloud.example/v1/translate").mock(side_effect=draft)
+    polish = respx_mock.post("https://cloud.example/v1/polish").respond(200, json={"repairs": []})
+    cloud = CloudAiTranslator("https://cloud.example", "test-token")
+    window = file_window(TranslationJob(translator=cloud, request_delay=0))
+    history = tmp_path / "history.db"
+    window.set_history(history, enabled=True, limit=20)
+    window.set_glossary_provider(cloud, 45_000)
+    assert not window.editorial_toggle.isVisible()
+    window.ai_button.click()
+    assert window.editorial_toggle.isVisible() and not window.editorial_toggle.isChecked()
+    window.editorial_toggle.setChecked(True)
+    _open(window, qtbot, monkeypatch, file)
+    assert "<hl" not in window.source_editor.toPlainText()
+    window.translate_button.click()
+    qtbot.waitUntil(window.save_file_action.isEnabled)
+    assert polish.call_count == 1
+    source = "See the appendix for details.\n\nSecond paragraph."
+    target = "\n\n".join(("Подробиці див. в додатку.", "Другий абзац."))
+    assert window.source_editor.toPlainText() == source
+    assert window.result_editor.toPlainText() == target
+    (entry,) = HistoryStore(history, 20).list()
+    assert entry.source_text == source and entry.target_text == target
+    assert entry.annotations is not None
+    assert entry.annotations.segments[1].source_start == source.index("Second")
+    assert entry.annotations.segments[1].target_start == target.index("Другий")
+    saved = tmp_path / "translated.docx"
+    _save(window, qtbot, monkeypatch, saved)
+    translated = Document(str(saved)).paragraphs[0]
+    assert translated.text == "Подробиці див. в додатку."
+    assert [(link.fragment, link.text) for link in translated.hyperlinks] == [
+        ("appendix", "додатку")
+    ]
+    respx_mock.route(host="127.0.0.1").pass_through()
+    sent: list[str] = []
+
+    def capture(texts: list[str], _step: str) -> str:
+        sent.extend(texts)
+        return "reverse"
+
+    with fake_dlx([]) as server, DeeplxTranslator(server.url, server.token) as dlx:
+        server.on_request = capture
+        window.set_dlx_connection("DLX ready", TranslationJob(translator=dlx, request_delay=0))
+        window.dlx_button.click()
+        assert not window.editorial_toggle.isVisible()
+        window.translate_button.click()
+        qtbot.waitUntil(window.save_file_action.isEnabled)
+    assert sent == ["See", "the appendix", "for details.", "Second paragraph."]
+    assert "<hl" not in window.result_editor.toPlainText()
+    assert polish.call_count == 1
+    _save(window, qtbot, monkeypatch, tmp_path / "dlx-translated.docx")
 
 
 @pytest.mark.parametrize("source_suffix", [".docx", ".pdf"])

@@ -3,6 +3,7 @@
 import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from threading import Event
 
@@ -32,7 +33,12 @@ from dlx_tray.core.models import (
     TranslationOptions,
 )
 from dlx_tray.core.pipeline import TranslationJob
-from dlx_tray.core.retry import RequestDispatch, event_sleep
+from dlx_tray.core.retry import (
+    RequestDispatch,
+    RequestStartClock,
+    event_sleep,
+    wait_for_request_start,
+)
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.services.cache import TranslationCache
 
@@ -43,6 +49,100 @@ BLOCK = ContextBlock((IndexedSegment(7, "private source"), IndexedSegment(3, "mo
 
 def _dispatch(cancel: Event | None = None) -> RequestDispatch:
     return RequestDispatch(cancel or Event(), 0, 1, event_sleep)
+
+
+def test_opt_in_editorial_check_applies_only_listed_repairs(
+    respx_mock: respx.MockRouter, tmp_path: Path
+) -> None:
+    drafts = respx_mock.post(f"{URL}/v1/translate").respond(
+        200,
+        json={
+            "segments": [
+                {
+                    "index": 1,
+                    "text": "Clean draft",
+                    "notes": [{"kind": "grammar", "text": "Clean note"}],
+                },
+                {"index": 0, "text": "Defect", "notes": [{"kind": "idiom", "text": "Stale note"}]},
+            ]
+        },
+    )
+    polish = respx_mock.post(f"{URL}/v1/polish").respond(
+        200, json={"repairs": [{"index": 0, "text": "Repaired", "reason": "Wrong meaning"}]}
+    )
+    job = TranslationJob(
+        translator=CloudAiTranslator(URL, SECRET),
+        request_delay=0,
+        cache=TranslationCache(tmp_path / "cache.db"),
+    )
+    text = "Source one\n\nSource two"
+    options = TranslationOptions(include_notes=True)
+    default = job.run(text, Language.EN, Language.UK, options=options)
+    assert default.text == "Defect\n\nClean draft"
+    assert not polish.called
+    checked = job.run(
+        text, Language.EN, Language.UK, options=replace(options, editorial_check=True)
+    )
+    assert checked.text == "Repaired\n\nClean draft"
+    assert checked.segment_notes == ((), (PhilologicalNote(NoteKind.GRAMMAR, "Clean note"),))
+    assert drafts.call_count == 2 and polish.call_count == 1
+    assert job.run(text, Language.EN, Language.UK, options=options).text == default.text
+    assert drafts.call_count == 2
+    assert json.loads(polish.calls.last.request.content)["drafts"] == ["Defect", "Clean draft"]
+
+
+def test_polish_cannot_drop_link_ids_or_introduce_markup(respx_mock: respx.MockRouter) -> None:
+    text = 'See <hl id="1">example</hl>'
+    block = ContextBlock((IndexedSegment(3, text, hyperlink_markup=True),))
+    draft = respx_mock.post(f"{URL}/v1/translate").respond(
+        200, json={"segments": [{"index": 3, "text": text}]}
+    )
+    respx_mock.post(f"{URL}/v1/polish").respond(
+        200, json={"repairs": [{"index": 3, "text": "Missing links", "reason": "Wrong meaning"}]}
+    )
+    with pytest.raises(TranslationError, match="invalid editorial repairs"):
+        CloudAiTranslator(URL, SECRET).translate_block(
+            block, Language.EN, Language.UK, TranslationOptions(editorial_check=True), _dispatch()
+        )
+    assert json.loads(draft.calls.last.request.content)["segments"][0]["hyperlink_markup"] is True
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_polish_respects_the_request_start_clock(
+    respx_mock: respx.MockRouter, cancelled: bool
+) -> None:
+    respx_mock.post(f"{URL}/v1/translate").respond(
+        200, json={"segments": [{"index": 7, "text": "First"}, {"index": 3, "text": "Second"}]}
+    )
+    polish = respx_mock.post(f"{URL}/v1/polish").respond(200, json={"repairs": []})
+    now, pauses, starts = [100.0], [], []
+
+    def sleep(seconds: float, cancel: Event) -> bool:
+        pauses.append(seconds)
+        if cancelled:
+            cancel.set()
+            return False
+        now[0] += seconds
+        return True
+
+    dispatch = replace(
+        _dispatch(),
+        delay=1.25,
+        clock=RequestStartClock(lambda: now[0]),
+        on_start=lambda: starts.append(now[0]),
+        sleep=sleep,
+    )
+    wait_for_request_start(dispatch)
+    client = CloudAiTranslator(URL, SECRET)
+    options = TranslationOptions(editorial_check=True)
+    if cancelled:
+        with pytest.raises(TranslationCancelledError):
+            client.translate_block(BLOCK, Language.EN, Language.UK, options, dispatch)
+    else:
+        client.translate_block(BLOCK, Language.EN, Language.UK, options, dispatch)
+    assert starts == [100.0]
+    assert pauses == [1.25]
+    assert polish.call_count == (0 if cancelled else 1)
 
 
 def test_pipeline_does_not_redispatch_incomplete_cloud_result(respx_mock: respx.MockRouter) -> None:

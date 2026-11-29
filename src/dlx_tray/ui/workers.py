@@ -12,6 +12,11 @@ from time import monotonic
 from PySide6.QtCore import QObject, Signal, Slot
 
 from dlx_tray.contracts.cloud_v1 import EXTRACT_TERMS_MAX_UNITS
+from dlx_tray.contracts.hyperlinks import (
+    hyperlink_ids,
+    plain_hyperlink_text,
+    strip_residual_hyperlinks,
+)
 from dlx_tray.core import chunker
 from dlx_tray.core.models import (
     Chunk,
@@ -29,6 +34,7 @@ from dlx_tray.core.pipeline import (
 )
 from dlx_tray.core.profiles import ThinkingLevel
 from dlx_tray.fileio.translation import SourceFile
+from dlx_tray.providers.base import BlockTranslator
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.providers.deeplx import PROVIDER_NAME as DLX_NAME
 from dlx_tray.services.history import HistoryStore
@@ -113,6 +119,8 @@ class TermExtractionWorker(QObject):
 class FileJobResult:
     preview: JobResult
     translations: tuple[str, ...] | None
+    hyperlink_budget: int = 0
+    source_preview: str | None = None
 
 
 class TranslationWorker(QObject):
@@ -202,18 +210,20 @@ class TranslationWorker(QObject):
                 if cancelled and not preview.cancelled:
                     preview = replace(preview, cancelled=True)
                     result = (
-                        FileJobResult(preview, None)
+                        replace(result, preview=preview, translations=None)
                         if isinstance(result, FileJobResult)
                         else preview
                     )
-                history_saved = self._save_history(preview)
+                history_saved = self._save_history(
+                    preview, result.source_preview if isinstance(result, FileJobResult) else None
+                )
                 self.finished.emit(result)
                 if not history_saved:
                     self.history_save_failed.emit()
             else:
                 self.failed.emit()
 
-    def _save_history(self, result: JobResult) -> bool:
+    def _save_history(self, result: JobResult, source_preview: str | None = None) -> bool:
         if self._open_history is None or result.cancelled:
             return True
         providers = dict.fromkeys(name for name in result.chunk_providers if name is not None)
@@ -225,7 +235,9 @@ class TranslationWorker(QObject):
             self._open_history().add(
                 source_lang=self._source,
                 target_lang=self._target,
-                source_text=content.assemble(content.segments)
+                source_text=source_preview
+                if source_preview is not None
+                else content.assemble(content.segments)
                 if isinstance(content, SourceFile)
                 else content,
                 target_text=result.text,
@@ -303,8 +315,14 @@ class TranslationWorker(QObject):
         return FileJobResult(preview, None if cancelled or error else tuple(translations))
 
     def _translate_file_segments(self, source: SourceFile) -> FileJobResult:
+        budget = 0
+        segments, linked = source.segments, frozenset[int]()
+        if source.docx_package is not None and isinstance(self._job.translator, BlockTranslator):
+            segments, linked = source.ai_segments(self._job.chunk_budget)
+            if linked:
+                budget = self._job.chunk_budget
         translations: list[str] = []
-        total = sum(bool(text.strip()) for text in source.segments)
+        total = sum(bool(text.strip()) for text in segments)
         self.progress.emit(0, total, "")
 
         def report(processed: int, total: int, _text: str) -> None:
@@ -315,7 +333,8 @@ class TranslationWorker(QObject):
             self._source,
             self._target,
             self._formality,
-            file_segments=source.segments,
+            file_segments=segments,
+            file_hyperlinks=linked,
             on_segment=translations.append,
             cancel=self._cancel,
             on_progress=report,
@@ -326,24 +345,46 @@ class TranslationWorker(QObject):
             on_rate_limit=self._report_rate_limit,
         )
         partial = preview.text[sum(map(len, translations)) :]
-        preview_text = source.assemble(translations, partial=partial)
+
+        def visible_translation(text: str, index: int) -> str:
+            if index not in linked:
+                return text
+            if hyperlink_ids(text) == hyperlink_ids(segments[index]):
+                return plain_hyperlink_text(text)
+            return strip_residual_hyperlinks(text)
+
+        visible_sources = [
+            plain_hyperlink_text(text) if index in linked else text
+            for index, text in enumerate(segments)
+        ]
+        visible_results = [
+            visible_translation(text, index) for index, text in enumerate(translations)
+        ]
+        preview_text = source.assemble(
+            visible_results, partial=visible_translation(partial, len(translations))
+        )
         annotations = preview.annotations
         if annotations is not None:
-            offset = len(source.txt_prefix)
-            segments = []
+            source_offset = target_offset = len(source.txt_prefix)
+            adjusted = []
             for index, segment in enumerate(annotations.segments):
-                segments.append(
+                adjusted.append(
                     replace(
                         segment,
-                        source_start=segment.source_start + offset,
-                        target_start=segment.target_start + offset,
+                        source_start=source_offset,
+                        target_start=target_offset,
                     )
                 )
-                offset += (
+                separator = (
                     len(source.txt_separators[index]) if source.txt_separators is not None else 2
                 )
-            annotations = replace(annotations, segments=tuple(segments))
+                source_offset += len(visible_sources[index]) + separator
+                target_offset += len(visible_results[index]) + separator
+            annotations = replace(annotations, segments=tuple(adjusted))
         preview = replace(preview, text=preview_text, annotations=annotations)
         return FileJobResult(
-            preview, None if preview.cancelled or preview.error else tuple(translations)
+            preview,
+            None if preview.cancelled or preview.error else tuple(translations),
+            budget,
+            source.assemble(visible_sources) if linked else None,
         )
