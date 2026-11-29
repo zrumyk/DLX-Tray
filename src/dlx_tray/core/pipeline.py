@@ -8,7 +8,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import partial
-from itertools import count
+from itertools import count, islice
 from threading import TIMEOUT_MAX, Event
 from time import monotonic
 from typing import TYPE_CHECKING
@@ -130,9 +130,12 @@ class _Piece:
 
 
 def _preceding_context(segments: Sequence[Chunk], index: int, budget: int) -> tuple[str, ...]:
-    return preceding_context(
-        [segment.text for segment in segments[max(0, index - 2) : index]], budget
+    recent = (
+        segments[position].text
+        for position in range(index - 1, -1, -1)
+        if segments[position].text.strip()
     )
+    return preceding_context(list(islice(recent, 2))[::-1], budget)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -279,9 +282,19 @@ class TranslationJob:
         uses_cloud = "cloud_ai" in provider_names
 
         def cloud_epoch() -> str:
-            if isinstance(translator, CloudAiTranslator | BlockFallbackTranslator):
+            if uses_cloud and isinstance(translator, CloudAiTranslator | FallbackTranslator):
                 return translator.cache_epoch
             return DEFAULT_CLOUD_CACHE_EPOCH
+
+        def flight_key(text: str, options: TranslationOptions, epoch: str) -> bytes:
+            key = translation_key(
+                route, source, target, formality, text, options, cloud_cache_epoch=epoch
+            )
+            if uses_cloud and route != "cloud_ai":
+                key += translation_key(
+                    "cloud_ai", source, target, formality, text, options, cloud_cache_epoch=epoch
+                )
+            return key
 
         parts: list[str] = []
         providers: list[str | None] = []
@@ -479,17 +492,7 @@ class TranslationJob:
                 if flights is not None and segment_options is not None and not context_dependent:
                     scopes.callback(group.scope.close)
                     shared = group.scope.enter_context(
-                        flights.segment(
-                            translation_key(
-                                route,
-                                source,
-                                target,
-                                formality,
-                                segment.text,
-                                segment_options,
-                                cloud_cache_epoch=epoch,
-                            )
-                        )
+                        flights.segment(flight_key(segment.text, segment_options, epoch))
                     )
                 hit = None
                 if cache is not None and segment_options is not None and not cancel.is_set():
@@ -537,15 +540,7 @@ class TranslationJob:
                             and chunk.text not in keys
                             and not (uses_cloud and is_context_dependent(chunk.text))
                         ):
-                            key = translation_key(
-                                route,
-                                source,
-                                target,
-                                formality,
-                                chunk.text,
-                                segment_options,
-                                cloud_cache_epoch=epoch,
-                            )
+                            key = flight_key(chunk.text, segment_options, epoch)
                             flights.reserve(key, shared)
                             keys[chunk.text] = key
                 for index, chunk in enumerate(chunks):

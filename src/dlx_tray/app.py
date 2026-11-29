@@ -456,8 +456,8 @@ def _run_window(
 
     def check_cloud_token(url: str, token: str) -> MeResponse:
         current = cloud
-        if current is not None and url == str(settings.cloud_url) and token == cloud_token:
-            return current.check_token()
+        if current is not None and url == str(settings.cloud_url):
+            return current.check_token(candidate=token)
         return CloudAiTranslator(url, token, timeout=5.0).check_token()
 
     def open_settings() -> None:

@@ -65,6 +65,17 @@ class FallbackTranslator:
         return tuple(provider.name for provider in self._providers)
 
     @property
+    def cache_epoch(self) -> str:
+        return next(
+            (
+                provider.cache_epoch
+                for provider in self._providers
+                if isinstance(provider, CloudAiTranslator)
+            ),
+            DEFAULT_CLOUD_CACHE_EPOCH,
+        )
+
+    @property
     def has_dlx(self) -> bool:
         return isinstance(self._providers[0], DeeplxTranslator)
 
@@ -162,15 +173,6 @@ class BlockFallbackTranslator(FallbackTranslator):
     def __init__(self, primary: BlockTranslator, secondary: Translator) -> None:
         super().__init__(primary, secondary)
         self.name = primary.name
-
-    @property
-    def cache_epoch(self) -> str:
-        primary = self._providers[0]
-        return (
-            primary.cache_epoch
-            if isinstance(primary, CloudAiTranslator)
-            else DEFAULT_CLOUD_CACHE_EPOCH
-        )
 
     def translate_block(
         self,

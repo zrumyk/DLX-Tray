@@ -126,7 +126,10 @@ def test_glossary_packing_preserves_each_segments_cache_key(tmp_path: Path) -> N
     assert adapter.options[-1].glossary[0].target_term == "edited"
 
 
-def test_repeated_dialogue_uses_its_own_scene_with_cache_and_single_flight(tmp_path: Path) -> None:
+@pytest.mark.parametrize("blank_rows", [(), ("", " ")])
+def test_repeated_dialogue_uses_its_own_scene_with_cache_and_single_flight(
+    tmp_path: Path, blank_rows: tuple[str, ...]
+) -> None:
     scenes = {"Elena spoke.": "Я була готова.", "Maksym spoke.": "Я був готовий."}
     line = "I was ready."
 
@@ -142,13 +145,22 @@ def test_repeated_dialogue_uses_its_own_scene_with_cache_and_single_flight(tmp_p
     adapter = FakeBlocks(send)
     cache = TranslationCache(tmp_path / "cache.db")
     job = TranslationJob(translator=adapter, cache=cache, flights=SingleFlight(), request_delay=0)
-    source = [text for scene in scenes for text in (scene, line)]
-    expected = "".join(scene.upper() + translation for scene, translation in scenes.items())
-    for _ in range(2):
-        result = job.run("", Language.EN, Language.UK, file_segments=source)
-        assert result.error is None and result.text == expected
-    assert len(adapter.blocks) == 1
-    assert [segment.text for segment in adapter.blocks[0].segments] == source
+    source = [text for scene in scenes for text in (scene, *blank_rows, line)]
+    expected = "".join(
+        scene.upper() + "".join(blank_rows) + translation for scene, translation in scenes.items()
+    )
+    initial = job.run("", Language.EN, Language.UK, file_segments=source)
+    assert initial.error is None and initial.text == expected
+    assert sorted(segment.index for block in adapter.blocks for segment in block.segments) == [
+        index for index, text in enumerate(source) if text.strip()
+    ]
+    if not blank_rows:
+        # The identical utterances stay in the same block and reach the provider separately.
+        assert len(adapter.blocks) == 1
+    adapter.blocks.clear()
+    repeated = job.run("", Language.EN, Language.UK, file_segments=source)
+    assert repeated.error is None and repeated.text == expected
+    assert not adapter.blocks
 
 
 def test_editing_brief_invalidate_long_segment_cache(tmp_path: Path) -> None:

@@ -1,11 +1,16 @@
 """Verify the translation pipeline with ordered and indexed fallback providers."""
 
+import json
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from unittest.mock import Mock
 
+import httpx
+import pytest
 import respx
 
+from dlx_tray.contracts.cloud_v1 import CLOUD_CACHE_EPOCH_HEADER
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import (
     CloudAuthError,
@@ -100,3 +105,50 @@ def test_block_failover_splits_by_utf16_and_preserves_shape_and_dispatch() -> No
     assert all(outcome.result.provider == "deepl" for outcome in outcomes)
     assert starts == [2.0, 4.0, 6.0]
     assert cloud.translate_block.call_args.args[0] is block
+
+
+@pytest.mark.parametrize("change", ["brief", "epoch"])
+def test_cloud_fallback_does_not_share_long_segment_across_cache_namespaces(
+    respx_mock: respx.MockRouter, change: str
+) -> None:
+    first_sent, release_first = Event(), Event()
+    base_url = "https://cloud.example"
+    epochs = ("0123456789ab", "abcdef987654" if change == "epoch" else "0123456789ab")
+
+    def translate(request: httpx.Request) -> httpx.Response:
+        first = request.headers["Authorization"] == "Bearer first"
+        if first:
+            first_sent.set()
+            assert release_first.wait(5)
+        (segment,) = json.loads(request.content)["segments"]
+        return httpx.Response(
+            200,
+            json={
+                "segments": [{"index": segment["index"], "text": "First" if first else "Second"}]
+            },
+            headers={CLOUD_CACHE_EPOCH_HEADER: epochs[0 if first else 1]},
+        )
+
+    respx_mock.post(f"{base_url}/v1/translate").mock(side_effect=translate)
+    official = Mock(spec=Translator)
+    official.name = "deepl"
+    flights = SingleFlight()
+    source = ("Archived records describe the repairs. " * 12).strip()
+
+    def run(index: int) -> str:
+        cloud = CloudAiTranslator(base_url, ("first", "second")[index], cache_epoch=epochs[index])
+        job = TranslationJob(translator=BlockFallbackTranslator(cloud, official), flights=flights)
+        options = TranslationOptions(
+            document_brief="Different narrator." if change == "brief" and index else ""
+        )
+        return job.run(source, Language.EN, Language.UK, options=options).text
+
+    with ThreadPoolExecutor(2) as pool:
+        original = pool.submit(run, 0)
+        try:
+            assert first_sent.wait(5)
+            assert pool.submit(run, 1).result(timeout=5) == "Second"
+        finally:
+            release_first.set()
+        assert original.result() == "First"
+    official.translate.assert_not_called()

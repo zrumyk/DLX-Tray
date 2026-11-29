@@ -95,9 +95,16 @@ class CloudAiTranslator:
         if self._on_cache_epoch is not None:
             self._on_cache_epoch(self, epoch)
 
-    def check_token(self, *, cancel: Event | None = None) -> MeResponse:
+    def check_token(
+        self, *, cancel: Event | None = None, candidate: str | None = None
+    ) -> MeResponse:
         previous = self.cache_epoch
-        account, _ = self._request("GET", "v1/me", MeResponse, cancel=cancel)
+        checker = (
+            self
+            if candidate is None or candidate == self._token
+            else CloudAiTranslator(self._base_url, candidate, timeout=5.0)
+        )
+        account, _ = checker._request("GET", "v1/me", MeResponse, cancel=cancel)
         self._observe_cache_epoch(previous, account.cache_epoch)
         return account
 
