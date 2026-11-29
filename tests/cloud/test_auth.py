@@ -27,8 +27,8 @@ def test_health_and_bearer_errors(harness: Harness, http: TestClient) -> None:
     assert http.get("/v1/me", headers=headers(token)).json() == {
         "label": "User",
         "allow_deep_tier": False,
-        "daily_chars_remaining": 250_000,
-        "monthly_chars_remaining": 3_000_000,
+        "daily_chars_remaining": 900_000,
+        "monthly_chars_remaining": 1_800_000,
     }
     revoked, _ = harness.issue(active=False)
     expired, _ = harness.issue(expires_at=harness.clock.now)
@@ -167,6 +167,29 @@ def test_quota_rollovers_and_contention(harness: Harness) -> None:
     assert store.inspect(key)[1] == (1, 1)
 
 
+def test_neon_quota_rounds_up_to_integer_units(harness: Harness) -> None:
+    store = harness.services.tokens
+    _, key = harness.issue(allow_deep_tier=True, daily_char_limit=8, monthly_char_limit=20)
+    remaining = store.reserve(key, AnalysisTier.DEEP, 3)
+    assert type(remaining.daily_chars_remaining) is int
+    assert type(remaining.monthly_chars_remaining) is int
+    assert (remaining.daily_chars_remaining, remaining.monthly_chars_remaining) == (0, 12)
+    assert store.inspect(key)[1] == (8, 8)
+    assert all(type(units) is int for units in store.inspect(key)[1])
+    with pytest.raises(CloudError, match="quota"):
+        store.reserve(key, AnalysisTier.DEEP, 1)
+    assert store.inspect(key)[1] == (8, 8)
+
+
+@pytest.mark.parametrize("units", [True, 1.0, -1])
+def test_quota_reservation_rejects_non_counts(harness: Harness, units: object) -> None:
+    store = harness.services.tokens
+    _, key = harness.issue()
+    with pytest.raises(ValueError, match="nonnegative integer"):
+        store.reserve(key, AnalysisTier.STANDARD, cast(int, units))
+    assert store.inspect(key)[1] == (0, 0)
+
+
 def test_revoked_token_rechecked_and_transaction_exhaustion(
     harness: Harness, http: TestClient
 ) -> None:
@@ -207,7 +230,7 @@ def test_cli_token_lifecycle(monkeypatch: pytest.MonkeyPatch, capsys, harness: H
     assert harness.services.tokens.authenticate("Bearer", replacement["token"]) == new
     assert main(["usage", new]) == 0
     usage = capsys.readouterr().out
-    assert json.loads(usage)["daily_chars_used"] == 3
+    assert json.loads(usage)["daily_chars_used"] == 8
     assert json.loads(usage)["daily_char_limit"] == 12
     assert replacement["token"] not in usage
     assert main(["revoke", new]) == 0

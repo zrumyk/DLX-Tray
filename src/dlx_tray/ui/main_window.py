@@ -66,7 +66,6 @@ from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
     AnalysisTier,
     CloudAuthError,
-    CloudDeepTierForbiddenError,
     CloudQuotaExceededError,
     Formality,
     GlossaryEntry,
@@ -1009,7 +1008,14 @@ class MainWindow(QMainWindow):
             return
         source, target = self.selected_languages
         self._term_snapshot = (content, source, target)
-        worker = TermExtractionWorker(self._term_cloud, content, source, target, self._term_budget)
+        worker = TermExtractionWorker(
+            self._term_cloud,
+            content,
+            source,
+            target,
+            self._term_budget,
+            thinking_level="medium" if self.deep_toggle.isChecked() else "low",
+        )
         worker.finished.connect(self._term_extracted)
         worker.failed.connect(self._term_extraction_failed)
         self.statusBar().clearMessage()
@@ -1028,9 +1034,7 @@ class MainWindow(QMainWindow):
     def _term_extraction_failed(self, error: type[Exception]) -> None:
         if self._term_snapshot is None:
             return
-        if issubclass(error, CloudDeepTierForbiddenError):
-            message = self.tr("The Cloud AI token needs deep analysis access to extract terms.")
-        elif issubclass(error, CloudAuthError):
+        if issubclass(error, CloudAuthError):
             message = self.tr("Cloud AI rejected the token. Check it in Settings.")
         elif issubclass(error, CloudQuotaExceededError):
             message = self.tr("The Cloud AI quota has been reached.")
@@ -1041,17 +1045,24 @@ class MainWindow(QMainWindow):
     def _review_terms(self, snapshot: TranslationSnapshot, response: ExtractTermsResponse) -> None:
         assert self._glossary_path is not None
         content, source, target = snapshot
-        dialog = DocumentTermReview(response.terms, self._glossary_path, source, target, self)
+        dialog = DocumentTermReview(
+            response.terms,
+            self._glossary_path,
+            source,
+            target,
+            self,
+            document_brief=response.document_brief,
+        )
         dialog.glossary_changed.connect(self._glossary_changed)
 
         def finished(code: int) -> None:
-            entries = dialog.approved
+            entries, brief = dialog.approved, dialog.approved_brief
             dialog.deleteLater()
             if code != DocumentTermReview.DialogCode.Accepted or self._closed:
                 return
             if isinstance(content, SourceFile) and not self._confirm_discard_file_translation():
                 return
-            self._translate(content, source, target, document_terms=entries)
+            self._translate(content, source, target, document_terms=entries, document_brief=brief)
 
         dialog.finished.connect(finished)
         dialog.open()
@@ -1213,6 +1224,7 @@ class MainWindow(QMainWindow):
         target: Language,
         *,
         document_terms: tuple[GlossaryEntry, ...] = (),
+        document_brief: str = "",
     ) -> None:
         if self._thread is not None:
             return
@@ -1226,6 +1238,7 @@ class MainWindow(QMainWindow):
             self.philology_options if self.ai_mode else DEFAULT_TRANSLATION_OPTIONS,
             glossary=saved_terms,
             document_glossary=document_terms,
+            document_brief=document_brief,
         )
         if self._select_job is not None:
             job = self._select_job(options)

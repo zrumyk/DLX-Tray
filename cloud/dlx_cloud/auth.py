@@ -32,6 +32,8 @@ AUTH_CACHE_CAPACITY = 1024
 NEGATIVE_CACHE_CAPACITY = 4096
 RATE_LIMIT_WINDOW_SECONDS = 60.0
 RATE_LIMIT_CAPACITY = 4096
+DEFAULT_DAILY_CHAR_LIMIT = 900_000
+DEFAULT_MONTHLY_CHAR_LIMIT = 1_800_000
 
 
 def utc_now() -> datetime:
@@ -49,8 +51,8 @@ class TokenRecord(BaseModel):
     role: str = "translator"
     active: bool = True
     allow_deep_tier: bool = False
-    daily_char_limit: Count = 250_000
-    monthly_char_limit: Count = 3_000_000
+    daily_char_limit: Count = DEFAULT_DAILY_CHAR_LIMIT
+    monthly_char_limit: Count = DEFAULT_MONTHLY_CHAR_LIMIT
     daily_chars_used: Count = 0
     daily_period: str = ""
     monthly_chars_used: Count = 0
@@ -204,27 +206,32 @@ class TokenStore:
         return record.remaining(now)
 
     def reserve(self, key: str, tier: AnalysisTier, units: int) -> MeResponse:
+        if type(units) is not int or units < 0:
+            raise ValueError("Quota units must be a nonnegative integer.")
+        # Integer arithmetic implements ceil(units * 2.5) exactly, even for odd counts.
+        charged = (units * 5 + 1) // 2 if tier is AnalysisTier.DEEP else units
+
         def increment(transaction: firestore.Transaction) -> MeResponse:
             record = self._read(key, transaction)
             now = self._now()
             record.authorize(now, tier)
             remaining = record.remaining(now)
-            if units > min(remaining.daily_chars_remaining, remaining.monthly_chars_remaining):
+            if charged > min(remaining.daily_chars_remaining, remaining.monthly_chars_remaining):
                 raise CloudError(429, ErrorCode.QUOTA_EXCEEDED, "Translation quota exceeded.")
             daily, monthly = record.usage(now)
             transaction.update(
                 self._tokens.document(key),
                 {
-                    "daily_chars_used": daily + units,
+                    "daily_chars_used": daily + charged,
                     "daily_period": now.date().isoformat(),
-                    "monthly_chars_used": monthly + units,
+                    "monthly_chars_used": monthly + charged,
                     "monthly_period": now.strftime("%Y-%m"),
                 },
             )
             return remaining.model_copy(
                 update={
-                    "daily_chars_remaining": remaining.daily_chars_remaining - units,
-                    "monthly_chars_remaining": remaining.monthly_chars_remaining - units,
+                    "daily_chars_remaining": remaining.daily_chars_remaining - charged,
+                    "monthly_chars_remaining": remaining.monthly_chars_remaining - charged,
                 },
             )
 

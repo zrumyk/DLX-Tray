@@ -134,6 +134,16 @@ class TranslationAnnotations:
     segments: tuple[SegmentAnnotation, ...]
 
 
+MAX_DOCUMENT_BRIEF_CHARS = 600
+
+
+def normalize_document_brief(brief: str) -> str:
+    brief = " ".join(brief.split())
+    if len(brief) > MAX_DOCUMENT_BRIEF_CHARS:
+        raise ValueError("document brief must contain at most 600 characters")
+    return brief
+
+
 @dataclass(frozen=True, slots=True)
 class TranslationOptions:
     analysis_tier: AnalysisTier = AnalysisTier.STANDARD
@@ -142,12 +152,14 @@ class TranslationOptions:
     glossary: tuple[GlossaryEntry, ...] = ()
     include_notes: bool = False
     document_glossary: tuple[GlossaryEntry, ...] = ()
+    document_brief: str = ""
 
     def __post_init__(self) -> None:
         style_context = " ".join(self.style_context.split())
         if len(style_context) > 200:
             raise ValueError("style context must contain at most 200 characters")
         object.__setattr__(self, "style_context", style_context)
+        object.__setattr__(self, "document_brief", normalize_document_brief(self.document_brief))
 
 
 DEFAULT_TRANSLATION_OPTIONS = TranslationOptions()

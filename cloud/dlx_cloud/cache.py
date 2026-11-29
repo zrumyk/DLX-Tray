@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from dlx_tray.contracts.cloud_v1 import SourceSegment
     from dlx_tray.contracts.glossary_match import MatchedTerm
 
-PROMPT_SCHEMA_VERSION = "v2"
+PROMPT_SCHEMA_VERSION = "v3"
 LOGGER = logging.getLogger(__name__)
 
 

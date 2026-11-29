@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -30,7 +31,12 @@ from PySide6.QtWidgets import (
 
 from dlx_tray.contracts.cloud_v1 import ExtractedTerm
 from dlx_tray.contracts.glossary_match import canonical_term
-from dlx_tray.core.models import GlossaryEntry, Language
+from dlx_tray.core.models import (
+    MAX_DOCUMENT_BRIEF_CHARS,
+    GlossaryEntry,
+    Language,
+    normalize_document_brief,
+)
 from dlx_tray.services.glossary import (
     Glossary,
     GlossaryFormatError,
@@ -74,7 +80,10 @@ class _TermTable(QWidget):
         if candidates:
             for term in candidates:
                 self._append(
-                    GlossaryEntry(term.source_term, term.target_term, notes=term.note), term
+                    GlossaryEntry(
+                        term.source_term, term.target_term, pos=term.pos, notes=term.note
+                    ),
+                    term,
                 )
         else:
             for entry in entries:
@@ -501,11 +510,14 @@ class DocumentTermReview(QDialog):
         source: Language,
         target: Language,
         parent: QWidget,
+        *,
+        document_brief: str = "",
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(self.tr("Review document terms"))
         self.resize(900, 470)
         self.approved: tuple[GlossaryEntry, ...] = ()
+        self.approved_brief = ""
         self._path, self._source, self._target = path, source, target
         unique: dict[str, ExtractedTerm] = {}
         for term in candidates:
@@ -515,6 +527,13 @@ class DocumentTermReview(QDialog):
                 unique[key] = term
         self._terms = _TermTable((), self, candidates=tuple(unique.values()))
         layout = QVBoxLayout(self)
+        self._brief = QPlainTextEdit(document_brief)
+        self._brief.setMaximumHeight(110)
+        label = QLabel(self.tr("Document brief"))
+        label.setBuddy(self._brief)
+        self._brief.setAccessibleName(label.text())
+        layout.addWidget(label)
+        layout.addWidget(self._brief)
         if not candidates:
             layout.addWidget(QLabel(self.tr("No document terms were found. You can add your own.")))
         layout.addWidget(self._terms)
@@ -541,8 +560,20 @@ class DocumentTermReview(QDialog):
             return None
 
     def accept(self) -> None:
+        try:
+            brief = normalize_document_brief(self._brief.toPlainText())
+        except ValueError:
+            QMessageBox.warning(
+                self,
+                self.windowTitle(),
+                self.tr("The document brief can contain up to {count} characters.").format(
+                    count=MAX_DOCUMENT_BRIEF_CHARS
+                ),
+            )
+            return
         if (entries := self._entries()) is not None:
             self.approved = entries
+            self.approved_brief = brief
             super().accept()
 
     def _save(self) -> None:

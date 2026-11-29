@@ -205,7 +205,8 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
             segment.index: segment_key(request, segment, model, all_glossaries[segment.index])
             for segment in request.segments
         }
-        results = services.cache.get_many(keys)
+        # A document brief can influence every segment and contain private narrative details.
+        results = {} if request.document_brief else services.cache.get_many(keys)
         cache_hits = len(results)
         profile = cloud_profile(tier, request.stylistic_register, request.include_notes)
         remaining: MeResponse | None = None
@@ -225,6 +226,7 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
                 sum(utf16_len(segment.text) for segment in block)
                 + sum(map(utf16_len, context))
                 + utf16_len(hint)
+                + utf16_len(request.document_brief)
                 + sum(
                     utf16_len(field)
                     for terms in glossaries.values()
@@ -256,7 +258,7 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
                 term for terms in glossaries.values() for term in terms if term.pos or term.note
             }
             source_by_index = {segment.index: segment.text for segment in block}
-            can_share = not (request.include_notes and context)
+            can_share = not (request.document_brief or (request.include_notes and context))
             for result in translated:
                 terms = glossaries[result.index]
                 # Another segment's free-form sense metadata is absent from this cache key.
@@ -283,7 +285,7 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
     def extract_terms(
         request: ExtractTermsRequest, response: Response, token: TokenDep, services: ServiceDep
     ) -> ExtractTermsResponse:
-        tier = AnalysisTier.DEEP
+        tier = AnalysisTier.STANDARD
         units = sum(map(utf16_len, request.segments))
         charged = dispatch_units(tier, units)
         result, remaining = services.gemini.extract_terms(

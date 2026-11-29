@@ -129,7 +129,7 @@ class Settings(BaseSettings):
     dlx_mode: DlxMode = "dlx_with_deepl_fallback"
     cloud_url: AnyHttpUrl | None = None
     term_extraction_budget: int = Field(
-        default=EXTRACT_TERMS_MAX_UNITS, ge=MIN_MAX_UNITS, le=EXTRACT_TERMS_MAX_UNITS
+        default=EXTRACT_TERMS_MAX_UNITS, ge=MIN_MAX_UNITS, le=60_000
     )
     chunk_size: int = Field(default=DEFAULT_MAX_UNITS, ge=200, le=DLX_MAX_UNITS)
     request_delay: float = Field(default=DEFAULT_REQUEST_DELAY, ge=0, le=10)
@@ -156,6 +156,12 @@ class Settings(BaseSettings):
 
     _overridden_preferences: set[str] = PrivateAttr(default_factory=set)
     _migration_error: str | None = PrivateAttr(default=None)
+
+    @field_validator("term_extraction_budget")
+    @classmethod
+    def _cap_term_extraction_budget(cls, value: int) -> int:
+        # Profiles and environment overrides from v3.0 could request up to 60,000 units.
+        return min(value, EXTRACT_TERMS_MAX_UNITS)
 
     @field_validator("cloud_url")
     @classmethod

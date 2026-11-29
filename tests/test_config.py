@@ -63,6 +63,14 @@ def test_load_applies_environment_then_dotenv_then_json(
     assert settings.deeplx_port is None
 
 
+def test_legacy_profile_term_budget_is_capped_without_losing_settings(tmp_path: Path) -> None:
+    path = tmp_path / "legacy.json"
+    path.write_text('{"term_extraction_budget": 60000, "target_lang": "FR"}', encoding="utf-8")
+    settings = Settings.load(path)
+    assert settings.term_extraction_budget == 45_000
+    assert settings.target_lang is Language.FR
+
+
 def test_frozen_app_ignores_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     (tmp_path / ".env").write_text("DLX_CHUNK_SIZE=300\n", encoding="utf-8")
     monkeypatch.setattr(config.sys, "frozen", True, raising=False)

@@ -6,7 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Standard Cloud AI tokens can extract document terms with Hydrogen. Review the document brief,
+  citation forms, parts of speech, and sense notes before applying them to the translation.
+
 ### Changed
+- Cloud AI measures quotas in weighted units. Hydrogen uses one quota unit per metered UTF-16
+  unit and Neon uses 2.5, rounded up per dispatch. New tokens default to 900,000 units per day
+  and 1,800,000 per month.
 - The main window starts in **DLX** mode. Choose **AI** to show Cloud AI controls for the
   current session. Settings keeps a separate backend preference for DLX mode and migrates
   existing profiles with their credentials, glossaries, and translation history intact.

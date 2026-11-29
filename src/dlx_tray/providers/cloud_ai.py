@@ -96,6 +96,7 @@ class CloudAiTranslator:
                 context_before=list(block.context_before),
                 register=options.register,
                 style_context=options.style_context,
+                document_brief=options.document_brief,
                 glossary=[GlossaryTerm.from_entry(term) for term in options.glossary],
                 include_notes=options.include_notes,
                 analysis_tier=options.analysis_tier,
@@ -153,7 +154,7 @@ class CloudAiTranslator:
                 if isinstance(body, TranslateRequest):
                     tier = body.analysis_tier
                 elif isinstance(body, ExtractTermsRequest):
-                    tier = AnalysisTier.DEEP
+                    tier = AnalysisTier.STANDARD
                 self._diagnostics.append(
                     ProviderAttempt(
                         PROVIDER_NAME,

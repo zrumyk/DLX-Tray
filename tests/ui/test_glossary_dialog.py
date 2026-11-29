@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QLineEdit,
+    QPlainTextEdit,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -49,7 +50,7 @@ def _window(qtbot: QtBot, path: Path) -> MainWindow:
         window._file_unsaved = False
 
     qtbot.addWidget(window, before_close_func=discard_test_output)
-    window.set_glossary_provider(cloud, 60_000)
+    window.set_glossary_provider(cloud, 45_000)
     window.ai_button.click()
     window.show()
     return window
@@ -124,6 +125,7 @@ def test_reviewed_file_snapshot_reaches_pass_two(
         ],
     )
     paragraphs = ["Tide and harbor.", "Tide returns.", "Tide returns."]
+    paragraphs += [f"Rain falls over Section {index}." for index in range(25)]
     path = tmp_path / ("source" + suffix)
     if suffix == ".docx":
         document = Document()
@@ -134,11 +136,19 @@ def test_reviewed_file_snapshot_reaches_pass_two(
         path.write_text("\n\n".join(paragraphs), encoding="utf-8")
     extraction = respx.post(f"{_CLOUD_URL}/v1/extract-terms").respond(
         json={
+            "document_brief": "Original model brief.",
             "terms": [
-                {"source_term": "Tide", "target_term": "suggested", "category": "term", "count": 3},
+                {
+                    "source_term": "Tide",
+                    "target_term": "suggested",
+                    "category": "term",
+                    "count": 3,
+                    "pos": "noun",
+                    "note": "Maritime sense",
+                },
                 {"source_term": "harbor", "target_term": "harbour", "category": "term", "count": 1},
                 {"source_term": "tidE", "target_term": "duplicate", "category": "term", "count": 1},
-            ]
+            ],
         }
     )
 
@@ -181,19 +191,44 @@ def test_reviewed_file_snapshot_reaches_pass_two(
     assert table is not None and table.rowCount() == 2
     first = table.item(0, 0)
     assert first is not None and first.text() == "Tide"
+    brief_editor = dialog.findChild(QPlainTextEdit)
+    assert brief_editor is not None and brief_editor.toPlainText() == "Original model brief."
+    brief_editor.setPlainText("Mara narrates in the first person. Use ти with Finch.")
+    pos = table.item(0, 2)
+    note = table.item(0, 3)
+    assert pos is not None and pos.text() == "noun"
+    assert note is not None and note.text() == "Maritime sense"
     table.setItem(0, 1, QTableWidgetItem("reviewed tide"))
+    pos.setText("proper noun")
+    note.setText("Name given to the current")
     table.selectRow(1)
     _button(dialog, "Remove selected terms").click()
     _button(dialog, "Translate").click()
     qtbot.waitUntil(window.save_file_action.isEnabled)
     assert "Translated Tide returns." in window.result_editor.toPlainText()
-    assert json.loads(extraction.calls.last.request.content)["segments"] == paragraphs[:2]
-    body = json.loads(translation.calls.last.request.content)
-    assert [segment["text"] for segment in body["segments"]] == paragraphs
-    assert [(term["source_term"], term["target_term"]) for term in body["glossary"]] == [
+    assert json.loads(extraction.calls.last.request.content)["segments"] == list(
+        dict.fromkeys(paragraphs)
+    )
+    blocks = [json.loads(call.request.content) for call in translation.calls]
+    assert len(blocks) == 2
+    assert all(
+        body["document_brief"] == "Mara narrates in the first person. Use ти with Finch."
+        for body in blocks
+    )
+    segments = sorted(
+        (segment for body in blocks for segment in body["segments"]),
+        key=lambda segment: segment["index"],
+    )
+    assert [segment["text"] for segment in segments] == paragraphs
+    glossary = next(body["glossary"] for body in blocks if body["glossary"])
+    assert [(term["source_term"], term["target_term"]) for term in glossary] == [
         ("tide", "reviewed tide"),
         ("harbor", "saved harbor"),
     ]
+    assert (glossary[0]["pos"], glossary[0]["note"]) == (
+        "proper noun",
+        "Name given to the current",
+    )
     saved_id = store.list()[0].id
     assert saved_id is not None
     assert any(entry.target_term == "saved tide" for entry in store.entries(saved_id))

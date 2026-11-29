@@ -9,7 +9,14 @@ import sys
 from google.api_core.exceptions import GoogleAPIError
 from google.auth.exceptions import GoogleAuthError
 
-from .auth import HASH_PATTERN, TokenRecord, TokenStore, utc_now
+from .auth import (
+    DEFAULT_DAILY_CHAR_LIMIT,
+    DEFAULT_MONTHLY_CHAR_LIMIT,
+    HASH_PATTERN,
+    TokenRecord,
+    TokenStore,
+    utc_now,
+)
 from .config import CloudSettings
 from .errors import CloudError
 
@@ -25,8 +32,8 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     create = commands.add_parser("create", help="issue a token and display it once")
     create.add_argument("label")
-    create.add_argument("--daily-limit", type=int, default=250_000)
-    create.add_argument("--monthly-limit", type=int, default=3_000_000)
+    create.add_argument("--daily-limit", type=int, default=DEFAULT_DAILY_CHAR_LIMIT)
+    create.add_argument("--monthly-limit", type=int, default=DEFAULT_MONTHLY_CHAR_LIMIT)
     create.add_argument("--allow-deep-tier", action="store_true")
     create.add_argument("--expires-at", help="ISO 8601 expiration timestamp with a timezone")
     commands.add_parser("list", help="list token hashes and metadata")
