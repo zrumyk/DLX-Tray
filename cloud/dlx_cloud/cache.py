@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import datetime, timedelta
 from hashlib import sha256
 from typing import TYPE_CHECKING
@@ -24,8 +25,14 @@ if TYPE_CHECKING:
     from dlx_tray.contracts.cloud_v1 import SourceSegment
     from dlx_tray.contracts.glossary_match import MatchedTerm
 
-PROMPT_SCHEMA_VERSION = "v3"
+PROMPT_SCHEMA_VERSION = "v4"
 LOGGER = logging.getLogger(__name__)
+
+
+def cache_epoch(model_standard: str, model_deep: str) -> str:
+    return sha256(f"{PROMPT_SCHEMA_VERSION}\0{model_standard}\0{model_deep}".encode()).hexdigest()[
+        :12
+    ]
 
 
 def style_context(request: TranslateRequest) -> str:
@@ -47,6 +54,7 @@ def segment_key(
         request.target_lang,
         request.stylistic_register,
         style_context(request),
+        request.document_brief,
         json.dumps(glossary, ensure_ascii=False),
         str(request.include_notes),
         segment.text,
@@ -117,11 +125,25 @@ class SegmentCache:
         source_text: str,
         tier: AnalysisTier,
         private_inputs: Iterable[str],
+        *,
+        identity_term: bool = False,
     ) -> None:
         # A model may echo prompt inputs or expand short segments under prompt injection.
         output = [result.text, *(note.text for note in result.notes)]
-        folded_outputs = [field.casefold() for field in output]
-        folded_inputs = [value.casefold() for value in private_inputs if value]
+        folded_outputs = [field.strip().casefold() for field in output]
+        source = source_text.strip().casefold()
+        if not identity_term and source in folded_outputs:
+            return
+        # Notes may quote their own source even when the translation never echoes it.
+        if not identity_term and any(
+            re.search(rf"(?<!\w){re.escape(source)}(?!\w)", note) for note in folded_outputs[1:]
+        ):
+            return
+        folded_inputs = [
+            value.strip().casefold() for value in private_inputs if len(value.strip()) >= 16
+        ]
+        if not identity_term and len(source_text.strip()) >= 16:
+            folded_inputs.append(source)
         if any(value in field for value in folded_inputs for field in folded_outputs):
             return
         if len(result.text) > max(len(source_text) * 6, len(source_text) + 256):

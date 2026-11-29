@@ -8,6 +8,7 @@ from dataclasses import replace
 from threading import Event, Lock
 from time import monotonic
 
+from dlx_tray.contracts.cloud_v1 import DEFAULT_CLOUD_CACHE_EPOCH
 from dlx_tray.core import chunker
 from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
@@ -32,6 +33,7 @@ from dlx_tray.core.retry import (
     wait_for_request_start,
 )
 from dlx_tray.providers.base import BlockTranslator, Translator
+from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.providers.deepl_official import DeepLOfficialTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
 
@@ -160,6 +162,15 @@ class BlockFallbackTranslator(FallbackTranslator):
     def __init__(self, primary: BlockTranslator, secondary: Translator) -> None:
         super().__init__(primary, secondary)
         self.name = primary.name
+
+    @property
+    def cache_epoch(self) -> str:
+        primary = self._providers[0]
+        return (
+            primary.cache_epoch
+            if isinstance(primary, CloudAiTranslator)
+            else DEFAULT_CLOUD_CACHE_EPOCH
+        )
 
     def translate_block(
         self,

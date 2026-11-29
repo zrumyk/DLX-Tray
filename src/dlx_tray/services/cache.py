@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
 
+from dlx_tray.contracts.cloud_v1 import DEFAULT_CLOUD_CACHE_EPOCH
+from dlx_tray.contracts.context_key import is_context_dependent
 from dlx_tray.contracts.glossary_match import matched_glossary
 from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
@@ -30,6 +32,7 @@ MAX_ENTRIES = 50_000
 TTL_NS = 30 * 24 * 60 * 60 * 10**9
 _SCHEMA_VERSION = 1
 _NOTES = TypeAdapter(tuple[PhilologicalNote, ...])
+DESKTOP_PROMPT_EPOCH = "v3"
 
 
 def translation_key(
@@ -39,6 +42,9 @@ def translation_key(
     formality: Formality,
     text: str,
     options: TranslationOptions = DEFAULT_TRANSLATION_OPTIONS,
+    *,
+    cloud_cache_epoch: str = DEFAULT_CLOUD_CACHE_EPOCH,
+    preceding_source: str = "",
 ) -> bytes:
     if provider == "cloud_ai":
         formality = Formality.DEFAULT
@@ -54,15 +60,18 @@ def translation_key(
         or terms
     ):
         fields += (
-            "v2" if provider == "cloud_ai" else "v1",
+            DESKTOP_PROMPT_EPOCH if provider == "cloud_ai" else "v1",
             options.analysis_tier.value,
             options.register.value,
             options.style_context,
             str(options.include_notes),
             *(value for pair in terms for value in pair),
         )
-    if provider == "cloud_ai" and options.document_brief:
-        fields = ("document_brief", options.document_brief, *fields)
+    if provider == "cloud_ai":
+        context_fields = (cloud_cache_epoch, options.document_brief)
+        if is_context_dependent(text):
+            context_fields += (preceding_source.strip()[-300:],)
+        fields = (*context_fields, *fields)
     digest = hashlib.sha256()
     for field in fields:
         encoded = field.encode("utf-8", "surrogatepass")

@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from dlx_tray.config import Settings
-from dlx_tray.contracts.cloud_v1 import MeResponse
+from dlx_tray.contracts.cloud_v1 import DEFAULT_CLOUD_CACHE_EPOCH, MeResponse
 from dlx_tray.core.models import AuthError, CloudAuthError, Formality
 
 log = logging.getLogger(__name__)
@@ -78,6 +78,7 @@ class SettingsDialog(QDialog):
         self._cloud_token_overridden = cloud_token_overridden
         self._cloud_token = cloud_token
         self._check_cloud_token = check_cloud_token
+        self._checked_cloud: tuple[str, str | None] | None = None
         self._clear_cache = clear_cache
         self._autostart_registered = autostart_registered
         self._set_autostart = set_autostart
@@ -355,15 +356,17 @@ class SettingsDialog(QDialog):
             return
         settings = self._settings.model_copy()
         if self._validated_cloud_url(settings) and settings.cloud_url is not None:
+            url = str(settings.cloud_url)
+            self._checked_cloud = (url, None)
             self.cloud_status.setText(self.tr("Checking the Cloud AI token…"))
-            self._start_operation(
-                partial(check, str(settings.cloud_url), token), self._cloud_check_finished
-            )
+            self._start_operation(partial(check, url, token), self._cloud_check_finished)
 
     @Slot()
     def _cloud_check_finished(self) -> None:
         operation = self._finish_operation()
         if account := operation.result:
+            if self._checked_cloud is not None:
+                self._checked_cloud = (self._checked_cloud[0], account.cache_epoch)
             self.cloud_status.setText(
                 self.tr(
                     "Cloud AI accepted the token. {daily} characters left today "
@@ -440,6 +443,14 @@ class SettingsDialog(QDialog):
         settings = self._settings.model_copy()
         if not self._validated_cloud_url(settings):
             return
+        if (
+            self._checked_cloud is not None
+            and self._checked_cloud[0] == str(settings.cloud_url)
+            and self._checked_cloud[1] is not None
+        ):
+            settings.cloud_cache_epoch = self._checked_cloud[1]
+        elif settings.cloud_url != self._settings.cloud_url:
+            settings.cloud_cache_epoch = DEFAULT_CLOUD_CACHE_EPOCH
         token = self._effective_cloud_token()
         settings.cloud_api_token = SecretStr(token) if token is not None else None
         try:

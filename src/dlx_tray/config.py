@@ -24,8 +24,10 @@ from pydantic_settings import (
 from dlx_tray import APP_NAME
 from dlx_tray._file_lock import file_lock
 from dlx_tray.contracts.cloud_v1 import (
+    DEFAULT_CLOUD_CACHE_EPOCH,
     EXTRACT_TERMS_LEGACY_MAX_UNITS,
     EXTRACT_TERMS_MAX_UNITS,
+    CacheEpoch,
 )
 from dlx_tray.core.chunker import DEFAULT_MAX_UNITS, DLX_MAX_UNITS, MIN_MAX_UNITS
 from dlx_tray.core.models import (
@@ -131,6 +133,7 @@ class Settings(BaseSettings):
     window_geometry: str | None = None
     dlx_mode: DlxMode = "dlx_with_deepl_fallback"
     cloud_url: AnyHttpUrl | None = None
+    cloud_cache_epoch: CacheEpoch = DEFAULT_CLOUD_CACHE_EPOCH
     term_extraction_budget: int = Field(
         default=EXTRACT_TERMS_MAX_UNITS, ge=MIN_MAX_UNITS, le=EXTRACT_TERMS_LEGACY_MAX_UNITS
     )
@@ -278,6 +281,7 @@ class Settings(BaseSettings):
         # Match declared DLX_* fields only, just as for the process environment.
         overrides = EnvSettingsSource.__call__(dotenv) | EnvSettingsSource(cls)()
         overrides.pop("settings_version", None)
+        overrides.pop("cloud_cache_epoch", None)
         data = _read_preferences(path)
         if migrate and _needs_migration(data):
             try:

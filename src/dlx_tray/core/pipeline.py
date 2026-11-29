@@ -13,6 +13,8 @@ from threading import TIMEOUT_MAX, Event
 from time import monotonic
 from typing import TYPE_CHECKING
 
+from dlx_tray.contracts.cloud_v1 import DEFAULT_CLOUD_CACHE_EPOCH
+from dlx_tray.contracts.context_key import is_context_dependent, preceding_context
 from dlx_tray.contracts.glossary_match import MAX_BLOCK_TERMS
 from dlx_tray.core import chunker
 from dlx_tray.core.diagnostics import DiagnosticTimeline, LocalCache, SharedResult
@@ -52,6 +54,7 @@ from dlx_tray.core.retry import (
     wait_for_request_start,
 )
 from dlx_tray.providers.base import BlockTranslator
+from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.providers.deepl_official import DeepLOfficialTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.providers.fallback import BlockFallbackTranslator, FallbackTranslator
@@ -110,6 +113,8 @@ class _Segment:
     notes: list[PhilologicalNote] = field(default_factory=list)
     glossary: dict[GlossaryEntry, None] = field(default_factory=dict)
     cache_options: TranslationOptions | None = None
+    preceding_source: str = ""
+    cloud_epochs: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,23 +130,9 @@ class _Piece:
 
 
 def _preceding_context(segments: Sequence[Chunk], index: int, budget: int) -> tuple[str, ...]:
-    context: list[str] = []
-    for previous in reversed(segments[max(0, index - 2) : index]):
-        if not budget:
-            break
-        text = previous.text.strip()
-        start = len(text)
-        while start:
-            units = 2 if ord(text[start - 1]) > 0xFFFF else 1
-            if units > budget:
-                break
-            budget -= units
-            start -= 1
-        if suffix := text[start:].lstrip():
-            context.append(suffix)
-        if start:
-            break
-    return tuple(reversed(context))
+    return preceding_context(
+        [segment.text for segment in segments[max(0, index - 2) : index]], budget
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -285,6 +276,13 @@ class TranslationJob:
             if len(provider_names) == 1 and block_translator
             else repr(provider_names)
         )
+        uses_cloud = "cloud_ai" in provider_names
+
+        def cloud_epoch() -> str:
+            if isinstance(translator, CloudAiTranslator | BlockFallbackTranslator):
+                return translator.cache_epoch
+            return DEFAULT_CLOUD_CACHE_EPOCH
+
         parts: list[str] = []
         providers: list[str | None] = []
         segment_notes: list[tuple[PhilologicalNote, ...]] = []
@@ -456,12 +454,16 @@ class TranslationJob:
         def plan(scopes: ExitStack) -> Iterator[Work[_Piece]]:
             # Keep original indexes for intact segments. Split continuations get their own IDs.
             continuation_indexes = count(len(segments))
+            previous_source = ""
             for segment_index, segment in enumerate(segments):
                 group = _Segment(segment)
                 if not segment.text.strip():
                     blank = Chunk("", segment.text + segment.separator, segment.index)
                     yield Work(_Piece(blank, group, first=True, last=True))
                     continue
+                group.preceding_source = previous_source
+                previous_source = segment.text
+                context_dependent = uses_cloud and is_context_dependent(segment.text)
                 segment_options: TranslationOptions | None = options
                 if glossary_matcher is not None:
                     if chunker.utf16_len(segment.text.strip()) <= max_units:
@@ -473,12 +475,19 @@ class TranslationJob:
                         segment_options = None
                 group.cache_options = segment_options
                 shared = None
-                if flights is not None and segment_options is not None:
+                epoch = cloud_epoch()
+                if flights is not None and segment_options is not None and not context_dependent:
                     scopes.callback(group.scope.close)
                     shared = group.scope.enter_context(
                         flights.segment(
                             translation_key(
-                                route, source, target, formality, segment.text, segment_options
+                                route,
+                                source,
+                                target,
+                                formality,
+                                segment.text,
+                                segment_options,
+                                cloud_cache_epoch=epoch,
                             )
                         )
                     )
@@ -492,6 +501,8 @@ class TranslationJob:
                         cache,
                         provider_names,
                         segment_options,
+                        epoch,
+                        group.preceding_source,
                     )
                     if diagnostics is not None:
                         diagnostics.append(LocalCache(hit is not None))
@@ -503,6 +514,7 @@ class TranslationJob:
                     batch_size > 1
                     and concurrency == 1
                     and cache is not None
+                    and not context_dependent
                     and segment_index + 1 < len(segments)
                     and segments[segment_index + 1].text == segment.text
                 )
@@ -520,9 +532,19 @@ class TranslationJob:
                 keys = {}
                 if flights is not None and shared is not None and segment_options is not None:
                     for chunk in chunks:
-                        if chunk.translatable and chunk.text not in keys:
+                        if (
+                            chunk.translatable
+                            and chunk.text not in keys
+                            and not (uses_cloud and is_context_dependent(chunk.text))
+                        ):
                             key = translation_key(
-                                route, source, target, formality, chunk.text, segment_options
+                                route,
+                                source,
+                                target,
+                                formality,
+                                chunk.text,
+                                segment_options,
+                                cloud_cache_epoch=epoch,
                             )
                             flights.reserve(key, shared)
                             keys[chunk.text] = key
@@ -548,7 +570,7 @@ class TranslationJob:
                         continue
                     reservation = (
                         SharedAttempt(flights, shared, keys[chunk.text])
-                        if flights is not None and shared is not None
+                        if flights is not None and shared is not None and chunk.text in keys
                         else None
                     )
 
@@ -608,6 +630,7 @@ class TranslationJob:
                     and group.cache_options is not None
                     and not cancel.is_set()
                     and piece.cached is None
+                    and len(group.cloud_epochs) <= 1
                 ):
                     names = set(providers[group.first_provider :])
                     if len(names) == 1:
@@ -620,6 +643,10 @@ class TranslationJob:
                                 formality,
                                 group.source.text,
                                 group.cache_options,
+                                cloud_cache_epoch=next(
+                                    iter(group.cloud_epochs), DEFAULT_CLOUD_CACHE_EPOCH
+                                ),
+                                preceding_source=group.preceding_source,
                             )
                             cache.store(
                                 key, TranslationResult(translated, group.detected, provider, notes)
@@ -663,6 +690,8 @@ class TranslationJob:
                             parts.append(piece.prefix)
                         record(chunk, result)
                         if result is not None:
+                            if result.cloud_cache_epoch is not None:
+                                group.cloud_epochs.add(result.cloud_cache_epoch)
                             group.detected = group.detected or result.detected_source
                             group.notes.extend(result.notes)
                             if group.cache_options is None:
@@ -738,9 +767,20 @@ class TranslationJob:
         cache: TranslationCache,
         provider_names: tuple[str, ...],
         options: TranslationOptions,
+        cloud_cache_epoch: str,
+        preceding_source: str,
     ) -> TranslationResult | None:
         for provider in provider_names:
-            key = translation_key(provider, source, target, formality, text, options)
+            key = translation_key(
+                provider,
+                source,
+                target,
+                formality,
+                text,
+                options,
+                cloud_cache_epoch=cloud_cache_epoch,
+                preceding_source=preceding_source,
+            )
             result = cache.lookup(key, provider)
             if result is not None:
                 return result

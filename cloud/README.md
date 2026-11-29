@@ -84,9 +84,12 @@ current usage, and expiration to the replacement.
 
 Send the personal token in the `Authorization: Bearer …` header of `/v1` requests.
 
-- `GET /v1/me` returns token permissions and remaining daily and monthly quota units.
+- `GET /v1/me` returns token permissions and remaining daily and monthly quota units. Send
+  `X-Cloud-Cache-Epoch: 1` to also receive `cache_epoch` in the JSON body. The epoch is always
+  available in the successful response's `X-Cloud-Cache-Epoch` header.
 - `POST /v1/translate` returns one result per input segment in input order. The
-  `X-Cloud-Cache` header is `hit`, `mixed`, or `miss`.
+  `X-Cloud-Cache` header is `hit`, `mixed`, or `miss`. `X-Cloud-Cache-Epoch` identifies the
+  proxy's prompt schema and model configuration, including on full cache hits.
 - `POST /v1/extract-terms` with `X-DLX-Terms-Format: brief` accepts up to 45,000 sampled UTF-16
   units and returns a document brief and citation-form glossary candidates with part of speech and
   sense notes. Every valid token can use it. Hydrogen uses low thinking by default and accepts
@@ -100,6 +103,8 @@ on success. Quotas reset at UTC day and month boundaries. Shared cache hits cost
 Each Gemini dispatch, including the single retry of a malformed response, reserves the larger of
 a per-tier minimum (`500` UTF-16 units for `standard`, `1,500` for `deep`) and the combined UTF-16
 units of the uncached segments plus forwarded context, style hint, brief and glossary entries.
+On a partial hit, forwarded context includes the closest preceding source paragraphs and cached
+source paragraphs between the first and last misses in that Gemini block.
 Hydrogen charges that amount. Neon multiplies it by 2.5 and rounds up per dispatch. New tokens
 default to 900,000 units per UTC day and 1,800,000 per UTC month. Existing token limits and
 current counters remain in effect. The model output ceiling is 32,768 tokens on Hydrogen and
@@ -107,11 +112,12 @@ current counters remain in effect. The model output ceiling is 32,768 tokens on 
 
 Gemini Interactions use `store=False`. Shared Firestore documents contain translated output,
 notes, language and model-tier metadata, and timestamps under a SHA-256 key. The cache omits
-caller identity and source fields. Pass 1 and translations with a document brief bypass the
-shared cache. Requests that combine `include_notes` with `context_before`,
-outputs that echo submitted source or context strings (case-insensitively), and abnormally expanded
-outputs are excluded from writes to the shared server cache. Desktop clients still cache locally.
-A glossary target can be cached for a result whose cache key incorporates that glossary mapping.
+caller identity and source fields. Pass 1 bypasses the shared cache. Pass 2 skips shared caching for
+context-dependent segments with earlier source context or a document brief, and for notes with
+forwarded preceding context, bridges, or a brief. The key includes the brief for eligible outputs.
+The write filter rejects whole-source echoes, abnormal expansion, and substrings of 16 or more
+characters from private inputs. It allows an exact source translation when the segment's glossary
+explicitly maps the full source to itself. Desktop clients also cache locally.
 
 See the [Gemini Interactions API](https://aistudio.google.com/docs/interactions-overview) and the
 [Firestore TTL guide](https://docs.cloud.google.com/firestore/native/docs/ttl).

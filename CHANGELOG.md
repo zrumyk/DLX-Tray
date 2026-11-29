@@ -25,6 +25,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Cloud AI applies glossary entries to regular English, German, and Ukrainian inflections and
   passes part-of-speech and sense hints to the translation model.
 
+### Fixed
+- AI translations reuse cached dialogue only in matching source context. Edited document briefs
+  and Cloud prompt or model updates refresh cached translations. Partial Cloud cache hits keep
+  surrounding paragraphs available to the model.
+
 ## [3.0.0] - 2026-11-28
 
 ### Added

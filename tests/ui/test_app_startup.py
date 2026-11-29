@@ -1469,10 +1469,12 @@ def test_cloud_settings_verify_and_store_token_outside_settings_json(
             "allow_deep_tier": True,
             "daily_chars_remaining": 100,
             "monthly_chars_remaining": 1000,
+            "cache_epoch": "0123456789ab",
         },
     )
     translated = respx_mock.post("https://cloud.example/v1/translate").respond(
-        json={"segments": [{"index": 0, "text": "Translated after save"}]}
+        json={"segments": [{"index": 0, "text": "Translated after save"}]},
+        headers={"X-Cloud-Cache-Epoch": "abcdef987654"},
     )
 
     def edit(dialog: SettingsDialog) -> None:
@@ -1491,10 +1493,20 @@ def test_cloud_settings_verify_and_store_token_outside_settings_json(
         window.ai_button.click()
         _edit_settings(window, edit)
         assert status.text() == "Using Cloud AI"
+        assert (
+            Settings.load(tmp_path / "settings.json", env_file=None).cloud_cache_epoch
+            == "0123456789ab"
+        )
         window.source_editor.setPlainText("Immediately use new settings")
         window.translate_button.click()
         qtbot.waitUntil(window.translate_button.isEnabled)
         assert window.result_editor.toPlainText() == "Translated after save"
+        qtbot.waitUntil(
+            lambda: (
+                Settings.load(tmp_path / "settings.json", env_file=None).cloud_cache_epoch
+                == "abcdef987654"
+            )
+        )
 
     run_window(Settings(dlx_mode="official_only", selection_hotkey=""), check)
     assert route.calls.last.request.headers["Authorization"] == "Bearer cloud-vault-fixture"
@@ -1506,6 +1518,7 @@ def test_cloud_settings_verify_and_store_token_outside_settings_json(
     saved = (tmp_path / "settings.json").read_text(encoding="utf-8")
     assert "cloud-vault-fixture" not in saved
     assert "hybrid_dlx_threshold" not in json.loads(saved)
+    assert json.loads(saved)["cloud_cache_epoch"] == "abcdef987654"
 
 
 @pytest.mark.parametrize("failure", ["vault", "preferences"])

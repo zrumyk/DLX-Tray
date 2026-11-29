@@ -10,7 +10,7 @@ from pathlib import Path
 
 from keyring.errors import KeyringError
 from pydantic_settings import SettingsError
-from PySide6.QtCore import QByteArray, QCoreApplication, QRect, Qt, QThread
+from PySide6.QtCore import QByteArray, QCoreApplication, QObject, QRect, Qt, QThread, Signal
 from PySide6.QtGui import QCursor, QIcon
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
@@ -102,8 +102,8 @@ def _check_deepl_api_key(key: str) -> None:
         official.close()
 
 
-def _check_cloud_token(url: str, token: str) -> MeResponse:
-    return CloudAiTranslator(url, token, timeout=5.0).check_token()
+class _CloudCacheEpochChanges(QObject):
+    observed = Signal(object, str)
 
 
 def _run_window(
@@ -155,13 +155,33 @@ def _run_window(
     cloud_override = settings.cloud_api_token
     override_token = cloud_override.get_secret_value().strip() or None if cloud_override else None
     cloud_token = get_cloud_api_token(override_token)
+    epoch_changes = _CloudCacheEpochChanges(window)
 
     def make_cloud() -> CloudAiTranslator | None:
         if settings.cloud_url is not None and cloud_token is not None:
-            return CloudAiTranslator(str(settings.cloud_url), cloud_token, diagnostics=diagnostics)
+            return CloudAiTranslator(
+                str(settings.cloud_url),
+                cloud_token,
+                diagnostics=diagnostics,
+                cache_epoch=settings.cloud_cache_epoch,
+                on_cache_epoch=epoch_changes.observed.emit,
+            )
         return None
 
     cloud = make_cloud()
+
+    def save_cloud_epoch(sender: CloudAiTranslator, epoch: str) -> None:
+        if sender is not cloud or sender.cache_epoch != epoch:
+            return
+        updated = settings.model_copy(update={"cloud_cache_epoch": epoch})
+        try:
+            updated.save(changes_from=settings)
+        except (OSError, ValueError) as exc:
+            log.warning("Could not save Cloud AI cache epoch (%s)", type(exc).__name__)
+            return
+        settings.cloud_cache_epoch = epoch
+
+    epoch_changes.observed.connect(save_cloud_epoch, Qt.ConnectionType.QueuedConnection)
     dlx: DeeplxTranslator | None = None
     job: TranslationJob | None = None
     dlx_status = QCoreApplication.translate("Startup", "Starting DLX…")
@@ -365,6 +385,8 @@ def _run_window(
         new_token = updated.cloud_api_token
         token = new_token.get_secret_value() if new_token is not None else None
         token_changed = override_token is None and token != cloud_token
+        if cloud is not None and updated.cloud_url == settings.cloud_url:
+            updated.cloud_cache_epoch = cloud.cache_epoch
         if token_changed:
             try:
                 write_cloud_token(token)
@@ -432,6 +454,12 @@ def _run_window(
         else:
             set_cloud_api_token(token)
 
+    def check_cloud_token(url: str, token: str) -> MeResponse:
+        current = cloud
+        if current is not None and url == str(settings.cloud_url) and token == cloud_token:
+            return current.check_token()
+        return CloudAiTranslator(url, token, timeout=5.0).check_token()
+
     def open_settings() -> None:
         autostart_supported = autostart.is_supported()
         registered = None
@@ -448,7 +476,7 @@ def _run_window(
             check_key=_check_deepl_api_key,
             cloud_token=cloud_token,
             cloud_token_overridden=override_token is not None,
-            check_cloud_token=_check_cloud_token,
+            check_cloud_token=check_cloud_token,
             clear_cache=cache.clear,
             autostart_registered=registered,
             set_autostart=autostart.set_registered if autostart_supported else None,
@@ -535,6 +563,8 @@ def _run_window(
             export.wait()
 
     updated = settings.model_copy()
+    if cloud is not None:
+        updated.cloud_cache_epoch = cloud.cache_epoch
     updated.source_lang, updated.target_lang = window.selected_languages
     philology = window.philology_options
     updated.stylistic_register = philology.register

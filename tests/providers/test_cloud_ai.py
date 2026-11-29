@@ -3,13 +3,14 @@
 import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Event
 
 import httpx
 import pytest
 import respx
 
-from dlx_tray.contracts.cloud_v1 import ExtractTermsRequest
+from dlx_tray.contracts.cloud_v1 import CLOUD_CACHE_EPOCH_HEADER, ExtractTermsRequest
 from dlx_tray.core.diagnostics import DiagnosticTimeline, ProviderAttempt
 from dlx_tray.core.models import (
     AnalysisTier,
@@ -33,6 +34,7 @@ from dlx_tray.core.models import (
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RequestDispatch, event_sleep
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
+from dlx_tray.services.cache import TranslationCache
 
 URL = "https://cloud.example/run"
 SECRET = "private-fixture-token"
@@ -124,6 +126,7 @@ def test_check_token_and_extract_terms(respx_mock: respx.MockRouter) -> None:
             "allow_deep_tier": True,
             "daily_chars_remaining": 900,
             "monthly_chars_remaining": 5000,
+            "cache_epoch": "0123456789ab",
         },
     )
     terms = respx_mock.post(f"{URL}/v1/extract-terms").respond(
@@ -142,6 +145,8 @@ def test_check_token_and_extract_terms(respx_mock: respx.MockRouter) -> None:
     )
     client = CloudAiTranslator(URL, SECRET)
     assert client.check_token().daily_chars_remaining == 900
+    assert client.cache_epoch == "0123456789ab"
+    assert me.calls.last.request.headers[CLOUD_CACHE_EPOCH_HEADER] == "1"
     terms_response = client.extract_terms(
         ExtractTermsRequest(target_lang=Language.UK, segments=["source"])
     )
@@ -153,6 +158,84 @@ def test_check_token_and_extract_terms(respx_mock: respx.MockRouter) -> None:
     assert json.loads(terms.calls.last.request.content)["segments"] == ["source"]
     assert terms.calls.last.request.headers["X-DLX-Terms-Format"] == "brief"
     assert "X-DLX-Terms-Format" not in me.calls.last.request.headers
+
+
+def test_first_cloud_response_after_rollout_invalidates_sqlite_cache(
+    respx_mock: respx.MockRouter, tmp_path: Path
+) -> None:
+    old_epoch = "0123456789ab"
+    new_epoch = "abcdef987654"
+    epoch = old_epoch
+
+    def translate(request: httpx.Request) -> httpx.Response:
+        segments = json.loads(request.content)["segments"]
+        return httpx.Response(
+            200,
+            json={
+                "segments": [
+                    {"index": item["index"], "text": f"{epoch} {item['text']}"} for item in segments
+                ]
+            },
+            headers={CLOUD_CACHE_EPOCH_HEADER: epoch},
+        )
+
+    route = respx_mock.post(f"{URL}/v1/translate").mock(side_effect=translate)
+    observed = []
+
+    def observe(_client: CloudAiTranslator, value: str) -> None:
+        observed.append(value)
+
+    client = CloudAiTranslator(URL, SECRET, cache_epoch=old_epoch, on_cache_epoch=observe)
+    cache = TranslationCache(tmp_path / "cache.db")
+    job = TranslationJob(translator=client, cache=cache)
+    assert job.run("Earlier", Language.EN, Language.UK).text == f"{old_epoch} Earlier"
+    epoch = new_epoch
+    assert job.run("Earlier", Language.EN, Language.UK).text == f"{old_epoch} Earlier"
+    assert route.call_count == 1
+    assert job.run("Fresh", Language.EN, Language.UK).text == f"{new_epoch} Fresh"
+    assert client.cache_epoch == new_epoch and observed == [new_epoch]
+    assert job.run("Earlier", Language.EN, Language.UK).text == f"{new_epoch} Earlier"
+    assert job.run("Fresh", Language.EN, Language.UK).text == f"{new_epoch} Fresh"
+    assert route.call_count == 3
+
+
+def test_slow_previous_epoch_response_preserves_new_cache_namespace(
+    respx_mock: respx.MockRouter,
+) -> None:
+    old_started, release_old = Event(), Event()
+    old_epoch, new_epoch = "0123456789ab", "abcdef987654"
+    client = CloudAiTranslator(URL, SECRET, cache_epoch=old_epoch)
+
+    def translate(request: httpx.Request) -> httpx.Response:
+        segment = json.loads(request.content)["segments"][0]
+        is_old = segment["index"] == 0
+        if is_old:
+            old_started.set()
+            assert release_old.wait(5)
+        return httpx.Response(
+            200,
+            json={"segments": [{"index": segment["index"], "text": "Translation"}]},
+            headers={CLOUD_CACHE_EPOCH_HEADER: old_epoch if is_old else new_epoch},
+        )
+
+    respx_mock.post(f"{URL}/v1/translate").mock(side_effect=translate)
+
+    def send(index: int) -> str | None:
+        block = ContextBlock((IndexedSegment(index, "Source"),))
+        (translated,) = client.translate_block(
+            block, Language.EN, Language.UK, TranslationOptions(), _dispatch()
+        )
+        return translated.result.cloud_cache_epoch
+
+    with ThreadPoolExecutor(2) as pool:
+        pending = pool.submit(send, 0)
+        try:
+            assert old_started.wait(5)
+            assert pool.submit(send, 1).result(timeout=5) == new_epoch
+        finally:
+            release_old.set()
+        assert pending.result() == old_epoch
+    assert client.cache_epoch == new_epoch
 
 
 @pytest.mark.parametrize(
