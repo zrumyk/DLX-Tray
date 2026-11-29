@@ -9,7 +9,8 @@ and philological notes.
 
 ![DLX Tray showing English input and Ukrainian output side by side](.github/screenshots/translation.png)
 
-The screenshot uses an example translation from a local test server.
+The screenshot uses an example translation from a local test server. The features below describe
+the development branch. See the [changelog](CHANGELOG.md) for released versions.
 
 ---
 
@@ -33,8 +34,9 @@ The screenshot uses an example translation from a local test server.
   while keeping completed work.
 - Start and stop the bundled DLX server automatically on a free localhost port, with live startup
   and active-provider status in the status bar.
-- Choose **Automatic**, **Cloud AI only**, **DLX only**, or **Official DeepL API only**.
-  Automatic uses the available providers according to your input and settings.
+- Choose **DLX** or **AI** in the main window. Each launch starts in **DLX** mode.
+  In Settings, choose **DLX with DeepL API fallback**, **DLX only**, or **Official DeepL API
+  only** as the backend for **DLX** mode.
 - Split long input at paragraph, line, sentence, and word boundaries, preserving whitespace
   and line endings when reassembling the result. DLX requests use chunks of up to `1,500`
   UTF-16 code units.
@@ -77,9 +79,11 @@ icon or launch the app again to reopen the window. The icon's tooltip shows prov
 known DLX cooldown. Choose **Exit** from the icon's menu or **File → Exit** to quit.
 
 Select text in another Windows app and press **Ctrl+C** twice quickly to translate it in a popup.
-The shortcut copies the selection to the clipboard, uses the languages and provider selected in
-DLX Tray, and lets you copy the result. In **Settings → Selection hotkey**, choose `Ctrl+Shift`
-plus a Latin letter (for example, `Ctrl+Shift+Y`) or clear the field to disable it.
+The shortcut copies the selection to the clipboard and translates it through DLX using the
+languages selected in the main window. If Cloud AI is configured, **Open in AI** moves the
+source text to the main window with notes enabled. Choose **Translate** there to use Cloud AI.
+In **Settings → Selection hotkey**, choose `Ctrl+Shift` plus a Latin letter (for example,
+`Ctrl+Shift+Y`) or clear the field to disable it.
 
 In the installed app, turn on **Start DLX Tray when I sign in to Windows** in Settings and save.
 Clear the checkbox and save to remove the startup entry. Windows can also disable the entry under
@@ -93,9 +97,8 @@ Cloud AI requires a server URL and a team token. Enter both in **Settings → Cl
 check your remaining quota with **Test Cloud AI token**. Teams can deploy their own proxy using
 the [Cloud AI service guide](cloud/README.md).
 
-- **Automatic routing.** Short neutral text starts with bundled DLX and can fall back to Cloud
-  AI and then the official DeepL API if configured. Documents, longer text, and philological
-  requests route to Cloud AI when configured.
+- **AI mode.** Select **AI** in the main window to use Cloud AI for text or documents and show
+  the register, glossary, notes, and analysis controls.
 - **Context blocks.** The standard tier uses blocks of up to 12,000 UTF-16 units across up to
   three workers. Deep analysis uses up to 8,000 units across two workers. Both tiers stream
   results in source order.
@@ -109,24 +112,23 @@ the [Cloud AI service guide](cloud/README.md).
   Optional headers are `pos`, `notes`, and `priority`. Choose **Use for translation** to apply
   a glossary that supports the selected languages. A glossary with automatic source detection
   can be used with any source language.
-- **Two-pass translation.** Configure Cloud AI in **Automatic** or **Cloud AI only** mode.
-  Open a file or enter text and choose **Glossaries → Extract document terms**. Pass 1 sends
+- **Two-pass translation.** Select **AI**, open a file or enter text, then choose **Extract terms**.
+  Pass 1 sends
   a deduplicated sample to Cloud AI and requires a token with deep analysis access. Edit,
   add, or remove suggested terms. You can save them to a glossary, then choose **Translate**
   to apply the reviewed equivalents to the same input in Pass 2.
-- **Philological notes:** Inspect alternative phrasings, idiom/realia explanations, and
-  grammatical/syntactic commentary in a collapsible **MainWindow Inspector**, on demand inside
-  the **`Ctrl+C,C` Selection Popup**, or optionally exported as native **Word comments** in
-  `.docx` files (keeping standard document exports clean).
+- **Philological notes.** Inspect alternative phrasings, idiom explanations, and grammar notes
+  in the main window’s **Inspector**. Reopen an annotated translation from **History** to
+  inspect it again or attach notes as **Word comments** when exporting a document.
 
 ## FAQ
 
 ### What should I do if DLX returns HTTP 429?
 
 HTTP 429 means DLX is rate-limited. Tray waits before retrying and shows the retry delay in the
-status bar. You can cancel and keep any translation that already finished. In Automatic mode,
-Tray can continue through configured Cloud AI or official DeepL when DLX is rate-limited.
-The status bar shows the active provider.
+status bar. You can cancel and keep any translation that already finished. With **DLX with DeepL
+API fallback**, the main window can continue through the official DeepL API if a key is configured.
+The selection popup shows the DLX cooldown.
 
 ### Why is Windows warning me about the installer?
 
@@ -139,9 +141,9 @@ A DeepL API Free or Pro key is optional. Open **Settings…**, enter it in **Dee
 **Test key**, then **Save**. The test checks the key without sending translation text. Tray saves
 the key in Windows Credential Manager. To remove it, clear the field and save again.
 
-Choose **Official DeepL API only** under **Translation provider** to use the key for all text and
-file translations. In Automatic mode, Tray uses the key according to its
-[provider routing rules](#cloud-ai-and-philological-translation).
+Choose **Official DeepL API only** under **DLX mode backend** to use your key for main-window
+text and file translations in **DLX** mode. Choose **DLX with DeepL API fallback** to use
+the key when DLX is rate-limited or unavailable.
 
 ![Settings dialog with the DeepL API key field and Test key button](.github/screenshots/settings.png)
 

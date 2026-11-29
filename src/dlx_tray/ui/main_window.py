@@ -37,6 +37,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QFileDialog,
@@ -101,7 +102,7 @@ from dlx_tray.ui.workers import FileIOWorker, FileJobResult, TermExtractionWorke
 if TYPE_CHECKING:
     from dlx_tray.config import UiLanguage
 
-type JobSelector = Callable[[str | SourceFile, TranslationOptions], TranslationJob | None]
+type JobSelector = Callable[[TranslationOptions], TranslationJob | None]
 type TranslationSnapshot = tuple[str | SourceFile, Language, Language]
 
 
@@ -145,6 +146,8 @@ class _TextEditor(QPlainTextEdit):
 
 
 class MainWindow(QMainWindow):
+    mode_changed = Signal()
+    busy_changed = Signal(bool)
     translation_requested = Signal(str, object, object)
     settings_requested = Signal()
     diagnostics_requested = Signal()
@@ -215,6 +218,7 @@ class MainWindow(QMainWindow):
         self._file_translations: tuple[str, ...] | None = None
         self._file_notes: tuple[tuple[PhilologicalNote, ...], ...] = ()
         self._annotations: TranslationAnnotations | None = None
+        self._history_annotations = False
         self._source_starts: list[int] = []
         self._result_starts: list[int] = []
         self._inspect_source = True
@@ -226,6 +230,7 @@ class MainWindow(QMainWindow):
         self._exit_requested = False
         self._closed = False
         self._tray: QSystemTrayIcon | None = None
+        self._selection_status = ""
         self._tray_timer = QTimer(self)
         self._rendered_chars = 0
         self.setWindowTitle(f"{APP_NAME} {__version__}")
@@ -320,19 +325,41 @@ class MainWindow(QMainWindow):
         self.context_hint.setPlaceholderText(self.tr("Context hint"))
         self.inspector_toggle = QPushButton(self.tr("Inspector"))
         self.inspector_toggle.setCheckable(True)
-        choices = QHBoxLayout()
+        self.dlx_button = QPushButton(self.tr("DLX"))
+        self.ai_button = QPushButton(self.tr("AI"))
+        modes = QButtonGroup(self)
+        mode_controls = QHBoxLayout()
+        mode_controls.setSpacing(0)
+        for button in (self.dlx_button, self.ai_button):
+            button.setCheckable(True)
+            modes.addButton(button)
+            mode_controls.addWidget(button)
+        self.dlx_button.setChecked(True)
+        self.ai_button.toggled.connect(self._update_mode)
+
+        self.extract_terms_button = QPushButton(self.tr("Extract terms…"))
+        self.extract_terms_button.clicked.connect(self._extract_terms)
+        self._ai_choices = QWidget()
+        choices = QHBoxLayout(self._ai_choices)
+        choices.setContentsMargins(0, 0, 0, 0)
         choices.addWidget(register_label_widget)
         choices.addWidget(self.register_picker)
         choices.addWidget(self.glossary_selector)
-        choices.addStretch()
-        choices.addWidget(self.inspector_toggle)
-        analysis = QHBoxLayout()
+        choices.addWidget(self.extract_terms_button)
+        top = QHBoxLayout()
+        top.addLayout(mode_controls)
+        top.addWidget(self._ai_choices)
+        top.addStretch()
+        top.addWidget(self.inspector_toggle)
+        self._ai_analysis = QWidget()
+        analysis = QHBoxLayout(self._ai_analysis)
+        analysis.setContentsMargins(0, 0, 0, 0)
         analysis.addWidget(self.notes_toggle)
         analysis.addWidget(self.deep_toggle)
         analysis.addWidget(self.context_hint, 1)
         toolbar = QVBoxLayout()
-        toolbar.addLayout(choices)
-        toolbar.addLayout(analysis)
+        toolbar.addLayout(top)
+        toolbar.addWidget(self._ai_analysis)
         layout.addLayout(toolbar, 1, 0, 1, 2)
 
         self.inspector = InspectorPanel()
@@ -393,10 +420,51 @@ class MainWindow(QMainWindow):
         self.target_languages.currentIndexChanged.connect(self._clear_detected_source)
         self.source_languages.currentIndexChanged.connect(self._update_glossary_actions)
         self.target_languages.currentIndexChanged.connect(self._update_glossary_actions)
-        self._update_counter()
+        self._update_mode()
         self._update_copy()
         self._set_input_locked(False)
         self.source_editor.setFocus()
+
+    @property
+    def ai_mode(self) -> bool:
+        return self.ai_button.isChecked()
+
+    @property
+    def is_busy(self) -> bool:
+        return self._thread is not None
+
+    @Slot()
+    def _update_mode(self) -> None:
+        self._ai_choices.setVisible(self.ai_mode)
+        self._ai_analysis.setVisible(self.ai_mode)
+        self._update_inspector_visibility()
+        self._provider_status.hide()
+        self._reset_retry_status()
+        self.mode_changed.emit()
+        self._update_counter()
+
+    def open_selection_in_ai(self, text: str) -> None:
+        if self._closed or self.is_busy:
+            return
+        self.restore_from_tray()
+        if self._file is not None:
+            self._close_file()
+            if self._file is not None:
+                return
+        self.ai_button.setChecked(True)
+        self.notes_toggle.setChecked(True)
+        self.source_editor.setPlainText(text)
+        self.result_editor.clear()
+        self._provider_status.hide()
+        self._reset_retry_status()
+        self.statusBar().clearMessage()
+        self.translate_button.setFocus()
+
+    def _update_inspector_visibility(self) -> None:
+        visible = self.ai_mode or self._history_annotations
+        if not visible:
+            self.inspector_toggle.setChecked(False)
+        self.inspector_toggle.setVisible(visible)
 
     @property
     def philology_options(self) -> TranslationOptions:
@@ -411,15 +479,24 @@ class MainWindow(QMainWindow):
 
     def _clear_inspector(self) -> None:
         self._annotations = None
+        self._history_annotations = False
+        self._update_inspector_visibility()
         self.inspector.clear()
 
     def _set_annotations(
-        self, annotations: TranslationAnnotations | None, source: str, target: str
+        self,
+        annotations: TranslationAnnotations | None,
+        source: str,
+        target: str,
+        *,
+        from_history: bool = False,
     ) -> None:
         if annotations is None or not annotations.segments:
             self._clear_inspector()
             return
         self._annotations = annotations
+        self._history_annotations = from_history
+        self._update_inspector_visibility()
         self._source_starts = self._qt_starts(
             source, [s.source_start for s in annotations.segments]
         )
@@ -427,10 +504,9 @@ class MainWindow(QMainWindow):
             target, [s.target_start for s in annotations.segments]
         )
         self._inspect_source = True
-        if not self.inspector_toggle.isChecked() and any(s.notes for s in annotations.segments):
+        if not self.inspector_toggle.isHidden() and any(s.notes for s in annotations.segments):
             self.inspector_toggle.setChecked(True)
-        else:
-            self._update_inspector()
+        self._update_inspector()
 
     @staticmethod
     def _qt_starts(text: str, starts: list[int]) -> list[int]:
@@ -507,7 +583,12 @@ class MainWindow(QMainWindow):
             )
             provider = self._provider_status.text() if not self._provider_status.isHidden() else ""
             status = self._dlx_status.text()
-            tooltip = "\n".join(filter(None, (APP_NAME, wait, provider, status)))
+            selection = (
+                self.tr("Selection hotkey: {status}").format(status=self._selection_status)
+                if self._selection_status and self._selection_status != status
+                else ""
+            )
+            tooltip = "\n".join(filter(None, (APP_NAME, wait, provider, status, selection)))
             if tray.toolTip() != tooltip:
                 tray.setToolTip(tooltip)
 
@@ -596,7 +677,9 @@ class MainWindow(QMainWindow):
             self.target_languages.setCurrentIndex(target_index)
         self.source_editor.setPlainText(entry.source_text)
         self.result_editor.setPlainText(entry.target_text)
-        self._set_annotations(entry.annotations, entry.source_text, entry.target_text)
+        self._set_annotations(
+            entry.annotations, entry.source_text, entry.target_text, from_history=True
+        )
         self._provider_status.hide()
         self._reset_retry_status()
         self.statusBar().showMessage(self.tr("Opened translation from history."))
@@ -840,6 +923,9 @@ class MainWindow(QMainWindow):
             self._formality = formality
         self._update_counter()
 
+    def set_selection_status(self, status: str) -> None:
+        self._selection_status = status
+
     def set_glossary_provider(self, cloud: CloudAiTranslator | None, budget: int) -> None:
         self._term_cloud = cloud
         self._term_budget = budget
@@ -847,7 +933,7 @@ class MainWindow(QMainWindow):
 
     def _update_glossary_actions(self) -> None:
         idle = self._thread is None
-        available = idle and self._term_cloud is not None
+        available = idle and self.ai_mode
         for control in (
             self.register_picker,
             self.notes_toggle,
@@ -871,16 +957,14 @@ class MainWindow(QMainWindow):
             if active is not None
             else self.tr("Clear glossary selection")
         )
-        self.extract_terms_action.setEnabled(
-            idle
-            and self._term_cloud is not None
+        can_extract = (
+            available
+            and self._glossary_path is not None
             and (self._file is not None or self._progress_total > 0)
         )
-        self.extract_terms_action.setToolTip(
-            self.tr("Configure Cloud AI in Automatic or Cloud AI only mode to extract terms.")
-            if self._term_cloud is None
-            else ""
-        )
+        self.extract_terms_action.setVisible(self.ai_mode)
+        self.extract_terms_action.setEnabled(can_extract)
+        self.extract_terms_button.setEnabled(can_extract)
 
     def _clear_glossary(self) -> None:
         self._active_glossary = None
@@ -900,7 +984,7 @@ class MainWindow(QMainWindow):
             self._glossary_path,
             *self.selected_languages,
             self,
-            can_apply=self._term_cloud is not None,
+            can_apply=self.ai_mode,
             active_id=active_id,
         )
         dialog.glossary_changed.connect(self._glossary_changed)
@@ -915,7 +999,10 @@ class MainWindow(QMainWindow):
         dialog.open()
 
     def _extract_terms(self) -> None:
-        if self._glossary_path is None or self._term_cloud is None or self._thread is not None:
+        if not self.ai_mode or self._glossary_path is None or self.is_busy:
+            return
+        if self._term_cloud is None:
+            self.settings_requested.emit()
             return
         content = self._file if self._file is not None else _editor_text(self.source_editor)
         if isinstance(content, str) and not content.strip():
@@ -1028,15 +1115,22 @@ class MainWindow(QMainWindow):
         self.counter.setToolTip(self.tr("Characters are counted in UTF-16 code units."))
         text = _editor_text(self.source_editor)
         chars = chunker.utf16_len(text)
-        if self._job is not None and self._job.uses_segments:
+        official = self._job is not None and self._job.translator.name == DEEPL_NAME
+        if self.ai_mode or official:
             self._progress_total = sum(
                 bool(segment.text.strip()) for segment in chunker.paragraphs(text)
             )
-            label = self.tr("{chars} characters · Paragraphs: {paragraphs}")
-            self.counter.setText(label.format(chars=chars, paragraphs=self._progress_total))
+            if official:
+                label = self.tr("{chars} characters · Segments: {segments}")
+                self.counter.setText(label.format(chars=chars, segments=self._progress_total))
+            else:
+                label = self.tr("{chars} characters · Paragraphs: {paragraphs}")
+                self.counter.setText(label.format(chars=chars, paragraphs=self._progress_total))
         else:
             self._progress_total = sum(
-                chunk.translatable for chunk in chunker.split(text, self._chunk_size)
+                chunk.translatable
+                for paragraph in chunker.paragraphs(text)
+                for chunk in chunker.split_segment(paragraph.text, self._chunk_size)
             )
             label = self.tr("{chars} characters · {chunks} chunks")
             self.counter.setText(label.format(chars=chars, chunks=self._progress_total))
@@ -1125,21 +1219,19 @@ class MainWindow(QMainWindow):
         active = self._active_glossary
         saved_terms = (
             active[1]
-            if self._term_cloud is not None
-            and active is not None
-            and active[0].supports(source, target)
+            if self.ai_mode and active is not None and active[0].supports(source, target)
             else ()
         )
         options = replace(
-            self.philology_options if self._term_cloud is not None else DEFAULT_TRANSLATION_OPTIONS,
+            self.philology_options if self.ai_mode else DEFAULT_TRANSLATION_OPTIONS,
             glossary=saved_terms,
             document_glossary=document_terms,
         )
         if self._select_job is not None:
-            job = self._select_job(content, options)
+            job = self._select_job(options)
         else:
             job = self._job
-            if job is not None and self._term_cloud is not None:
+            if job is not None and self.ai_mode:
                 job = replace(job, default_options=options)
         if job is None:
             return
@@ -1198,6 +1290,8 @@ class MainWindow(QMainWindow):
         thread.start()
 
     def _set_input_locked(self, locked: bool) -> None:
+        self.dlx_button.setEnabled(not locked)
+        self.ai_button.setEnabled(not locked)
         self.settings_action.setEnabled(not locked)
         self._add_api_key_button.setEnabled(not locked)
         self.history_action.setEnabled(not locked and self._history_path is not None)
@@ -1210,6 +1304,7 @@ class MainWindow(QMainWindow):
         self._update_glossary_actions()
         self._update_translate()
         self._update_swap()
+        self.busy_changed.emit(locked)
 
     @Slot(int, int, str)
     def _show_progress(self, processed: int, total: int, text: str) -> None:

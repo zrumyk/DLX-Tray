@@ -50,6 +50,7 @@ def _window(qtbot: QtBot, path: Path) -> MainWindow:
 
     qtbot.addWidget(window, before_close_func=discard_test_output)
     window.set_glossary_provider(cloud, 60_000)
+    window.ai_button.click()
     window.show()
     return window
 

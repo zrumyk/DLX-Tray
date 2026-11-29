@@ -83,7 +83,10 @@ def test_migrate_unversioned_profile(
         data["request_delay"] = expected
 
     assert Settings.load(path, migrate=True).request_delay == expected
-    assert json.loads(path.read_text(encoding="utf-8")) == data | {"settings_version": 2}
+    assert json.loads(path.read_text(encoding="utf-8")) == data | {
+        "settings_version": 3,
+        "dlx_mode": "dlx_with_deepl_fallback",
+    }
 
 
 def test_migration_uses_json_and_preserves_override_precedence(
@@ -98,10 +101,11 @@ def test_migration_uses_json_and_preserves_override_precedence(
     settings = Settings.load(path, migrate=True)
     assert settings.request_delay == 5
     assert settings.is_overridden("request_delay")
-    assert settings.settings_version == 2
+    assert settings.settings_version == 3
     assert json.loads(path.read_text(encoding="utf-8")) == {
         "request_delay": 0,
-        "settings_version": 2,
+        "settings_version": 3,
+        "dlx_mode": "dlx_with_deepl_fallback",
     }
 
     monkeypatch.delenv("DLX_REQUEST_DELAY")
@@ -120,10 +124,9 @@ def test_v1_settings_migrate_without_changing_explicit_delay_or_persisting_token
     )
     monkeypatch.setenv("DLX_CLOUD_API_TOKEN", "environment-override")
     settings = Settings.load(path, env_file=None, migrate=True)
-    assert settings.settings_version == 2
+    assert settings.settings_version == 3
     assert settings.request_delay == 2.5
-    assert settings.provider_mode == "official_only"
-    assert settings.hybrid_dlx_threshold == 1_500
+    assert settings.dlx_mode == "official_only"
     assert settings.stylistic_register == "neutral"
     assert settings.analysis_tier == "standard"
     assert settings.cloud_api_token is not None
@@ -131,6 +134,47 @@ def test_v1_settings_migrate_without_changing_explicit_delay_or_persisting_token
     assert "cloud_api_token" not in json.loads(path.read_text(encoding="utf-8"))
     settings.save(path)
     assert "cloud_api_token" not in json.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(
+    ("legacy_mode", "dlx_mode"),
+    [
+        ("automatic", "dlx_with_deepl_fallback"),
+        ("cloud_only", "dlx_with_deepl_fallback"),
+        ("dlx_only", "dlx_only"),
+        ("official_only", "official_only"),
+    ],
+)
+def test_v2_migration_retires_hybrid_routing_and_keeps_preferences(
+    tmp_path: Path, legacy_mode: str, dlx_mode: str
+) -> None:
+    path = tmp_path / "settings.json"
+    preserved = {
+        "cloud_url": "https://cloud.example/",
+        "request_delay": 2.5,
+        "stylistic_register": "academic",
+        "analysis_tier": "deep",
+        "style_context": "historical sources",
+        "include_notes": True,
+        "history_limit": 17,
+    }
+    data = preserved | {
+        "settings_version": 2,
+        "provider_mode": legacy_mode,
+        "hybrid_dlx_threshold": 630,
+    }
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    preview = Settings.load(path, env_file=None)
+    assert preview.dlx_mode == dlx_mode
+    assert json.loads(path.read_text(encoding="utf-8")) == data
+    migrated = Settings.load(path, env_file=None, migrate=True)
+    assert migrated.settings_version == 3 and migrated.dlx_mode == dlx_mode
+    assert migrated.model_dump(mode="json").items() >= preserved.items()
+    assert json.loads(path.read_text(encoding="utf-8")) == preserved | {
+        "dlx_mode": dlx_mode,
+        "settings_version": 3,
+    }
 
 
 @pytest.mark.parametrize("saved_delay", [0, 2.5])
@@ -158,7 +202,7 @@ def test_failed_migration_uses_migrated_delay_and_can_be_persisted_later(
     assert restarted.theme == "dark"
     assert not restarted.history_enabled
     assert restarted.migration_error is None
-    assert json.loads(path.read_text(encoding="utf-8"))["settings_version"] == 2
+    assert json.loads(path.read_text(encoding="utf-8"))["settings_version"] == 3
 
 
 def test_save_preserves_preferences_shadowed_by_overrides(
@@ -195,6 +239,8 @@ def test_partial_saves_merge_edits_from_two_settings_snapshots(
 
     assert json.loads(path.read_text(encoding="utf-8")) == {
         "chunk_size": 200,
+        "dlx_mode": "dlx_with_deepl_fallback",
+        "settings_version": 3,
         "request_delay": 2.5,
         "retries": 2,
     }

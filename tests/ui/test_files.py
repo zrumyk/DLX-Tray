@@ -93,6 +93,7 @@ def test_gui_word_notes_export_is_opt_in(
     cloud = CloudAiTranslator("https://cloud.example", "test-token")
     window = file_window(TranslationJob(translator=cloud, request_delay=0))
     window.set_glossary_provider(cloud, 60_000)
+    window.ai_button.click()
     window.notes_toggle.setChecked(True)
     _open(window, qtbot, monkeypatch, source)
     window.translate_button.click()

@@ -1,6 +1,5 @@
 """Exercise startup and shutdown through the application event loop."""
 
-import asyncio
 import json
 import re
 from collections.abc import Callable
@@ -35,11 +34,20 @@ from tests.fakes.fake_dlx import FakeDLXFactory, running_fake_dlx
 from dlx_tray import app, config, secrets
 from dlx_tray.config import Settings, Theme, UiLanguage
 from dlx_tray.core.chunker import paragraphs
-from dlx_tray.core.models import Formality, Language, ProviderUnavailableError, TranslationResult
+from dlx_tray.core.models import (
+    AnalysisTier,
+    Formality,
+    GlossaryEntry,
+    Language,
+    ProviderUnavailableError,
+    StylisticRegister,
+    TranslationResult,
+)
 from dlx_tray.core.retry import RequestDispatch
 from dlx_tray.providers import deeplx, fallback
 from dlx_tray.services.cache import TranslationCache, translation_key
 from dlx_tray.services.deeplx_process import DLXProcess
+from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui.about_dialog import AboutDialog
 from dlx_tray.ui.error_dialog import ErrorDialog
@@ -128,7 +136,7 @@ def test_selection_translates_in_a_popup_and_keeps_main_window_text(
 
 
 @respx.mock
-def test_automatic_editor_translation_applies_reviewed_terms(
+def test_ai_editor_translation_applies_reviewed_terms(
     run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None], qtbot: QtBot
 ) -> None:
     extraction = respx.post("https://cloud.example/v1/extract-terms").respond(
@@ -143,6 +151,7 @@ def test_automatic_editor_translation_applies_reviewed_terms(
     )
 
     def check(window: MainWindow, _status: QLabel) -> None:
+        window.ai_button.click()
         text = "Tide" + " water" * 260 + "\n\ntide again"
         window.source_editor.setPlainText(text)
         assert window.extract_terms_action.isEnabled()
@@ -166,7 +175,6 @@ def test_automatic_editor_translation_applies_reviewed_terms(
 
     settings = Settings.model_validate(
         {
-            "provider_mode": "automatic",
             "deeplx_url": "http://127.0.0.1:1",
             "cloud_url": "https://cloud.example",
             "cloud_api_token": "fixture",
@@ -235,7 +243,7 @@ def test_startup_migrates_request_delay_before_opening_the_window(
     ) -> int:
         assert not start_in_tray
         observed_delays.append(settings.request_delay)
-        assert json.loads(path.read_text(encoding="utf-8"))["settings_version"] == 2
+        assert json.loads(path.read_text(encoding="utf-8"))["settings_version"] == 3
         if len(observed_delays) == 1:
             settings.model_copy(update={"request_delay": 2.5}).save(changes_from=settings)
         return 0
@@ -909,7 +917,7 @@ def _edit_settings(
 
 
 @pytest.mark.parametrize("external", [False, True], ids=["bundled", "external"])
-def test_official_only_cold_start_and_switch_to_automatic(
+def test_official_only_without_hotkey_and_switch_to_dlx_fallback(
     run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
@@ -919,11 +927,13 @@ def test_official_only_cold_start_and_switch_to_automatic(
     external: bool,
 ) -> None:
     vault.get_password.return_value = "test-key:fx"
-    monkeypatch.delenv("DLX_PROVIDER_MODE", raising=False)
+    monkeypatch.delenv("DLX_DLX_MODE", raising=False)
     source = tmp_path / "notes.txt"
     source.write_text("File paragraph", encoding="utf-8")
     settings_path = tmp_path / "settings.json"
-    settings_path.write_text('{"provider_mode":"official_only"}', encoding="utf-8")
+    settings_path.write_text(
+        '{"provider_mode":"official_only","selection_hotkey":""}', encoding="utf-8"
+    )
     official_response = requests.Response()
     official_response.status_code = 200
     official_response._content = (
@@ -982,18 +992,18 @@ def test_official_only_cold_start_and_switch_to_automatic(
                 for request in official_send.call_args_list
             )
 
-            def select_automatic(dialog: SettingsDialog) -> None:
-                assert dialog.provider_mode.currentData() == "official_only"
-                dialog.provider_mode.setCurrentIndex(dialog.provider_mode.findData("automatic"))
+            def select_fallback(dialog: SettingsDialog) -> None:
+                assert dialog.dlx_mode.currentData() == "official_only"
+                dialog.dlx_mode.setCurrentIndex(dialog.dlx_mode.findData("dlx_with_deepl_fallback"))
 
             monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
             window.close_file_action.trigger()
-            _edit_settings(window, select_automatic)
+            _edit_settings(window, select_fallback)
             qtbot.waitUntil(window.translate_button.isEnabled)
             assert status.text() == ("Using external DLX server" if external else "DLX ready")
             window.source_editor.setPlainText("New paragraph")
             translate("[UK] New paragraph")
-            assert Settings.load(settings_path, env_file=None).provider_mode == "automatic"
+            assert Settings.load(settings_path, env_file=None).dlx_mode == "dlx_with_deepl_fallback"
             dlx_send.assert_called_once_with("POST", "/translate")
             assert official_send.call_count == 2
 
@@ -1005,56 +1015,39 @@ def test_official_only_cold_start_and_switch_to_automatic(
             process.stop.assert_called_once_with()
 
 
-def test_unconfigured_cloud_only_opens_settings_and_can_change_provider(
+@pytest.mark.parametrize("action", ["translate_button", "extract_terms_button"])
+def test_unconfigured_ai_opens_cloud_settings(
+    action: str,
     run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
-    monkeypatch: pytest.MonkeyPatch,
-    vault: Mock,
+    respx_mock: respx.MockRouter,
 ) -> None:
-    vault.get_password.return_value = "test-key:fx"
-    process, dlx, official_send = Mock(), Mock(), Mock()
-    monkeypatch.setattr(app, "DLXProcess", process)
-    monkeypatch.setattr(app, "DeeplxTranslator", dlx)
-    monkeypatch.setattr(requests.Session, "send", official_send)
+    route = respx_mock.post("https://cloud.example/v1/translate")
 
     def check(window: MainWindow, status: QLabel) -> None:
+        window.ai_button.click()
         assert status.text() == "Add a Cloud AI server URL and token in Settings"
         window.source_editor.setPlainText("Do not dispatch this source")
-        assert window.translate_button.isEnabled()
+        button = getattr(window, action)
+        assert button.isEnabled()
 
-        def change_provider() -> None:
+        def dismiss() -> None:
             dialog = QApplication.activeModalWidget()
             assert isinstance(dialog, SettingsDialog)
             try:
-                assert dialog.provider_mode.currentData() == "cloud_only"
-                dialog.provider_mode.setCurrentIndex(dialog.provider_mode.findData("official_only"))
-                dialog.buttons.button(QDialogButtonBox.StandardButton.Save).click()
-                assert not dialog.isVisible()
+                assert dialog.focusWidget() is dialog.cloud_token
+                assert dialog.dlx_mode.currentData() == "official_only"
             finally:
-                if dialog.isVisible():
-                    dialog.reject()
+                dialog.reject()
 
-        QTimer.singleShot(0, change_provider)
-        window.translate_button.click()
-        assert status.text() == "Using the official DeepL API"
-        assert window.translate_button.isEnabled()
+        QTimer.singleShot(0, dismiss)
+        button.click()
+        assert window.ai_mode
 
-    run_window(
-        Settings.model_validate(
-            {
-                "provider_mode": "cloud_only",
-                "deeplx_url": "http://127.0.0.1:12345",
-            }
-        ),
-        check,
-    )
-    process.assert_not_called()
-    dlx.assert_not_called()
-    official_send.assert_not_called()
+    run_window(Settings(dlx_mode="official_only", selection_hotkey=""), check)
+    assert not route.called
 
 
-@pytest.mark.parametrize("mode", ["automatic", "cloud_only"])
-def test_cloud_routes_work_in_editor_file_and_popup_without_waiting_for_dlx(
-    mode: str,
+def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
     run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
@@ -1091,8 +1084,10 @@ def test_cloud_routes_work_in_editor_file_and_popup_without_waiting_for_dlx(
 
     route = respx_mock.post("https://cloud.example/v1/translate").mock(side_effect=respond)
 
-    def check(window: MainWindow, _status: QLabel) -> None:
+    def check(window: MainWindow, status: QLabel) -> None:
         try:
+            assert status.text() == "Starting DLX…"
+            window.ai_button.click()
             source = "A" * 1501
             window.source_editor.setPlainText(source)
             assert window.translate_button.isEnabled()
@@ -1112,8 +1107,8 @@ def test_cloud_routes_work_in_editor_file_and_popup_without_waiting_for_dlx(
             hotkey.selection_ready.emit("Selection")
             popup = window.findChild(SelectionPopup)
             assert popup is not None
-            qtbot.waitUntil(popup.copy_button.isEnabled)
-            assert popup.preview.toPlainText() == "Cloud: Selection"
+            assert popup._status.text() == "Starting DLX…"
+            assert not popup.copy_button.isEnabled()
             with qtbot.waitSignal(popup.finished):
                 popup.reject()
             assert not release_startup.is_set()
@@ -1124,59 +1119,116 @@ def test_cloud_routes_work_in_editor_file_and_popup_without_waiting_for_dlx(
     run_window(
         Settings.model_validate(
             {
-                "provider_mode": mode,
                 "cloud_url": "https://cloud.example",
                 "cloud_api_token": "mock-cloud-token",
             }
         ),
         check,
     )
-    assert route.call_count == 3
-    assert factory.call_count == int(mode == "automatic")
+    assert route.call_count == 2
+    factory.assert_called_once_with()
 
 
-@pytest.mark.parametrize(
-    ("mode", "configured", "enabled"),
-    [
-        ("automatic", True, True),
-        ("automatic", False, False),
-        ("cloud_only", True, True),
-        ("cloud_only", False, False),
-        ("dlx_only", True, False),
-        ("official_only", True, False),
-    ],
-)
-def test_philological_toolbar_enablement(
-    mode: str,
-    configured: bool,
-    enabled: bool,
+def test_mode_is_session_scoped_and_preserves_philology_defaults(
     run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
-    fake_dlx: FakeDLXFactory,
+    tmp_path: Path,
 ) -> None:
+    path = tmp_path / "settings.json"
+    settings = Settings(
+        dlx_mode="official_only",
+        selection_hotkey="",
+        stylistic_register=StylisticRegister.ACADEMIC,
+        analysis_tier=AnalysisTier.DEEP,
+        style_context="fixture",
+        include_notes=True,
+    )
+
     def check(window: MainWindow, _status: QLabel) -> None:
-        for control in (
+        controls = (
             window.register_picker,
             window.glossary_selector,
             window.notes_toggle,
             window.deep_toggle,
             window.context_hint,
-        ):
-            assert control.isEnabled() == enabled
-        assert window.inspector_toggle.isEnabled()
-
-    with fake_dlx([]) as server:
-        run_window(
-            Settings.model_validate(
-                {
-                    "provider_mode": mode,
-                    "cloud_url": "https://cloud.example" if configured else None,
-                    "cloud_api_token": "test-token" if configured else None,
-                    "deeplx_url": server.url,
-                    "deeplx_token": server.token,
-                }
-            ),
-            check,
+            window.extract_terms_button,
+            window.inspector_toggle,
         )
+        assert window.dlx_button.isChecked() and not window.ai_mode
+        assert not any(control.isVisible() for control in controls)
+        window.ai_button.click()
+        assert window.ai_mode and not window.dlx_button.isChecked()
+        assert all(control.isVisible() for control in controls)
+        assert window.register_picker.currentData() == "academic"
+        assert window.notes_toggle.isChecked() and window.deep_toggle.isChecked()
+        assert window.context_hint.text() == "fixture"
+        window.dlx_button.click()
+        assert not any(control.isVisible() for control in controls)
+        window.ai_button.click()
+
+    settings.save(path)
+    run_window(settings, check)
+    assert "ai_mode" not in json.loads(path.read_text(encoding="utf-8"))
+    run_window(Settings.load(path, env_file=None), check)
+
+
+def test_v2_profile_keeps_history_glossary_and_credentials_at_startup(
+    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    tmp_path: Path,
+    vault: Mock,
+    respx_mock: respx.MockRouter,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_dlx: FakeDLXFactory,
+    qtbot: QtBot,
+) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(
+        '{"settings_version": 2, "provider_mode": "cloud_only", '
+        '"cloud_url": "https://cloud.example/", "hybrid_dlx_threshold": 300}',
+        encoding="utf-8",
+    )
+    vault.get_password.side_effect = ["legacy-key:fx", "legacy-cloud-token"]
+    history = HistoryStore(tmp_path / "history.sqlite3", 500)
+    history.add(
+        source_lang=Language.EN,
+        target_lang=Language.UK,
+        source_text="Historical input",
+        target_text="Historical result",
+        provider="dlx",
+    )
+    glossary = GlossaryStore(tmp_path / "glossaries.sqlite3")
+    terms = (GlossaryEntry("ledger", "register"),)
+    saved = glossary.save(Glossary("History", Language.EN, Language.UK), terms)
+    assert saved.id is not None
+    cloud = respx_mock.post("https://cloud.example/v1/translate")
+
+    with fake_dlx(["ok"]) as server:
+        monkeypatch.setenv("DLX_DEEPLX_URL", server.url)
+        monkeypatch.setenv("DLX_DEEPLX_TOKEN", server.token)
+        respx_mock.post(f"{server.url}/translate").pass_through()
+
+        def check(window: MainWindow, _status: QLabel) -> None:
+            assert window.dlx_button.isChecked() and not window.register_picker.isVisible()
+            source = "Long source " * 135
+            window.source_editor.setPlainText(source)
+            window.translate_button.click()
+            qtbot.waitUntil(window.translate_button.isEnabled)
+            assert window.result_editor.toPlainText().startswith("[UK] Long source")
+            assert not cloud.called
+
+        run_window(Settings.load(path, env_file=None, migrate=True), check)
+
+    (created, existing) = history.list()
+    assert created.provider == "dlx" and existing.target_text == "Historical result"
+    assert glossary.list() == (saved,)
+    assert glossary.entries(saved.id) == terms
+    assert vault.get_password.call_args_list == [
+        call("DLX Tray", "deepl_api_key"),
+        call("DLX Tray Cloud", "cloud_api_token"),
+    ]
+    assert not vault._set_password.called and not vault.delete_password.called
+    migrated = json.loads(path.read_text(encoding="utf-8"))
+    assert migrated["settings_version"] == 3 and migrated["dlx_mode"] == "dlx_with_deepl_fallback"
+    assert "provider_mode" not in migrated and "hybrid_dlx_threshold" not in migrated
 
 
 def test_inspector_follows_both_editors_and_reopens_history_annotations(
@@ -1206,13 +1258,14 @@ def test_inspector_follows_both_editors_and_reopens_history_annotations(
     )
 
     def check(window: MainWindow, _status: QLabel) -> None:
+        window.ai_button.click()
         window.source_editor.setPlainText("🌿 First\n\nSecond")
         window.register_picker.setCurrentIndex(window.register_picker.findData("academic"))
         window.notes_toggle.setChecked(True)
         window.deep_toggle.setChecked(True)
         window.context_hint.setText("  1800s   narrative ")
         window.translate_button.click()
-        assert not window.notes_toggle.isEnabled()
+        assert not window.notes_toggle.isEnabled() and not window.dlx_button.isEnabled()
         qtbot.waitUntil(window.translate_button.isEnabled)
         assert window.inspector.isVisible()
         request = json.loads(route.calls.last.request.content)
@@ -1234,6 +1287,8 @@ def test_inspector_follows_both_editors_and_reopens_history_annotations(
         assert "First alternative" in window.inspector.toPlainText()
         assert "Second grammar" not in window.inspector.toPlainText()
 
+        window.dlx_button.click()
+        assert not window.inspector.isVisible() and not window.inspector_toggle.isVisible()
         window.source_editor.setPlainText("New draft")
         assert not window.inspector.toPlainText()
         (entry,) = HistoryStore(tmp_path / "history.sqlite3", 10).list()
@@ -1249,12 +1304,14 @@ def test_inspector_follows_both_editors_and_reopens_history_annotations(
 
         QTimer.singleShot(0, reopen)
         window.history_action.trigger()
+        assert not window.ai_mode and window.inspector_toggle.isVisible()
         assert "First alternative" in window.inspector.toPlainText()
 
     run_window(
         Settings.model_validate(
             {
-                "provider_mode": "cloud_only",
+                "dlx_mode": "official_only",
+                "selection_hotkey": "",
                 "cloud_url": "https://cloud.example",
                 "cloud_api_token": "test-token",
             }
@@ -1263,145 +1320,138 @@ def test_inspector_follows_both_editors_and_reopens_history_annotations(
     )
 
 
-@pytest.mark.parametrize(
-    ("deep", "allowed", "tiers"),
-    [(False, False, ["standard"]), (True, False, ["standard"]), (True, True, ["deep", "standard"])],
-)
-def test_selection_notes_fetch_only_after_fast_result_and_fall_back_to_standard(
-    deep: bool,
-    allowed: bool,
-    tiers: list[str],
+@pytest.mark.parametrize("size", [20, 800])
+@pytest.mark.parametrize("step", ["ok", "429-retry-after-15", "503"])
+def test_selection_in_ai_mode_uses_only_dlx(
+    size: int,
+    step: str,
     run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
-    respx_mock: respx.MockRouter,
     fake_dlx: FakeDLXFactory,
+    respx_mock: respx.MockRouter,
+    vault: Mock,
 ) -> None:
-    respx_mock.route(host="127.0.0.1").pass_through()
     hotkey = SelectionHotkey()
     monkeypatch.setattr(app, "SelectionHotkey", lambda _window: hotkey)
-    me = respx_mock.get("https://cloud.example/v1/me").respond(
-        json={
-            "label": "Fixture",
-            "allow_deep_tier": allowed,
-            "daily_chars_remaining": 100,
-            "monthly_chars_remaining": 100,
-        }
-    )
-    requested: list[str] = []
+    cloud = respx_mock.post("https://cloud.example/v1/translate")
+    official_send = Mock()
+    monkeypatch.setattr(requests.Session, "send", official_send)
+    vault.get_password.return_value = "fixture:fx"
+    captured = "🌿" * size
+    with fake_dlx([step]) as server:
+        respx_mock.post(f"{server.url}/translate").pass_through()
+        dlx = Mock(side_effect=lambda _texts, step: step)
+        server.on_request = dlx
+        process = Mock(spec=DLXProcess, base_url=server.url, token=server.token)
+        factory = Mock(return_value=process)
+        monkeypatch.setattr(app, "DLXProcess", factory)
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        payload = json.loads(request.content)
-        assert payload["include_notes"] and payload["segments"][0]["text"] == "A selected phrase"
-        requested.append(payload["analysis_tier"])
-        if payload["analysis_tier"] == "deep":
-            return httpx.Response(403, json={"code": "deep_tier_forbidden", "message": "Forbidden"})
-        return httpx.Response(
-            200,
-            json={
-                "segments": [
-                    {
-                        "index": 0,
-                        "text": "A different translation",
-                        "notes": [
-                            {"kind": "idiom", "text": "Figurative meaning"},
-                            {"kind": "alternative", "text": "Alternate wording"},
-                            {"kind": "grammar", "text": "Clause structure"},
-                        ],
-                    },
-                ]
-            },
-        )
+        def check(window: MainWindow, _status: QLabel) -> None:
+            assert not window.ai_mode
+            qtbot.waitUntil(lambda: process.start.called)
+            window.ai_button.click()
+            window.source_editor.setPlainText("Keep this draft")
+            qtbot.waitUntil(lambda: window._selection_status == "DLX ready")
+            hotkey.selection_ready.emit(captured)
+            popup = window.findChild(SelectionPopup)
+            assert popup is not None
+            if step == "ok":
+                qtbot.waitUntil(popup.copy_button.isEnabled)
+                assert popup.preview.toPlainText().replace("[UK] ", "") == captured
+                assert dlx.call_count == (1 if size == 20 else 2)
+            else:
+                expected = (
+                    "DLX is rate-limited." if step.startswith("429") else "DLX is unavailable."
+                )
+                qtbot.waitUntil(lambda: popup._status.text().startswith(expected))
+                if step.startswith("429"):
+                    assert re.search(r"Try again in (14|15) s", popup._status.text())
+            assert not cloud.called
+            official_send.assert_not_called()
+            assert window.ai_mode and window.source_editor.toPlainText() == "Keep this draft"
+            with qtbot.waitSignal(popup.finished):
+                popup.reject()
 
-    route = respx_mock.post("https://cloud.example/v1/translate").mock(side_effect=respond)
-
-    def check(window: MainWindow, _status: QLabel) -> None:
-        window.deep_toggle.setChecked(deep)
-        hotkey.selection_ready.emit("A selected phrase")
-        popup = window.findChild(SelectionPopup)
-        assert popup is not None
-        qtbot.waitUntil(popup.explain_button.isEnabled)
-        assert popup.preview.toPlainText() == "[UK] A selected phrase"
-        assert not route.called and not me.called
-        popup.explain_button.click()
-        qtbot.waitUntil(lambda: "Clause structure" in popup.notes.toPlainText())
-        assert "Figurative meaning" in popup.notes.toPlainText()
-        assert "Alternate wording" in popup.notes.toPlainText()
-        assert popup.preview.toPlainText() == "[UK] A selected phrase"
-        popup.explain_button.click()
-        assert popup.notes.isHidden()
-        popup.explain_button.click()
-        assert popup.notes.isVisible()
-        with qtbot.waitSignal(popup.finished):
-            popup.reject()
-
-    with fake_dlx([]) as server:
         run_window(
             Settings.model_validate(
                 {
+                    "dlx_mode": "official_only",
                     "cloud_url": "https://cloud.example",
-                    "cloud_api_token": "test-token",
-                    "deeplx_url": server.url,
-                    "deeplx_token": server.token,
+                    "cloud_api_token": "token",
+                    "dlx_concurrency": 1,
+                    "retries": 0,
                 }
             ),
             check,
         )
-    assert requested == tiers
-    assert me.call_count == int(deep)
+        factory.assert_called_once_with()
+        process.stop.assert_called_once_with()
 
 
-@pytest.mark.parametrize("app_exit", [False, True])
-def test_selection_popup_cancels_and_joins_notes(
-    app_exit: bool,
+def test_open_selection_in_ai_confirms_unsaved_file_and_waits_for_translate(
     run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
+    fake_dlx: FakeDLXFactory,
     respx_mock: respx.MockRouter,
+    tmp_path: Path,
 ) -> None:
     hotkey = SelectionHotkey()
     monkeypatch.setattr(app, "SelectionHotkey", lambda _window: hotkey)
-    started, stopped = Event(), Event()
-
-    async def respond(request: httpx.Request) -> httpx.Response:
-        if not json.loads(request.content)["include_notes"]:
-            return httpx.Response(200, json={"segments": [{"index": 0, "text": "Translation"}]})
-        started.set()
-        try:
-            await asyncio.sleep(30)
-        finally:
-            stopped.set()
-        raise AssertionError("Notes request was not cancelled")
-
-    respx_mock.post("https://cloud.example/v1/translate").mock(side_effect=respond)
-
-    def check(window: MainWindow, _status: QLabel) -> None:
-        hotkey.selection_ready.emit("Selection")
-        popup = window.findChild(SelectionPopup)
-        assert popup is not None
-        qtbot.waitUntil(popup.explain_button.isEnabled)
-        popup.explain_button.click()
-        qtbot.waitUntil(started.is_set)
-        if app_exit:
-            with qtbot.waitSignal(window.closed):
-                window.exit_action.trigger()
-            return
-        with qtbot.waitSignal(popup.finished):
-            popup.close()
-        assert stopped.is_set()
-        assert popup._notes_thread is None
-
-    run_window(
-        Settings.model_validate(
-            {
-                "provider_mode": "cloud_only",
-                "cloud_url": "https://cloud.example",
-                "cloud_api_token": "test-token",
-            }
-        ),
-        check,
+    cloud = respx_mock.post("https://cloud.example/v1/translate").respond(
+        json={"segments": [{"index": 0, "text": "AI result"}]}
     )
-    assert stopped.is_set()
+    path = tmp_path / "fixture.txt"
+    path.write_text("File source", encoding="utf-8")
+    confirm = Mock(side_effect=[QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes])
+    monkeypatch.setattr(QMessageBox, "question", confirm)
+    with fake_dlx(["ok", "503", "ok"]) as server:
+        respx_mock.post(f"{server.url}/translate").pass_through()
+
+        def check(window: MainWindow, _status: QLabel) -> None:
+            window._open_file(path)
+            qtbot.waitUntil(window.translate_button.isEnabled)
+            window.translate_button.click()
+            qtbot.waitUntil(window.translate_button.isEnabled)
+            assert window._file_unsaved
+
+            def handoff() -> None:
+                hotkey.selection_ready.emit("Selected source")
+                popups = window.findChildren(SelectionPopup)
+                (popup,) = [dialog for dialog in popups if dialog.isVisible()]
+                assert popup.open_in_ai_button.isVisible()
+                qtbot.waitUntil(lambda: popup._thread is None)
+                with qtbot.waitSignal(popup.finished):
+                    popup.open_in_ai_button.click()
+
+            handoff()
+            assert window._file_unsaved and window._file is not None and not window.ai_mode
+            handoff()
+            assert confirm.call_count == 2
+            assert window._file is None and window.ai_mode and window.notes_toggle.isChecked()
+            assert window.source_editor.toPlainText() == "Selected source"
+            assert window.result_editor.toPlainText() == ""
+            assert window.focusWidget() is window.translate_button
+            assert not cloud.called
+            window.translate_button.click()
+            qtbot.waitUntil(window.translate_button.isEnabled)
+            assert window.result_editor.toPlainText() == "AI result"
+
+        run_window(
+            Settings.model_validate(
+                {
+                    "deeplx_url": server.url,
+                    "deeplx_token": server.token,
+                    "cloud_url": "https://cloud.example",
+                    "cloud_api_token": "token",
+                    "retries": 0,
+                }
+            ),
+            check,
+        )
+    assert cloud.call_count == 1
+    assert json.loads(cloud.calls.last.request.content)["include_notes"] is True
 
 
 def test_cloud_settings_verify_and_store_token_outside_settings_json(
@@ -1436,9 +1486,9 @@ def test_cloud_settings_verify_and_store_token_outside_settings_json(
                 == "Cloud AI accepted the token. 100 characters left today and 1000 this month."
             )
         )
-        dialog.hybrid_threshold.setValue(600)
 
     def check(window: MainWindow, status: QLabel) -> None:
+        window.ai_button.click()
         _edit_settings(window, edit)
         assert status.text() == "Using Cloud AI"
         window.source_editor.setPlainText("Immediately use new settings")
@@ -1446,7 +1496,7 @@ def test_cloud_settings_verify_and_store_token_outside_settings_json(
         qtbot.waitUntil(window.translate_button.isEnabled)
         assert window.result_editor.toPlainText() == "Translated after save"
 
-    run_window(Settings(provider_mode="cloud_only"), check)
+    run_window(Settings(dlx_mode="official_only", selection_hotkey=""), check)
     assert route.calls.last.request.headers["Authorization"] == "Bearer cloud-vault-fixture"
     assert not route.calls.last.request.content
     assert translated.calls.last.request.headers["Authorization"] == "Bearer cloud-vault-fixture"
@@ -1455,7 +1505,7 @@ def test_cloud_settings_verify_and_store_token_outside_settings_json(
     )
     saved = (tmp_path / "settings.json").read_text(encoding="utf-8")
     assert "cloud-vault-fixture" not in saved
-    assert json.loads(saved)["hybrid_dlx_threshold"] == 600
+    assert "hybrid_dlx_threshold" not in json.loads(saved)
 
 
 @pytest.mark.parametrize("failure", ["vault", "preferences"])
@@ -1475,7 +1525,8 @@ def test_failed_cloud_rotation_keeps_previous_endpoint_and_token(
     vault._read_credential.return_value = {"UserName": "cloud_api_token"}
     settings = Settings.model_validate(
         {
-            "provider_mode": "cloud_only",
+            "dlx_mode": "official_only",
+            "selection_hotkey": "",
             "cloud_url": "https://original.example",
         }
     )
@@ -1504,6 +1555,7 @@ def test_failed_cloud_rotation_keeps_previous_endpoint_and_token(
         assert dialog.save_status.text() == expected
 
     def check(window: MainWindow, _status: QLabel) -> None:
+        window.ai_button.click()
         _edit_settings(window, edit, save=False)
         window.source_editor.setPlainText("Source")
         window.translate_button.click()
@@ -1542,7 +1594,7 @@ def test_dlx_only_uses_bundled_connection_without_official_fallback(
             qtbot.waitUntil(window.translate_button.isEnabled)
             assert window.result_editor.toPlainText() == "[UK] DLX only"
 
-        run_window(Settings(provider_mode="dlx_only"), check)
+        run_window(Settings(dlx_mode="dlx_only"), check)
         process.start.assert_called_once()
     official_send.assert_not_called()
 
@@ -1590,7 +1642,7 @@ def test_official_only_missing_key_opens_settings_before_translation(
         qtbot.waitUntil(window.translate_button.isEnabled)
         assert window.result_editor.toPlainText() == "Official result"
 
-    run_window(Settings(provider_mode="official_only"), check)
+    run_window(Settings(dlx_mode="official_only", selection_hotkey=""), check)
     vault._set_password.assert_called_once_with("DLX Tray", "deepl_api_key", "test-key:fx")
     official_send.assert_called_once()
     process.assert_not_called()
@@ -1771,8 +1823,9 @@ def test_settings_save_applies_to_next_job_and_reloads(
     def check(window: MainWindow, status: QLabel) -> None:
         nonlocal now
         window.source_editor.setPlainText(source)
-        assert "Paragraphs: 1" in window.counter.text()
+        assert "1 chunks" in window.counter.text()
         _edit_settings(window, edit)
+        assert "2 chunks" in window.counter.text()
         job_arguments = job_factory.call_args.kwargs
         assert job_arguments["max_units"] == 200
         assert job_arguments["request_delay"] == 0

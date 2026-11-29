@@ -1,87 +1,29 @@
-"""Verify per-job routing and ordered fallback with Cloud AI configured."""
+"""Verify the translation pipeline with ordered and indexed fallback providers."""
 
 from collections.abc import Sequence
 from threading import Event
 from unittest.mock import Mock
 
-import pytest
 import respx
 
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import (
-    AnalysisTier,
     CloudAuthError,
     ContextBlock,
-    GlossaryEntry,
     IndexedSegment,
     Language,
     ProviderUnavailableError,
-    StylisticRegister,
     TranslationOptions,
     TranslationResult,
 )
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RequestDispatch, RequestStartClock
-from dlx_tray.core.router import HybridRouter
 from dlx_tray.core.single_flight import SingleFlight
 from dlx_tray.providers.base import BlockTranslator, Translator
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.providers.fallback import BlockFallbackTranslator, FallbackTranslator
 from tests.fakes.fake_dlx import FakeDLXFactory
-
-
-@pytest.mark.parametrize("starting", [False, True])
-def test_modes_and_legacy_routing(starting: bool) -> None:
-    dlx = Mock(spec=Translator, name="DLX")
-    dlx.name = "dlx"
-    official = Mock(spec=Translator)
-    official.name = "deepl"
-    cloud = Mock(spec=BlockTranslator)
-    cloud.name = "cloud_ai"
-    assert HybridRouter("cloud_only", dlx=dlx, official=official).select_route() is None
-    assert HybridRouter("cloud_only", cloud=cloud, dlx=dlx).select_route() is cloud
-    assert HybridRouter("dlx_only", dlx=dlx, cloud=cloud).select_route(file=True) is dlx
-    assert (
-        HybridRouter("official_only", official=official, cloud=cloud).select_route(file=True)
-        is official
-    )
-    assert HybridRouter(dlx_starting=starting, official=official).select_route(file=True) is (
-        None if starting else official
-    )
-    legacy = HybridRouter(dlx=dlx, official=official).select_route("A" * 2000, file=True)
-    assert isinstance(legacy, FallbackTranslator)
-    assert legacy.provider_names() == ("dlx", "deepl")
-
-
-def test_cloud_first_requests_even_when_dlx_is_starting_or_unavailable() -> None:
-    cloud = Mock(spec=BlockTranslator)
-    cloud.name = "cloud_ai"
-    official = Mock(spec=Translator)
-    official.name = "deepl"
-    for starting in (True, False):
-        router = HybridRouter(threshold=4, cloud=cloud, official=official, dlx_starting=starting)
-        assert isinstance(router.select_route("AB\U0001f600"), BlockFallbackTranslator)
-        assert router.select_route("ABC\U0001f600") is cloud
-        assert router.select_route(file=True) is cloud
-        assert router.select_route(extract_terms=True) is cloud
-        for options in (
-            TranslationOptions(register=StylisticRegister.ACADEMIC),
-            TranslationOptions(style_context="paper"),
-            TranslationOptions(glossary=(GlossaryEntry("term", "target"),)),
-            TranslationOptions(include_notes=True),
-            TranslationOptions(analysis_tier=AnalysisTier.DEEP),
-        ):
-            assert router.select_route("text", options=options) is cloud
-        assert isinstance(
-            router.select_route(file=True, allow_plain_fallback=True), BlockFallbackTranslator
-        )
-        assert (
-            router.select_route(
-                file=True, options=TranslationOptions(include_notes=True), allow_plain_fallback=True
-            )
-            is cloud
-        )
 
 
 def test_short_job_skips_cloud_after_quota_and_preserves_dlx_cooldown(
@@ -100,7 +42,7 @@ def test_short_job_skips_cloud_after_quota_and_preserves_dlx_cooldown(
         DeeplxTranslator(server.url, server.token) as dlx,
     ):
         respx_mock.post(f"{server.url}/translate").pass_through()
-        route = HybridRouter(dlx=dlx, cloud=cloud, official=official).select_route("One\n\nTwo")
+        route = FallbackTranslator(dlx, cloud, official)
         assert isinstance(route, FallbackTranslator)
         assert route.provider_names() == ("dlx", "cloud_ai", "deepl")
         job = TranslationJob(translator=route, flights=SingleFlight())
@@ -119,8 +61,7 @@ def test_cloud_auth_does_not_fall_through_to_deepl() -> None:
     cloud.translate_block.side_effect = CloudAuthError("rejected")
     official = Mock(spec=Translator)
     official.name = "deepl"
-    route = HybridRouter(cloud=cloud, official=official).select_route("Source")
-    assert route is not None
+    route = BlockFallbackTranslator(cloud, official)
     outcome = TranslationJob(translator=route).run("Source", Language.EN, Language.UK)
     assert isinstance(outcome.error, CloudAuthError)
     official.translate.assert_not_called()
