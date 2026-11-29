@@ -453,7 +453,11 @@ def test_extract_terms_uses_hydrogen_without_deep_permission(
         ],
     }
     harness.sdk.queue.append(json.dumps(terms))
-    result = http.post("/v1/extract-terms", json=request, headers=headers(token))
+    result = http.post(
+        "/v1/extract-terms",
+        json=request,
+        headers=headers(token) | {"X-DLX-Terms-Format": "brief"},
+    )
     assert result.status_code == 200, result.text
     assert result.json() == terms
     assert "X-Cloud-Cache" not in result.headers
@@ -475,6 +479,45 @@ def test_extract_terms_uses_hydrogen_without_deep_permission(
     assert '"maxLength"' not in json.dumps(schema)
     assert "dictionary citation forms" in str(call["system_instruction"])
     assert not harness.db.data["translation_cache"]
+
+
+def test_legacy_term_request_keeps_wire_shape_and_resamples_large_inputs(
+    harness: Harness, http: TestClient
+) -> None:
+    token, key = harness.issue()
+    term = {
+        "source_term": "term",
+        "target_term": "термін",
+        "category": "terminology",
+        "count": 1,
+        "note": "A sense note",
+    }
+    harness.sdk.queue.append(
+        json.dumps({"document_brief": "A private brief.", "terms": [term | {"pos": "noun"}]})
+    )
+    passages = [letter * 20_000 for letter in "abc"]
+    body = {"target_lang": "UK", "segments": passages}
+    too_large = http.post(
+        "/v1/extract-terms", json=body, headers=headers(token) | {"X-DLX-Terms-Format": "brief"}
+    )
+    assert too_large.status_code == 422
+    assert not harness.sdk.calls
+    response = http.post("/v1/extract-terms", json=body, headers=headers(token))
+    assert response.status_code == 200, response.text
+    assert response.json() == {"terms": [term]}
+    sampled = json.loads(str(harness.sdk.calls[0]["input"]))["segments"]
+    assert {segment[0] for segment in sampled} == set("abc")
+    units = sum(map(utf16_len, sampled))
+    assert units == 45_000
+    assert harness.services.tokens.inspect(key)[1] == (units, units)
+    assert response.headers["X-Quota-Daily-Remaining"] == str(900_000 - units)
+    oversized = http.post(
+        "/v1/extract-terms",
+        json={"target_lang": "UK", "segments": [*passages, "d"]},
+        headers=headers(token),
+    )
+    assert oversized.status_code == 422
+    assert len(harness.sdk.calls) == 1
 
 
 def test_brief_applies_to_independent_blocks_without_shared_cache(
@@ -541,10 +584,11 @@ def test_standard_book_fits_one_daily_quota(harness: Harness, http: TestClient) 
     harness.sdk.queue.append(json.dumps({"document_brief": brief, "terms": []}))
     result = http.post(
         "/v1/extract-terms",
-        headers=headers(token),
+        headers=headers(token) | {"X-DLX-Terms-Format": "brief"},
         json={"target_lang": "UK", "segments": ["a" * 45_000]},
     )
     assert result.status_code == 200, result.text
+    assert result.json()["document_brief"] == brief
 
     segments_per_block = 12_000 // utf16_len(paragraph)
     for start in range(0, 200, segments_per_block):

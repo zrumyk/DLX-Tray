@@ -12,6 +12,8 @@ from pydantic import BaseModel, ValidationError
 
 from dlx_tray.config import is_loopback_host
 from dlx_tray.contracts.cloud_v1 import (
+    EXTRACT_TERMS_BRIEF_FORMAT,
+    EXTRACT_TERMS_FORMAT_HEADER,
     ErrorCode,
     ErrorResponse,
     ExtractTermsRequest,
@@ -184,10 +186,13 @@ class CloudAiTranslator:
             trust_env=True,
             follow_redirects=False,
         ) as client:
+            headers = {"Authorization": f"Bearer {self._token}"}
+            if isinstance(body, ExtractTermsRequest):
+                headers[EXTRACT_TERMS_FORMAT_HEADER] = EXTRACT_TERMS_BRIEF_FORMAT
             request = client.request(
                 method,
                 path,
-                headers={"Authorization": f"Bearer {self._token}"},
+                headers=headers,
                 json=body.model_dump(mode="json", exclude_none=True) if body is not None else None,
             )
             if cancel is None:

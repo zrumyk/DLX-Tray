@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Annotated, Self
+from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
@@ -26,6 +26,11 @@ from dlx_tray.core.models import (
 from dlx_tray.core.profiles import PROVIDER_LIMITS, ThinkingLevel
 
 EXTRACT_TERMS_MAX_UNITS = 45_000
+EXTRACT_TERMS_LEGACY_MAX_UNITS = 60_000
+EXTRACT_TERMS_FORMAT_HEADER = "X-DLX-Terms-Format"
+type ExtractTermsFormat = Literal["brief"]
+
+EXTRACT_TERMS_BRIEF_FORMAT: ExtractTermsFormat = "brief"
 EXTRACT_TERMS_MAX_SEGMENTS = 2_000
 MAX_SOURCE_TERM_CHARS = 250
 MAX_TARGET_TERM_CHARS = 500
@@ -181,12 +186,13 @@ class TranslateResponse(CloudModel):
 
 
 class ExtractTermsRequest(_SourceRequest):
+    max_sample_units: ClassVar[int] = EXTRACT_TERMS_MAX_UNITS
     thinking_level: ThinkingLevel = Field(default="low", exclude_if=lambda level: level == "low")
     segments: list[Nonblank] = Field(min_length=1, max_length=EXTRACT_TERMS_MAX_SEGMENTS)
 
     @model_validator(mode="after")
     def _validate_budget(self) -> Self:
-        if sum(map(utf16_len, self.segments)) > EXTRACT_TERMS_MAX_UNITS:
+        if sum(map(utf16_len, self.segments)) > self.max_sample_units:
             raise ValueError("term extraction exceeds the UTF-16 budget")
         return self
 

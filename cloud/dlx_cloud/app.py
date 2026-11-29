@@ -7,18 +7,24 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from functools import partial
-from typing import Annotated, Literal, cast
+from threading import Event
+from typing import Annotated, ClassVar, Literal, cast
 
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from google.api_core.exceptions import GoogleAPIError
+from pydantic import ValidationError
 from starlette.middleware.base import RequestResponseEndpoint
 
 from dlx_tray.contracts.cloud_v1 import (
+    EXTRACT_TERMS_FORMAT_HEADER,
+    EXTRACT_TERMS_LEGACY_MAX_UNITS,
+    EXTRACT_TERMS_MAX_UNITS,
     ErrorCode,
     ErrorResponse,
+    ExtractTermsFormat,
     ExtractTermsRequest,
     ExtractTermsResponse,
     MeResponse,
@@ -30,6 +36,7 @@ from dlx_tray.contracts.glossary_match import matched_glossary
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import AnalysisTier
 from dlx_tray.core.profiles import ProviderProfile, cloud_profile
+from dlx_tray.services.term_extraction import extraction_request
 
 from .auth import TokenStore, invalid_token
 from .cache import SegmentCache, segment_key, style_context
@@ -39,6 +46,11 @@ from .gemini import Gemini, Interactions, create_client, dispatch_units, unavail
 
 LOGGER = logging.getLogger(__name__)
 BEARER = HTTPBearer(auto_error=False)
+
+
+class _ExtractTermsEnvelope(ExtractTermsRequest):
+    # Older v1 clients can send their previous sampling ceiling.
+    max_sample_units: ClassVar[int] = EXTRACT_TERMS_LEGACY_MAX_UNITS
 
 
 @dataclass(frozen=True)
@@ -281,19 +293,52 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
         _quota_headers(response, remaining)
         return TranslateResponse(segments=[results[segment.index] for segment in request.segments])
 
-    @instance.post("/v1/extract-terms", max_body_size=settings.max_body_size)
+    @instance.post(
+        "/v1/extract-terms",
+        max_body_size=settings.max_body_size,
+        response_model=ExtractTermsResponse,
+    )
     def extract_terms(
-        request: ExtractTermsRequest, response: Response, token: TokenDep, services: ServiceDep
-    ) -> ExtractTermsResponse:
+        request: _ExtractTermsEnvelope,
+        response: Response,
+        token: TokenDep,
+        services: ServiceDep,
+        terms_format: Annotated[
+            ExtractTermsFormat | None, Header(alias=EXTRACT_TERMS_FORMAT_HEADER)
+        ] = None,
+    ) -> ExtractTermsResponse | JSONResponse:
         tier = AnalysisTier.STANDARD
+        sample: ExtractTermsRequest = request
         units = sum(map(utf16_len, request.segments))
+        if units > EXTRACT_TERMS_MAX_UNITS:
+            if terms_format is not None:
+                raise RequestValidationError([])
+            try:
+                sample = extraction_request(
+                    request.segments,
+                    request.source_lang,
+                    request.target_lang,
+                    cancel=Event(),
+                    thinking_level=request.thinking_level,
+                )
+            except ValidationError:
+                raise RequestValidationError([]) from None
+            units = sum(map(utf16_len, sample.segments))
         charged = dispatch_units(tier, units)
         result, remaining = services.gemini.extract_terms(
-            request,
+            sample,
             settings.model_for(tier),
             lambda: services.tokens.reserve(token, tier, charged),
         )
         _quota_headers(response, remaining)
+        if terms_format is None:
+            # The shipped v3.0 client rejects unknown fields at both levels.
+            return JSONResponse(
+                result.model_dump(
+                    mode="json", exclude={"document_brief": True, "terms": {"__all__": {"pos"}}}
+                ),
+                headers=dict(response.headers),
+            )
         return result
 
     return instance

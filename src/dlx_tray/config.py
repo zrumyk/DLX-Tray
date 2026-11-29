@@ -23,7 +23,10 @@ from pydantic_settings import (
 
 from dlx_tray import APP_NAME
 from dlx_tray._file_lock import file_lock
-from dlx_tray.contracts.cloud_v1 import EXTRACT_TERMS_MAX_UNITS
+from dlx_tray.contracts.cloud_v1 import (
+    EXTRACT_TERMS_LEGACY_MAX_UNITS,
+    EXTRACT_TERMS_MAX_UNITS,
+)
 from dlx_tray.core.chunker import DEFAULT_MAX_UNITS, DLX_MAX_UNITS, MIN_MAX_UNITS
 from dlx_tray.core.models import (
     AnalysisTier,
@@ -129,7 +132,7 @@ class Settings(BaseSettings):
     dlx_mode: DlxMode = "dlx_with_deepl_fallback"
     cloud_url: AnyHttpUrl | None = None
     term_extraction_budget: int = Field(
-        default=EXTRACT_TERMS_MAX_UNITS, ge=MIN_MAX_UNITS, le=60_000
+        default=EXTRACT_TERMS_MAX_UNITS, ge=MIN_MAX_UNITS, le=EXTRACT_TERMS_LEGACY_MAX_UNITS
     )
     chunk_size: int = Field(default=DEFAULT_MAX_UNITS, ge=200, le=DLX_MAX_UNITS)
     request_delay: float = Field(default=DEFAULT_REQUEST_DELAY, ge=0, le=10)

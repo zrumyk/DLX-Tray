@@ -87,11 +87,13 @@ Send the personal token in the `Authorization: Bearer …` header of `/v1` reque
 - `GET /v1/me` returns token permissions and remaining daily and monthly quota units.
 - `POST /v1/translate` returns one result per input segment in input order. The
   `X-Cloud-Cache` header is `hit`, `mixed`, or `miss`.
-- `POST /v1/extract-terms` accepts up to 45,000 sampled UTF-16 units and returns a document brief
-  and citation-form glossary candidates with part of speech and sense notes. Every valid token can
-  use it. Hydrogen uses low thinking by default and accepts `thinking_level: "medium"`.
+- `POST /v1/extract-terms` with `X-DLX-Terms-Format: brief` accepts up to 45,000 sampled UTF-16
+  units and returns a document brief and citation-form glossary candidates with part of speech and
+  sense notes. Every valid token can use it. Hydrogen uses low thinking by default and accepts
+  `thinking_level: "medium"`. Requests without the header receive the v3.0 term fields. The proxy
+  resamples legacy input above 45,000 units, up to the former 60,000-unit request limit.
 - `POST /v1/translate` accepts the reviewed `document_brief` of up to 600 characters on each block.
-  Use a matching desktop and proxy build for the expanded term review response.
+  Update the proxy before enabling the expanded term review workflow on the desktop.
 
 Both POST endpoints return `X-Quota-Daily-Remaining` and `X-Quota-Monthly-Remaining`
 on success. Quotas reset at UTC day and month boundaries. Shared cache hits cost zero quota.

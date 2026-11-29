@@ -21,3 +21,7 @@ src/dlx_tray/core/*
 !src/dlx_tray/core/models.py
 !src/dlx_tray/core/chunker.py
 !src/dlx_tray/core/profiles.py
+!src/dlx_tray/services/
+src/dlx_tray/services/*
+!src/dlx_tray/services/__init__.py
+!src/dlx_tray/services/term_extraction.py
