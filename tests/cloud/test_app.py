@@ -10,7 +10,6 @@ from dlx_cloud.app import Services, create_app
 from dlx_cloud.cache import segment_key
 from dlx_cloud.config import CloudSettings
 from dlx_cloud.gemini import (
-    MIN_DEEP_DISPATCH_UNITS,
     MIN_STANDARD_DISPATCH_UNITS,
     Gemini,
 )
@@ -48,8 +47,8 @@ def test_anonymous_cache_hits_misses_and_expiry(harness: Harness, http: TestClie
     assert harness.db.batch_reads == batches_before + 1
     charged = utf16_len(text) + utf16_len(context)
     assert charged > MIN_STANDARD_DISPATCH_UNITS
-    assert result.headers["X-Quota-Daily-Remaining"] == str(250_000 - charged)
-    assert result.headers["X-Quota-Monthly-Remaining"] == str(3_000_000 - charged)
+    assert result.headers["X-Quota-Daily-Remaining"] == str(900_000 - charged)
+    assert result.headers["X-Quota-Monthly-Remaining"] == str(1_800_000 - charged)
     assert [(s["index"], s["cached"]) for s in result.json()["segments"]] == [(2, False), (0, True)]
 
     final = http.post("/v1/translate", headers=headers(first), json=mixed)
@@ -233,7 +232,7 @@ def test_full_output_token_ceilings_and_quota_units(harness: Harness, http: Test
         "thinking_level": "low",
         "max_output_tokens": 65_536,
     }
-    assert harness.services.tokens.inspect(key)[1] == (7_000, 7_000)
+    assert harness.services.tokens.inspect(key)[1] == (16_000, 16_000)
 
 
 @pytest.mark.parametrize(
@@ -314,7 +313,7 @@ def test_incomplete_translation_is_charged_once_and_never_cached(
     assert response.status_code == 424
     assert response.json()["code"] == "upstream_incomplete"
     assert len(harness.sdk.calls) == 1
-    assert harness.services.tokens.inspect(key)[1] == (MIN_DEEP_DISPATCH_UNITS,) * 2
+    assert harness.services.tokens.inspect(key)[1] == (3_750,) * 2
     assert not harness.db.data.get("translation_cache")
 
 
@@ -432,35 +431,183 @@ def test_foreign_glossary_sense_cannot_leak_through_shared_cache(
     assert response.json()["segments"][0]["text"] == "Fresh translation"
 
 
-def test_extract_terms_uses_deep_tier_and_never_caches(harness: Harness, http: TestClient) -> None:
-    request = {"segments": ["Source term", "\U0001f600"], "target_lang": "UK"}
-    denied, _ = harness.issue()
-    response = http.post("/v1/extract-terms", json=request, headers=headers(denied))
-    assert response.status_code == 403
-    assert not harness.sdk.calls
-
-    token, key = harness.issue(allow_deep_tier=True)
+@pytest.mark.parametrize("thinking_level", [None, "medium"])
+def test_extract_terms_uses_hydrogen_without_deep_permission(
+    harness: Harness, http: TestClient, thinking_level: str | None
+) -> None:
+    request: dict[str, object] = {"segments": ["Source term", "\U0001f600"], "target_lang": "UK"}
+    if thinking_level is not None:
+        request["thinking_level"] = thinking_level
+    token, key = harness.issue()
     terms = {
-        "terms": [{"source_term": "Term", "target_term": "Concept", "category": "noun", "count": 2}]
+        "document_brief": "The narrator is female.",
+        "terms": [
+            {
+                "source_term": "tide-ledger",
+                "target_term": "припливний журнал",
+                "category": "terminology",
+                "pos": "noun",
+                "count": 2,
+                "note": "Harbor records",
+            }
+        ],
     }
     harness.sdk.queue.append(json.dumps(terms))
-    result = http.post("/v1/extract-terms", json=request, headers=headers(token))
-    assert result.status_code == 200
-    assert result.json()["terms"][0] == {**terms["terms"][0], "note": None}
-    assert "X-Cloud-Cache" not in result.headers
-    assert harness.services.tokens.inspect(key)[1] == (
-        MIN_DEEP_DISPATCH_UNITS,
-        MIN_DEEP_DISPATCH_UNITS,
+    result = http.post(
+        "/v1/extract-terms",
+        json=request,
+        headers=headers(token) | {"X-DLX-Terms-Format": "brief"},
     )
-    assert harness.sdk.calls[0]["model"] == "gemini-4-neon"
-    assert harness.sdk.calls[0]["store"] is False
-    extract_format = harness.sdk.calls[0]["response_format"]
+    assert result.status_code == 200, result.text
+    assert result.json() == terms
+    assert "X-Cloud-Cache" not in result.headers
+    assert harness.services.tokens.inspect(key)[1] == (MIN_STANDARD_DISPATCH_UNITS,) * 2
+    (call,) = harness.sdk.calls
+    assert call["model"] == "gemini-4-hydrogen"
+    assert call["store"] is False
+    assert call["generation_config"] == {
+        "thinking_level": thinking_level or "low",
+        "max_output_tokens": 32_768,
+    }
+    assert "thinking_level" not in json.loads(str(call["input"]))
+    extract_format = call["response_format"]
     assert isinstance(extract_format, dict)
-    extract_schema = json.dumps(extract_format["schema"])
-    assert '"maxItems"' not in extract_schema
-    assert '"maxLength"' not in extract_schema
-    assert "at most 200" in str(harness.sdk.calls[0]["system_instruction"])
+    schema = extract_format["schema"]
+    assert set(schema["required"]) == {"document_brief", "terms"}
+    assert {"pos", "note"} <= set(schema["$defs"]["ExtractedTerm"]["required"])
+    assert '"maxItems"' not in json.dumps(schema)
+    assert '"maxLength"' not in json.dumps(schema)
+    assert "dictionary citation forms" in str(call["system_instruction"])
     assert not harness.db.data["translation_cache"]
+
+
+def test_legacy_term_request_keeps_wire_shape_and_resamples_large_inputs(
+    harness: Harness, http: TestClient
+) -> None:
+    token, key = harness.issue()
+    term = {
+        "source_term": "term",
+        "target_term": "термін",
+        "category": "terminology",
+        "count": 1,
+        "note": "A sense note",
+    }
+    harness.sdk.queue.append(
+        json.dumps({"document_brief": "A private brief.", "terms": [term | {"pos": "noun"}]})
+    )
+    passages = [letter * 20_000 for letter in "abc"]
+    body = {"target_lang": "UK", "segments": passages}
+    too_large = http.post(
+        "/v1/extract-terms", json=body, headers=headers(token) | {"X-DLX-Terms-Format": "brief"}
+    )
+    assert too_large.status_code == 422
+    assert not harness.sdk.calls
+    response = http.post("/v1/extract-terms", json=body, headers=headers(token))
+    assert response.status_code == 200, response.text
+    assert response.json() == {"terms": [term]}
+    sampled = json.loads(str(harness.sdk.calls[0]["input"]))["segments"]
+    assert {segment[0] for segment in sampled} == set("abc")
+    units = sum(map(utf16_len, sampled))
+    assert units == 45_000
+    assert harness.services.tokens.inspect(key)[1] == (units, units)
+    assert response.headers["X-Quota-Daily-Remaining"] == str(900_000 - units)
+    oversized = http.post(
+        "/v1/extract-terms",
+        json={"target_lang": "UK", "segments": [*passages, "d"]},
+        headers=headers(token),
+    )
+    assert oversized.status_code == 422
+    assert len(harness.sdk.calls) == 1
+
+
+def test_brief_applies_to_independent_blocks_without_shared_cache(
+    harness: Harness, http: TestClient
+) -> None:
+    token, key = harness.issue()
+    brief = "Mara narrates in the first person. She addresses Finch with ти and the warden with ви."
+    context = "Rain filled the harbor." * 25
+    first = "I stood alone. Can you see the jetty, Finch?"
+    second = "I was ready. Do you have the keys, Warden?"
+    # Populate a shared hit for the same source to prove brief jobs bypass it.
+    harness.sdk.queue.append(output((0, "Я був сам.")))
+    response = http.post(
+        "/v1/translate",
+        headers=headers(token),
+        json={"target_lang": "UK", "segments": [{"index": 0, "text": first}]},
+    )
+    assert response.status_code == 200
+    cache_before = harness.db.data["translation_cache"].copy()
+    batch_reads_before = harness.db.batch_reads
+    harness.sdk.queue.extend(
+        [
+            output((0, "Я стояла сама. Ти бачиш причал, Фінчу?")),
+            output((1, "Я була готова. Ви маєте ключі, наглядачу?")),
+        ]
+    )
+    for index, source in enumerate((first, second)):
+        response = http.post(
+            "/v1/translate",
+            headers=headers(token),
+            json={
+                "target_lang": "UK",
+                "document_brief": brief,
+                "context_before": [context],
+                "segments": [{"index": index, "text": source}],
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.headers["X-Cloud-Cache"] == "miss"
+        payload = json.loads(str(harness.sdk.calls[-1]["input"]))
+        assert payload["document_brief"] == brief
+        assert payload["context_before"] == [context]
+        instruction = str(harness.sdk.calls[-1]["system_instruction"])
+        assert "narrator gender" in instruction and "T/V address (ти/ви)" in instruction
+        assert instruction.index("3. Style context") < instruction.index("4. Document brief")
+        assert instruction.index("4. Document brief") < instruction.index("5. Register")
+        translated = response.json()["segments"][0]["text"]
+        assert ("стояла сама", "була готова")[index] in translated
+        assert ("Ти бачиш", "Ви маєте")[index] in translated
+    charged = MIN_STANDARD_DISPATCH_UNITS + sum(
+        utf16_len(source) + utf16_len(context) + utf16_len(brief) for source in (first, second)
+    )
+    assert harness.services.tokens.inspect(key)[1] == (charged, charged)
+    assert harness.db.batch_reads == batch_reads_before
+    assert harness.db.data["translation_cache"] == cache_before
+
+
+def test_standard_book_fits_one_daily_quota(harness: Harness, http: TestClient) -> None:
+    token, key = harness.issue()
+    brief = "The narrator describes a coastal village."
+    paragraph = " ".join(["harbor wind waves road stone"] * 80)
+    assert len(paragraph.split()) * 200 == 80_000
+    # Pass 1 may use the full sample budget even when the book is much larger.
+    harness.sdk.queue.append(json.dumps({"document_brief": brief, "terms": []}))
+    result = http.post(
+        "/v1/extract-terms",
+        headers=headers(token) | {"X-DLX-Terms-Format": "brief"},
+        json={"target_lang": "UK", "segments": ["a" * 45_000]},
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["document_brief"] == brief
+
+    segments_per_block = 12_000 // utf16_len(paragraph)
+    for start in range(0, 200, segments_per_block):
+        indexes = range(start, min(start + segments_per_block, 200))
+        harness.sdk.queue.append(output(*[(index, f"Переклад {index}.") for index in indexes]))
+        result = http.post(
+            "/v1/translate",
+            headers=headers(token),
+            json={
+                "target_lang": "UK",
+                "document_brief": brief,
+                "context_before": [paragraph[-1500:]] if start else [],
+                "segments": [{"index": index, "text": paragraph} for index in indexes],
+            },
+        )
+        assert result.status_code == 200, result.text
+    used, _ = harness.services.tokens.inspect(key)[1]
+    assert 45_000 + 200 * utf16_len(paragraph) < used < 900_000
+    assert result.headers["X-Quota-Daily-Remaining"] == str(900_000 - used)
 
 
 @pytest.mark.parametrize(
@@ -553,6 +700,11 @@ def test_expanded_glossary_input_is_limited_and_metered(harness: Harness) -> Non
         exceeded = client.post("/v1/translate", json=payload, headers=headers(low_token))
         assert exceeded.status_code == 429
         assert exceeded.json()["code"] == "quota_exceeded"
+
+        brief_payload = payload | {"document_brief": "z" * 600}
+        response = client.post("/v1/translate", json=brief_payload, headers=headers(token))
+        assert response.status_code == 413
+        assert response.json()["code"] == "payload_too_large"
 
         # Fanning out the 500-char glossary target across two segments exceeds max_input_bytes.
         payload["segments"].append({"index": 1, "text": "Second S"})

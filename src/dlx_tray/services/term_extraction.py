@@ -1,7 +1,6 @@
 """Prepare bounded, deduplicated Pass-1 requests from a translation snapshot."""
 
 from collections.abc import Iterable, Iterator
-from itertools import islice
 from threading import Event
 
 from dlx_tray.contracts.cloud_v1 import (
@@ -11,6 +10,7 @@ from dlx_tray.contracts.cloud_v1 import (
 )
 from dlx_tray.core.chunker import HARD_MAX_UNITS, MIN_MAX_UNITS, split_segment, utf16_len
 from dlx_tray.core.models import Language, TranslationCancelledError
+from dlx_tray.core.profiles import ThinkingLevel
 
 
 def _windows(total: int, budget: int) -> tuple[tuple[int, int], ...]:
@@ -56,6 +56,7 @@ def extraction_request(
     *,
     budget: int = EXTRACT_TERMS_MAX_UNITS,
     cancel: Event,
+    thinking_level: ThinkingLevel = "low",
 ) -> ExtractTermsRequest:
     if not MIN_MAX_UNITS <= budget <= EXTRACT_TERMS_MAX_UNITS:
         raise ValueError("Invalid term extraction budget")
@@ -67,14 +68,24 @@ def extraction_request(
         if text and text not in unique:
             unique[text] = utf16_len(text)
     windows = _windows(sum(unique.values()), budget)
-    sample = dict.fromkeys(
-        chunk.text
-        for text in _passages(unique, windows, cancel)
-        for chunk in split_segment(text, HARD_MAX_UNITS)
-        if chunk.translatable
+    sample = list(
+        dict.fromkeys(
+            chunk.text
+            for text in _passages(unique, windows, cancel)
+            for chunk in split_segment(text, HARD_MAX_UNITS)
+            if chunk.translatable
+        )
     )
+    if len(sample) > EXTRACT_TERMS_MAX_SEGMENTS:
+        # Thin densely segmented samples across all passages, retaining both endpoints.
+        last = len(sample) - 1
+        sample = [
+            sample[index * last // (EXTRACT_TERMS_MAX_SEGMENTS - 1)]
+            for index in range(EXTRACT_TERMS_MAX_SEGMENTS)
+        ]
     return ExtractTermsRequest(
         source_lang=source,
         target_lang=target,
-        segments=list(islice(sample, EXTRACT_TERMS_MAX_SEGMENTS)),
+        segments=sample,
+        thinking_level=thinking_level,
     )

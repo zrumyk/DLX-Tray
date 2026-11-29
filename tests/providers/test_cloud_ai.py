@@ -151,6 +151,8 @@ def test_check_token_and_extract_terms(respx_mock: respx.MockRouter) -> None:
         for route in (me, terms)
     )
     assert json.loads(terms.calls.last.request.content)["segments"] == ["source"]
+    assert terms.calls.last.request.headers["X-DLX-Terms-Format"] == "brief"
+    assert "X-DLX-Terms-Format" not in me.calls.last.request.headers
 
 
 @pytest.mark.parametrize(

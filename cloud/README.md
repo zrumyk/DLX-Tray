@@ -84,22 +84,31 @@ current usage, and expiration to the replacement.
 
 Send the personal token in the `Authorization: Bearer …` header of `/v1` requests.
 
-- `GET /v1/me` returns token permissions and remaining daily and monthly UTF-16 quotas.
+- `GET /v1/me` returns token permissions and remaining daily and monthly quota units.
 - `POST /v1/translate` returns one result per input segment in input order. The
   `X-Cloud-Cache` header is `hit`, `mixed`, or `miss`.
-- `POST /v1/extract-terms` returns candidate glossary terms. It requires deep-tier permission.
+- `POST /v1/extract-terms` with `X-DLX-Terms-Format: brief` accepts up to 45,000 sampled UTF-16
+  units and returns a document brief and citation-form glossary candidates with part of speech and
+  sense notes. Every valid token can use it. Hydrogen uses low thinking by default and accepts
+  `thinking_level: "medium"`. Requests without the header receive the v3.0 term fields. The proxy
+  resamples legacy input above 45,000 units, up to the former 60,000-unit request limit.
+- `POST /v1/translate` accepts the reviewed `document_brief` of up to 600 characters on each block.
+  Update the proxy before enabling the expanded term review workflow on the desktop.
 
 Both POST endpoints return `X-Quota-Daily-Remaining` and `X-Quota-Monthly-Remaining`
 on success. Quotas reset at UTC day and month boundaries. Shared cache hits cost zero quota.
 Each Gemini dispatch, including the single retry of a malformed response, reserves the larger of
 a per-tier minimum (`500` UTF-16 units for `standard`, `1,500` for `deep`) and the combined UTF-16
-units of the uncached segments plus any forwarded context, style hint, and glossary entries before
-the call. Output token ceilings scale with the input size up to the tier cap, and the configured
-body limit caps the expanded input sent to Gemini. Requests rejected before dispatch cost zero quota.
+units of the uncached segments plus forwarded context, style hint, brief and glossary entries.
+Hydrogen charges that amount. Neon multiplies it by 2.5 and rounds up per dispatch. New tokens
+default to 900,000 units per UTC day and 1,800,000 per UTC month. Existing token limits and
+current counters remain in effect. The model output ceiling is 32,768 tokens on Hydrogen and
+65,536 on Neon. Requests rejected before dispatch cost zero quota.
 
 Gemini Interactions use `store=False`. Shared Firestore documents contain translated output,
 notes, language and model-tier metadata, and timestamps under a SHA-256 key. The cache omits
-caller identity and source fields. Requests that combine `include_notes` with `context_before`,
+caller identity and source fields. Pass 1 and translations with a document brief bypass the
+shared cache. Requests that combine `include_notes` with `context_before`,
 outputs that echo submitted source or context strings (case-insensitively), and abnormally expanded
 outputs are excluded from writes to the shared server cache. Desktop clients still cache locally.
 A glossary target can be cached for a result whose cache key incorporates that glossary mapping.

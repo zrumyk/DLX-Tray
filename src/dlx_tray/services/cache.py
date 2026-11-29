@@ -61,6 +61,8 @@ def translation_key(
             str(options.include_notes),
             *(value for pair in terms for value in pair),
         )
+    if provider == "cloud_ai" and options.document_brief:
+        fields = ("document_brief", options.document_brief, *fields)
     digest = hashlib.sha256()
     for field in fields:
         encoded = field.encode("utf-8", "surrogatepass")

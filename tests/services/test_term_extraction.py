@@ -72,3 +72,5 @@ def test_extraction_caps_segment_count_to_contract_limit() -> None:
     segments = [f"term-{i}" for i in range(EXTRACT_TERMS_MAX_SEGMENTS + 150)]
     request = extraction_request(segments, Language.EN, Language.UK, cancel=Event())
     assert len(request.segments) == EXTRACT_TERMS_MAX_SEGMENTS
+    assert request.segments[0] == segments[0]
+    assert request.segments[-1] == segments[-1]

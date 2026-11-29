@@ -27,6 +27,7 @@ from dlx_tray.core.pipeline import (
     RequestPacing,
     TranslationJob,
 )
+from dlx_tray.core.profiles import ThinkingLevel
 from dlx_tray.fileio.translation import SourceFile
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.providers.deeplx import PROVIDER_NAME as DLX_NAME
@@ -66,6 +67,8 @@ class TermExtractionWorker(QObject):
         source: Language,
         target: Language,
         budget: int = EXTRACT_TERMS_MAX_UNITS,
+        *,
+        thinking_level: ThinkingLevel = "low",
     ) -> None:
         super().__init__()
         self._cloud = cloud
@@ -73,6 +76,7 @@ class TermExtractionWorker(QObject):
         self._source = source
         self._target = target
         self._budget = budget
+        self._thinking_level: ThinkingLevel = thinking_level
         self._cancel = Event()
 
     def cancel(self) -> bool:
@@ -88,7 +92,12 @@ class TermExtractionWorker(QObject):
                 else (piece.text for piece in chunker.paragraphs(self._content))
             )
             request = extraction_request(
-                segments, self._source, self._target, budget=self._budget, cancel=self._cancel
+                segments,
+                self._source,
+                self._target,
+                budget=self._budget,
+                cancel=self._cancel,
+                thinking_level=self._thinking_level,
             )
             response = self._cloud.extract_terms(request, cancel=self._cancel)
         except TranslationCancelledError:

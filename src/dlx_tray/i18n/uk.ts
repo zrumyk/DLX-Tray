@@ -38,6 +38,14 @@
 <context>
     <name>DocumentTermReview</name>
     <message>
+        <source>Document brief</source>
+        <translation>Контекст документа</translation>
+    </message>
+    <message>
+        <source>The document brief can contain up to {count} characters.</source>
+        <translation>Опис контексту документа може містити до {count} символів.</translation>
+    </message>
+    <message>
         <source>Review document terms</source>
         <translation>Перевірка термінів документа</translation>
     </message>
@@ -591,10 +599,6 @@
     <message>
         <source>Extracting document terms…</source>
         <translation>Виділення термінів документа…</translation>
-    </message>
-    <message>
-        <source>The Cloud AI token needs deep analysis access to extract terms.</source>
-        <translation>Для виділення термінів токену Cloud AI потрібен доступ до глибокого аналізу.</translation>
     </message>
     <message>
         <source>Cloud AI rejected the token. Check it in Settings.</source>

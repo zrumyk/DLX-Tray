@@ -7,6 +7,7 @@ from pydantic import BaseModel, ValidationError
 
 from dlx_tray.contracts.cloud_v1 import (
     EXTRACT_TERMS_MAX_SEGMENTS,
+    EXTRACT_TERMS_MAX_UNITS,
     MAX_EXTRACTED_TERMS,
     MAX_NOTE_CHARS,
     MAX_SEGMENT_NOTES,
@@ -22,6 +23,30 @@ from dlx_tray.contracts.cloud_v1 import (
     TranslateRequest,
     TranslateResponse,
 )
+
+
+def test_document_brief_normalizes_and_has_a_wire_limit() -> None:
+    fields = {"target_lang": "UK", "segments": [{"index": 0, "text": "I was ready."}]}
+    legacy = TranslateRequest.model_validate(fields)
+    assert "document_brief" not in legacy.model_dump()
+    request = TranslateRequest.model_validate(
+        fields | {"document_brief": "  Narrator\nis female. "}
+    )
+    assert request.model_dump()["document_brief"] == "Narrator is female."
+    with pytest.raises(ValidationError, match="document_brief"):
+        TranslateRequest.model_validate(fields | {"document_brief": "a" * 601})
+    with pytest.raises(ValidationError, match="document_brief"):
+        ExtractTermsResponse.model_validate({"document_brief": "a" * 601, "terms": []})
+
+
+def test_extraction_accepts_only_hydrogen_thinking_and_caps_utf16() -> None:
+    segments = ["😀" * (EXTRACT_TERMS_MAX_UNITS // 2)]
+    sample = {"target_lang": "UK", "segments": segments}
+    assert ExtractTermsRequest.model_validate(sample).thinking_level == "low"
+    with pytest.raises(ValidationError, match="thinking_level"):
+        ExtractTermsRequest.model_validate(sample | {"thinking_level": "high"})
+    with pytest.raises(ValidationError, match="UTF-16 budget"):
+        ExtractTermsRequest.model_validate(sample | {"segments": [*segments, "a"]})
 
 
 @pytest.mark.parametrize(

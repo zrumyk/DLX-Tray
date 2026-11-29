@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Annotated, Self
+from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
@@ -16,14 +16,21 @@ from dlx_tray.contracts.glossary_match import (
 )
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import (
+    MAX_DOCUMENT_BRIEF_CHARS,
     AnalysisTier,
     Language,
     NoteKind,
     StylisticRegister,
+    normalize_document_brief,
 )
-from dlx_tray.core.profiles import PROVIDER_LIMITS
+from dlx_tray.core.profiles import PROVIDER_LIMITS, ThinkingLevel
 
-EXTRACT_TERMS_MAX_UNITS = 60_000
+EXTRACT_TERMS_MAX_UNITS = 45_000
+EXTRACT_TERMS_LEGACY_MAX_UNITS = 60_000
+EXTRACT_TERMS_FORMAT_HEADER = "X-DLX-Terms-Format"
+type ExtractTermsFormat = Literal["brief"]
+
+EXTRACT_TERMS_BRIEF_FORMAT: ExtractTermsFormat = "brief"
 EXTRACT_TERMS_MAX_SEGMENTS = 2_000
 MAX_SOURCE_TERM_CHARS = 250
 MAX_TARGET_TERM_CHARS = 500
@@ -49,6 +56,12 @@ def _nonblank(text: str) -> str:
 
 
 type Nonblank = Annotated[str, AfterValidator(_nonblank)]
+type DocumentBrief = Annotated[
+    str,
+    Field(max_length=MAX_DOCUMENT_BRIEF_CHARS),
+    AfterValidator(_unicode_text),
+    AfterValidator(normalize_document_brief),
+]
 type Count = Annotated[int, Field(strict=True, ge=0)]
 
 
@@ -138,6 +151,7 @@ class TranslateRequest(_SourceRequest):
     segments: list[SourceSegment] = Field(min_length=1, max_length=25)
     stylistic_register: StylisticRegister = Field(StylisticRegister.NEUTRAL, alias="register")
     style_context: Annotated[str, Field(max_length=200), AfterValidator(_unicode_text)] = ""
+    document_brief: DocumentBrief = Field(default="", exclude_if=lambda brief: not brief)
     context_before: list[Nonblank] = Field(default_factory=list, max_length=2)
     glossary: list[GlossaryTerm] = Field(default_factory=list, max_length=MAX_BLOCK_TERMS)
     include_notes: bool = False
@@ -172,11 +186,13 @@ class TranslateResponse(CloudModel):
 
 
 class ExtractTermsRequest(_SourceRequest):
+    max_sample_units: ClassVar[int] = EXTRACT_TERMS_MAX_UNITS
+    thinking_level: ThinkingLevel = Field(default="low", exclude_if=lambda level: level == "low")
     segments: list[Nonblank] = Field(min_length=1, max_length=EXTRACT_TERMS_MAX_SEGMENTS)
 
     @model_validator(mode="after")
     def _validate_budget(self) -> Self:
-        if sum(map(utf16_len, self.segments)) > EXTRACT_TERMS_MAX_UNITS:
+        if sum(map(utf16_len, self.segments)) > self.max_sample_units:
             raise ValueError("term extraction exceeds the UTF-16 budget")
         return self
 
@@ -186,10 +202,15 @@ class ExtractedTerm(CloudModel):
     target_term: Annotated[str, Field(max_length=MAX_TARGET_TERM_CHARS), AfterValidator(_nonblank)]
     category: Annotated[str, Field(max_length=MAX_TERM_CATEGORY_CHARS), AfterValidator(_nonblank)]
     count: Annotated[int, Field(strict=True, ge=1)]
+    pos: (
+        Annotated[str, Field(max_length=MAX_GLOSSARY_POS_CHARS), AfterValidator(_unicode_text)]
+        | None
+    ) = None
     note: (
         Annotated[str, Field(max_length=MAX_TERM_NOTE_CHARS), AfterValidator(_unicode_text)] | None
     ) = None
 
 
 class ExtractTermsResponse(CloudModel):
+    document_brief: DocumentBrief = ""
     terms: list[ExtractedTerm] = Field(max_length=MAX_EXTRACTED_TERMS)
