@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-11-29
+
 ### Added
 - Enable **Editorial check** in AI mode to check a draft for demonstrable translation defects
   using additional quota. Segments without identified defects keep their original draft.
@@ -287,7 +289,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/zrumyk/DLX-Tray/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/zrumyk/DLX-Tray/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/zrumyk/DLX-Tray/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/zrumyk/DLX-Tray/compare/v0.9.0...v1.0.0

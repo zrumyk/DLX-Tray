@@ -20,6 +20,7 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 - Keep translations running in the Windows notification area when you minimize or close the window.
 - Translate selected text from any Windows application in a popup using a configurable global
   shortcut (`Ctrl+C` twice by default, or `Ctrl+Shift+<letter>`).
+  The popup uses DLX. Choose **Open in AI** to send the selection to the main window.
 - Optionally start DLX Tray in the notification area when you sign in to Windows.
 - Install for the current Windows user without administrator rights, with a Start menu shortcut
   and an optional desktop shortcut.
@@ -51,7 +52,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 ### Documents, history, and diagnostics
 - Open or drag-and-drop `.txt` (encoding auto-detected, saved as UTF-8), `.docx` (preserving
   headings, lists, tables, headers, and footers), and text-layer `.pdf` files (reconstructing
-  paragraphs and exporting to `.docx` or `.txt`).
+  paragraphs across page breaks and exporting to `.docx` or `.txt`). AI mode preserves supported
+  inline Word hyperlinks while translating their paragraphs together.
 - Search saved text and file translations case-insensitively in SQLite history, reopen entries in
   the editors, delete individual items, clear history, or configure retention limits.
 - Open **Help → About DLX Tray** for version and license notices, or copy a privacy-filtered
@@ -95,15 +97,18 @@ Clear the checkbox and save to remove the startup entry. Windows can also disabl
 
 Cloud AI requires a server URL and a team token. Enter both in **Settings → Cloud AI**, then
 check your remaining quota with **Test Cloud AI token**. Teams can deploy their own proxy using
-the [Cloud AI service guide](cloud/README.md).
+the [Cloud AI service guide](cloud/README.md). Update your proxy to v3.1.0 before using document
+briefs, AI Word hyperlink handling, or **Editorial check**.
 
 - **AI mode.** Select **AI** in the main window to use Cloud AI for text or documents and show
   the register, glossary, notes, and analysis controls.
 - **Context blocks.** The standard tier uses blocks of up to 12,000 UTF-16 units across up to
-  three workers. Deep analysis uses up to 8,000 units across two workers. Both tiers stream
-  results in source order.
+  three workers. Deep analysis uses up to 10,000 units across two workers, with an 8,000-unit
+  cap at medium thinking. Both tiers stream results in source order.
 - **Stylistic registers.** Choose Neutral, Literary, Academic, Journalistic, Official,
   or Philological crib (Підрядник). Add a context hint for the period, domain, or audience.
+- **Quota.** Hydrogen uses one quota unit per metered UTF-16 unit. Neon uses 2.5, rounded up per
+  dispatch. New team tokens default to 900,000 units per day and 1,800,000 per month.
 
 ### Glossaries and notes
 
@@ -113,10 +118,12 @@ the [Cloud AI service guide](cloud/README.md).
   a glossary that supports the selected languages. A glossary with automatic source detection
   can be used with any source language.
 - **Two-pass translation.** Select **AI**, open a file or enter text, then choose **Extract terms**.
-  Pass 1 sends
-  a deduplicated sample to Cloud AI and requires a token with deep analysis access. Edit,
-  add, or remove suggested terms. You can save them to a glossary, then choose **Translate**
-  to apply the reviewed equivalents to the same input in Pass 2.
+  Pass 1 uses Hydrogen with a standard Cloud AI token. Edit the document brief and suggested
+  terms, including their parts of speech and sense notes. Save reviewed terms to a glossary if
+  you want to reuse them, then choose **Translate** to apply the brief and match glossary terms
+  across supported inflections in Pass 2.
+- **Editorial check.** Enable this option in AI mode to review the translated draft and repair
+  segments with identified defects. The review uses additional Hydrogen quota.
 - **Philological notes.** Inspect alternative phrasings, idiom explanations, and grammar notes
   in the main window’s **Inspector**. Reopen an annotated translation from **History** to
   inspect it again or attach notes as **Word comments** when exporting a document.
@@ -196,7 +203,7 @@ process environment variables take precedence over `.env`; when unset or blank, 
 credential stored in Windows Credential Manager.
 
 `DLX_TERM_EXTRACTION_BUDGET` sets the sample limit for Pass 1 in UTF-16 code units. The default
-and maximum are 60,000.
+and maximum are 45,000.
 
 ---
 
@@ -215,7 +222,8 @@ and maximum are 60,000.
 | `0.9.0` | Completed | PyInstaller packaging, Inno Setup installer, and GitHub Releases |
 | `1.0.0` | Completed | First stable release with audited bundled DLX, About dialog, and diagnostics |
 | `2.0.0` | **Released** | Segment cache, 2-worker DLX concurrency, provider selection, visible retry waits, system tray, `Ctrl+C,C` global hotkey, and optional Windows autostart |
-| `3.0.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Hybrid pipeline (`DLX` + `Cloud AI` + `DeepL`), adaptive LLM context blocks, philological registers & *підрядник*, two-pass glossaries, philological notes Inspector & DOCX comments, Cloud Run + Firestore + Gemini 4 proxy |
+| `3.0.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v3.0.0) | Hybrid pipeline, philological registers and notes, two-pass glossaries, DOCX comments, and Cloud AI proxy |
+| `3.1.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | DLX and AI modes, document briefs, weighted AI quotas, context-aware caching, cross-page PDF paragraphs, AI Word hyperlinks, and optional editorial review |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 
