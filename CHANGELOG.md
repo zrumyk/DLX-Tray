@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-22
+
 ### Added
 - **Copy diagnostics** reports how many translation requests were sent to each provider, how many texts
   they carried, and how long DLX cooldowns lasted in this session.
@@ -322,7 +324,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v3.1.1...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/zrumyk/DLX-Tray/compare/v3.1.1...v3.2.0
 [3.1.1]: https://github.com/zrumyk/DLX-Tray/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/zrumyk/DLX-Tray/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/zrumyk/DLX-Tray/compare/v2.0.0...v3.0.0
