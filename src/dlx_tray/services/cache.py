@@ -141,6 +141,10 @@ class TranslationCache:
                 ).fetchone()
                 if row is not None:
                     text, detected, notes = row
+                    if not text.strip():
+                        # Versions before 3.1.1 cached blank DLX answers. Only nonblank text is
+                        # looked up, so such an entry is a miss and the next result replaces it.
+                        return None
                     return TranslationResult(
                         text,
                         Language(detected) if detected else None,

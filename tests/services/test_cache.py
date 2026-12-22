@@ -92,6 +92,16 @@ def test_cache_storage_failure_logs_no_text_or_digest(
     assert key.hex() not in caplog.text
 
 
+@pytest.mark.parametrize("blank", ["", " \n"])
+def test_blank_entry_is_a_miss_until_it_is_replaced(tmp_path: Path, blank: str) -> None:
+    store = TranslationCache(tmp_path / "cache.db")
+    store.store(b"key", TranslationResult(blank, Language.EN, "dlx"))
+    assert store.lookup(b"key", "dlx") is None
+    result = TranslationResult("Result", Language.EN, "dlx")
+    store.store(b"key", result)
+    assert store.lookup(b"key", "dlx") == result
+
+
 def test_v2_db_migration_keeps_legacy_hit_and_stores_notes(tmp_path: Path) -> None:
     path = tmp_path / "cache.db"
     old_fields = ("dlx", "EN", "UK", "default", "source")
