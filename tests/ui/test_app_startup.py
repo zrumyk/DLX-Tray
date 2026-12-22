@@ -229,12 +229,13 @@ def test_startup_log_stays_out_of_the_user_profile(
     # Only the environment protects this path: logging_setup imports app_data_dir by name.
     monkeypatch.setattr(app, "QApplication", lambda _argv: qapp)
     monkeypatch.setattr(app, "_run_window", lambda *_args, **_kwargs: 0)
+    monkeypatch.setattr(Settings, "load", lambda *, migrate: Settings())
     data_dir = config.app_data_dir()
     assert data_dir != REAL_APP_DATA_DIR
     log = data_dir / "logs" / "dlx-tray.log"
     before = log.stat().st_size if log.exists() else 0
     assert app.run([]) == 0
-    assert "Starting DLX Tray" in log.read_text(encoding="utf-8")[before:]
+    assert b"Starting DLX Tray" in log.read_bytes()[before:]
 
 
 def test_startup_migrates_request_delay_before_opening_the_window(
