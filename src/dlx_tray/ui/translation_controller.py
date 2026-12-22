@@ -26,7 +26,7 @@ from dlx_tray.core.pipeline import FailureAction, JobResult, TranslationJob
 from dlx_tray.fileio.translation import SourceFile
 from dlx_tray.providers.deepl_official import PROVIDER_NAME as DEEPL_NAME
 from dlx_tray.providers.deeplx import PROVIDER_NAME as DLX_NAME
-from dlx_tray.services.history import HistoryStore
+from dlx_tray.services.history import HistoryEntry, HistoryStore
 from dlx_tray.ui.operations import Operations, Worker
 from dlx_tray.ui.workers import FileJobResult, TranslationWorker
 
@@ -65,7 +65,8 @@ class TranslationController(QObject):
     # A new translation replaces the previous result.
     started = Signal()
     file_finished = Signal(object)
-    annotated = Signal(object, str, str)
+    # Annotations, the source and result they describe, and whether they come from history.
+    annotated = Signal(object, str, str, bool)
     failure_raised = Signal(object)
     failure_withdrawn = Signal()
 
@@ -237,12 +238,28 @@ class TranslationController(QObject):
         self._clear_detected()
         if not self.result_document.isEmpty():
             source_text = document_text(self.source_document)
-            self._replace_text(self.source_document, document_text(self.result_document))
-            self._replace_text(self.result_document, source_text)
+            self.replace_text(self.source_document, document_text(self.result_document))
+            self.replace_text(self.result_document, source_text)
 
-    def _replace_text(self, document: QTextDocument, text: str) -> None:
+    def replace_text(self, document: QTextDocument, text: str) -> None:
         document.setPlainText(text)
         self.text_replaced.emit(document)
+
+    def show_entry(self, entry: HistoryEntry) -> None:
+        """Put a saved translation into the text documents."""
+        self.source_language = (
+            entry.source_lang if entry.source_lang.can_be_source else Language.AUTO
+        )
+        if entry.target_lang.can_be_target:
+            self.target_language = entry.target_lang
+        self.languages_changed.emit()
+        self._clear_detected()
+        self.replace_text(self.source_document, entry.source_text)
+        self.replace_text(self.result_document, entry.target_text)
+        if entry.annotations is not None:
+            self.annotated.emit(entry.annotations, entry.source_text, entry.target_text, True)
+        self.clear_status()
+        self.message_changed.emit(self.tr("Opened translation from history."))
 
     # Provider configuration
 
@@ -434,12 +451,12 @@ class TranslationController(QObject):
             if source is not None:
                 rendered = result.source_preview or source.assemble(source.segments)
                 if rendered != source_text:
-                    self._replace_text(self.source_document, rendered)
+                    self.replace_text(self.source_document, rendered)
                 source_text = rendered
             result = result.preview
         self._append_result(result.text)
         if result.annotations is not None and not result.cancelled:
-            self.annotated.emit(result.annotations, source_text, result.text)
+            self.annotated.emit(result.annotations, source_text, result.text, False)
         detected = result.detected_source
         if (
             not result.cancelled

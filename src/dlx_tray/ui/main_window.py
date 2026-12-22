@@ -69,23 +69,20 @@ from dlx_tray.core.models import (
     Formality,
     GlossaryEntry,
     Language,
-    PhilologicalNote,
     StylisticRegister,
     TranslationAnnotations,
     TranslationOptions,
 )
 from dlx_tray.core.pipeline import TranslationJob
-from dlx_tray.fileio.pdf_io import NoTextLayerError
 from dlx_tray.fileio.translation import (
     FILE_SUFFIXES,
-    EmptyFileError,
     SourceFile,
-    SourceOverwriteError,
 )
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
-from dlx_tray.services.history import HistoryStore
+from dlx_tray.services.history import HistoryEntry, HistoryStore
 from dlx_tray.ui.about_dialog import AboutDialog
 from dlx_tray.ui.error_dialog import ErrorDialog
+from dlx_tray.ui.file_controller import Confirmation, FileController
 from dlx_tray.ui.glossary_dialog import DocumentTermReview, GlossaryManager, GlossarySelection
 from dlx_tray.ui.history_dialog import HistoryDialog
 from dlx_tray.ui.inspector_panel import InspectorPanel, register_label
@@ -97,7 +94,7 @@ from dlx_tray.ui.translation_controller import (
     TranslationController,
     document_text,
 )
-from dlx_tray.ui.workers import FileIOWorker, FileJobResult, TermExtractionWorker
+from dlx_tray.ui.workers import TermExtractionWorker
 
 if TYPE_CHECKING:
     from dlx_tray.config import UiLanguage
@@ -108,24 +105,9 @@ type TranslationSnapshot = tuple[str | SourceFile, Language, Language]
 class _TextEditor(QPlainTextEdit):
     focused = Signal()
 
-    def __init__(self) -> None:
+    def __init__(self, document: QTextDocument) -> None:
         super().__init__()
-        self._text_document: QTextDocument | None = None
-
-    def show_file_preview(self) -> None:
-        # Reparent the text document so Qt keeps its contents and undo history.
-        self._text_document = self.document()
-        self._text_document.setParent(self.window())
-        preview = QTextDocument(self)
-        preview.setDocumentLayout(QPlainTextDocumentLayout(preview))
-        self.setDocument(preview)
-
-    def restore_text_document(self) -> None:
-        document = self._text_document
-        assert document is not None
         self.setDocument(document)
-        document.setParent(self)
-        self._text_document = None
 
     # File drops belong to the window. Ordinary text drops keep the editor's behavior.
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
@@ -169,9 +151,9 @@ class MainWindow(QMainWindow):
         self.open_file_action.triggered.connect(self._choose_file)
         self.save_file_action = file_menu.addAction(self.tr("&Save translation…"))
         self.save_file_action.setShortcut(QKeySequence.StandardKey.Save)
-        self.save_file_action.triggered.connect(self._choose_destination)
+        self.save_file_action.triggered.connect(self._save_file)
         self.close_file_action = file_menu.addAction(self.tr("&Close file"))
-        self.close_file_action.triggered.connect(self._close_file)
+        self.close_file_action.triggered.connect(lambda: self.files.close())
         file_menu.addSeparator()
         self.exit_action = file_menu.addAction(self.tr("E&xit"))
         self.exit_action.triggered.connect(self.exit_application)
@@ -198,16 +180,11 @@ class MainWindow(QMainWindow):
         self._term_result: ExtractTermsResponse | None = None
         self._history_path: Path | None = None
         self._history_limit = 1
-        self._file: SourceFile | None = None
-        self._file_translations: tuple[str, ...] | None = None
-        self._file_hyperlink_budget = 0
-        self._file_notes: tuple[tuple[PhilologicalNote, ...], ...] = ()
         self._annotations: TranslationAnnotations | None = None
         self._history_annotations = False
         self._source_starts: list[int] = []
         self._result_starts: list[int] = []
         self._inspect_source = True
-        self._file_unsaved = False
         self._error_dialog: ErrorDialog | None = None
         self._close_pending = False
         self._exit_requested = False
@@ -236,10 +213,10 @@ class MainWindow(QMainWindow):
 
         self.swap_button = QPushButton(self.tr("Swap"))
         self.swap_button.setAccessibleName(self.tr("Swap languages and texts"))
-        self.source_editor = _TextEditor()
+        self.source_editor = _TextEditor(self._make_document())
         self.source_editor.setAccessibleName(self.tr("Source text"))
         self.source_editor.setPlaceholderText(self.tr("Enter text to translate"))
-        self.result_editor = _TextEditor()
+        self.result_editor = _TextEditor(self._make_document())
         self.result_editor.setAccessibleName(self.tr("Translation result"))
         self.result_editor.setPlaceholderText(self.tr("Translation"))
         self.result_editor.setReadOnly(True)
@@ -277,6 +254,7 @@ class MainWindow(QMainWindow):
             formality=formality,
             unavailable_reason=translation_unavailable_reason,
         )
+        self.files = FileController(self.operations, self.translation, self._make_document, self)
 
         languages = QHBoxLayout()
         source_controls = QHBoxLayout()
@@ -396,8 +374,8 @@ class MainWindow(QMainWindow):
         self._translate_shortcut.activated.connect(self.translate_button.click)
         self.translate_button.clicked.connect(self._request_translation)
         self.translation_requested.connect(self._start_translation)
-        self.cancel_button.clicked.connect(self.operations.cancel)
         self.copy_button.clicked.connect(self._copy_result)
+        self.cancel_button.clicked.connect(self.operations.cancel)
         self.swap_button.clicked.connect(self.translation.swap)
         self._add_api_key_button.clicked.connect(self.translation.open_key_settings)
         self.source_editor.textChanged.connect(self._clear_inspector)
@@ -418,11 +396,16 @@ class MainWindow(QMainWindow):
         translation.status_changed.connect(self._show_status)
         translation.message_changed.connect(self.statusBar().showMessage)
         translation.settings_requested.connect(self.settings_requested)
-        translation.started.connect(self._forget_result)
-        translation.file_finished.connect(self._keep_file_translation)
+        translation.started.connect(self._clear_inspector)
         translation.annotated.connect(self._set_annotations)
         translation.failure_raised.connect(self._show_chunk_failure)
         translation.failure_withdrawn.connect(self._withdraw_chunk_failure)
+        files = self.files
+        files.changed.connect(self._update_file_actions)
+        files.documents_changed.connect(self._show_documents)
+        files.message_changed.connect(self.statusBar().showMessage)
+        files.confirmation_requested.connect(self._ask_about_file)
+        files.export_options_requested.connect(self._ask_export_options)
         self.operations.progress_changed.connect(self._show_progress)
         self.operations.busy_changed.connect(self._set_input_locked)
         self.operations.cancelled.connect(self._forget_term_request)
@@ -454,10 +437,9 @@ class MainWindow(QMainWindow):
         if self._closed or self.is_busy:
             return
         self.restore_from_tray()
-        if self._file is not None:
-            self._close_file()
-            if self._file is not None:
-                return
+        self.files.close(then=partial(self._show_selection_in_ai, text))
+
+    def _show_selection_in_ai(self, text: str) -> None:
         self.ai_button.setChecked(True)
         self.notes_toggle.setChecked(True)
         self.source_editor.setPlainText(text)
@@ -492,13 +474,12 @@ class MainWindow(QMainWindow):
 
     def _set_annotations(
         self,
-        annotations: TranslationAnnotations | None,
+        annotations: TranslationAnnotations,
         source: str,
         target: str,
-        *,
-        from_history: bool = False,
+        from_history: bool,
     ) -> None:
-        if annotations is None or not annotations.segments:
+        if not annotations.segments:
             self._clear_inspector()
             return
         self._annotations = annotations
@@ -669,26 +650,11 @@ class MainWindow(QMainWindow):
         finally:
             dialog.wait_for_history()
             dialog.deleteLater()
-        if entry is None:
-            return
-        if self._file is not None:
-            self._close_file()
-            if self._file is not None:
-                return
-        source_index = self.source_languages.findData(entry.source_lang.value)
-        if source_index == -1:
-            source_index = self.source_languages.findData(Language.AUTO.value)
-        target_index = self.target_languages.findData(entry.target_lang.value)
-        self.source_languages.setCurrentIndex(source_index)
-        if target_index != -1:
-            self.target_languages.setCurrentIndex(target_index)
-        self.source_editor.setPlainText(entry.source_text)
-        self.result_editor.setPlainText(entry.target_text)
-        self._set_annotations(
-            entry.annotations, entry.source_text, entry.target_text, from_history=True
-        )
-        self.translation.clear_status()
-        self.statusBar().showMessage(self.tr("Opened translation from history."))
+        if entry is not None:
+            self.files.close(then=partial(self._open_history_entry, entry))
+
+    def _open_history_entry(self, entry: HistoryEntry) -> None:
+        self.translation.show_entry(entry)
         self.source_editor.setFocus()
 
     @Slot()
@@ -699,7 +665,7 @@ class MainWindow(QMainWindow):
             self, self.tr("Open file"), "", self.tr("Supported files (*.txt *.docx *.pdf)")
         )
         if filename:
-            self._open_file(Path(filename))
+            self.files.open(Path(filename))
 
     def _drop_path(self, event: QDropEvent) -> Path | None:
         if self.is_busy or not event.possibleActions() & Qt.DropAction.CopyAction:
@@ -728,176 +694,88 @@ class MainWindow(QMainWindow):
             return
         event.setDropAction(Qt.DropAction.CopyAction)
         event.accept()
-        self._open_file(path)
+        self.files.open(path)
 
-    def _open_file(self, path: Path) -> None:
-        if not self._confirm_discard_file_translation():
-            return
-        worker = FileIOWorker(partial(SourceFile.read, path))
-        worker.finished.connect(self._show_opened_file)
-        worker.failed.connect(self._show_open_failure)
-        self._start_file_operation(worker, self.tr("Opening file…"))
-
-    @Slot(object)
-    def _show_opened_file(self, source: SourceFile) -> None:
-        if self._close_pending:
-            return
-        first_file = self._file is None
-        self._file = source
-        self._file_translations = None
-        self._file_notes = ()
-        self._clear_inspector()
-        self._file_unsaved = False
-        if first_file:
-            self.source_editor.show_file_preview()
-            self.result_editor.show_file_preview()
-        self._attach_documents()
-        self.setWindowTitle(f"{source.path.name} — {APP_NAME} {__version__}")
-        self.source_editor.setPlainText(source.assemble(source.segments))
-        self.result_editor.clear()
-        self.translation.clear_status()
-        self.statusBar().clearMessage()
-
-    def _attach_documents(self) -> None:
-        self.translation.show_file(
-            self._file, self.source_editor.document(), self.result_editor.document()
-        )
-
-    @Slot(object)
-    def _show_open_failure(self, error: type[Exception]) -> None:
-        if issubclass(error, NoTextLayerError):
-            message = self.tr("This PDF has no extractable text layer.")
-        elif issubclass(error, EmptyFileError):
-            message = self.tr("The file contains no text to translate.")
-        else:
-            message = self.tr("Could not open the file. Check its format and access permissions.")
-        self.statusBar().showMessage(message)
+    def _make_document(self) -> QTextDocument:
+        # An editor deletes a document it owns when it switches to another one.
+        document = QTextDocument(self)
+        document.setDocumentLayout(QPlainTextDocumentLayout(document))
+        return document
 
     @Slot()
-    def _close_file(self) -> None:
-        if self.is_busy or self._file is None:
-            return
-        if not self._confirm_discard_file_translation():
-            return
-        self._file = None
-        self._file_translations = None
-        self._file_notes = ()
+    def _show_documents(self) -> None:
+        self.source_editor.setDocument(self.translation.source_document)
+        self.result_editor.setDocument(self.translation.result_document)
         self._clear_inspector()
-        self._file_unsaved = False
-        self.setWindowTitle(f"{APP_NAME} {__version__}")
-        self.source_editor.restore_text_document()
-        self.result_editor.restore_text_document()
-        self._attach_documents()
         self._update_copy()
-        self.translation.clear_status()
-        self.statusBar().clearMessage()
-        self._set_input_locked(False)
-        self.source_editor.setFocus()
+        file = self.files.file
+        title = f"{APP_NAME} {__version__}"
+        self.setWindowTitle(title if file is None else f"{file.path.name} — {title}")
+        if file is None:
+            self.source_editor.setFocus()
 
     @Slot()
-    def _choose_destination(self) -> None:
-        source = self._file
-        translations = self._file_translations
-        if self.is_busy or source is None or translations is None:
+    def _save_file(self) -> None:
+        files = self.files
+        if not files.can_save:
             return
         filters = {".docx": self.tr("Word document (*.docx)"), ".txt": self.tr("Text file (*.txt)")}
-        suffixes = source.output_suffixes
-        default = source.path.with_name(
-            self.tr("{name}-translated{extension}").format(
-                name=source.path.stem, extension=suffixes[0]
-            )
-        )
+        suffixes = files.output_suffixes
         filename, selected = QFileDialog.getSaveFileName(
             self,
             self.tr("Save translation"),
-            str(default),
+            str(files.suggested_destination),
             ";;".join(filters[suffix] for suffix in suffixes),
         )
-        if not filename:
-            return
-        destination = Path(filename)
-        if not destination.suffix:
+        if filename:
             extension = next(
                 (suffix for suffix in suffixes if filters[suffix] == selected), suffixes[0]
             )
-            destination = destination.with_suffix(extension)
-            # The native dialog confirmed the entered path, before the extension was appended.
-            if destination.exists() and not self._confirm_replace(destination):
-                return
-        if destination.suffix.lower() not in suffixes:
-            self.statusBar().showMessage(
-                self.tr("Choose a supported file extension ({extensions}).").format(
-                    extensions=", ".join(suffixes)
-                )
-            )
-            return
-
-        operation: Callable[[], None] = partial(
-            source.save, destination, translations, hyperlink_budget=self._file_hyperlink_budget
-        )
-        if destination.suffix.lower() == ".docx" and any(self._file_notes):
-            options = QMessageBox(self)
-            options.setWindowTitle(self.tr("Word export options"))
-            options.setText(self.tr("Save the Word translation?"))
-            options.setStandardButtons(
-                QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel
-            )
-            comments = QCheckBox(self.tr("Attach philological notes as Word comments"))
-            options.setCheckBox(comments)
-            if options.exec() != QMessageBox.StandardButton.Save:
-                return
-            if comments.isChecked():
-                operation = partial(
-                    source.save,
-                    destination,
-                    translations,
-                    segment_notes=self._file_notes,
-                    include_notes_comments=True,
-                    hyperlink_budget=self._file_hyperlink_budget,
-                )
-        worker = FileIOWorker(operation)
-        worker.finished.connect(self._show_saved_file)
-        worker.failed.connect(self._show_save_failure)
-        self._start_file_operation(worker, self.tr("Saving translation…"))
-
-    def _confirm_replace(self, path: Path) -> bool:
-        answer = QMessageBox.question(
-            self,
-            self.tr("Replace file?"),
-            self.tr("Replace the existing file {name}?").format(name=path.name),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        return answer == QMessageBox.StandardButton.Yes
-
-    def _confirm_discard_file_translation(self) -> bool:
-        if not self._file_unsaved:
-            return True
-        answer = QMessageBox.question(
-            self,
-            self.tr("Discard file translation?"),
-            self.tr("The file translation has not been saved. Discard it?"),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        return answer == QMessageBox.StandardButton.Yes
+            files.save(Path(filename), extension)
 
     @Slot()
-    def _show_saved_file(self) -> None:
-        self._file_unsaved = False
-        self.statusBar().showMessage(self.tr("Translation saved."))
-
-    @Slot(object)
-    def _show_save_failure(self, error: type[Exception]) -> None:
-        self.statusBar().showMessage(
-            self.tr("Choose a different name to keep the original file.")
-            if issubclass(error, SourceOverwriteError)
-            else self.tr("Could not save the translation. Check the destination and try again.")
+    def _ask_export_options(self) -> None:
+        options = QMessageBox(self)
+        options.setWindowTitle(self.tr("Word export options"))
+        options.setText(self.tr("Save the Word translation?"))
+        options.setStandardButtons(
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel
         )
+        comments = QCheckBox(self.tr("Attach philological notes as Word comments"))
+        options.setCheckBox(comments)
+        if options.exec() == QMessageBox.StandardButton.Save:
+            self.files.export(with_notes=comments.isChecked())
 
-    def _start_file_operation(self, worker: FileIOWorker, label: str) -> None:
-        self.statusBar().clearMessage()
-        self.operations.start(worker, label, cancellable=False)
+    @Slot(object, str)
+    def _ask_about_file(self, question: Confirmation, name: str) -> None:
+        if question is Confirmation.REPLACE:
+            title = self.tr("Replace file?")
+            text = self.tr("Replace the existing file {name}?").format(name=name)
+        else:
+            title = self.tr("Discard file translation?")
+            text = self.tr("The file translation has not been saved. Discard it?")
+        answer = QMessageBox.question(
+            self,
+            title,
+            text,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        self.files.answer(answer == QMessageBox.StandardButton.Yes)
+
+    def _confirm_discard_file_translation(self) -> bool:
+        # This view answers the question before the call returns.
+        confirmed: list[bool] = []
+        self.files.when_discardable(lambda: confirmed.append(True))
+        return bool(confirmed)
+
+    @Slot()
+    def _update_file_actions(self) -> None:
+        idle = not self.is_busy
+        self.open_file_action.setEnabled(idle)
+        self.close_file_action.setEnabled(self.files.can_close)
+        self.save_file_action.setEnabled(self.files.can_save)
+        self.source_editor.setReadOnly(not idle or self.files.file is not None)
 
     def set_dlx_connection(
         self,
@@ -1000,7 +878,9 @@ class MainWindow(QMainWindow):
             self.settings_requested.emit()
             return
         content = (
-            self._file if self._file is not None else document_text(self.source_editor.document())
+            self.files.file
+            if self.files.file is not None
+            else document_text(self.source_editor.document())
         )
         if isinstance(content, str) and not content.strip():
             return
@@ -1115,7 +995,7 @@ class MainWindow(QMainWindow):
         self.counter.setText(self.translation.counter_text)
         self.counter.setToolTip(
             ""
-            if self._file is not None
+            if self.files.file is not None
             else self.tr("Characters are counted in UTF-16 code units.")
         )
 
@@ -1142,7 +1022,7 @@ class MainWindow(QMainWindow):
         self.swap_button.setEnabled(self.translation.can_swap)
         self.swap_button.setToolTip(
             self.tr("Close the file to swap languages and texts.")
-            if self._file is not None
+            if self.files.file is not None
             else (
                 self.tr("Swap languages and texts")
                 if self.translation.knows_source_language
@@ -1181,9 +1061,9 @@ class MainWindow(QMainWindow):
         if self.translation.requires_settings:
             self.settings_requested.emit()
             return
-        if self._file is not None:
+        if self.files.file is not None:
             if self._confirm_discard_file_translation():
-                self._translate(self._file, *self.selected_languages)
+                self._translate(self.files.file, *self.selected_languages)
         else:
             self.translation_requested.emit(
                 document_text(self.source_editor.document()), *self.selected_languages
@@ -1191,7 +1071,7 @@ class MainWindow(QMainWindow):
 
     @Slot(str, object, object)
     def _start_translation(self, text: str, source: Language, target: Language) -> None:
-        if self._file is None and text.strip():
+        if self.files.file is None and text.strip():
             self._translate(text, source, target)
 
     def _translate(
@@ -1217,20 +1097,6 @@ class MainWindow(QMainWindow):
         )
         self.translation.translate(content, source, target, options)
 
-    @Slot()
-    def _forget_result(self) -> None:
-        self._file_translations = None
-        self._file_notes = ()
-        self._file_unsaved = False
-        self._clear_inspector()
-
-    @Slot(object)
-    def _keep_file_translation(self, result: FileJobResult) -> None:
-        self._file_translations = result.translations
-        self._file_hyperlink_budget = result.hyperlink_budget
-        self._file_unsaved = result.translations is not None
-        self._file_notes = result.preview.segment_notes
-
     @Slot(bool)
     def _set_input_locked(self, locked: bool) -> None:
         self.dlx_button.setEnabled(not locked)
@@ -1238,10 +1104,7 @@ class MainWindow(QMainWindow):
         self.settings_action.setEnabled(not locked)
         self._add_api_key_button.setEnabled(not locked)
         self.history_action.setEnabled(not locked and self._history_path is not None)
-        self.open_file_action.setEnabled(not locked)
-        self.close_file_action.setEnabled(not locked and self._file is not None)
-        self.save_file_action.setEnabled(not locked and self._file_translations is not None)
-        self.source_editor.setReadOnly(locked or self._file is not None)
+        self._update_file_actions()
         self.source_languages.setEnabled(not locked)
         self.target_languages.setEnabled(not locked)
         self._update_actions()
@@ -1328,7 +1191,7 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self._close_pending = False
-        if self._file_unsaved and not self.isVisible():
+        if self.files.unsaved and not self.isVisible():
             self.restore_from_tray()
         if not self._confirm_discard_file_translation():
             self._exit_requested = False
