@@ -1,11 +1,19 @@
 """Exercise the main window's translation controls."""
 
+from threading import Event
+from time import perf_counter
+from unittest.mock import Mock
+
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
+from tests.fakes.fake_dlx import FakeDLXFactory
 
+from dlx_tray.core import chunker
 from dlx_tray.core.models import Language
+from dlx_tray.core.pipeline import TranslationJob
+from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.ui.main_window import MainWindow
 
 
@@ -92,3 +100,71 @@ def test_copy_uses_the_entire_read_only_result(window: MainWindow) -> None:
     assert QApplication.clipboard().text() == text
     window.result_editor.clear()
     assert not window.copy_button.isEnabled()
+
+
+def _type(window: MainWindow, text: str) -> None:
+    cursor = window.source_editor.textCursor()
+    cursor.setPosition(1000)
+    cursor.insertText(text)
+
+
+def test_long_text_is_counted_after_a_pause(
+    window: MainWindow, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    split = Mock(wraps=chunker.split_segment)
+    monkeypatch.setattr(chunker, "split_segment", split)
+    window.source_editor.setPlainText("\n\n".join(["a" * 199] * 200))
+    # The text can be translated before its chunks are counted.
+    assert window.translate_button.isEnabled()
+    assert window.counter.text() == "0 characters · 0 chunks"
+    for _ in range(3):
+        _type(window, "b")
+    split.assert_not_called()
+    qtbot.waitUntil(lambda: window.counter.text() == "40201 characters · 201 chunks")
+    window.source_editor.setPlainText("short")
+    assert window.counter.text() == "5 characters · 1 chunks"
+    window.source_editor.setPlainText("\n" * 30_000)
+    qtbot.waitUntil(lambda: not window.translate_button.isEnabled())
+    assert window.counter.text() == "30000 characters · 0 chunks"
+
+
+def test_translation_starts_with_the_current_total(qtbot: QtBot, fake_dlx: FakeDLXFactory) -> None:
+    release = Event()
+
+    def receive(_texts: list[str], step: str) -> str:
+        assert release.wait(5)
+        return step
+
+    with fake_dlx([]) as server, DeeplxTranslator(server.url, server.token) as translator:
+        server.on_request = receive
+        window = MainWindow(translation_job=TranslationJob(translator=translator))
+        qtbot.addWidget(window)
+        try:
+            window.source_editor.setPlainText("\n\n".join(["a" * 1400] * 15))
+            window._update_counter()
+            window.source_editor.appendPlainText("\nlast")
+            window.translate_button.click()
+            assert window.progress_bar.maximum() == 16
+            assert "16 chunks" in window.counter.text()
+        finally:
+            release.set()
+            window.stop_translation()
+
+
+def test_counter_performance_on_a_long_text(window: MainWindow) -> None:
+    window.source_editor.setPlainText(("word " * 200 + "\n\n") * 500)
+    assert window.source_editor.document().characterCount() > 500_000
+    elapsed: list[float] = []
+
+    def timed() -> None:
+        started = perf_counter()
+        window._schedule_counter()
+        elapsed.append(perf_counter() - started)
+
+    window.source_editor.textChanged.disconnect(window._schedule_counter)
+    window.source_editor.textChanged.connect(timed)
+    for _ in range(10):
+        _type(window, "x")
+    assert len(elapsed) == 10
+    # The median tolerates a pause caused by another process.
+    assert sorted(elapsed)[5] < 0.01

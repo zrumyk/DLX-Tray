@@ -105,6 +105,11 @@ type JobSelector = Callable[[TranslationOptions], TranslationJob | None]
 type TranslationSnapshot = tuple[str | SourceFile, Language, Language]
 
 
+# Splitting this much text takes about 2 ms. The time grows with the length.
+_IMMEDIATE_COUNT_CHARS = 20_000
+_COUNT_DELAY_MS = 200
+
+
 def _editor_text(editor: QPlainTextEdit) -> str:
     # QTextDocument.toPlainText() turns non-breaking spaces into ordinary spaces.
     return editor.document().toRawText().replace("\u2029", "\n")
@@ -262,6 +267,10 @@ class MainWindow(QMainWindow):
         self.result_editor.setPlaceholderText(self.tr("Translation"))
         self.result_editor.setReadOnly(True)
         self.counter = QLabel()
+        self._counter_timer = QTimer(self)
+        self._counter_timer.setSingleShot(True)
+        self._counter_timer.setInterval(_COUNT_DELAY_MS)
+        self._counter_timer.timeout.connect(self._update_counter)
         self.copy_button = QPushButton(self.tr("Copy result"))
         self.translate_button = QPushButton(self.tr("Translate"))
         self.translate_button.setToolTip(
@@ -413,7 +422,7 @@ class MainWindow(QMainWindow):
         self.cancel_button.clicked.connect(self._cancel_translation)
         self.copy_button.clicked.connect(self._copy_result)
         self.swap_button.clicked.connect(self._swap)
-        self.source_editor.textChanged.connect(self._update_counter)
+        self.source_editor.textChanged.connect(self._schedule_counter)
         self.source_editor.textChanged.connect(self._clear_detected_source)
         self.source_editor.textChanged.connect(self._clear_inspector)
         self.source_editor.cursorPositionChanged.connect(partial(self._inspect_cursor, True))
@@ -969,11 +978,7 @@ class MainWindow(QMainWindow):
             if active is not None
             else self.tr("Clear glossary selection")
         )
-        can_extract = (
-            available
-            and self._glossary_path is not None
-            and (self._file is not None or self._progress_total > 0)
-        )
+        can_extract = available and self._glossary_path is not None and self._has_source()
         self.extract_terms_action.setVisible(self.ai_mode)
         self.extract_terms_action.setEnabled(can_extract)
         self.extract_terms_button.setEnabled(can_extract)
@@ -1130,7 +1135,20 @@ class MainWindow(QMainWindow):
         self.source_languages.setCurrentIndex(self.source_languages.findData(source.value))
         self.target_languages.setCurrentIndex(self.target_languages.findData(target.value))
 
+    def _schedule_counter(self) -> None:
+        """Count a short text at once and a long one after a pause in editing."""
+        if self.source_editor.document().characterCount() <= _IMMEDIATE_COUNT_CHARS:
+            self._update_counter()
+        else:
+            self._counter_timer.start()
+            self._update_translate()
+
+    def _has_source(self) -> bool:
+        # A long text waiting to be counted is treated as translatable until then.
+        return self._file is not None or self._progress_total > 0 or self._counter_timer.isActive()
+
     def _update_counter(self) -> None:
+        self._counter_timer.stop()
         if self._file is not None:
             self.counter.setText(self.tr("File translation"))
             self.counter.setToolTip("")
@@ -1164,7 +1182,7 @@ class MainWindow(QMainWindow):
         enabled = (
             (self._translation_unavailable_reason is None or self._translation_requires_settings)
             and self._thread is None
-            and (self._file is not None or self._progress_total > 0)
+            and self._has_source()
         )
         self.translate_button.setEnabled(enabled)
         self._translate_shortcut.setEnabled(enabled)
@@ -1241,6 +1259,8 @@ class MainWindow(QMainWindow):
     ) -> None:
         if self._thread is not None:
             return
+        if self._counter_timer.isActive():
+            self._update_counter()
         active = self._active_glossary
         saved_terms = (
             active[1]
