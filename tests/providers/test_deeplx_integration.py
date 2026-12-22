@@ -457,7 +457,7 @@ def test_job_retries_only_the_failed_chunk(
             sleep=sleep,
         )
         result = job.run(
-            f"{first}\r\n{second}",
+            f"{first}\r\n\r\n{second}",
             Language.AUTO,
             Language.UK,
             on_retry=on_retry,
@@ -468,7 +468,7 @@ def test_job_retries_only_the_failed_chunk(
     assert len(waits) == 1
     assert backoff_bounds[0] <= waits[0] <= backoff_bounds[1]
     assert retries == [(1, waits[0], error)]
-    prefix = f"[UK] {first}\r\n"
+    prefix = f"[UK] {first}\r\n\r\n"
     expected = f"{prefix}[UK] {second[::-1]}"
     assert progress == [(1, 2, prefix), (2, 2, expected)]
     assert result == JobResult(expected, Language.EN, chunk_providers=("dlx", "dlx"))
@@ -693,19 +693,14 @@ def test_serial_batching_waits_for_an_earlier_pending_follower(
         assert not later_started.is_set()
 
 
-@pytest.mark.parametrize("count_segments", [False, True])
-def test_batch_streams_both_chunks_with_or_without_segment_progress(
-    fake_dlx: FakeDLXFactory, count_segments: bool
-) -> None:
+def test_batch_streams_both_chunks_of_one_paragraph(fake_dlx: FakeDLXFactory) -> None:
     first, second = "A" * 700, "B" * 700
     updates: list[tuple[int, int, str]] = []
     with (
         fake_dlx(["ok", "403"]) as server,
         DeeplxTranslator(server.url, server.token) as translator,
     ):
-        result = TranslationJob(
-            translator=translator, max_units=700, flights=SingleFlight() if count_segments else None
-        ).run(
+        result = TranslationJob(translator=translator, max_units=700).run(
             f"{first}\r\n{second}",
             Language.EN,
             Language.UK,
@@ -715,8 +710,7 @@ def test_batch_streams_both_chunks_with_or_without_segment_progress(
 
     prefix = f"[UK] {first}\r\n"
     expected = f"{prefix}[UK] {second}"
-    counts = ((0, 1), (1, 1)) if count_segments else ((1, 2), (2, 2))
-    assert updates == [(*counts[0], prefix), (*counts[1], expected)]
+    assert updates == [(0, 1, prefix), (1, 1, expected)]
     assert result.text == expected
 
 

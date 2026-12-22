@@ -91,7 +91,7 @@ from dlx_tray.providers.deepl_official import PROVIDER_NAME as DEEPL_NAME
 from dlx_tray.providers.deeplx import PROVIDER_NAME as DLX_NAME
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui.about_dialog import AboutDialog
-from dlx_tray.ui.error_dialog import ErrorDialog, FailureLocation
+from dlx_tray.ui.error_dialog import ErrorDialog
 from dlx_tray.ui.glossary_dialog import DocumentTermReview, GlossaryManager, GlossarySelection
 from dlx_tray.ui.history_dialog import HistoryDialog
 from dlx_tray.ui.inspector_panel import InspectorPanel, register_label
@@ -1337,18 +1337,11 @@ class MainWindow(QMainWindow):
         self.progress_bar.setMaximum(total)
         self.progress_bar.setValue(processed)
         if self.cancel_button.isEnabled():
-            if self._job is not None and self._job.uses_segments:
-                label = (
-                    self.tr("File translation · Segments completed {processed} of {total}")
-                    if self._file is not None
-                    else self.tr("Paragraphs completed {processed} of {total}")
-                )
-            else:
-                label = (
-                    self.tr("File translation · Chunk {processed} of {total}")
-                    if self._file is not None
-                    else self.tr("Chunk {processed} of {total}")
-                )
+            label = (
+                self.tr("File translation · Segments completed {processed} of {total}")
+                if self._file is not None
+                else self.tr("Paragraphs completed {processed} of {total}")
+            )
             self.progress_label.setText(label.format(processed=processed, total=total))
         self._append_result(text)
 
@@ -1490,15 +1483,12 @@ class MainWindow(QMainWindow):
     def _show_chunk_failure(self, error: TranslationError) -> None:
         if not isinstance(self._worker, TranslationWorker) or not self.cancel_button.isEnabled():
             return
-        location: FailureLocation = "chunk"
-        if self._job is not None and self._job.uses_segments:
-            location = "segment" if self._file is not None else "paragraph"
         dialog = ErrorDialog(
             self.progress_bar.value() + 1,
             self.progress_bar.maximum(),
             error,
             self,
-            location=location,
+            location="segment" if self._file is not None else "paragraph",
         )
         self._error_dialog = dialog
         dialog.diagnostics_requested.connect(self.diagnostics_requested)

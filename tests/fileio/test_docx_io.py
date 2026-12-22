@@ -1,5 +1,6 @@
 """Word document translation round-trip tests using a deterministic callback."""
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import BinaryIO
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -15,8 +16,12 @@ from docx.shared import Inches
 
 from dlx_tray.core.models import NoteKind, PhilologicalNote
 from dlx_tray.fileio import docx_io
-from dlx_tray.fileio.docx_io import translate_docx
 from dlx_tray.fileio.translation import SourceFile
+
+
+def translate_file(source: Path, destination: Path, translate: Callable[[str], str]) -> None:
+    snapshot = SourceFile.read(source)
+    snapshot.save(destination, tuple(map(translate, snapshot.segments)))
 
 
 @pytest.mark.parametrize("comments", [False, True])
@@ -206,7 +211,7 @@ def test_twenty_page_document_round_trip(tmp_path: Path) -> None:
     document.save(str(source))
     original = source.read_bytes()
 
-    translate_docx(source, destination, str.upper)
+    translate_file(source, destination, str.upper)
 
     assert source.read_bytes() == original
     translated = Document(str(destination))
@@ -230,6 +235,7 @@ def test_twenty_page_document_round_trip(tmp_path: Path) -> None:
 
 def test_headers_and_footers_translate_once_without_creating_missing_parts(tmp_path: Path) -> None:
     path = tmp_path / "sections.docx"
+    output = tmp_path / "translated.docx"
     document = Document()
     first = document.sections[0]
     first.different_first_page_header_footer = True
@@ -246,9 +252,9 @@ def test_headers_and_footers_translate_once_without_creating_missing_parts(tmp_p
     second.footer.paragraphs[0].text = "Second footer"
     document.save(str(path))
 
-    translate_docx(path, path, lambda text: f"[{text}]")
+    translate_file(path, output, lambda text: f"[{text}]")
 
-    translated = Document(str(path))
+    translated = Document(str(output))
     first, second = translated.sections
     assert first.header.paragraphs[0].text == "[Header]"
     assert first.first_page_header.paragraphs[0].text == "[First header]"
@@ -263,6 +269,7 @@ def test_headers_and_footers_translate_once_without_creating_missing_parts(tmp_p
 
 def test_tall_vertical_merge_does_not_require_recursive_grid_lookup(tmp_path: Path) -> None:
     path = tmp_path / "tall.docx"
+    output = tmp_path / "translated.docx"
     document = Document()
     table = document.add_table(rows=1100, cols=1)
     table.rows[0].cells[0].text = "Merged cell"
@@ -271,9 +278,9 @@ def test_tall_vertical_merge_does_not_require_recursive_grid_lookup(tmp_path: Pa
         cell.vMerge = "continue" if index else "restart"
     document.save(str(path))
 
-    translate_docx(path, path, lambda text: f"[{text}]")
+    translate_file(path, output, lambda text: f"[{text}]")
 
-    (table,) = Document(str(path)).tables
+    (table,) = Document(str(output)).tables
     assert table.rows[0].cells[0].text == "[Merged cell]"
     assert len(table.rows) == 1100
     assert table.rows[-1]._tr.tc_lst[0].vMerge == "continue"
@@ -283,6 +290,7 @@ def test_translation_merges_runs_with_dominant_formatting_and_keeps_blank_runs(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "styles.docx"
+    output = tmp_path / "translated.docx"
     document = Document()
     paragraph = document.add_paragraph(style="Subtitle")
     paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -301,10 +309,10 @@ def test_translation_merges_runs_with_dominant_formatting_and_keeps_blank_runs(
         calls.append(text)
         return "translated"
 
-    translate_docx(path, path, translate)
+    translate_file(path, output, translate)
 
     assert calls == ["One plain word", "abcd"]
-    paragraph, tie, blank = Document(str(path)).paragraphs
+    paragraph, tie, blank = Document(str(output)).paragraphs
     (run,) = paragraph.runs
     assert run.text == "translated"
     assert run.style.name == "Strong"
@@ -318,6 +326,7 @@ def test_translation_merges_runs_with_dominant_formatting_and_keeps_blank_runs(
 
 def test_hyperlinks_and_protected_content_survive(tmp_path: Path) -> None:
     path = tmp_path / "rich.docx"
+    output = tmp_path / "translated.docx"
     document = Document()
     paragraph = document.add_paragraph("Before ")
     url = "https://example.com/"
@@ -352,9 +361,9 @@ def test_hyperlinks_and_protected_content_survive(tmp_path: Path) -> None:
     unchanged.add_run("both").bold = True
     document.save(str(path))
 
-    translate_docx(path, path, lambda text: text if text == "keep both" else text.upper())
+    translate_file(path, output, lambda text: text if text == "keep both" else text.upper())
 
-    paragraph, field_begin, field_end, unchanged = Document(str(path)).paragraphs
+    paragraph, field_begin, field_end, unchanged = Document(str(output)).paragraphs
     (hyperlink,) = paragraph.hyperlinks
     assert paragraph.text == "BEFORE CLICK HERE THEN AFTER"
     assert hyperlink.url == url
@@ -369,20 +378,22 @@ def test_hyperlinks_and_protected_content_survive(tmp_path: Path) -> None:
 
 def test_nonbreaking_hyphen_reaches_the_callback_as_text(tmp_path: Path) -> None:
     path = tmp_path / "hyphen.docx"
+    output = tmp_path / "translated.docx"
     document = Document()
     run = document.add_paragraph().add_run("part")
     run._r.append(OxmlElement("w:noBreakHyphen"))
     run._r.add_t("time work")
     document.save(str(path))
 
-    translate_docx(path, path, lambda text: {"part-time work": "неповна зайнятість"}[text])
+    translate_file(path, output, lambda text: {"part-time work": "неповна зайнятість"}[text])
 
-    (paragraph,) = Document(str(path)).paragraphs
+    (paragraph,) = Document(str(output)).paragraphs
     assert paragraph.text == "неповна зайнятість"
 
 
 def test_field_in_text_box_does_not_affect_body_translation(tmp_path: Path) -> None:
     path = tmp_path / "textbox.docx"
+    output = tmp_path / "translated.docx"
     document = Document()
     run = document.add_paragraph().add_run()
     run._r.append(
@@ -396,14 +407,14 @@ def test_field_in_text_box_does_not_affect_body_translation(tmp_path: Path) -> N
     document.add_paragraph("Body text")
     document.save(str(path))
 
-    translate_docx(path, path, str.upper)
+    translate_file(path, output, str.upper)
 
-    container, paragraph = Document(str(path)).paragraphs
+    container, paragraph = Document(str(output)).paragraphs
     assert paragraph.text == "BODY TEXT"
     assert container._p.xpath(".//w:txbxContent//w:fldChar/@w:fldCharType") == ["begin"]
 
 
-def test_callback_error_does_not_publish_partial_translation(tmp_path: Path) -> None:
+def test_incomplete_export_does_not_publish_partial_translation(tmp_path: Path) -> None:
     source = tmp_path / "source.docx"
     destination = tmp_path / "existing.docx"
     document = Document()
@@ -412,13 +423,10 @@ def test_callback_error_does_not_publish_partial_translation(tmp_path: Path) -> 
     document.save(str(source))
     destination.write_bytes(b"original destination")
 
-    def translate(text: str) -> str:
-        if text == "Second":
-            raise RuntimeError("translation failed")
-        return text.upper()
-
-    with pytest.raises(RuntimeError, match="translation failed"):
-        translate_docx(source, destination, translate)
+    # The hyperlink path finds the missing segment only after replacing the first one.
+    for budget in (0, 8_000):
+        with pytest.raises(ValueError, match="Invalid file translation export"):
+            SourceFile.read(source).save(destination, ("FIRST",), hyperlink_budget=budget)
 
     assert destination.read_bytes() == b"original destination"
     assert set(tmp_path.iterdir()) == {source, destination}
@@ -430,6 +438,7 @@ def test_save_error_cleans_up_and_preserves_destination(
     source = tmp_path / "source.docx"
     destination = tmp_path / "existing.docx"
     document = Document()
+    document.add_paragraph("Text")
     document.save(str(source))
     destination.write_bytes(b"original destination")
 
@@ -439,7 +448,7 @@ def test_save_error_cleans_up_and_preserves_destination(
 
     monkeypatch.setattr(type(document), "save", fail_save)
     with pytest.raises(OSError, match="save failed"):
-        translate_docx(source, destination, str.upper)
+        translate_file(source, destination, str.upper)
 
     assert destination.read_bytes() == b"original destination"
     assert set(tmp_path.iterdir()) == {source, destination}
@@ -452,10 +461,9 @@ def test_sanitizes_xml_control_characters_in_translated_runs_and_notes(tmp_path:
     document.add_paragraph("Original paragraph")
     document.save(str(source))
 
-    translate_docx(
-        source,
+    SourceFile.read(source).save(
         destination,
-        lambda _: "Clean\tline\nbreak\x0cformfeed\x0bvertical\x00nul",
+        ("Clean\tline\nbreak\x0cformfeed\x0bvertical\x00nul",),
         segment_notes=((PhilologicalNote(NoteKind.GRAMMAR, "Note\x0cwith\x0bcontrols"),),),
         include_notes_comments=True,
     )
@@ -471,7 +479,7 @@ def test_docx_archive_guards_reject_corrupt_many_entry_and_zip_bomb_packages(
     corrupt = tmp_path / "corrupt.docx"
     corrupt.write_bytes(b"not a zip archive")
     with pytest.raises(ValueError, match="Invalid DOCX archive"):
-        translate_docx(corrupt, tmp_path / "out.docx", str.upper)
+        SourceFile.read(corrupt)
 
     monkeypatch.setattr(docx_io, "MAX_DOCX_ARCHIVE_ENTRIES", 3)
     many = tmp_path / "many.docx"
@@ -479,7 +487,7 @@ def test_docx_archive_guards_reject_corrupt_many_entry_and_zip_bomb_packages(
         for index in range(4):
             archive.writestr(f"part-{index}.xml", "<x/>")
     with pytest.raises(ValueError, match="too many entries"):
-        translate_docx(many, tmp_path / "out.docx", str.upper)
+        SourceFile.read(many)
 
     monkeypatch.setattr(docx_io, "MAX_DOCX_ARCHIVE_ENTRIES", 5_000)
     monkeypatch.setattr(docx_io, "MAX_DOCX_UNCOMPRESSED_BYTES", 1_024)
@@ -487,4 +495,4 @@ def test_docx_archive_guards_reject_corrupt_many_entry_and_zip_bomb_packages(
     with ZipFile(bomb, "w", compression=ZIP_DEFLATED) as archive:
         archive.writestr("word/document.xml", b"0" * 8_192)
     with pytest.raises(ValueError, match="safety limit"):
-        translate_docx(bomb, tmp_path / "out.docx", str.upper)
+        SourceFile.read(bomb)

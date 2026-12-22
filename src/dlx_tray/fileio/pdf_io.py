@@ -1,7 +1,7 @@
 """Reconstruct paragraphs from a PDF text layer and export their translations."""
 
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
@@ -180,27 +180,6 @@ def _page_paragraphs(lines: list[_Line]) -> list[str]:
         paragraph.append(current.text)
     paragraphs.append(" ".join(paragraph))
     return paragraphs
-
-
-def translate_pdf(
-    source: Path,
-    destination: Path,
-    translate: Callable[[str], str],
-    *,
-    segment_notes: Sequence[tuple[PhilologicalNote, ...]] = (),
-    include_notes_comments: bool = False,
-) -> None:
-    """Translate each paragraph with a synchronous callback and atomically save DOCX or TXT."""
-    suffix = destination.suffix.lower()
-    if suffix not in {".docx", ".txt"}:
-        raise ValueError("PDF translations must be saved as .docx or .txt.")
-
-    write_pdf_translation(
-        destination,
-        [translate(paragraph) for paragraph in read_pdf(source)],
-        segment_notes=segment_notes,
-        include_notes_comments=include_notes_comments,
-    )
 
 
 def write_pdf_translation(

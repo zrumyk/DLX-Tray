@@ -29,7 +29,6 @@ from dlx_tray.core.pipeline import (
     FailureAction,
     JobResult,
     ProgressCallback,
-    RequestPacing,
     TranslationJob,
 )
 from dlx_tray.core.profiles import ThinkingLevel
@@ -250,9 +249,7 @@ class TranslationWorker(QObject):
             return False
         return True
 
-    def _translate_text(
-        self, text: str, on_progress: ProgressCallback, *, file_pacing: RequestPacing | None = None
-    ) -> JobResult:
+    def _translate_text(self, text: str, on_progress: ProgressCallback) -> JobResult:
         return self._job.run(
             text,
             self._source,
@@ -265,56 +262,9 @@ class TranslationWorker(QObject):
             on_retry_finished=self._finish_retry_wait,
             on_provider=self.provider_changed.emit,
             on_rate_limit=self._report_rate_limit,
-            file_segment=file_pacing is not None,
-            pacing=file_pacing,
         )
 
     def _translate_file(self, source: SourceFile) -> FileJobResult:
-        if self._job.uses_segments:
-            return self._translate_file_segments(source)
-        counts = [
-            sum(chunk.translatable for chunk in chunker.split(text, self._job.chunk_budget))
-            for text in source.segments
-        ]
-        total = sum(counts)
-        offset = 0
-        self.progress.emit(0, total, "")
-        translations: list[str] = []
-        partial = ""
-        providers: list[str | None] = []
-        detected: Language | None = None
-        error: TranslationError | None = None
-        pacing = RequestPacing()
-
-        def report(processed: int, _total: int, _text: str) -> None:
-            self.progress.emit(offset + processed, total, "")
-
-        for text, count in zip(source.segments, counts, strict=True):
-            if self._cancel.is_set():
-                break
-            result = self._translate_text(text, report, file_pacing=pacing)
-            providers.extend(result.chunk_providers)
-            detected = detected or result.detected_source
-            error = result.error
-            if result.cancelled:
-                partial = result.text
-                self._cancel.set()
-                break
-            if error is not None:
-                break
-            translations.append(result.text)
-            offset += count
-        cancelled = error is None and (self._cancel.is_set() or offset < total)
-        preview = JobResult(
-            source.assemble(translations, partial=partial),
-            detected,
-            cancelled,
-            error,
-            tuple(providers),
-        )
-        return FileJobResult(preview, None if cancelled or error else tuple(translations))
-
-    def _translate_file_segments(self, source: SourceFile) -> FileJobResult:
         budget = 0
         segments, linked = source.segments, frozenset[int]()
         if source.docx_package is not None and isinstance(self._job.translator, BlockTranslator):

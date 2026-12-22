@@ -164,19 +164,19 @@ def test_cancel_during_backoff_does_not_ask_for_failure_action() -> None:
     [
         (
             FailureAction.CONTINUE,
-            "ONE TWO END",
+            "ONE\n\nTWO\n\nEND",
             ["one", "two", "two", "end"],
-            ["ONE ", "ONE TWO ", "ONE TWO END"],
+            ["ONE\n\n", "ONE\n\nTWO\n\n", "ONE\n\nTWO\n\nEND"],
             ("fake", "fake", "fake"),
         ),
         (
             FailureAction.SKIP,
-            "ONE two END",
+            "ONE\n\ntwo\n\nEND",
             ["one", "two", "end"],
-            ["ONE ", "ONE two ", "ONE two END"],
+            ["ONE\n\n", "ONE\n\ntwo\n\n", "ONE\n\ntwo\n\nEND"],
             ("fake", None, "fake"),
         ),
-        (FailureAction.CANCEL, "ONE ", ["one", "two"], ["ONE "], ("fake",)),
+        (FailureAction.CANCEL, "ONE\n\n", ["one", "two"], ["ONE\n\n"], ("fake",)),
     ],
 )
 def test_failure_actions(
@@ -206,7 +206,7 @@ def test_failure_actions(
         retry_policy=RetryPolicy(max_attempts=1),
     )
     result = job.run(
-        "one two end",
+        "one\n\ntwo\n\nend",
         Language.AUTO,
         Language.UK,
         cancel=cancel,
@@ -215,7 +215,7 @@ def test_failure_actions(
     )
 
     assert [texts for texts, *_ in translator.calls] == [[text] for text in sent]
-    assert failures == [(Chunk("two", " ", 1), error)]
+    assert failures == [(Chunk("two", "\n\n", 0), error)]
     assert progress == [(index, 3, text) for index, text in enumerate(progress_texts, start=1)]
     assert cancel.is_set() is (action is FailureAction.CANCEL)
     assert result == JobResult(

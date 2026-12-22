@@ -221,16 +221,18 @@ def test_large_translation_with_loopback_server(
         text = fixture_text("uk_article.txt") * 12
         assert len(text) >= 30_000
         window.source_editor.setPlainText(text)
-        chunks = chunker.split(text)
-        expected = chunker.join(
-            chunks, [f"[EN] {c.text}" if c.translatable else "" for c in chunks]
-        )
+        paragraphs = chunker.paragraphs(text)
+        expected = ""
+        for paragraph in paragraphs:
+            for chunk in chunker.split_segment(paragraph.text, job.chunk_budget):
+                expected += (f"[EN] {chunk.text}" if chunk.translatable else "") + chunk.separator
+            expected += paragraph.separator
 
         qtbot.mouseClick(window.translate_button, Qt.MouseButton.LeftButton)
         qtbot.waitUntil(window.translate_button.isEnabled, timeout=5000)
         assert window.statusBar().currentMessage() == "Translation complete."
         assert not window.detected_language.isVisible()
-        assert window.progress_bar.value() == sum(c.translatable for c in chunks)
+        assert window.progress_bar.value() == len(paragraphs)
         assert window.result_editor.toPlainText() == expected
 
 
@@ -268,7 +270,7 @@ def test_cancel_interrupts_retry_and_keeps_streamed_text(
         window = translation_window(job)
         path = tmp_path / "history.sqlite3"
         window.set_history(path, enabled=True, limit=2)
-        window.source_editor.setPlainText(f" {first}\u00a0\n\n{second} {third}")
+        window.source_editor.setPlainText(f" {first}\u00a0\n\n{second}\n\n{third}")
         provider = window.findChild(QLabel, "provider_status")
         warning = window.findChild(QLabel, "rate_limit_status")
         assert provider is not None and warning is not None
@@ -286,9 +288,9 @@ def test_cancel_interrupts_retry_and_keeps_streamed_text(
         assert provider.isVisible() and provider.text() == window.tr("Provider: {name}").format(
             name="DLX"
         )
-        assert window.progress_label.text() == window.tr("Chunk {processed} of {total}").format(
-            processed=1, total=3
-        )
+        assert window.progress_label.text() == window.tr(
+            "Paragraphs completed {processed} of {total}"
+        ).format(processed=1, total=3)
         assert window.progress_bar.maximum() == 3
         assert window.result_editor.document().toRawText() == f" [EN] {first}\u00a0\u2029\u2029"
         assert not window.translate_button.isEnabled()
@@ -345,10 +347,10 @@ def test_chunk_failure_actions(
     action: str,
 ) -> None:
     first, second, third = (letter * 750 + "." for letter in "abc")
-    prefix = f" [EN] {first} "
+    prefix = f" [EN] {first}\n\n"
     expected = {
-        "continue": f"{prefix}[EN] {second[::-1]} [EN] {third}",
-        "skip": f"{prefix}{second} [EN] {third[::-1]}",
+        "continue": f"{prefix}[EN] {second[::-1]}\n\n[EN] {third}",
+        "skip": f"{prefix}{second}\n\n[EN] {third[::-1]}",
     }.get(action, prefix)
     failures = ["503", "503"] if action == "continue" else ["503"]
     with (
@@ -359,10 +361,10 @@ def test_chunk_failure_actions(
             translator=translator, max_units=751, request_delay=0, retry_policy=RetryPolicy(1)
         )
         window = translation_window(job)
-        window.source_editor.setPlainText(f" {first} {second} {third}")
+        window.source_editor.setPlainText(f" {first}\n\n{second}\n\n{third}")
         window.translate_button.click()
         dialog = _wait_for_failure_dialog(qtbot, window)
-        assert dialog.heading.text() == "Could not translate chunk 2 of 3."
+        assert dialog.heading.text() == "Translation failed in paragraph 2 of 3."
         assert "provider is unavailable" in dialog.detail.text()
         assert window.result_editor.toPlainText() == prefix
         assert window.progress_bar.value() == 1
@@ -372,7 +374,7 @@ def test_chunk_failure_actions(
             dialog.continue_button.click()
             again = _wait_for_failure_dialog(qtbot, window)
             assert again is not dialog
-            assert again.heading.text() == "Could not translate chunk 2 of 3."
+            assert again.heading.text() == "Translation failed in paragraph 2 of 3."
             again.continue_button.click()
         elif action == "skip":
             dialog.skip_button.click()
