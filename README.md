@@ -1,9 +1,9 @@
 # DLX Tray
 
 A desktop translator for Windows built with Python 3.12 and PySide6. DLX Tray translates
-text and documents with bundled [DLX](https://github.com/OwO-Network/DLX), the official DeepL API,
-or a self-hosted Cloud AI proxy. Use Cloud AI for stylistic registers, document term extraction,
-and philological notes.
+text and documents with bundled [DLX](https://github.com/OwO-Network/DLX) or the official DeepL API.
+Translation through a self-hosted [Cloud AI proxy](#cloud-ai-and-philological-translation) is
+temporarily unavailable.
 
 > Download the latest Windows installer from the [Releases](https://github.com/zrumyk/DLX-Tray/releases) page.
 
@@ -20,7 +20,7 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 - Keep translations running in the Windows notification area when you minimize or close the window.
 - Translate selected text from any Windows application in a popup using a configurable global
   shortcut (`Ctrl+C` twice by default, or `Ctrl+Shift+<letter>`).
-  The popup uses DLX. Choose **Open in AI** to send the selection to the main window.
+  The popup uses DLX.
 - Optionally start DLX Tray in the notification area when you sign in to Windows.
 - Install for the current Windows user without administrator rights, with a Start menu shortcut
   and an optional desktop shortcut.
@@ -35,8 +35,7 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   while keeping completed work.
 - Start and stop the bundled DLX server automatically on a free localhost port, with live startup
   and active-provider status in the status bar.
-- Choose **DLX** or **AI** in the main window. Each launch starts in **DLX** mode.
-  In Settings, choose **DLX with DeepL API fallback**, **DLX only**, or **Official DeepL API
+- In Settings, choose **DLX with DeepL API fallback**, **DLX only**, or **Official DeepL API
   only** as the backend for **DLX** mode.
 - Split long input at paragraph, line, sentence, and word boundaries, preserving whitespace
   and line endings when reassembling the result. DLX requests use chunks of up to `1,500`
@@ -52,8 +51,7 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 ### Documents, history, and diagnostics
 - Open or drag-and-drop `.txt` (encoding auto-detected, saved as UTF-8), `.docx` (preserving
   headings, lists, tables, headers, and footers), and text-layer `.pdf` files (reconstructing
-  paragraphs across page breaks and exporting to `.docx` or `.txt`). AI mode preserves supported
-  inline Word hyperlinks while translating their paragraphs together.
+  paragraphs across page breaks and exporting to `.docx` or `.txt`).
 - Search saved text and file translations case-insensitively in SQLite history, reopen entries in
   the editors, delete individual items, clear history, or configure retention limits.
 - Open **Help → About DLX Tray** for version and license notices, or copy a privacy-filtered
@@ -82,8 +80,7 @@ known DLX cooldown. Choose **Exit** from the icon's menu or **File → Exit** to
 
 Select text in another Windows app and press **Ctrl+C** twice quickly to translate it in a popup.
 The shortcut copies the selection to the clipboard and translates it through DLX using the
-languages selected in the main window. If Cloud AI is configured, **Open in AI** moves the
-source text to the main window with notes enabled. Choose **Translate** there to use Cloud AI.
+languages selected in the main window.
 In **Settings → Selection hotkey**, choose `Ctrl+Shift` plus a Latin letter (for example,
 `Ctrl+Shift+Y`) or clear the field to disable it.
 
@@ -94,6 +91,11 @@ Clear the checkbox and save to remove the startup entry. Windows can also disabl
 ---
 
 ## Cloud AI and philological translation
+
+> **Coming soon.** AI is unavailable from version 3.1.1 until its running cost is reduced. The app
+> shows a disabled **AI** switch and sends no Cloud AI requests. Your saved server URL, token,
+> glossaries, and annotated history are kept. The rest of this section describes AI mode as it
+> works in version 3.1.0.
 
 Cloud AI requires a server URL and a team token. Enter both in **Settings → Cloud AI**, then
 check your remaining quota with **Test Cloud AI token**. Teams can deploy their own proxy using

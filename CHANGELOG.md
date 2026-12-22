@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- AI is temporarily unavailable while its running cost is reduced. The **AI** switch stays visible
+  with a **Coming soon** label, **Open in AI** is hidden, and the app sends no Cloud AI requests.
+  Glossaries, registers, philological notes, term extraction, and the editorial check work only in
+  AI mode, so they pause too. Your Cloud AI settings, token, glossaries, and history are kept.
+
 ### Fixed
 - An empty answer from DLX now counts as a failure and is retried instead of appearing as a
   finished translation. Empty results saved by earlier versions are ignored.

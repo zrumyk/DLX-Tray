@@ -493,6 +493,10 @@
         <translation>AI</translation>
     </message>
     <message>
+        <source>AI · Coming soon</source>
+        <translation>AI · Скоро</translation>
+    </message>
+    <message>
         <source>Extract terms…</source>
         <translation>Виділити терміни…</translation>
     </message>
@@ -1028,6 +1032,10 @@
     <message>
         <source>Cloud AI</source>
         <translation>Cloud AI</translation>
+    </message>
+    <message>
+        <source>Cloud AI · Coming soon</source>
+        <translation>Cloud AI · Скоро</translation>
     </message>
     <message>
         <source>&amp;Chunk size (UTF-16 units)</source>

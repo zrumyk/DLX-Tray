@@ -158,7 +158,7 @@ def _run_window(
     epoch_changes = _CloudCacheEpochChanges(window)
 
     def make_cloud() -> CloudAiTranslator | None:
-        if settings.cloud_url is not None and cloud_token is not None:
+        if config.AI_AVAILABLE and settings.cloud_url is not None and cloud_token is not None:
             return CloudAiTranslator(
                 str(settings.cloud_url),
                 cloud_token,
@@ -476,7 +476,7 @@ def _run_window(
             check_key=_check_deepl_api_key,
             cloud_token=cloud_token,
             cloud_token_overridden=override_token is not None,
-            check_cloud_token=check_cloud_token,
+            check_cloud_token=check_cloud_token if config.AI_AVAILABLE else None,
             clear_cache=cache.clear,
             autostart_registered=registered,
             set_autostart=autostart.set_registered if autostart_supported else None,

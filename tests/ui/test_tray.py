@@ -166,6 +166,7 @@ def test_minimize_close_and_restore_keep_window_state(
     assert window.source_editor.toPlainText() == "Keep this text"
 
 
+@pytest.mark.usefixtures("ai_available")
 def test_tooltip_reuses_provider_state_until_cooldown_expires(
     tray_window: MainWindow, monkeypatch: pytest.MonkeyPatch
 ) -> None:

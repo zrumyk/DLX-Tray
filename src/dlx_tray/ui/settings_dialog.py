@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from dlx_tray import config
 from dlx_tray.config import Settings
 from dlx_tray.contracts.cloud_v1 import DEFAULT_CLOUD_CACHE_EPOCH, MeResponse
 from dlx_tray.core.models import AuthError, CloudAuthError, Formality
@@ -94,7 +95,11 @@ class SettingsDialog(QDialog):
         self.dlx_mode.setCurrentIndex(self.dlx_mode.findData(settings.dlx_mode))
         self._add(form, self.tr("&DLX mode backend"), self.dlx_mode, "dlx_mode")
 
-        cloud_group = QGroupBox(self.tr("Cloud AI"))
+        cloud_group = QGroupBox(
+            self.tr("Cloud AI") if config.AI_AVAILABLE else self.tr("Cloud AI · Coming soon")
+        )
+        # Saving keeps the URL and token shown in the disabled fields.
+        cloud_group.setEnabled(config.AI_AVAILABLE)
         cloud_form = QFormLayout(cloud_group)
         form.addRow(cloud_group)
         self.cloud_url = QLineEdit(str(settings.cloud_url) if settings.cloud_url else "")
