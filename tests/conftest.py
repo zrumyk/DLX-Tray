@@ -10,13 +10,24 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
 
+from dlx_tray.config import app_data_dir
 from tests.fakes.fake_dlx import FakeDLXFactory, running_fake_dlx
 
 # Headless Qt by default (CI, the pre-push hook); set QT_QPA_PLATFORM=windows to watch tests.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+# Read before the redirect below so tests can prove that they stay out of it.
+REAL_APP_DATA_DIR = app_data_dir()
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 FIXTURE_FILES = sorted(FIXTURES_DIR.glob("*.txt"))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def isolated_app_data(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """Keep settings, logs and databases, including those of child processes, off the profile."""
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("APPDATA", str(tmp_path_factory.mktemp("appdata")))
+        yield
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
