@@ -41,8 +41,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   and line endings when reassembling the result. DLX requests use chunks of up to `1,500`
   UTF-16 code units.
 - Reuse completed paragraph and file-segment translations from a local 30-day SQLite cache, share
-  overlapping in-flight chunk requests, pair small neighbouring DLX chunks (`<= 750` units), and
-  dispatch up to **2 concurrent DLX requests** while keeping preview output in strict input order.
+  overlapping in-flight chunk requests, group neighbouring DLX texts (up to `1,500` units and `50`
+  texts per request), and dispatch up to **2 concurrent DLX requests** while keeping preview output in strict input order.
 - See a live countdown before scheduled retries, and **Continue**, **Skip**, or **Cancel** when a
   chunk exhausts automatic retries.
 - Configure chunk size, inter-request delay, retry count, DLX concurrency, and official DeepL

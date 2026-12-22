@@ -25,7 +25,17 @@ ERRORS = {
     "503": (503, "Translation failed"),
 }
 RETRY_AFTER = {"429-retry-after": "9", "429-retry-after-15": "15"}
-STEPS = ("ok", "ok-cache-hit", "reverse", "blank", "slow", "drop", *ERRORS)
+STEPS = (
+    "ok",
+    "ok-cache-hit",
+    "reverse",
+    "blank",
+    "blank-last",
+    "blank-rest",
+    "slow",
+    "drop",
+    *ERRORS,
+)
 
 type FakeDLXFactory = Callable[[Sequence[str]], AbstractContextManager[FakeDLX]]
 
@@ -161,6 +171,10 @@ class _Handler(BaseHTTPRequestHandler):
                 f"[{target}] {item[::-1] if step == 'reverse' else item}" if item.strip() else item
                 for item in texts
             ]
+            if step == "blank-last":
+                translated[-1] = ""
+            elif step == "blank-rest":
+                translated[1:] = [""] * (len(texts) - 1)
         self._json(
             200,
             {

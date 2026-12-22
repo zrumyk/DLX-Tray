@@ -148,7 +148,7 @@ def test_cancel_during_backoff_does_not_ask_for_failure_action() -> None:
         cancel.set()
         return False
 
-    def on_failure(chunk: Chunk, error: TranslationError) -> FailureAction:
+    def on_failure(chunk: Chunk, error: TranslationError, _paragraphs: int) -> FailureAction:
         pytest.fail("Cancellation must not ask for a failure action")
 
     job = TranslationJob(translator=translator, retry_policy=RetryPolicy(jitter=0), sleep=sleep)
@@ -192,7 +192,7 @@ def test_failure_actions(
     failures: list[tuple[Chunk, TranslationError]] = []
     progress: list[tuple[int, int, str]] = []
 
-    def on_failure(chunk: Chunk, exc: TranslationError) -> FailureAction:
+    def on_failure(chunk: Chunk, exc: TranslationError, _paragraphs: int) -> FailureAction:
         failures.append((chunk, exc))
         return action
 
@@ -244,7 +244,7 @@ def test_request_that_fails_after_cancellation_returns_cancelled(
         cancel.set()
         raise error_type("request failed")
 
-    def on_failure(chunk: Chunk, exc: TranslationError) -> FailureAction:
+    def on_failure(chunk: Chunk, exc: TranslationError, _paragraphs: int) -> FailureAction:
         pytest.fail("Cancellation must take precedence over prompting for a failure action")
 
     def on_retry(attempt: int, delay: float, exc: TranslationError) -> None:
@@ -287,7 +287,7 @@ def test_cancel_during_primary_failure_prevents_fallback() -> None:
 def test_cancel_while_waiting_for_failure_action() -> None:
     cancel = Event()
 
-    def on_failure(chunk: Chunk, exc: TranslationError) -> FailureAction:
+    def on_failure(chunk: Chunk, exc: TranslationError, _paragraphs: int) -> FailureAction:
         cancel.set()
         return FailureAction.SKIP
 
@@ -298,7 +298,7 @@ def test_cancel_while_waiting_for_failure_action() -> None:
 
 
 def test_invalid_failure_action_is_rejected() -> None:
-    def on_failure(chunk: Chunk, exc: TranslationError) -> FailureAction:
+    def on_failure(chunk: Chunk, exc: TranslationError, _paragraphs: int) -> FailureAction:
         return cast(FailureAction, "invalid")
 
     job = TranslationJob(translator=FakeTranslator(AuthError("rejected")))

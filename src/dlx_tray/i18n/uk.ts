@@ -77,8 +77,20 @@
         <translation>Помилка перекладу в абзаці {number} із {total}.</translation>
     </message>
     <message>
+        <source>Translation failed. Affected paragraphs: {count}, starting with {number} of {total}.</source>
+        <translation>Помилка перекладу. Кількість абзаців: {count}, починаючи з {number} із {total}.</translation>
+    </message>
+    <message>
         <source>Translation failed in file segment {number} of {total}.</source>
         <translation>Помилка перекладу в сегменті файлу {number} із {total}.</translation>
+    </message>
+    <message>
+        <source>Translation failed. Affected file segments: {count}, starting with {number} of {total}.</source>
+        <translation>Помилка перекладу. Кількість сегментів файлу: {count}, починаючи з {number} із {total}.</translation>
+    </message>
+    <message>
+        <source>Continue retries all of them in one request. Skip keeps their original text. Cancel stops and keeps the result so far.</source>
+        <translation>«Продовжити» повторить їх усі одним запитом. «Пропустити» залишить їхній оригінальний текст. «Скасувати» зупинить переклад і збереже готову частину.</translation>
     </message>
     <message>
         <source>Continue retries this chunk. Skip keeps its original text. Cancel stops and keeps the result so far.</source>

@@ -128,7 +128,7 @@ class TranslationWorker(QObject):
     dlx_rate_limited = Signal()
     retry_wait_started = Signal(object, float, object)
     retry_wait_finished = Signal(object)
-    chunk_failed = Signal(object)
+    chunk_failed = Signal(object, int)
     finished = Signal(object)
     failed = Signal()
     history_saving = Signal()
@@ -169,11 +169,13 @@ class TranslationWorker(QObject):
         self._failure_action = action
         self._failure_answered.set()
 
-    def _ask_about_failure(self, _chunk: Chunk, error: TranslationError) -> FailureAction:
+    def _ask_about_failure(
+        self, _chunk: Chunk, error: TranslationError, paragraphs: int
+    ) -> FailureAction:
         self._failure_answered.clear()
         if self._cancel.is_set():
             return FailureAction.CANCEL
-        self.chunk_failed.emit(error)
+        self.chunk_failed.emit(error, paragraphs)
         self._failure_answered.wait()
         return self._failure_action
 

@@ -83,6 +83,8 @@ _ERROR_NAMES = frozenset(
         "RateLimitedError",
         "LocalCooldownError",
         "ProviderUnavailableError",
+        "BlankTranslationError",
+        "PartialTranslationError",
         "TextTooLongError",
         "AuthError",
         "CloudAuthError",

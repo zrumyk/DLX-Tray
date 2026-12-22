@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -236,6 +237,10 @@ class ProviderUnavailableError(TranslationError):
     """The provider is unreachable or failed upstream (connection error, HTTP 503)."""
 
 
+class BlankTranslationError(ProviderUnavailableError):
+    """The provider answered a nonblank text with a blank translation."""
+
+
 class TextTooLongError(TranslationError):
     """The request exceeded the provider's length limit (HTTP 413). Indicates a chunker bug."""
 
@@ -270,3 +275,26 @@ class DlxForbiddenError(TranslationError):
 
 class TranslationCancelledError(Exception):
     """The user cancelled the operation. Not a ``TranslationError``: cancelling is no failure."""
+
+
+type TranslationFailure = TranslationError | TranslationCancelledError
+
+
+class PartialTranslationError(TranslationError):
+    """Some texts of a request were translated before an error stopped the others.
+
+    ``results`` matches the request by position, with None for each missing translation.
+    """
+
+    def __init__(
+        self, results: Sequence[TranslationResult | None], error: TranslationFailure
+    ) -> None:
+        super().__init__("only part of the request was translated")
+        self.results = tuple(results)
+        self._error: TranslationFailure | None = error
+
+    def take_error(self) -> TranslationFailure:
+        """Hand over the error once. Keeping it here would form a cycle when it is raised."""
+        error, self._error = self._error, None
+        assert error is not None
+        return error

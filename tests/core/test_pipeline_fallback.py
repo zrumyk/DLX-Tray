@@ -3,6 +3,7 @@
 import json
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from threading import Event
 from unittest.mock import Mock
 
@@ -20,6 +21,7 @@ from dlx_tray.core.models import (
     TranslationResult,
 )
 from dlx_tray.core.pipeline import TranslationJob
+from dlx_tray.core.profiles import DLX_PROFILE
 from dlx_tray.core.retry import RequestDispatch, RequestStartClock
 from dlx_tray.core.single_flight import SingleFlight
 from dlx_tray.providers.base import BlockTranslator, Translator
@@ -48,7 +50,11 @@ def test_short_job_skips_cloud_after_quota_and_preserves_dlx_cooldown(
         route = FallbackTranslator(dlx, cloud, official)
         assert isinstance(route, FallbackTranslator)
         assert route.provider_names() == ("dlx", "cloud_ai", "deepl")
-        job = TranslationJob(translator=route, flights=SingleFlight())
+        job = TranslationJob(
+            translator=route,
+            profile=replace(DLX_PROFILE, max_segments=1, max_concurrency=1),
+            flights=SingleFlight(),
+        )
         attempts: list[str] = []
         result = job.run("One\n\nTwo", Language.EN, Language.UK, on_provider=attempts.append)
         assert server.next_step() == "reverse"

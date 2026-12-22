@@ -21,18 +21,21 @@ from dlx_tray.core import chunker
 from dlx_tray.core.diagnostics import DiagnosticTimeline, LocalCache, SharedResult
 from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
+    BlankTranslationError,
     Chunk,
     ContextBlock,
     Formality,
     GlossaryEntry,
     IndexedSegment,
     Language,
+    PartialTranslationError,
     PhilologicalNote,
     RateLimitedError,
     SegmentAnnotation,
     TranslationAnnotations,
     TranslationCancelledError,
     TranslationError,
+    TranslationFailure,
     TranslationOptions,
     TranslationResult,
 )
@@ -77,7 +80,8 @@ class FailureAction(StrEnum):
 
 
 type ProgressCallback = Callable[[int, int, str], None]
-type FailureCallback = Callable[[Chunk, TranslationError], FailureAction]
+type FailureCallback = Callable[[Chunk, TranslationError, int], FailureAction]
+"""Decide what to do with the first failed chunk and the count of paragraphs that failed with it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,8 +218,9 @@ class TranslationJob:
     ) -> JobResult:
         """Count paragraphs or file segments and report partial text after each chunk.
 
-        Continue retries the failed chunk with a fresh retry budget. Skip keeps its source
-        text. Without a failure callback, the result carries the error and processed prefix.
+        Continue retries everything that failed together as one request with a fresh retry
+        budget. Skip keeps the source text of all of it. Without a failure callback, the
+        result carries the error and processed prefix.
         An in-flight request can finish after cancellation and its result is kept.
         """
         options = options if options is not None else self.default_options
@@ -256,10 +261,7 @@ class TranslationJob:
             pacing_sleep,
             clock=RequestStartClock(monotonic) if block_translator else None,
         )
-        dlx_batching = dlx and max_units <= chunker.DLX_MAX_UNITS // 2
-        batch_size = 2 if dlx_batching else 1
-        if profile is not None and (not dlx or dlx_batching):
-            batch_size = profile.max_segments
+        batch_size = profile.max_segments if profile is not None else 1
         provider_names = (
             translator.provider_names()
             if isinstance(translator, FallbackTranslator)
@@ -373,18 +375,49 @@ class TranslationJob:
 
         def request_with_retry(
             pieces: Sequence[_Piece], control: RequestDispatch
-        ) -> list[TranslationResult]:
-            return call_with_retry(
-                lambda: request(pieces, control),
-                self.retry_policy,
-                cancel=control.cancel,
-                sleep=retry_sleep,
-                on_retry=on_retry,
-                on_retry_finished=on_retry_finished,
-            )
+        ) -> list[TranslationResult | TranslationFailure]:
+            """Retry only the texts still missing, within one retry budget."""
+            translated: dict[int, TranslationResult] = {}
+
+            def send() -> None:
+                missing = [index for index in range(len(pieces)) if index not in translated]
+                try:
+                    results = request([pieces[index] for index in missing], control)
+                except PartialTranslationError as partial:
+                    translated.update(
+                        (index, result)
+                        for index, result in zip(missing, partial.results, strict=True)
+                        if result is not None
+                    )
+                    raise partial.take_error() from None
+                translated.update(zip(missing, results, strict=True))
+
+            try:
+                call_with_retry(
+                    send,
+                    self.retry_policy,
+                    cancel=control.cancel,
+                    sleep=retry_sleep,
+                    on_retry=on_retry,
+                    on_retry_finished=on_retry_finished,
+                )
+            except (TranslationError, TranslationCancelledError) as exc:
+                if not translated:
+                    raise
+                # The traceback would keep this request's finished flights alive.
+                exc.__context__ = None
+                exc.__traceback__ = None
+                # Texts sharing an error are resolved together. A blank answer concerns one text.
+                blank = isinstance(exc, BlankTranslationError)
+                return [
+                    translated.get(index) or (BlankTranslationError(str(exc)) if blank else exc)
+                    for index in range(len(pieces))
+                ]
+            return [translated[index] for index in range(len(pieces))]
 
         def attempt(piece: _Piece, control: RequestDispatch) -> TranslationResult:
             (result,) = request_with_retry([piece], control)
+            assert isinstance(result, TranslationResult)
             return result
 
         def can_pack(pieces: Sequence[_Piece], candidate: _Piece) -> bool:
@@ -450,6 +483,7 @@ class TranslationJob:
             # Keep original indexes for intact segments. Split continuations get their own IDs.
             continuation_indexes = count(len(segments))
             previous_source = ""
+            requested: set[str] = set()
             for segment_index, segment in enumerate(segments):
                 group = _Segment(segment)
                 if not segment.text.strip():
@@ -497,14 +531,15 @@ class TranslationJob:
                 if hit is not None:
                     yield Work(_Piece(segment, group, first=True, last=True, cached=hit))
                     continue
-                # Let a serial job store this segment before looking up its adjacent copy.
+                requested.add(segment.text)
+                # Let a serial job store this segment before looking up a later copy.
                 next_segment_can_hit_cache = (
                     batch_size > 1
                     and concurrency == 1
                     and cache is not None
                     and not context_dependent
                     and segment_index + 1 < len(segments)
-                    and segments[segment_index + 1].text == segment.text
+                    and segments[segment_index + 1].text in requested
                 )
                 chunks = chunker.split_segment(segment.text, max_units)
                 if segment.separator:
@@ -630,9 +665,17 @@ class TranslationJob:
             group.scope.close()
 
         def resolve(
-            piece: _Piece, translate: Callable[[], TranslationResult]
+            piece: _Piece,
+            translate: Callable[[], TranslationResult],
+            failed_together: Callable[[], Sequence[_Piece]],
         ) -> TranslationResult | None:
-            return self._translate_chunk(translate, piece.chunk, cancel, on_failure)
+            return self._translate_chunk(
+                translate,
+                piece.chunk,
+                cancel,
+                on_failure,
+                lambda: len({item.segment.source.index for item in failed_together()}),
+            )
 
         failure: TranslationError | None = None
         cancelled = False
@@ -768,6 +811,7 @@ class TranslationJob:
         chunk: Chunk,
         cancel: Event,
         on_failure: FailureCallback | None,
+        failed_paragraphs: Callable[[], int] = lambda: 1,
     ) -> TranslationResult | None:
         while True:
             try:
@@ -778,7 +822,7 @@ class TranslationJob:
                     raise TranslationCancelledError("cancelled during the request") from exc
                 if on_failure is None:
                     raise
-                action = on_failure(chunk, exc)
+                action = on_failure(chunk, exc, failed_paragraphs())
                 if cancel.is_set() or action is FailureAction.CANCEL:
                     cancel.set()
                     raise TranslationCancelledError("cancelled on chunk failure") from exc

@@ -4,18 +4,30 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable, Generator, Iterator, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from concurrent.futures import Future, ThreadPoolExecutor, wait
+from dataclasses import dataclass, field, replace
 from itertools import chain
 from threading import Condition, Event
 from time import monotonic
 
-from dlx_tray.core.models import TranslationCancelledError, TranslationError, TranslationResult
+from dlx_tray.core.models import (
+    TranslationCancelledError,
+    TranslationError,
+    TranslationFailure,
+    TranslationResult,
+)
 from dlx_tray.core.retry import DispatchTicket, RequestDispatch
 from dlx_tray.core.single_flight import SegmentFlights, SingleFlight
 
 type Attempt = Callable[[RequestDispatch], TranslationResult]
-type BatchAttempt[T] = Callable[[Sequence[T], RequestDispatch], Sequence[TranslationResult]]
+type BatchAttempt[T] = Callable[
+    [Sequence[T], RequestDispatch], Sequence[TranslationResult | TranslationFailure]
+]
+"""Return an outcome for each item, or raise to fail all of them together."""
+type Resolve[T] = Callable[
+    [T, Callable[[], TranslationResult], Callable[[], Sequence[T]]], TranslationResult | None
+]
+"""Get an item's result. The last argument lists the items that failed together with it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,17 +45,24 @@ class Work[T]:
     pair_with_next: bool = True
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True, eq=False)
 class _Pending[T]:
     index: int
     work: Work[T]
     future: Future[TranslationResult] | None
     follower: bool = False
+    # The index of the first item in the same request.
+    request: int = -1
+    # A failed item blocks later requests until its retry finishes.
+    retrying: bool = False
+    skipped: bool = False
+    failures: list[Future[TranslationResult]] = field(default_factory=list)
 
     def failed(self) -> bool:
-        return (
-            self.future is not None and self.future.done() and self.future.exception() is not None
-        )
+        return self.retrying or self.error() is not None
+
+    def error(self) -> BaseException | None:
+        return self.future.exception() if self.future is not None and self.future.done() else None
 
 
 class _StopSignal(Event):
@@ -67,7 +86,7 @@ class _StopSignal(Event):
 def ordered_attempts[T](
     work: Iterator[Work[T]],
     dispatch: RequestDispatch,
-    resolve: Callable[[T, Callable[[], TranslationResult]], TranslationResult | None],
+    resolve: Resolve[T],
     on_shared: Callable[[str], None] | None,
     *,
     can_pack: Callable[[Sequence[T], T], bool] = lambda _items, _next: False,
@@ -103,7 +122,7 @@ def ordered_attempts[T](
             # Let an earlier attempt finish before a speculative request uses its retry budget.
             with changed:
                 return not any(
-                    entry.index == origin.index
+                    entry.request == origin.index
                     and entry.future is not None
                     and (not entry.future.done() or entry.failed())
                     for entry in pending
@@ -125,10 +144,18 @@ def ordered_attempts[T](
             if shared is not None
             else (Future(), True)
         )
-        entry = _Pending(index, item, future, not leader)
+        entry = _Pending(index, item, future, not leader, request=index)
         with changed:
             pending.append(entry)
         return entry
+
+    def fail(entry: _Pending[T], error: BaseException) -> None:
+        assert entry.future is not None
+        shared = entry.work.shared
+        if shared is None:
+            entry.future.set_exception(error)
+        else:
+            shared.flights.fail(shared.key, entry.future, error)
 
     def run_leaders(
         entries: list[_Pending[T]],
@@ -144,75 +171,128 @@ def ordered_attempts[T](
                 results = (first.attempt(request),)
             outcomes = tuple(zip(entries, results, strict=True))
         except BaseException as exc:
-            # Resolve no member of a failed batch until every member can block later starts.
+            outcomes = tuple((entry, exc) for entry in entries)
+        try:
+            # Publish failures first, so every one of them can block later starts.
             with changed:
-                for entry in entries:
-                    future = entry.future
-                    assert future is not None
-                    shared = entry.work.shared
-                    if shared is None:
-                        future.set_exception(exc)
-                    else:
-                        shared.flights.fail(shared.key, future, exc)
-        else:
-            for entry, result in outcomes:
-                assert entry.future is not None
-                entry.future.set_result(result)
+                for entry, outcome in outcomes:
+                    if isinstance(outcome, BaseException):
+                        fail(entry, outcome)
+                for entry, outcome in outcomes:
+                    if not isinstance(outcome, BaseException):
+                        assert entry.future is not None
+                        entry.future.set_result(outcome)
         finally:
             request.on_start()
 
-    def result_for(entry: _Pending[T]) -> TranslationResult | None:
-        future = entry.future
-        attempt = entry.work.attempt
-        assert future is not None and attempt is not None
+    def release(entry: _Pending[T]) -> None:
         shared = entry.work.shared
-        first = True
+        if shared is not None:
+            assert entry.future is not None
+            shared.flights.release(shared.key, shared.segment, entry.future)
 
-        def retry() -> TranslationResult:
-            request = dispatch_for(entry.index, Event())
-            if shared is None:
-                return attempt(request)
-            result, leader = shared.flights.run(
-                shared.key, shared.segment, lambda: attempt(request), dispatch.cancel
-            )
-            if not leader and on_shared is not None:
-                on_shared(result.provider)
-            return result
+    def failed_together(entry: _Pending[T]) -> list[_Pending[T]]:
+        """List the pending items whose request failed as a whole, starting with ``entry``."""
+        if batch is None:
+            return [entry]
+        with changed:
+            error = entry.error()
+            if error is None:
+                return [entry]
+            # A duplicate waits on the same future and reuses the outcome of its first occurrence.
+            first: dict[Future[TranslationResult] | None, _Pending[T]] = {}
+            for other in pending:
+                if other.error() is error:
+                    first.setdefault(other.future, other)
+        return list(first.values())
 
-        def get() -> TranslationResult:
-            nonlocal first
-            if not first:
-                return retry()
-            first = False
-            if future in resolved_failures:
-                assert shared is not None
-                shared.flights.release(shared.key, shared.segment, future)
-                recovered = resolved_failures[future]
-                if recovered is None:
-                    return retry()
-                if on_shared is not None:
-                    on_shared(recovered.provider)
-                return recovered
+    def retry(entry: _Pending[T]) -> None:
+        """Send everything that failed with ``entry`` again, as one request."""
+        entries = failed_together(entry)
+        with changed:
+            for member in entries:
+                assert member.future is not None
+                release(member)
+                member.failures.append(member.future)
+                shared = member.work.shared
+                member.future, leader = (
+                    shared.flights.claim(shared.key, shared.segment)
+                    if shared is not None
+                    else (Future(), True)
+                )
+                member.follower = not leader
+                member.request = entry.index
+                member.retrying = True
+        try:
+            leading = [member for member in entries if not member.follower]
+            if leading:
+                run_leaders(leading, dispatch_for(entry.index, Event()))
+        finally:
+            with changed:
+                for member in entries:
+                    # The first item keeps later requests waiting until it is resolved.
+                    member.retrying = member is entry
+                changed.notify_all()
+
+    def outcome_of(entry: _Pending[T]) -> TranslationResult:
+        while True:
+            future = entry.future
+            assert future is not None
+            while not wait((future,), timeout=0.05).done:
+                if dispatch.cancel.is_set():
+                    raise TranslationCancelledError(
+                        "cancelled while waiting for shared translation"
+                    )
             try:
                 result = future.result()
             except TranslationCancelledError:
                 if not entry.follower or dispatch.cancel.is_set():
                     raise
-                assert shared is not None
-                shared.flights.release(shared.key, shared.segment, future)
-                return retry()
+                retry(entry)
             except TranslationError:
-                if shared is not None:
-                    shared.flights.release(shared.key, shared.segment, future)
+                release(entry)
                 raise
-            if entry.follower and on_shared is not None:
-                on_shared(result.provider)
-            return result
+            else:
+                if entry.follower and on_shared is not None:
+                    on_shared(result.provider)
+                return result
 
-        # The caller resolves failures on its own thread, in input order.
-        result = resolve(entry.work.item, get)
-        if shared is not None and entry.failed():
-            resolved_failures[future] = result
+    def result_for(entry: _Pending[T]) -> TranslationResult | None:
+        first = True
+
+        def get() -> TranslationResult:
+            nonlocal first
+            assert entry.future is not None
+            if first and entry.future in resolved_failures:
+                recovered = resolved_failures[entry.future]
+                if recovered is not None:
+                    release(entry)
+                    if on_shared is not None:
+                        on_shared(recovered.provider)
+                    return recovered
+                retry(entry)
+            elif not first:
+                retry(entry)
+            first = False
+            return outcome_of(entry)
+
+        if entry.skipped:
+            release(entry)
+            result = None
+        else:
+            # The caller resolves failures on its own thread, in input order.
+            result = resolve(
+                entry.work.item,
+                get,
+                lambda: [member.work.item for member in failed_together(entry)],
+            )
+            if result is None:
+                for member in failed_together(entry):
+                    member.skipped = True
+        assert entry.future is not None
+        if entry.error() is not None:
+            entry.failures.append(entry.future)
+        resolved_failures.update(dict.fromkeys(entry.failures, result))
         return result
 
     inputs = enumerate(work)
@@ -268,6 +348,7 @@ def ordered_attempts[T](
                                 lookahead = None
                                 if paired.follower:
                                     break
+                                paired.request = index
                                 entries.append(paired)
                                 items.append(paired.work.item)
                             started = Event()
