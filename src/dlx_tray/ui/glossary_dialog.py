@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable
 from dataclasses import replace
-from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, Qt, QThread, Signal
+from PySide6.QtCore import Qt, Signal, Slot
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -37,15 +35,8 @@ from dlx_tray.core.models import (
     Language,
     normalize_document_brief,
 )
-from dlx_tray.services.glossary import (
-    Glossary,
-    GlossaryFormatError,
-    GlossaryStore,
-    validate_entries,
-)
-
-log = logging.getLogger(__name__)
-type GlossarySelection = tuple[Glossary, tuple[GlossaryEntry, ...]]
+from dlx_tray.services.glossary import Glossary, validate_entries
+from dlx_tray.ui.glossary_controller import GlossaryLibrary, GlossarySelection
 
 
 class _TermTable(QWidget):
@@ -212,21 +203,6 @@ class _GlossaryEditor(QDialog):
         super().accept()
 
 
-class _StoreTask[T](QThread):
-    def __init__(self, parent: QWidget, operation: Callable[[], T]) -> None:
-        super().__init__(parent)
-        self._operation = operation
-        self.result: tuple[T] | None = None
-        self.error: type[Exception] | None = None
-
-    def run(self) -> None:
-        try:
-            self.result = (self._operation(),)
-        except Exception as exc:
-            self.error = type(exc)
-            log.warning("Glossary operation failed (%s)", self.error.__name__)
-
-
 class GlossaryManager(QDialog):
     glossary_changed = Signal(int, object)
 
@@ -247,12 +223,10 @@ class GlossaryManager(QDialog):
         )
         self.resize(640, 360)
         self.selection: GlossarySelection | None = None
-        self._store = partial(GlossaryStore, path)
+        self.library = GlossaryLibrary(path, self)
         self._source, self._target = source, target
         self._document = document
         self._can_apply = can_apply
-        self._task: QThread | None = None
-        self._glossaries: tuple[Glossary, ...] = ()
         self.glossaries = QListWidget()
         self.glossaries.setAccessibleName(self.tr("Saved glossaries"))
         self.glossaries.currentRowChanged.connect(self._update_actions)
@@ -296,70 +270,37 @@ class GlossaryManager(QDialog):
             self.use_button.setToolTip(
                 self.tr("Reviewed equivalents replace matching saved terms.")
             )
-        application = QCoreApplication.instance()
-        assert application is not None
-        application.aboutToQuit.connect(self._join_task)
-        self._refresh(active_id)
-
-    def _join_task(self) -> None:
-        if self._task is not None:
-            self._task.wait()
+        self.library.changed.connect(self._show_state)
+        self.library.listed.connect(self._show_glossaries)
+        self.library.glossary_changed.connect(self.glossary_changed)
+        self.library.refresh(active_id)
 
     def reject(self) -> None:
-        if self._task is None:
+        if not self.library.is_busy:
             super().reject()
 
-    def _run[T](self, operation: Callable[[], T], success: Callable[[T], None]) -> None:
-        assert self._task is None
-        task = _StoreTask(self, operation)
-        self._task = task
-        self._status.setText(self.tr("Working…"))
+    @Slot()
+    def _show_state(self) -> None:
+        self._status.setText(self.library.message)
         self._update_actions()
 
-        def finished() -> None:
-            task.wait()
-            self._task = None
-            task.deleteLater()
-            if task.result is None:
-                message = (
-                    self.tr("The glossary file or its entries are invalid.")
-                    if task.error is not None and issubclass(task.error, GlossaryFormatError)
-                    else self.tr("Could not complete the glossary operation.")
-                )
-                self._status.setText(message)
-                self._update_actions()
-                return
-            self._status.clear()
-            self._update_actions()
-            success(*task.result)
-
-        task.finished.connect(finished, Qt.ConnectionType.QueuedConnection)
-        task.start()
-
-    def _refresh(self, selected_id: int | None = None) -> None:
-        def update(glossaries: tuple[Glossary, ...]) -> None:
-            self._glossaries = glossaries
-            self.glossaries.clear()
-            index = 0
-            for row, glossary in enumerate(glossaries):
-                label = self.tr("{name} ({source} → {target})").format(
-                    name=glossary.name, source=glossary.source.value, target=glossary.target.value
-                )
-                self.glossaries.addItem(label)
-                if glossary.id == selected_id:
-                    index = row
-            if glossaries:
-                self.glossaries.setCurrentRow(index)
-            self._update_actions()
-
-        self._run(lambda: self._store().list(), update)
+    @Slot(int)
+    def _show_glossaries(self, row: int) -> None:
+        self.glossaries.clear()
+        for glossary in self.library.glossaries:
+            label = self.tr("{name} ({source} → {target})").format(
+                name=glossary.name, source=glossary.source.value, target=glossary.target.value
+            )
+            self.glossaries.addItem(label)
+        self.glossaries.setCurrentRow(row)
+        self._update_actions()
 
     def _selected(self) -> Glossary | None:
         index = self.glossaries.currentRow()
-        return self._glossaries[index] if index >= 0 else None
+        return self.library.glossaries[index] if index >= 0 else None
 
     def _update_actions(self) -> None:
-        idle = self._task is None
+        idle = not self.library.is_busy
         self.glossaries.setEnabled(idle)
         self.new_button.setEnabled(idle)
         self.import_button.setEnabled(idle)
@@ -397,48 +338,32 @@ class GlossaryManager(QDialog):
         return Glossary(name, self._source, self._target)
 
     def _save(self, glossary: Glossary, entries: tuple[GlossaryEntry, ...]) -> None:
-        def saved(updated: Glossary) -> None:
-            assert updated.id is not None
-            self.glossary_changed.emit(updated.id, (updated, entries))
-            if self._document:
-                self.accept()
-            else:
-                self._refresh(updated.id)
-
-        self._run(lambda: self._store().save(glossary, entries), saved)
+        self.library.save(glossary, entries, self.accept if self._document else None)
 
     def _new(self) -> None:
         self._edit_details(self._default(), self._document, self._save)
 
     def _edit(self) -> None:
         glossary = self._selected()
-        assert glossary is not None and glossary.id is not None
-        glossary_id = glossary.id
+        assert glossary is not None
 
         def edit(entries: tuple[GlossaryEntry, ...]) -> None:
             self._edit_details(glossary, entries, self._save)
 
-        self._run(lambda: self._store().entries(glossary_id), edit)
+        self.library.load_entries(glossary, edit)
 
     def _delete(self) -> None:
         glossary = self._selected()
-        assert glossary is not None and glossary.id is not None
+        assert glossary is not None
         if (
             QMessageBox.question(
                 self,
                 self.windowTitle(),
                 self.tr("Delete glossary “{name}”?").format(name=glossary.name),
             )
-            != QMessageBox.StandardButton.Yes
+            == QMessageBox.StandardButton.Yes
         ):
-            return
-        glossary_id = glossary.id
-
-        def deleted(_result: None) -> None:
-            self.glossary_changed.emit(glossary_id, None)
-            self._refresh()
-
-        self._run(lambda: self._store().delete(glossary_id), deleted)
+            self.library.delete(glossary)
 
     def _import(self) -> None:
         filename, _ = QFileDialog.getOpenFileName(
@@ -448,16 +373,13 @@ class GlossaryManager(QDialog):
             path = Path(filename)
 
             def save(glossary: Glossary, _entries: tuple[GlossaryEntry, ...]) -> None:
-                self._run(
-                    lambda: self._store().import_file(path, glossary),
-                    lambda saved: self._refresh(saved.id),
-                )
+                self.library.import_file(path, glossary)
 
             self._edit_details(self._default(path.stem), (), save, metadata_only=True)
 
     def _export(self) -> None:
         glossary = self._selected()
-        assert glossary is not None and glossary.id is not None
+        assert glossary is not None
         filters = self.tr("CSV glossary (*.csv)"), self.tr("TSV glossary (*.tsv)")
         filename, file_filter = QFileDialog.getSaveFileName(
             self, self.tr("Export glossary"), "", ";;".join(filters)
@@ -466,38 +388,22 @@ class GlossaryManager(QDialog):
             path = Path(filename)
             if not path.suffix:
                 path = path.with_suffix(".tsv" if file_filter == filters[1] else ".csv")
-            glossary_id = glossary.id
-            self._run(
-                lambda: self._store().export_file(glossary_id, path),
-                lambda _: self._status.setText(self.tr("Glossary exported.")),
-            )
+            self.library.export_file(glossary, path)
 
     def _use(self) -> None:
         glossary = self._selected()
-        assert glossary is not None and glossary.id is not None
-        glossary_id = glossary.id
+        assert glossary is not None
 
         def apply(entries: tuple[GlossaryEntry, ...]) -> None:
             self.selection = glossary, entries
             self.accept()
 
-        self._run(lambda: self._store().entries(glossary_id), apply)
+        self.library.load_entries(glossary, apply)
 
     def _merge(self) -> None:
         glossary = self._selected()
-        assert glossary is not None and glossary.id is not None
-        glossary_id = glossary.id
-
-        def merge() -> tuple[GlossaryEntry, ...]:
-            store = self._store()
-            store.merge(glossary_id, self._document)
-            return store.entries(glossary_id)
-
-        def merged(entries: tuple[GlossaryEntry, ...]) -> None:
-            self.glossary_changed.emit(glossary_id, (glossary, entries))
-            self.accept()
-
-        self._run(merge, merged)
+        assert glossary is not None
+        self.library.merge(glossary, self._document, self.accept)
 
 
 class DocumentTermReview(QDialog):

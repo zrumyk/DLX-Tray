@@ -85,7 +85,7 @@ def test_swap_uses_base_source_language_and_exchanges_texts(window: MainWindow) 
 def test_swap_updates_the_glossary_label_without_a_result(window: MainWindow) -> None:
     window.ai_button.click()
     window.set_glossary_provider(None, 1)
-    window._active_glossary = (Glossary("Terms", Language.DE, Language.EN), ())
+    window.glossary.active = (Glossary("Terms", Language.DE, Language.EN), ())
     window.target_languages.setCurrentIndex(window.target_languages.findData(Language.EN.value))
     assert window.glossary_selector.text() == "Glossary: Terms"
     window.swap_button.click()

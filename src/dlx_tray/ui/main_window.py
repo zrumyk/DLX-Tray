@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
@@ -58,19 +57,16 @@ from PySide6.QtWidgets import (
 )
 
 from dlx_tray import APP_NAME, __version__, config
-from dlx_tray.contracts.cloud_v1 import EXTRACT_TERMS_MAX_UNITS, ExtractTermsResponse
+from dlx_tray.contracts.cloud_v1 import ExtractTermsResponse
 from dlx_tray.core import chunker
 from dlx_tray.core.diagnostics import DiagnosticProvider
 from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
     AnalysisTier,
-    CloudAuthError,
-    CloudQuotaExceededError,
     Formality,
     GlossaryEntry,
     Language,
     StylisticRegister,
-    TranslationAnnotations,
     TranslationOptions,
 )
 from dlx_tray.core.pipeline import TranslationJob
@@ -83,9 +79,11 @@ from dlx_tray.services.history import HistoryEntry, HistoryStore
 from dlx_tray.ui.about_dialog import AboutDialog
 from dlx_tray.ui.error_dialog import ErrorDialog
 from dlx_tray.ui.file_controller import Confirmation, FileController
-from dlx_tray.ui.glossary_dialog import DocumentTermReview, GlossaryManager, GlossarySelection
+from dlx_tray.ui.glossary_controller import GlossaryController, TranslationSnapshot
+from dlx_tray.ui.glossary_dialog import DocumentTermReview, GlossaryManager
 from dlx_tray.ui.history_dialog import HistoryDialog
 from dlx_tray.ui.inspector_panel import InspectorPanel, register_label
+from dlx_tray.ui.notes_controller import NotesController
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.selection_popup import SelectionPopup
 from dlx_tray.ui.translation_controller import (
@@ -94,12 +92,9 @@ from dlx_tray.ui.translation_controller import (
     TranslationController,
     document_text,
 )
-from dlx_tray.ui.workers import TermExtractionWorker
 
 if TYPE_CHECKING:
     from dlx_tray.config import UiLanguage
-
-type TranslationSnapshot = tuple[str | SourceFile, Language, Language]
 
 
 class _TextEditor(QPlainTextEdit):
@@ -164,7 +159,7 @@ class MainWindow(QMainWindow):
         self.manage_glossaries_action = glossary_menu.addAction(self.tr("Manage glossaries…"))
         self.manage_glossaries_action.triggered.connect(self._manage_glossaries)
         self.clear_glossary_action = glossary_menu.addAction(self.tr("Clear glossary selection"))
-        self.clear_glossary_action.triggered.connect(self._clear_glossary)
+        self.clear_glossary_action.triggered.connect(lambda: self.glossary.use(None))
         self.extract_terms_action = glossary_menu.addAction(self.tr("Extract document terms…"))
         self.extract_terms_action.triggered.connect(self._extract_terms)
         self.settings_action = self.menuBar().addAction(self.tr("&Settings…"))
@@ -172,18 +167,8 @@ class MainWindow(QMainWindow):
         help_menu = self.menuBar().addMenu(self.tr("Hel&p"))
         self.about_action = help_menu.addAction(self.tr("&About DLX Tray…"))
         self.about_action.triggered.connect(self._show_about)
-        self._glossary_path = glossary_path
-        self._active_glossary: GlossarySelection | None = None
-        self._term_cloud: CloudAiTranslator | None = None
-        self._term_budget = EXTRACT_TERMS_MAX_UNITS
-        self._term_snapshot: TranslationSnapshot | None = None
-        self._term_result: ExtractTermsResponse | None = None
         self._history_path: Path | None = None
         self._history_limit = 1
-        self._annotations: TranslationAnnotations | None = None
-        self._history_annotations = False
-        self._source_starts: list[int] = []
-        self._result_starts: list[int] = []
         self._inspect_source = True
         self._error_dialog: ErrorDialog | None = None
         self._close_pending = False
@@ -255,6 +240,8 @@ class MainWindow(QMainWindow):
             unavailable_reason=translation_unavailable_reason,
         )
         self.files = FileController(self.operations, self.translation, self._make_document, self)
+        self.glossary = GlossaryController(self.operations, glossary_path, self)
+        self.notes = NotesController(self)
 
         languages = QHBoxLayout()
         source_controls = QHBoxLayout()
@@ -378,7 +365,7 @@ class MainWindow(QMainWindow):
         self.cancel_button.clicked.connect(self.operations.cancel)
         self.swap_button.clicked.connect(self.translation.swap)
         self._add_api_key_button.clicked.connect(self.translation.open_key_settings)
-        self.source_editor.textChanged.connect(self._clear_inspector)
+        self.source_editor.textChanged.connect(self.notes.clear)
         self.source_editor.cursorPositionChanged.connect(partial(self._inspect_cursor, True))
         self.result_editor.cursorPositionChanged.connect(partial(self._inspect_cursor, False))
         self.source_editor.selectionChanged.connect(partial(self._inspect_cursor, True))
@@ -396,8 +383,8 @@ class MainWindow(QMainWindow):
         translation.status_changed.connect(self._show_status)
         translation.message_changed.connect(self.statusBar().showMessage)
         translation.settings_requested.connect(self.settings_requested)
-        translation.started.connect(self._clear_inspector)
-        translation.annotated.connect(self._set_annotations)
+        translation.started.connect(self.notes.clear)
+        translation.annotated.connect(self.notes.show)
         translation.failure_raised.connect(self._show_chunk_failure)
         translation.failure_withdrawn.connect(self._withdraw_chunk_failure)
         files = self.files
@@ -406,9 +393,14 @@ class MainWindow(QMainWindow):
         files.message_changed.connect(self.statusBar().showMessage)
         files.confirmation_requested.connect(self._ask_about_file)
         files.export_options_requested.connect(self._ask_export_options)
+        self.notes.changed.connect(self._show_notes)
+        glossary = self.glossary
+        glossary.changed.connect(self._update_glossary_actions)
+        glossary.message_changed.connect(self.statusBar().showMessage)
+        glossary.settings_requested.connect(self.settings_requested)
+        glossary.terms_extracted.connect(self._review_terms)
         self.operations.progress_changed.connect(self._show_progress)
         self.operations.busy_changed.connect(self._set_input_locked)
-        self.operations.cancelled.connect(self._forget_term_request)
         self.operations.stopped.connect(self._worker_stopped)
         self._update_mode()
         self._update_copy()
@@ -449,7 +441,7 @@ class MainWindow(QMainWindow):
         self.translate_button.setFocus()
 
     def _update_inspector_visibility(self) -> None:
-        visible = self.ai_mode or self._history_annotations
+        visible = self.ai_mode or self.notes.from_history
         if not visible:
             self.inspector_toggle.setChecked(False)
         self.inspector_toggle.setVisible(visible)
@@ -466,61 +458,32 @@ class MainWindow(QMainWindow):
             editorial_check=self.editorial_toggle.isChecked(),
         )
 
-    def _clear_inspector(self) -> None:
-        self._annotations = None
-        self._history_annotations = False
+    @Slot()
+    def _show_notes(self) -> None:
         self._update_inspector_visibility()
-        self.inspector.clear()
-
-    def _set_annotations(
-        self,
-        annotations: TranslationAnnotations,
-        source: str,
-        target: str,
-        from_history: bool,
-    ) -> None:
-        if not annotations.segments:
-            self._clear_inspector()
+        if self.notes.annotations is None:
+            self.inspector.clear()
             return
-        self._annotations = annotations
-        self._history_annotations = from_history
-        self._update_inspector_visibility()
-        self._source_starts = self._qt_starts(
-            source, [s.source_start for s in annotations.segments]
-        )
-        self._result_starts = self._qt_starts(
-            target, [s.target_start for s in annotations.segments]
-        )
         self._inspect_source = True
-        if not self.inspector_toggle.isHidden() and any(s.notes for s in annotations.segments):
+        if not self.inspector_toggle.isHidden() and self.notes.has_notes:
             self.inspector_toggle.setChecked(True)
         self._update_inspector()
-
-    @staticmethod
-    def _qt_starts(text: str, starts: list[int]) -> list[int]:
-        # Qt cursor offsets count UTF-16 units and normalize Windows line endings.
-        previous = units = 0
-        positions = []
-        for start in starts:
-            units += chunker.utf16_len(text[previous:start].replace("\r\n", "\n"))
-            positions.append(units)
-            previous = start
-        return positions
 
     def _inspect_cursor(self, source: bool) -> None:
         self._inspect_source = source
         self._update_inspector()
 
     def _update_inspector(self) -> None:
-        annotations = self._annotations
+        annotations = self.notes.annotations
         if annotations is None or self.inspector.isHidden():
             return
-        if self._inspect_source:
-            editor, starts = self.source_editor, self._source_starts
-        else:
-            editor, starts = self.result_editor, self._result_starts
-        index = max(0, bisect_right(starts, editor.textCursor().selectionStart()) - 1)
-        self.inspector.show_segment(index + 1, annotations.register, annotations.segments[index])
+        editor = self.source_editor if self._inspect_source else self.result_editor
+        found = self.notes.segment_at(
+            editor.textCursor().selectionStart(), in_source=self._inspect_source
+        )
+        if found is not None:
+            number, segment = found
+            self.inspector.show_segment(number, annotations.register, segment)
 
     def set_history(self, path: Path, *, enabled: bool, limit: int) -> None:
         self._history_path = path
@@ -706,7 +669,7 @@ class MainWindow(QMainWindow):
     def _show_documents(self) -> None:
         self.source_editor.setDocument(self.translation.source_document)
         self.result_editor.setDocument(self.translation.result_document)
-        self._clear_inspector()
+        self.notes.clear()
         self._update_copy()
         file = self.files.file
         title = f"{APP_NAME} {__version__}"
@@ -803,10 +766,9 @@ class MainWindow(QMainWindow):
         self._selection_status = status
 
     def set_glossary_provider(self, cloud: CloudAiTranslator | None, budget: int) -> None:
-        self._term_cloud = cloud
-        self._term_budget = budget
-        self._update_glossary_actions()
+        self.glossary.set_provider(cloud, budget)
 
+    @Slot()
     def _update_glossary_actions(self) -> None:
         idle = not self.is_busy
         available = idle and self.ai_mode
@@ -819,11 +781,12 @@ class MainWindow(QMainWindow):
         ):
             control.setEnabled(available)
         self.manage_glossaries_action.setEnabled(idle)
-        active = self._active_glossary
-        self.glossary_selector.setEnabled(available and self._glossary_path is not None)
+        glossary = self.glossary
+        active = glossary.active
+        self.glossary_selector.setEnabled(available and glossary.path is not None)
         selection = (
             self.tr("Glossary: {name}").format(name=active[0].name)
-            if active is not None and active[0].supports(*self.selected_languages)
+            if active is not None and glossary.applies_to(*self.selected_languages)
             else self.tr("Choose glossary…")
         )
         self.glossary_selector.setText(selection)
@@ -834,99 +797,54 @@ class MainWindow(QMainWindow):
             if active is not None
             else self.tr("Clear glossary selection")
         )
-        can_extract = available and self._glossary_path is not None and self.translation.has_source
+        can_extract = available and glossary.path is not None and self.translation.has_source
         self.extract_terms_action.setVisible(self.ai_mode)
         self.extract_terms_action.setEnabled(can_extract)
         self.extract_terms_button.setEnabled(can_extract)
 
-    def _clear_glossary(self) -> None:
-        self._active_glossary = None
-        self._update_glossary_actions()
-
-    @Slot(int, object)
-    def _glossary_changed(self, glossary_id: int, selection: GlossarySelection | None) -> None:
-        if self._active_glossary is not None and self._active_glossary[0].id == glossary_id:
-            self._active_glossary = selection
-            self._update_glossary_actions()
-
     def _manage_glossaries(self) -> None:
-        if self._glossary_path is None or self.is_busy:
+        if self.glossary.path is None or self.is_busy:
             return
-        active_id = self._active_glossary[0].id if self._active_glossary is not None else None
         dialog = GlossaryManager(
-            self._glossary_path,
+            self.glossary.path,
             *self.selected_languages,
             self,
             can_apply=self.ai_mode,
-            active_id=active_id,
+            active_id=self.glossary.active_id,
         )
-        dialog.glossary_changed.connect(self._glossary_changed)
+        dialog.glossary_changed.connect(self.glossary.update_saved)
 
         def finished() -> None:
             if dialog.selection is not None:
-                self._active_glossary = dialog.selection
-                self._update_glossary_actions()
+                self.glossary.use(dialog.selection)
             dialog.deleteLater()
 
         dialog.finished.connect(finished)
         dialog.open()
 
     def _extract_terms(self) -> None:
-        if not self.ai_mode or self._glossary_path is None or self.is_busy:
-            return
-        if self._term_cloud is None:
-            self.settings_requested.emit()
-            return
-        content = (
-            self.files.file
-            if self.files.file is not None
-            else document_text(self.source_editor.document())
-        )
-        if isinstance(content, str) and not content.strip():
-            return
-        source, target = self.selected_languages
-        self._term_snapshot = (content, source, target)
-        worker = TermExtractionWorker(
-            self._term_cloud,
-            content,
-            source,
-            target,
-            self._term_budget,
-            thinking_level="medium" if self.deep_toggle.isChecked() else "low",
-        )
-        worker.finished.connect(self._term_extracted)
-        worker.failed.connect(self._term_extraction_failed)
-        self.statusBar().clearMessage()
-        self.operations.start(worker, self.tr("Extracting document terms…"), cancellable=True)
+        if self.ai_mode:
+            self.glossary.extract(
+                self.files.file or document_text(self.translation.source_document),
+                *self.selected_languages,
+                deep=self.deep_toggle.isChecked(),
+            )
 
-    @Slot(object)
-    def _term_extracted(self, response: ExtractTermsResponse | None) -> None:
-        self._term_result = response
-
-    @Slot(object)
-    def _term_extraction_failed(self, error: type[Exception]) -> None:
-        if self._term_snapshot is None:
-            return
-        if issubclass(error, CloudAuthError):
-            message = self.tr("Cloud AI rejected the token. Check it in Settings.")
-        elif issubclass(error, CloudQuotaExceededError):
-            message = self.tr("The Cloud AI quota has been reached.")
-        else:
-            message = self.tr("Could not extract document terms.")
-        self.statusBar().showMessage(message)
-
+    @Slot(object, object)
     def _review_terms(self, snapshot: TranslationSnapshot, response: ExtractTermsResponse) -> None:
-        assert self._glossary_path is not None
+        assert self.glossary.path is not None
+        if self._close_pending:
+            return
         content, source, target = snapshot
         dialog = DocumentTermReview(
             response.terms,
-            self._glossary_path,
+            self.glossary.path,
             source,
             target,
             self,
             document_brief=response.document_brief,
         )
-        dialog.glossary_changed.connect(self._glossary_changed)
+        dialog.glossary_changed.connect(self.glossary.update_saved)
 
         def finished(code: int) -> None:
             entries, brief = dialog.approved, dialog.approved_brief
@@ -1083,12 +1001,7 @@ class MainWindow(QMainWindow):
         document_terms: tuple[GlossaryEntry, ...] = (),
         document_brief: str = "",
     ) -> None:
-        active = self._active_glossary
-        saved_terms = (
-            active[1]
-            if self.ai_mode and active is not None and active[0].supports(source, target)
-            else ()
-        )
+        saved_terms = self.glossary.terms(source, target) if self.ai_mode else ()
         options = replace(
             self.philology_options if self.ai_mode else DEFAULT_TRANSLATION_OPTIONS,
             glossary=saved_terms,
@@ -1164,17 +1077,9 @@ class MainWindow(QMainWindow):
             self._error_dialog.reject()
 
     @Slot()
-    def _forget_term_request(self) -> None:
-        self._term_snapshot = None
-
-    @Slot()
     def _worker_stopped(self) -> None:
-        snapshot, response = self._term_snapshot, self._term_result
-        self._term_snapshot = self._term_result = None
         if self._close_pending:
             self.close()
-        elif snapshot is not None and response is not None:
-            self._review_terms(snapshot, response)
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if (
