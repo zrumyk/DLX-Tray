@@ -31,6 +31,7 @@ _SAFE_MESSAGES = re.compile(
     r"|DLX exited with code -?\d+ during startup \(attempt \d+\)"
     r"|DLX startup failed: (?:Bundled DLX failed SHA-256 verification"
     r"|DLX exited with code -?\d+ on startup \(\d+ attempts\)"
+    r"|DLX binary not found"
     r"|cannot start DLX \(system error (?:\d+|None)\)"
     r"|DLX did not answer GET / within \d+(?:\.\d+)? s)"
     r"|Bundled DLX failed SHA-256 verification"

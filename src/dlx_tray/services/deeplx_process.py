@@ -147,7 +147,7 @@ class DLXProcess:
             raise RuntimeError("DLX is already started")
         program = Path(self._command[0])
         if not program.is_file():
-            raise ProviderUnavailableError(f"DLX binary not found: {program}")
+            raise ProviderUnavailableError("DLX binary not found")
         if self._verify_bundled:
             _verify_bundled_binary(program, self._lock_file or resolve_lock_file())
         exit_code: int | None = None

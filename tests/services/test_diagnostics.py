@@ -74,6 +74,7 @@ def test_report_names_every_project_error(tmp_path: Path) -> None:
         "DLX startup failed: DLX did not answer GET / within 7.5 s",
         "DLX startup failed: DLX exited with code -1 on startup (3 attempts)",
         "DLX startup failed: Bundled DLX failed SHA-256 verification",
+        "DLX startup failed: DLX binary not found",
         "DLX startup failed: cannot start DLX (system error 1260)",
         "could not put DLX in a Job Object; it may outlive a crash",
         "DLX returned a blank translation",

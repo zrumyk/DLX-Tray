@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import signal
 import socket
 import sys
@@ -165,8 +166,7 @@ def test_missing_binary(tmp_path: Path) -> None:
 
 def test_default_command_is_the_resolved_binary(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(deeplx_process, "resolve_binary", lambda: Path("Z:/nowhere/deeplx.exe"))
-    with pytest.raises(ProviderUnavailableError, match="nowhere"):
-        DLXProcess().start()
+    assert DLXProcess()._command == [str(Path("Z:/nowhere/deeplx.exe"))]
 
 
 def test_bundled_binary_sha256_verification_blocks_tampered_executable(
@@ -212,8 +212,14 @@ def test_bundled_binary_sha256_verification_blocks_tampered_executable(
 def test_binary_that_cannot_be_executed(tmp_path: Path) -> None:
     not_an_exe = tmp_path / "deeplx.exe"
     not_an_exe.write_bytes(b"not a PE file")
-    with pytest.raises(ProviderUnavailableError, match="cannot start"):
+    with pytest.raises(ProviderUnavailableError) as failure:
         DLXProcess([str(not_an_exe)]).start()
+    # Copy diagnostics keeps these messages, so they must not contain a path.
+    assert re.fullmatch(r"cannot start DLX \(system error \d+\)", str(failure.value))
+    not_an_exe.unlink()
+    with pytest.raises(ProviderUnavailableError) as failure:
+        DLXProcess([str(not_an_exe)]).start()
+    assert str(failure.value) == "DLX binary not found"
 
 
 def test_exit_on_startup_retries_then_fails(
