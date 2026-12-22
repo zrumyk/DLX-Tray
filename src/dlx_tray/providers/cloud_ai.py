@@ -253,6 +253,7 @@ class CloudAiTranslator:
                         parse_retry_after(headers.get("Retry-After")),
                         cache if cache in ("hit", "miss", "mixed") else None,
                         tier,
+                        len(body.segments) if isinstance(body, TranslateRequest) else None,
                     )
                 )
         if cancel is not None and cancel.is_set():

@@ -136,6 +136,13 @@ _ERROR_NAMES = frozenset(
 )
 
 
+_PROVIDER_LABELS: dict[DiagnosticProvider, str] = {
+    "dlx": "DLX",
+    "deepl": "DeepL API",
+    "cloud_ai": "Cloud AI",
+}
+
+
 def _safe_log_line(line: str) -> str:
     match = _LOG_LINE.fullmatch(line.rstrip("\r\n"))
     if match is None:
@@ -189,6 +196,16 @@ def _bundled_dlx(binary: Path, lock_path: Path) -> tuple[str, str]:
     return "unknown", digest
 
 
+def _request_lines(timeline: DiagnosticSnapshot) -> list[str]:
+    if not timeline.requests:
+        return ["- Translation requests (session): none"]
+    return [
+        f"- {_PROVIDER_LABELS[provider]} translation requests (session): {totals.requests}, "
+        f"texts per request: {totals.texts / totals.requests:.1f} average, {totals.largest} maximum"
+        for provider, totals in sorted(timeline.requests.items())
+    ]
+
+
 def markdown_report(
     *,
     binary: Path,
@@ -206,9 +223,7 @@ def markdown_report(
 ) -> str:
     dlx_version, dlx_digest = _bundled_dlx(binary, dlx_lock)
     windows = platform.win32_ver()[1] or "unknown"
-    provider_name = {"dlx": "DLX", "deepl": "DeepL API", "cloud_ai": "Cloud AI"}.get(
-        provider or "", "none yet"
-    )
+    provider_name = _PROVIDER_LABELS[provider] if provider is not None else "none yet"
     worker_limit = str(concurrency) if concurrency is not None else "unavailable"
     lines = [
         "## DLX Tray diagnostics",
@@ -230,6 +245,9 @@ def markdown_report(
         f"{timeline.cache_hits}/{timeline.cache_misses}",
         f"- Retry waits (session): {timeline.retry_waits}, "
         f"{timeline.retry_elapsed:.3f} s total elapsed",
+        f"- DLX cooldowns (session): {timeline.cooldowns}, "
+        f"{timeline.cooldown_elapsed:.3f} s elapsed, {timeline.cooldown_remaining:.3f} s remaining",
+        *_request_lines(timeline),
         "",
         "### Recent translation events",
         "",
@@ -254,10 +272,11 @@ def markdown_report(
         server_cache = (
             f", {cache_header} cache header: {event.cache or 'unknown'}" if cache_header else ""
         )
+        texts = f", texts: {event.texts}" if event.texts is not None else ""
         tier = f", analysis tier: {event.analysis_tier.value}" if event.analysis_tier else ""
         lines.append(
             f"- {event.provider}, {event.elapsed:.3f} s, HTTP {status}, "
-            f"Retry-After {retry_after}{server_cache}{tier}"
+            f"Retry-After {retry_after}{server_cache}{tier}{texts}"
         )
     if not timeline.events:
         lines.append("No translation events recorded.")

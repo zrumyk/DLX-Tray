@@ -1,7 +1,8 @@
 """Keep a bounded timeline of translation attempts and in-app waits."""
 
 from collections import deque
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from threading import Event, Lock
 from time import monotonic
 from typing import Literal
@@ -22,6 +23,8 @@ class ProviderAttempt:
     retry_after: float | None = None
     cache: Literal["hit", "miss", "mixed"] | None = None
     analysis_tier: AnalysisTier | None = None
+    # How many texts a translation request carried. None for other requests.
+    texts: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,12 +56,25 @@ type DiagnosticEvent = ProviderAttempt | TrayWait | LocalCache | SharedResult
 
 
 @dataclass(frozen=True, slots=True)
+class RequestTotals:
+    """Translation requests of one provider in this session, retries included."""
+
+    requests: int = 0
+    texts: int = 0
+    largest: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class DiagnosticSnapshot:
     events: tuple[DiagnosticEvent, ...] = ()
     cache_hits: int = 0
     cache_misses: int = 0
     retry_waits: int = 0
     retry_elapsed: float = 0.0
+    requests: Mapping[DiagnosticProvider, RequestTotals] = field(default_factory=dict)
+    cooldowns: int = 0
+    cooldown_elapsed: float = 0.0
+    cooldown_remaining: float = 0.0
 
 
 class DiagnosticTimeline:
@@ -69,6 +85,10 @@ class DiagnosticTimeline:
         self._cache_misses = 0
         self._retry_waits = 0
         self._retry_elapsed = 0.0
+        self._requests: dict[DiagnosticProvider, RequestTotals] = {}
+        self._cooldowns = 0
+        self._cooldown_total = 0.0
+        self._cooldown_until = 0.0
         self._lock = Lock()
 
     def append(self, event: ProviderAttempt | LocalCache | SharedResult) -> None:
@@ -77,6 +97,22 @@ class DiagnosticTimeline:
             if isinstance(event, LocalCache):
                 self._cache_hits += int(event.hit)
                 self._cache_misses += int(not event.hit)
+            elif isinstance(event, ProviderAttempt) and event.texts is not None:
+                totals = self._requests.get(event.provider, RequestTotals())
+                self._requests[event.provider] = RequestTotals(
+                    totals.requests + 1,
+                    totals.texts + event.texts,
+                    max(totals.largest, event.texts),
+                )
+
+    def cooldown(self, seconds: float) -> None:
+        """Record a DLX cooldown that starts now. Overlapping time counts once."""
+        with self._lock:
+            now = monotonic()
+            until = max(self._cooldown_until, now + seconds)
+            self._cooldowns += 1
+            self._cooldown_total += until - max(self._cooldown_until, now)
+            self._cooldown_until = until
 
     def wait(
         self,
@@ -108,10 +144,15 @@ class DiagnosticTimeline:
                 for wait in sorted(self._active_waits, key=lambda item: item.started)
             )
             active_retries = [wait.elapsed for wait in active if wait.kind == "retry"]
+            cooldown_remaining = max(0.0, self._cooldown_until - now)
             return DiagnosticSnapshot(
                 (*self._events, *active),
                 self._cache_hits,
                 self._cache_misses,
                 self._retry_waits + len(active_retries),
                 self._retry_elapsed + sum(active_retries),
+                dict(self._requests),
+                self._cooldowns,
+                max(0.0, self._cooldown_total - cooldown_remaining),
+                cooldown_remaining,
             )
