@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Copy diagnostics** reports how many translation requests each provider received, how many texts
+  they carried, and how long DLX cooldowns lasted in this session.
+
 ### Changed
 - DLX translates neighbouring paragraphs together, up to 1,500 UTF-16 units and 50 texts per
   request. Texts and files with many short paragraphs finish in far fewer requests.

@@ -131,7 +131,7 @@ class DeepLOfficialTranslator:
             # The SDK exposes an HTTP status on errors, but not on a successful result.
             if self._diagnostics is not None:
                 self._diagnostics.append(
-                    ProviderAttempt(PROVIDER_NAME, monotonic() - started, status)
+                    ProviderAttempt(PROVIDER_NAME, monotonic() - started, status, texts=len(texts))
                 )
 
         if (

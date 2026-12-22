@@ -158,6 +158,8 @@ class DeeplxTranslator:
                 self._cooldown_generation += 1
                 self._recovering = True
                 self._next_cooldown = min(self._next_cooldown * 2, _MAX_COOLDOWN)
+            if self._diagnostics is not None:
+                self._diagnostics.cooldown(cooldown)
             raise RateLimitedError(str(error), retry_after=cooldown) from error
         except PartialTranslationError:
             self._recovered(generation)
@@ -219,18 +221,18 @@ class DeeplxTranslator:
             raise ProviderUnavailableError("DLX is unreachable") from exc
         finally:
             if self._diagnostics is not None:
-                self._record_attempt(started, response)
+                self._record_attempt(started, response, len(texts))
 
         assert response is not None
         if response.status_code != httpx.codes.OK:
             raise _status_error(response)
         return _parse_success(_json_or_none(response), texts)
 
-    def _record_attempt(self, started: float, response: httpx.Response | None) -> None:
+    def _record_attempt(self, started: float, response: httpx.Response | None, texts: int) -> None:
         assert self._diagnostics is not None
         elapsed = monotonic() - started
         if response is None:
-            self._diagnostics.append(ProviderAttempt(PROVIDER_NAME, elapsed, None))
+            self._diagnostics.append(ProviderAttempt(PROVIDER_NAME, elapsed, None, texts=texts))
             return
         cache_header = response.headers.get("X-DLX-Cache", "").strip().lower()
         cache: Literal["hit", "miss"] | None = None
@@ -245,6 +247,7 @@ class DeeplxTranslator:
                 response.status_code,
                 parse_retry_after(response.headers.get("Retry-After")),
                 cache,
+                texts=texts,
             )
         )
 

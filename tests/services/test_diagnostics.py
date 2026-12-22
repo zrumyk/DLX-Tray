@@ -4,6 +4,7 @@ import hashlib
 import importlib
 import json
 import pkgutil
+import re
 from pathlib import Path
 from threading import Event
 
@@ -11,8 +12,19 @@ import pytest
 
 import dlx_tray
 from dlx_tray.core import diagnostics
-from dlx_tray.core.diagnostics import DiagnosticSnapshot, DiagnosticTimeline, TrayWait
+from dlx_tray.core.diagnostics import (
+    DiagnosticSnapshot,
+    DiagnosticTimeline,
+    ProviderAttempt,
+    RequestTotals,
+    TrayWait,
+)
+from dlx_tray.core.models import Language, RateLimitedError
+from dlx_tray.core.pipeline import TranslationJob
+from dlx_tray.core.retry import RetryPolicy
+from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services.diagnostics import markdown_report
+from tests.fakes.fake_dlx import FakeDLXFactory
 
 LEVEL = "2026-12-22 10:00:00,000 WARNING"
 
@@ -246,3 +258,88 @@ def test_reports_active_retry_once_before_and_after_cancellation(
     assert snapshot.events == (TrayWait(30, 3.0, "retry"),)
     assert snapshot.retry_waits == 1
     assert snapshot.retry_elapsed == 3.0
+
+
+def test_counts_requests_texts_and_overlapping_cooldowns(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 100.0
+    monkeypatch.setattr(diagnostics, "monotonic", lambda: now)
+    timeline = DiagnosticTimeline()
+    # More attempts than the event list keeps.
+    for texts in (*[1] * 29, 31):
+        timeline.append(ProviderAttempt("dlx", 0.5, 200, texts=texts))
+    timeline.append(ProviderAttempt("cloud_ai", 0.5, 200))
+    timeline.cooldown(15)
+    now += 5
+    timeline.cooldown(20)
+    now += 1
+    snapshot = timeline.snapshot()
+    assert snapshot.requests == {"dlx": RequestTotals(30, 60, 31)}
+    assert (snapshot.cooldowns, snapshot.cooldown_elapsed, snapshot.cooldown_remaining) == (
+        2,
+        6,
+        19,
+    )
+    now += 100
+    snapshot = timeline.snapshot()
+    assert (snapshot.cooldown_elapsed, snapshot.cooldown_remaining) == (25, 0)
+
+
+def test_report_shows_grouping_and_cooldown_without_user_text(
+    tmp_path: Path, fake_dlx: FakeDLXFactory
+) -> None:
+    timeline = DiagnosticTimeline()
+    with (
+        fake_dlx(["ok", "429-retry-after"]) as server,
+        DeeplxTranslator(server.url, server.token, diagnostics=timeline) as translator,
+    ):
+        job = TranslationJob(
+            translator=translator, retry_policy=RetryPolicy(max_attempts=1), diagnostics=timeline
+        )
+        job.run("PRIVATE one\n\nPRIVATE two\n\nPRIVATE six", Language.EN, Language.UK)
+        result = job.run("PRIVATE last", Language.EN, Language.UK)
+        assert isinstance(result.error, RateLimitedError)
+    report = markdown_report(
+        binary=tmp_path / "no-binary",
+        dlx_lock=tmp_path / "no-lock",
+        log_path=tmp_path / "no-log",
+        provider="dlx",
+        dlx_status="external",
+        rate_limited=True,
+        has_key=False,
+        chunk_size=1500,
+        request_delay=0,
+        concurrency=2,
+        retries=0,
+        timeline=timeline.snapshot(),
+    )
+    assert (
+        "- DLX translation requests (session): 2, texts per request: 2.0 average, 3 maximum"
+        in report
+    )
+    assert re.search(
+        r"- DLX cooldowns \(session\): 1, 0\.\d{3} s elapsed, 8\.\d{3} s remaining", report
+    )
+    assert "DLX cache header: unknown, texts: 3" in report
+    assert "PRIVATE" not in report
+
+
+def test_report_without_requests(tmp_path: Path) -> None:
+    timeline = DiagnosticTimeline()
+    # A quota check is no translation request.
+    timeline.append(ProviderAttempt("cloud_ai", 0.1, 200))
+    report = markdown_report(
+        binary=tmp_path / "no-binary",
+        dlx_lock=tmp_path / "no-lock",
+        log_path=tmp_path / "no-log",
+        provider=None,
+        dlx_status="ready",
+        rate_limited=False,
+        has_key=False,
+        chunk_size=1500,
+        request_delay=0,
+        concurrency=None,
+        retries=0,
+        timeline=timeline.snapshot(),
+    )
+    assert "- Translation requests (session): none" in report
+    assert "- DLX cooldowns (session): 0, 0.000 s elapsed, 0.000 s remaining" in report
