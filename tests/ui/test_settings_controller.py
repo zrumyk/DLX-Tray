@@ -88,7 +88,7 @@ def test_overrides_and_unedited_values_survive_saving(
 ) -> None:
     monkeypatch.setenv("DLX_CHUNK_SIZE", "1500")
     original = Settings.load(tmp_path / "settings.json", env_file=None)
-    original.request_delay = 0.12345
+    original.request_delay = 0.0625
     original.history_limit = 125
     save = Mock(return_value=None)
     check = Mock()
@@ -103,6 +103,10 @@ def test_overrides_and_unedited_values_survive_saving(
     settings.check_key()
     _wait(qtbot, settings)
     check.assert_called_once_with("env-key")
+    # The form shows three decimals. Returning to the shown value keeps the saved one.
+    assert settings.values["request_delay"] == 0.063
+    settings.edit("request_delay", 0.5)
+    settings.edit("request_delay", 0.063)
     settings.edit("history_limit", "")
     settings.edit("history_enabled", False)
     assert settings.values["history_limit"] == "125" and not settings.can_edit_history_limit
@@ -111,9 +115,11 @@ def test_overrides_and_unedited_values_survive_saving(
         settings.save()
     updated, key = save.call_args.args
     assert updated.is_overridden("chunk_size") and updated.chunk_size == 1500
-    assert updated.request_delay == 0.12345 and updated.formality is Formality.MORE
+    assert updated.request_delay == 0.0625 and updated.formality is Formality.MORE
     assert updated.history_limit == 125 and not updated.history_enabled
     assert key == "env-key" and updated.cloud_api_token.get_secret_value() == "env-token"
+    assert "env-key" not in repr(settings.credentials)
+    assert "env-token" not in repr(settings.credentials)
     settings.edit("request_delay", 0.5)
     settings.save()
     assert save.call_args.args[0].request_delay == 0.5

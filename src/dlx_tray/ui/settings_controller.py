@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
 from functools import partial
 
 from pydantic import AnyHttpUrl, SecretStr
@@ -32,9 +33,9 @@ _PREFERENCES = (
 class Credentials:
     """Stored or overridden secrets. An overridden one is never shown or edited."""
 
-    api_key: str | None = None
+    api_key: str | None = field(default=None, repr=False)
     api_key_overridden: bool = False
-    cloud_token: str | None = None
+    cloud_token: str | None = field(default=None, repr=False)
     cloud_token_overridden: bool = False
 
 
@@ -96,7 +97,9 @@ class SettingsController(QObject):
         self.cloud_message = ""
         self.message = ""
         # The form shows three decimals. Keep a more precise saved delay unless it is edited.
-        self._shown_delay = round(settings.request_delay, 3)
+        # Round ties up, as Qt does.
+        delay = Decimal(str(settings.request_delay))
+        self._shown_delay = float(delay.quantize(Decimal("0.001"), ROUND_HALF_UP))
         self.values: dict[str, object] = {
             **{name: getattr(settings, name) for name in _PREFERENCES},
             "request_delay": self._shown_delay,
