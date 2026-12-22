@@ -1470,8 +1470,8 @@ class MainWindow(QMainWindow):
         # Provider errors reach the user through ErrorDialog. This one can come from any mode.
         self.statusBar().showMessage(
             self.tr(
-                "Translation stopped because of an unexpected error. "
-                "To report it, choose Copy diagnostics in the About window (Help menu)."
+                "Translation failed unexpectedly. "
+                "Report it from Help → About DLX Tray → Copy diagnostics."
             )
         )
 

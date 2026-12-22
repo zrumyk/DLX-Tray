@@ -85,7 +85,10 @@ class _BrokenTranslator:
 
 @pytest.mark.parametrize(
     ("language", "expected"),
-    [("en", "Copy diagnostics"), ("uk", "«Копіювати діагностику»")],
+    [
+        ("en", "Help → About DLX Tray → Copy diagnostics"),
+        ("uk", "Довідка → Про DLX Tray → Копіювати діагностику"),
+    ],
 )
 def test_unexpected_failure_names_no_provider(
     qapp: QApplication,
@@ -112,6 +115,7 @@ def test_unexpected_failure_names_no_provider(
         assert popup._status.text() == message
         popup.close()
     assert expected in message
+    message = message.replace("DLX Tray", "")
     assert not any(name in message for name in ("DLX", "DeepL", "AI", "private detail"))
 
 

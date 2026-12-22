@@ -147,8 +147,8 @@ class SelectionPopup(QDialog):
             self._cooldown_timer.stop()
             self._status.setText(
                 self.tr(
-                    "Translation stopped because of an unexpected error. "
-                    "To report it, choose Copy diagnostics in the About window (Help menu)."
+                    "Translation failed unexpectedly. "
+                    "Report it from Help → About DLX Tray → Copy diagnostics."
                 )
             )
 

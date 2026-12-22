@@ -869,8 +869,8 @@
         <translation>Переклад завершено.</translation>
     </message>
     <message>
-        <source>Translation stopped because of an unexpected error. To report it, choose Copy diagnostics in the About window (Help menu).</source>
-        <translation>Переклад зупинено через неочікувану помилку. Щоб повідомити про неї, натисніть «Копіювати діагностику» у вікні «Про програму» (меню «Довідка»).</translation>
+        <source>Translation failed unexpectedly. Report it from Help → About DLX Tray → Copy diagnostics.</source>
+        <translation>Неочікувана помилка перекладу. Повідомити: Довідка → Про DLX Tray → Копіювати діагностику.</translation>
     </message>
     <message>
         <source>Saving translation to history…</source>
@@ -971,8 +971,8 @@
         <translation>Не вдалося перекласти через DLX. Перевірте налаштування й повторіть спробу.</translation>
     </message>
     <message>
-        <source>Translation stopped because of an unexpected error. To report it, choose Copy diagnostics in the About window (Help menu).</source>
-        <translation>Переклад зупинено через неочікувану помилку. Щоб повідомити про неї, натисніть «Копіювати діагностику» у вікні «Про програму» (меню «Довідка»).</translation>
+        <source>Translation failed unexpectedly. Report it from Help → About DLX Tray → Copy diagnostics.</source>
+        <translation>Неочікувана помилка перекладу. Повідомити: Довідка → Про DLX Tray → Копіювати діагностику.</translation>
     </message>
     <message>
         <source>Translation complete. Could not save to history.</source>
