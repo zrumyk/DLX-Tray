@@ -159,6 +159,7 @@ class FileController(QObject):
 
     @Slot()
     def _forget_translation(self) -> None:
+        self._destination = None
         self._translations = None
         self._notes = ()
         self.unsaved = False

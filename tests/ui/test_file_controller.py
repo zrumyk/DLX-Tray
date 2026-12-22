@@ -196,6 +196,11 @@ def test_word_notes_are_exported_only_on_request(make: MakeFiles, tmp_path: Path
         view.wait()
         assert len(list(Document(str(destination)).comments)) == with_notes
     assert asked == [True, True]
-    # An answer without a chosen destination does nothing.
+    # A late answer must not write to a path chosen for a closed file.
+    late = tmp_path / "late.docx"
+    view.files.save(late, ".docx")
+    view.files.close()
+    view.open(source)
+    view.translation._show_finished(FileJobResult(preview, ("Текст",)))
     view.files.export(with_notes=True)
     assert not view.operations.is_busy
