@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.1.1] - 2026-12-22
+
 ### Changed
 - AI is temporarily unavailable while its running cost is reduced. The **AI** switch stays visible
   with a **Coming soon** label, **Open in AI** is hidden, and the app sends no Cloud AI requests.
@@ -15,8 +17,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - An empty answer from DLX now counts as a failure and is retried instead of appearing as a
   finished translation. Empty results saved by earlier versions are ignored.
-- **Copy diagnostics** keeps the reasons for cooldown, Cloud AI, term extraction, file, glossary,
-  history, and settings errors. Text, keys, tokens, and addresses remain redacted.
+- **Copy diagnostics** keeps the reasons for DLX startup, cooldown, Cloud AI, term extraction, file,
+  glossary, history, and settings errors. Text, keys, tokens, and addresses remain redacted.
 - An unexpected translation failure points to **Copy diagnostics** instead of advising to check DLX
   in every mode.
 
@@ -303,7 +305,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v3.1.0...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v3.1.1...HEAD
+[3.1.1]: https://github.com/zrumyk/DLX-Tray/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/zrumyk/DLX-Tray/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/zrumyk/DLX-Tray/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/zrumyk/DLX-Tray/compare/v1.0.0...v2.0.0

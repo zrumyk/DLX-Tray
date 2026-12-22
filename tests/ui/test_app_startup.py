@@ -239,7 +239,12 @@ def test_startup_log_stays_out_of_the_user_profile(
     assert data_dir != REAL_APP_DATA_DIR
     log = data_dir / "logs" / "dlx-tray.log"
     before = log.stat().st_size if log.exists() else 0
-    assert app.run([]) == 0
+    previous_icon = qapp.windowIcon()
+    try:
+        assert app.run([]) == 0
+    finally:
+        # With an icon, later windows on a native desktop would close to the tray.
+        qapp.setWindowIcon(previous_icon)
     assert b"Starting DLX Tray" in log.read_bytes()[before:]
 
 
