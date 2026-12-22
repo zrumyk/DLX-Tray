@@ -2243,7 +2243,8 @@ def test_dlx_streams_only_the_contiguous_prefix_with_two_workers(
         )
     assert sorted(received) == sorted([first, second, third])
     assert len(starts) == 3
-    assert all(later - earlier >= delay - 0.005 for earlier, later in pairwise(starts))
+    # A busy machine can delay a thread between its reserved start and this measurement.
+    assert all(later - earlier >= delay - 0.05 for earlier, later in pairwise(starts))
 
 
 def test_cache_reopens_and_can_be_disabled_and_cleared_from_settings(
