@@ -294,16 +294,15 @@ def test_cancel_keeps_the_finished_group_and_sends_no_more(fake_dlx: FakeDLXFact
     assert result.text == "".join(f"[UK] {paragraph}\n\n" for paragraph in paragraphs[:5])
 
 
-def test_overlapping_job_takes_over_a_cancelled_group(
-    fake_dlx: FakeDLXFactory,
-) -> None:
+def test_overlapping_job_takes_over_a_cancelled_group(fake_dlx: FakeDLXFactory) -> None:
     backoff, follower_ready = Event(), Event()
     cancel = Event()
     flights = SingleFlight()
 
-    def sleep(_seconds: float, stop: Event) -> bool:
+    def sleep(seconds: float, cancel: Event) -> bool:
+        assert seconds > 0
         backoff.set()
-        assert stop.wait(5)
+        assert cancel.wait(5)
         return False
 
     with (
