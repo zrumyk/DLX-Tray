@@ -105,8 +105,8 @@ type JobSelector = Callable[[TranslationOptions], TranslationJob | None]
 type TranslationSnapshot = tuple[str | SourceFile, Language, Language]
 
 
-# Splitting this much text takes about 2 ms. The time grows with the length.
-_IMMEDIATE_COUNT_CHARS = 20_000
+# Splitting this much ordinary text takes a few milliseconds. Many tiny paragraphs take longer.
+_IMMEDIATE_COUNT_CHARS = 10_000
 _COUNT_DELAY_MS = 200
 
 
