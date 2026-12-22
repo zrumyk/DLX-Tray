@@ -225,7 +225,8 @@ and maximum are 45,000.
 | `1.0.0` | Completed | First stable release with audited bundled DLX, About dialog, and diagnostics |
 | `2.0.0` | **Released** | Segment cache, 2-worker DLX concurrency, provider selection, visible retry waits, system tray, `Ctrl+C,C` global hotkey, and optional Windows autostart |
 | `3.0.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v3.0.0) | Hybrid pipeline, philological registers and notes, two-pass glossaries, DOCX comments, and Cloud AI proxy |
-| `3.1.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | DLX and AI modes, document briefs, weighted AI quotas, context-aware caching, cross-page PDF paragraphs, AI Word hyperlinks, and optional editorial review |
+| `3.1.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v3.1.0) | DLX and AI modes, document briefs, weighted AI quotas, context-aware caching, cross-page PDF paragraphs, AI Word hyperlinks, and optional editorial review |
+| `3.1.1` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Empty DLX answers retried, clearer diagnostics, and AI shown as coming soon |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 
