@@ -55,8 +55,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 - Search saved text and file translations case-insensitively in SQLite history, reopen entries in
   the editors, delete individual items, clear history, or configure retention limits.
 - Open **Help → About DLX Tray** for version and license notices, or copy a privacy-filtered
-  Markdown diagnostics report (timings, worker limit, local cache hits/misses, retry waits, and
-  redacted log tail—never user text or credentials).
+  Markdown diagnostics report (timings, worker limit, request counts, local cache hits/misses,
+  retry waits, and redacted log tail—never user text or credentials).
 
 ---
 
@@ -226,7 +226,8 @@ and maximum are 45,000.
 | `2.0.0` | **Released** | Segment cache, 2-worker DLX concurrency, provider selection, visible retry waits, system tray, `Ctrl+C,C` global hotkey, and optional Windows autostart |
 | `3.0.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v3.0.0) | Hybrid pipeline, philological registers and notes, two-pass glossaries, DOCX comments, and Cloud AI proxy |
 | `3.1.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v3.1.0) | DLX and AI modes, document briefs, weighted AI quotas, context-aware caching, cross-page PDF paragraphs, AI Word hyperlinks, and optional editorial review |
-| `3.1.1` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Empty DLX answers retried, clearer diagnostics, and AI shown as coming soon |
+| `3.1.1` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v3.1.1) | Empty DLX answers retried, clearer diagnostics, and AI shown as coming soon |
+| `3.2.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Short paragraphs grouped into fewer DLX requests, request counts in diagnostics, and a faster editor for long text |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 
