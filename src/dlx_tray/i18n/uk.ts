@@ -158,6 +158,49 @@
     </message>
 </context>
 <context>
+    <name>FileController</name>
+    <message>
+        <source>Opening file…</source>
+        <translation>Відкриття файлу…</translation>
+    </message>
+    <message>
+        <source>This PDF has no extractable text layer.</source>
+        <translation>У цьому PDF немає текстового шару, доступного для видобування.</translation>
+    </message>
+    <message>
+        <source>Saving translation…</source>
+        <translation>Збереження перекладу…</translation>
+    </message>
+    <message>
+        <source>Translation saved.</source>
+        <translation>Переклад збережено.</translation>
+    </message>
+    <message>
+        <source>The file contains no text to translate.</source>
+        <translation>У файлі немає тексту для перекладу.</translation>
+    </message>
+    <message>
+        <source>Could not open the file. Check its format and access permissions.</source>
+        <translation>Не вдалося відкрити файл. Перевірте його формат і права доступу.</translation>
+    </message>
+    <message>
+        <source>Choose a different name to keep the original file.</source>
+        <translation>Виберіть іншу назву, щоб зберегти початковий файл.</translation>
+    </message>
+    <message>
+        <source>Could not save the translation. Check the destination and try again.</source>
+        <translation>Не вдалося зберегти переклад. Перевірте шлях збереження й повторіть спробу.</translation>
+    </message>
+    <message>
+        <source>{name}-translated{extension}</source>
+        <translation>{name}-переклад{extension}</translation>
+    </message>
+    <message>
+        <source>Choose a supported file extension ({extensions}).</source>
+        <translation>Виберіть підтримуване розширення файлу ({extensions}).</translation>
+    </message>
+</context>
+<context>
     <name>GlossaryManager</name>
     <message>
         <source>Glossary Manager</source>
@@ -257,6 +300,25 @@
     </message>
 </context>
 <context>
+    <name>HistoryController</name>
+    <message>
+        <source>Loading history…</source>
+        <translation>Завантаження історії…</translation>
+    </message>
+    <message>
+        <source>Could not access translation history.</source>
+        <translation>Не вдалося отримати доступ до історії перекладів.</translation>
+    </message>
+    <message>
+        <source>No matching translations.</source>
+        <translation>Перекладів за цим запитом не знайдено.</translation>
+    </message>
+    <message>
+        <source>History is empty.</source>
+        <translation>Історія порожня.</translation>
+    </message>
+</context>
+<context>
     <name>HistoryDialog</name>
     <message>
         <source>Translation history</source>
@@ -291,28 +353,12 @@
         <translation>&amp;Закрити</translation>
     </message>
     <message>
-        <source>Loading history…</source>
-        <translation>Завантаження історії…</translation>
-    </message>
-    <message>
         <source>{file}: {text}</source>
         <translation>{file}: {text}</translation>
     </message>
     <message>
         <source>{time} · {source_lang} → {target_lang} · {source} → {target}</source>
         <translation>{time} · {source_lang} → {target_lang} · {source} → {target}</translation>
-    </message>
-    <message>
-        <source>Could not access translation history.</source>
-        <translation>Не вдалося отримати доступ до історії перекладів.</translation>
-    </message>
-    <message>
-        <source>No matching translations.</source>
-        <translation>Перекладів за цим запитом не знайдено.</translation>
-    </message>
-    <message>
-        <source>History is empty.</source>
-        <translation>Історія порожня.</translation>
     </message>
     <message>
         <source>Clear translation history?</source>
@@ -521,32 +567,12 @@
         <translation>Гаряча клавіша перекладу виділення: {status}</translation>
     </message>
     <message>
-        <source>Opened translation from history.</source>
-        <translation>Відкрито переклад з історії.</translation>
-    </message>
-    <message>
         <source>Open file</source>
         <translation>Відкрити файл</translation>
     </message>
     <message>
         <source>Supported files (*.txt *.docx *.pdf)</source>
         <translation>Підтримувані файли (*.txt *.docx *.pdf)</translation>
-    </message>
-    <message>
-        <source>Opening file…</source>
-        <translation>Відкриття файлу…</translation>
-    </message>
-    <message>
-        <source>This PDF has no extractable text layer.</source>
-        <translation>У цьому PDF немає текстового шару, доступного для видобування.</translation>
-    </message>
-    <message>
-        <source>The file contains no text to translate.</source>
-        <translation>У файлі немає тексту для перекладу.</translation>
-    </message>
-    <message>
-        <source>Could not open the file. Check its format and access permissions.</source>
-        <translation>Не вдалося відкрити файл. Перевірте його формат і права доступу.</translation>
     </message>
     <message>
         <source>Word document (*.docx)</source>
@@ -557,16 +583,8 @@
         <translation>Текстовий файл (*.txt)</translation>
     </message>
     <message>
-        <source>{name}-translated{extension}</source>
-        <translation>{name}-переклад{extension}</translation>
-    </message>
-    <message>
         <source>Save translation</source>
         <translation>Зберегти переклад</translation>
-    </message>
-    <message>
-        <source>Choose a supported file extension ({extensions}).</source>
-        <translation>Виберіть підтримуване розширення файлу ({extensions}).</translation>
     </message>
     <message>
         <source>Word export options</source>
@@ -579,10 +597,6 @@
     <message>
         <source>Attach philological notes as Word comments</source>
         <translation>Додати філологічні примітки як коментарі Word</translation>
-    </message>
-    <message>
-        <source>Saving translation…</source>
-        <translation>Збереження перекладу…</translation>
     </message>
     <message>
         <source>Replace file?</source>
@@ -599,18 +613,6 @@
     <message>
         <source>The file translation has not been saved. Discard it?</source>
         <translation>Переклад файлу ще не збережено. Відкинути його?</translation>
-    </message>
-    <message>
-        <source>Translation saved.</source>
-        <translation>Переклад збережено.</translation>
-    </message>
-    <message>
-        <source>Choose a different name to keep the original file.</source>
-        <translation>Виберіть іншу назву, щоб зберегти початковий файл.</translation>
-    </message>
-    <message>
-        <source>Could not save the translation. Check the destination and try again.</source>
-        <translation>Не вдалося зберегти переклад. Перевірте шлях збереження й повторіть спробу.</translation>
     </message>
     <message>
         <source>Glossary: {name}</source>
@@ -1305,6 +1307,10 @@
     <message>
         <source>Retrying in {seconds} s.</source>
         <translation>Повторна спроба через {seconds} с.</translation>
+    </message>
+    <message>
+        <source>Opened translation from history.</source>
+        <translation>Відкрито переклад з історії.</translation>
     </message>
 </context>
 <context>

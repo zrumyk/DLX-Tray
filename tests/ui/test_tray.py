@@ -217,12 +217,12 @@ def test_declining_exit_keeps_unsaved_file(
 ) -> None:
     window = tray_window
     window.show()
-    window._file_unsaved = True
+    window.files.unsaved = True
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.No)
     window.close()
     assert not window.isVisible()
     window.exit_action.trigger()
     assert window.isVisible()
-    assert window._file_unsaved
+    assert window.files.unsaved
     assert not window.close()
     assert not window.isVisible()

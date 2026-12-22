@@ -681,6 +681,6 @@ def test_inspector_starts_at_the_first_segment_of_a_crlf_file(
     annotations = TranslationAnnotations(StylisticRegister.NEUTRAL, segments)
     preview = JobResult("Uno\r\n\r\nDos", None, annotations=annotations)
     window.translation._show_finished(FileJobResult(preview, ("Uno", "Dos")))
-    window._file_unsaved = False
+    window.files.unsaved = False
     assert window.inspector.isVisible()
     assert window.inspector.toPlainText().startswith("Segment 1")

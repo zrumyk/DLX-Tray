@@ -48,7 +48,7 @@ def _window(qtbot: QtBot, path: Path) -> MainWindow:
     )
 
     def discard_test_output(_widget: MainWindow) -> None:
-        window._file_unsaved = False
+        window.files.unsaved = False
 
     qtbot.addWidget(window, before_close_func=discard_test_output)
     window.set_glossary_provider(cloud, 45_000)

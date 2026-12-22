@@ -909,14 +909,14 @@ def test_declining_exit_during_dlx_startup_keeps_provider_ready(
 
         monkeypatch.setattr(QMessageBox, "question", decline)
         assert status.text() == "Starting DLX…"
-        window._file_unsaved = True
+        window.files.unsaved = True
         try:
             window.exit_action.trigger()
-            assert window.isVisible() and window._file_unsaved
+            assert window.isVisible() and window.files.unsaved
             window.source_editor.setPlainText("Hello")
             assert window.translate_button.isEnabled()
         finally:
-            window._file_unsaved = False
+            window.files.unsaved = False
             wait_for_prompt.set()
 
     run_window(Settings(), check)
@@ -1124,9 +1124,9 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
             assert window.result_editor.toPlainText() == "Cloud: " + source
             assert window.diagnostic_provider == "cloud_ai"
 
-            window._open_file(file_path)
+            window.files.open(file_path)
             qtbot.waitUntil(
-                lambda: window._file is not None and window.translate_button.isEnabled()
+                lambda: window.files.file is not None and window.translate_button.isEnabled()
             )
             window.translate_button.click()
             qtbot.waitUntil(window.translate_button.isEnabled)
@@ -1142,7 +1142,7 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
             assert not release_startup.is_set()
         finally:
             release_startup.set()
-            window._file_unsaved = False
+            window.files.unsaved = False
 
     run_window(
         Settings.model_validate(
@@ -1565,11 +1565,11 @@ def test_open_selection_in_ai_confirms_unsaved_file_and_waits_for_translate(
         respx_mock.post(f"{server.url}/translate").pass_through()
 
         def check(window: MainWindow, _status: QLabel) -> None:
-            window._open_file(path)
+            window.files.open(path)
             qtbot.waitUntil(window.translate_button.isEnabled)
             window.translate_button.click()
             qtbot.waitUntil(window.translate_button.isEnabled)
-            assert window._file_unsaved
+            assert window.files.unsaved
 
             def handoff() -> None:
                 hotkey.selection_ready.emit("Selected source")
@@ -1581,10 +1581,10 @@ def test_open_selection_in_ai_confirms_unsaved_file_and_waits_for_translate(
                     popup.open_in_ai_button.click()
 
             handoff()
-            assert window._file_unsaved and window._file is not None and not window.ai_mode
+            assert window.files.unsaved and window.files.file is not None and not window.ai_mode
             handoff()
             assert confirm.call_count == 2
-            assert window._file is None and window.ai_mode and window.notes_toggle.isChecked()
+            assert window.files.file is None and window.ai_mode and window.notes_toggle.isChecked()
             assert window.source_editor.toPlainText() == "Selected source"
             assert window.result_editor.toPlainText() == ""
             assert window.focusWidget() is window.translate_button
@@ -1913,7 +1913,7 @@ def test_history_records_prunes_searches_and_reopens_translations(
             window.source_editor.setPlainText(text)
             translate()
 
-        window._open_file(source_file)
+        window.files.open(source_file)
         qtbot.waitUntil(window.translate_button.isEnabled)
         translate()
         saved = HistoryStore(path, 2).list()
@@ -1926,7 +1926,7 @@ def test_history_records_prunes_searches_and_reopens_translations(
         assert text_entry.target_text == "[EN] Вітаю зі Львова"
         assert text_entry.provider == "dlx"
 
-        window._file_unsaved = False
+        window.files.unsaved = False
         window.close_file_action.trigger()
         _edit_settings(window, lambda dialog: dialog.history_enabled.setChecked(False))
         window.target_languages.setCurrentIndex(window.target_languages.findData(Language.DE.value))
