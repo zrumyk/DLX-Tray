@@ -21,6 +21,8 @@ from dlx_tray.ui import main_window
 from dlx_tray.ui.error_dialog import ErrorDialog
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.main_window import MainWindow
+from dlx_tray.ui.selection_popup import SelectionPopup
+from dlx_tray.ui.workers import TranslationWorker
 
 
 @pytest.fixture
@@ -66,6 +68,51 @@ def test_history_write_failure_preserves_the_translation(
             window.statusBar().currentMessage()
             == "Translation complete. Could not save to history."
         )
+
+
+class _BrokenTranslator:
+    name = "broken"
+
+    def translate(
+        self,
+        texts: Sequence[str],
+        source: Language,
+        target: Language,
+        formality: Formality = Formality.DEFAULT,
+    ) -> list[TranslationResult]:
+        raise RuntimeError("private detail")
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [("en", "Copy diagnostics"), ("uk", "«Копіювати діагностику»")],
+)
+def test_unexpected_failure_names_no_provider(
+    qapp: QApplication,
+    qtbot: QtBot,
+    translation_window: Callable[[TranslationJob], MainWindow],
+    language: UiLanguage,
+    expected: str,
+) -> None:
+    job = TranslationJob(translator=_BrokenTranslator(), request_delay=0)
+    with interface_language(qapp, language):
+        window = translation_window(job)
+        window.source_editor.setPlainText("Hello")
+        window.translate_button.click()
+        qtbot.waitUntil(window.translate_button.isEnabled)
+        popup = SelectionPopup(
+            TranslationWorker(job, "Hello", Language.EN, Language.UK, Formality.DEFAULT),
+            "",
+            window,
+            cooldown_deadline=lambda: 0.0,
+            can_open_in_ai=False,
+        )
+        qtbot.waitUntil(lambda: popup._thread is None)
+        message = window.statusBar().currentMessage()
+        assert popup._status.text() == message
+        popup.close()
+    assert expected in message
+    assert not any(name in message for name in ("DLX", "DeepL", "AI", "private detail"))
 
 
 def test_cancel_is_unavailable_once_history_is_being_written(

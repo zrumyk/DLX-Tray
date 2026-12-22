@@ -145,7 +145,12 @@ class SelectionPopup(QDialog):
     def _failed(self) -> None:
         if self._close_result is None and not self._translation_error:
             self._cooldown_timer.stop()
-            self._show_failure()
+            self._status.setText(
+                self.tr(
+                    "Translation stopped because of an unexpected error. "
+                    "To report it, choose Copy diagnostics in the About window (Help menu)."
+                )
+            )
 
     @Slot()
     def _history_failed(self) -> None:
