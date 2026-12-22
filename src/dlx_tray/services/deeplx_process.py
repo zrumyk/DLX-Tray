@@ -147,7 +147,7 @@ class DLXProcess:
             raise RuntimeError("DLX is already started")
         program = Path(self._command[0])
         if not program.is_file():
-            raise ProviderUnavailableError(f"DLX binary not found: {program}")
+            raise ProviderUnavailableError("DLX binary not found")
         if self._verify_bundled:
             _verify_bundled_binary(program, self._lock_file or resolve_lock_file())
         exit_code: int | None = None
@@ -202,7 +202,9 @@ class DLXProcess:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except OSError as exc:
-            raise ProviderUnavailableError(f"cannot start DLX: {exc}") from exc
+            # The OS message can contain the user's folder names.
+            code = getattr(exc, "winerror", None) or exc.errno
+            raise ProviderUnavailableError(f"cannot start DLX (system error {code})") from exc
         self._job = _JobObject.for_process(self._process.pid)
         try:
             exit_code = self._wait_healthy()

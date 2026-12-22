@@ -1,5 +1,6 @@
 """Build a Markdown support report from bounded, privacy-filtered data."""
 
+import builtins
 import hashlib
 import json
 import platform
@@ -20,7 +21,7 @@ from dlx_tray.core.diagnostics import (
 
 _LOG_LINE = re.compile(
     r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} (?:DEBUG|INFO|WARNING|ERROR)) "
-    r"dlx_tray(?:\.[a-z_]+)* (.*)",
+    r"dlx_tray(?:\.[a-z0-9_]+)* (.*)",
     re.ASCII,
 )
 _SAFE_MESSAGES = re.compile(
@@ -28,19 +29,108 @@ _SAFE_MESSAGES = re.compile(
     r"|DLX started on http://127\.0\.0\.1:\d+ \(pid \d+, attempt \d+\)"
     r"|DLX stopped \(pid \d+\)"
     r"|DLX exited with code -?\d+ during startup \(attempt \d+\)"
+    r"|DLX startup failed: (?:Bundled DLX failed SHA-256 verification"
+    r"|DLX exited with code -?\d+ on startup \(\d+ attempts\)"
+    r"|DLX binary not found"
+    r"|cannot start DLX \(system error (?:\d+|None)\)"
+    r"|DLX did not answer GET / within \d+(?:\.\d+)? s)"
     r"|Bundled DLX failed SHA-256 verification"
+    r"|could not put DLX in a Job Object; it may outlive a crash"
     r"|DLX answered HTTP \d{3}"
     r"|DLX request timed out after \d+ s"
+    r"|DLX returned a blank translation"
     r"|DeepL translation failed: (?:TooManyRequestsException|AuthorizationException|"
     r"QuotaExceededException|ConnectionException|DeepLException) \(HTTP (?:\d{3}|None)\)"
-    r"|Translation provider dlx failed \((?:RateLimitedError|ProviderUnavailableError|AuthError)\)"
-    r", falling back to deepl"
-    r"|Translation failed for chunk \d+ \((?:RateLimitedError|ProviderUnavailableError|"
-    r"AuthError|DlxAuthError|DlxForbiddenError|TextTooLongError|TranslationError)\)"
     r"|DeepL returned a malformed translation response"
     r"|DeepL returned invalid results for \d+ texts"
-    r"|Could not read the DeepL API key from Windows Credential Manager",
+    r"|Could not read (?:deepl_api_key|cloud_api_token) from Windows Credential Manager"
+    r"|Could not update the stored (?:DeepL API key|Cloud AI token)"
+    r"|Could not restore the previous Cloud AI token"
+    r"|Could not load the Ukrainian (?:UI|Qt) catalog"
+    r"|Could not install selection hotkey \(Windows error \d+\)"
+    r"|Could not stop the selection hotkey thread"
+    r"|Selection hotkey message loop failed"
+    r"|Invalid saved window geometry encoding"
+    r"|Qt could not restore the saved window geometry",
     re.ASCII,
+)
+# These messages name an exception type. A type outside _ERROR_NAMES is redacted on its own.
+_ERROR_MESSAGES = re.compile(
+    r"(?:DLX unreachable: "
+    r"|Could not initialize single-instance control: "
+    r"|(?:Translation provider (?:dlx|deepl|cloud_ai) failed"
+    r"|Translation failed for chunk \d+"
+    r"|Unexpected translation worker failure"
+    r"|(?:Term extraction|File operation|Glossary operation|Settings operation"
+    r"|DeepL key check) failed"
+    r"|Could not (?:read|write) translation cache"
+    r"|Could not (?:access|save) translation history"
+    r"|Could not save (?:settings|window preferences|Cloud AI cache epoch)"
+    r"|Could not persist settings migration"
+    r"|Could not (?:read|update) Windows startup settings"
+    r"|Could not compile or read the Ukrainian UI catalog"
+    r"|Could not collect diagnostics) \()"
+    r"(?P<error>\w+)(?:\)(?:, falling back to (?:deepl|cloud_ai))?)?",
+    re.ASCII,
+)
+_ERROR_NAMES = frozenset(
+    name
+    for name, value in vars(builtins).items()
+    if isinstance(value, type) and issubclass(value, Exception)
+) | frozenset(
+    [
+        "TranslationError",
+        "RateLimitedError",
+        "LocalCooldownError",
+        "ProviderUnavailableError",
+        "TextTooLongError",
+        "AuthError",
+        "CloudAuthError",
+        "CloudDeepTierForbiddenError",
+        "CloudQuotaExceededError",
+        "CloudEditorialCheckError",
+        "DlxAuthError",
+        "DlxForbiddenError",
+        "TranslationCancelledError",
+        "NoTextLayerError",
+        "EmptyFileError",
+        "SourceOverwriteError",
+        "GlossaryFormatError",
+        "CloseError",
+        "ConnectError",
+        "LocalProtocolError",
+        "ProxyError",
+        "ReadError",
+        "RemoteProtocolError",
+        "UnsupportedProtocol",
+        "DecodingError",
+        "TooManyRedirects",
+        "WriteError",
+        "AuthorizationException",
+        "ConnectionException",
+        "DeepLException",
+        "QuotaExceededException",
+        "TooManyRequestsException",
+        "DatabaseError",
+        "DataError",
+        "IntegrityError",
+        "InterfaceError",
+        "InternalError",
+        "NotSupportedError",
+        "OperationalError",
+        "ProgrammingError",
+        "BadZipFile",
+        "JSONDecodeError",
+        "KeyringError",
+        "NoKeyringError",
+        "PackageNotFoundError",
+        "PDFSyntaxError",
+        "PdfminerException",
+        "SettingsError",
+        "ValidationError",
+        "XMLSyntaxError",
+        "error",  # zlib.error from a damaged DOCX
+    ]
 )
 
 
@@ -49,8 +139,14 @@ def _safe_log_line(line: str) -> str:
     if match is None:
         return "[redacted]"
     timestamp, message = match.groups()
-    if not _SAFE_MESSAGES.fullmatch(message):
+    if _SAFE_MESSAGES.fullmatch(message):
+        return f"{timestamp} {message}"
+    error = _ERROR_MESSAGES.fullmatch(message)
+    if error is None:
         return f"{timestamp} [redacted]"
+    if error["error"] not in _ERROR_NAMES:
+        start, end = error.span("error")
+        message = f"{message[:start]}[redacted]{message[end:]}"
     return f"{timestamp} {message}"
 
 
