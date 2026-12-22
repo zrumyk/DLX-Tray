@@ -90,7 +90,7 @@ def _check_language_lists(window: MainWindow, ukrainian: bool) -> None:
         else:
             assert czech < indonesian < korean
 
-    window._show_finished(JobResult("Translated", Language.EN))
+    window.translation._show_finished(JobResult("Translated", Language.EN))
     assert window.detected_language.text() == (
         "Визначено мову: Англійська" if ukrainian else "Detected: English"
     )

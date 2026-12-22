@@ -141,7 +141,7 @@ def test_translation_starts_with_the_current_total(qtbot: QtBot, fake_dlx: FakeD
         qtbot.addWidget(window)
         try:
             window.source_editor.setPlainText("\n\n".join(["a" * 1400] * 15))
-            window._update_counter()
+            window.translation.update_counter()
             window.source_editor.appendPlainText("\nlast")
             window.translate_button.click()
             assert window.progress_bar.maximum() == 16
@@ -158,11 +158,12 @@ def test_counter_performance_on_a_long_text(window: MainWindow) -> None:
 
     def timed() -> None:
         started = perf_counter()
-        window._schedule_counter()
+        window.translation._source_edited()
         elapsed.append(perf_counter() - started)
 
-    window.source_editor.textChanged.disconnect(window._schedule_counter)
-    window.source_editor.textChanged.connect(timed)
+    document = window.source_editor.document()
+    document.contentsChanged.disconnect(window.translation._source_edited)
+    document.contentsChanged.connect(timed)
     for _ in range(10):
         _type(window, "x")
     assert len(elapsed) == 10

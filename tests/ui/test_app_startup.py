@@ -814,7 +814,7 @@ def test_uses_official_api_when_dlx_is_unavailable(
             qtbot.waitUntil(lambda: provider.text() == "Provider: DeepL API")
             assert provider.isVisible()
             assert warning.isVisible() == (not startup_fails)
-            assert not window._retry_timer.isActive()
+            assert not window.translation._retry_timer.isActive()
             if not startup_fails:
                 assert warning.text() == "DLX rate limit reached."
         finally:
@@ -1830,8 +1830,8 @@ def test_dlx_only_uses_bundled_connection_without_official_fallback(
         def check(window: MainWindow, _status: QLabel) -> None:
             window.source_editor.setPlainText("DLX only")
             qtbot.waitUntil(window.translate_button.isEnabled)
-            assert window._job is not None
-            assert isinstance(window._job.translator, deeplx.DeeplxTranslator)
+            assert window.translation.job is not None
+            assert isinstance(window.translation.job.translator, deeplx.DeeplxTranslator)
             window.translate_button.click()
             qtbot.waitUntil(window.translate_button.isEnabled)
             assert window.result_editor.toPlainText() == "[UK] DLX only"

@@ -175,7 +175,7 @@ def test_tooltip_reuses_provider_state_until_cooldown_expires(
     window.ai_button.click()
     window.set_dlx_connection("Using Cloud AI")
     window.set_selection_status("Using external DLX server")
-    window._show_provider("deepl")
+    window.translation._show_provider("deepl")
     window.close()
     now = 100.0
     monkeypatch.setattr(main_window, "monotonic", lambda: now)

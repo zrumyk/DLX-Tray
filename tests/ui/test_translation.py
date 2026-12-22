@@ -17,7 +17,7 @@ from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RetryPolicy
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services.history import HistoryStore
-from dlx_tray.ui import main_window
+from dlx_tray.ui import translation_controller
 from dlx_tray.ui.error_dialog import ErrorDialog
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.main_window import MainWindow
@@ -135,7 +135,7 @@ def test_cancel_is_unavailable_once_history_is_being_written(
             raise TimeoutError("Test did not release the history writer")
         return HistoryStore(path, limit)
 
-    monkeypatch.setattr(main_window, "HistoryStore", open_store)
+    monkeypatch.setattr(translation_controller, "HistoryStore", open_store)
     path = tmp_path / "history.sqlite3"
     with fake_dlx([]) as server, DeeplxTranslator(server.url, server.token) as translator:
         window = translation_window(TranslationJob(translator=translator, request_delay=0))
@@ -146,7 +146,7 @@ def test_cancel_is_unavailable_once_history_is_being_written(
             qtbot.waitUntil(saving.is_set)
             qtbot.waitUntil(lambda: not window.cancel_button.isEnabled())
             assert window.progress_label.text() == "Saving translation to history…"
-            window._cancel_translation()
+            window.operations.cancel()
             assert window.progress_label.text() == "Saving translation to history…"
         finally:
             release.set()
@@ -268,6 +268,7 @@ def test_cancel_interrupts_retry_and_keeps_streamed_text(
         server.on_request = record
         job = TranslationJob(translator=translator, max_units=751, request_delay=0)
         window = translation_window(job)
+        tr = window.translation.tr
         path = tmp_path / "history.sqlite3"
         window.set_history(path, enabled=True, limit=2)
         window.source_editor.setPlainText(f" {first}\u00a0\n\n{second}\n\n{third}")
@@ -285,10 +286,8 @@ def test_cancel_interrupts_retry_and_keeps_streamed_text(
         qtbot.waitUntil(lambda: warning.text() == countdown.format(seconds=delay))
         qtbot.waitUntil(lambda: warning.text() == countdown.format(seconds=delay - 1))
         assert warning.isVisible()
-        assert provider.isVisible() and provider.text() == window.tr("Provider: {name}").format(
-            name="DLX"
-        )
-        assert window.progress_label.text() == window.tr(
+        assert provider.isVisible() and provider.text() == tr("Provider: {name}").format(name="DLX")
+        assert window.progress_label.text() == tr(
             "Paragraphs completed {processed} of {total}"
         ).format(processed=1, total=3)
         assert window.progress_bar.maximum() == 3
@@ -298,11 +297,11 @@ def test_cancel_interrupts_retry_and_keeps_streamed_text(
         assert window.source_editor.isReadOnly()
 
         qtbot.mouseClick(window.cancel_button, Qt.MouseButton.LeftButton)
-        assert window.progress_label.text() == window.tr("Cancelling…")
+        assert window.progress_label.text() == window.operations.tr("Cancelling…")
         qtbot.waitUntil(window.translate_button.isEnabled)
-        assert window.statusBar().currentMessage() == window.tr("Translation cancelled.")
+        assert window.statusBar().currentMessage() == tr("Translation cancelled.")
         assert not path.exists()
-        assert warning.isVisible() and warning.text() == window.tr("DLX rate limit reached.")
+        assert warning.isVisible() and warning.text() == tr("DLX rate limit reached.")
         assert requests == [[first], [second]]
         window.copy_button.click()
         assert QApplication.clipboard().text() == f" [EN] {first}\u00a0\n\n"
@@ -324,7 +323,7 @@ def test_cancel_interrupts_retry_and_keeps_streamed_text(
         now += delay
         window.translate_button.click()
         qtbot.waitUntil(window.translate_button.isEnabled)
-        assert window.statusBar().currentMessage() == window.tr("Translation complete.")
+        assert window.statusBar().currentMessage() == tr("Translation complete.")
         assert window.result_editor.toPlainText() == "[EN] fresh"
         assert not warning.isVisible()
 

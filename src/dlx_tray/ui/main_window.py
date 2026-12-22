@@ -17,7 +17,6 @@ from PySide6.QtCore import (
     QLocale,
     QRegularExpression,
     Qt,
-    QThread,
     QTimer,
     Signal,
     Slot,
@@ -32,7 +31,6 @@ from PySide6.QtGui import (
     QKeySequence,
     QRegularExpressionValidator,
     QShortcut,
-    QTextCursor,
     QTextDocument,
 )
 from PySide6.QtWidgets import (
@@ -70,15 +68,12 @@ from dlx_tray.core.models import (
     Formality,
     GlossaryEntry,
     Language,
-    LocalCooldownError,
     PhilologicalNote,
-    RateLimitedError,
     StylisticRegister,
     TranslationAnnotations,
-    TranslationError,
     TranslationOptions,
 )
-from dlx_tray.core.pipeline import JobResult, TranslationJob
+from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.fileio.pdf_io import NoTextLayerError
 from dlx_tray.fileio.translation import (
     FILE_SUFFIXES,
@@ -87,32 +82,26 @@ from dlx_tray.fileio.translation import (
     SourceOverwriteError,
 )
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
-from dlx_tray.providers.deepl_official import PROVIDER_NAME as DEEPL_NAME
-from dlx_tray.providers.deeplx import PROVIDER_NAME as DLX_NAME
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui.about_dialog import AboutDialog
 from dlx_tray.ui.error_dialog import ErrorDialog
 from dlx_tray.ui.glossary_dialog import DocumentTermReview, GlossaryManager, GlossarySelection
 from dlx_tray.ui.history_dialog import HistoryDialog
 from dlx_tray.ui.inspector_panel import InspectorPanel, register_label
+from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.selection_popup import SelectionPopup
-from dlx_tray.ui.workers import FileIOWorker, FileJobResult, TermExtractionWorker, TranslationWorker
+from dlx_tray.ui.translation_controller import (
+    ChunkFailure,
+    JobSelector,
+    TranslationController,
+    document_text,
+)
+from dlx_tray.ui.workers import FileIOWorker, FileJobResult, TermExtractionWorker
 
 if TYPE_CHECKING:
     from dlx_tray.config import UiLanguage
 
-type JobSelector = Callable[[TranslationOptions], TranslationJob | None]
 type TranslationSnapshot = tuple[str | SourceFile, Language, Language]
-
-
-# Splitting this much ordinary text takes a few milliseconds. Many tiny paragraphs take longer.
-_IMMEDIATE_COUNT_CHARS = 10_000
-_COUNT_DELAY_MS = 200
-
-
-def _editor_text(editor: QPlainTextEdit) -> str:
-    # QTextDocument.toPlainText() turns non-breaking spaces into ordinary spaces.
-    return editor.document().toRawText().replace("\u2029", "\n")
 
 
 class _TextEditor(QPlainTextEdit):
@@ -200,24 +189,14 @@ class MainWindow(QMainWindow):
         help_menu = self.menuBar().addMenu(self.tr("Hel&p"))
         self.about_action = help_menu.addAction(self.tr("&About DLX Tray…"))
         self.about_action.triggered.connect(self._show_about)
-        self._chunk_size = translation_job.chunk_budget if translation_job else chunk_size
-        self._job = translation_job
-        self._select_job: JobSelector | None = None
         self._glossary_path = glossary_path
         self._active_glossary: GlossarySelection | None = None
         self._term_cloud: CloudAiTranslator | None = None
         self._term_budget = EXTRACT_TERMS_MAX_UNITS
         self._term_snapshot: TranslationSnapshot | None = None
         self._term_result: ExtractTermsResponse | None = None
-        self._formality = formality
         self._history_path: Path | None = None
-        self._history_enabled = False
         self._history_limit = 1
-        self._translation_unavailable_reason = translation_unavailable_reason
-        self._translation_requires_settings = False
-        self._can_add_api_key = False
-        self._thread: QThread | None = None
-        self._worker: TranslationWorker | FileIOWorker | TermExtractionWorker | None = None
         self._file: SourceFile | None = None
         self._file_translations: tuple[str, ...] | None = None
         self._file_hyperlink_budget = 0
@@ -229,15 +208,12 @@ class MainWindow(QMainWindow):
         self._inspect_source = True
         self._file_unsaved = False
         self._error_dialog: ErrorDialog | None = None
-        self._detected_source: Language | None = None
-        self._last_provider: DiagnosticProvider | None = None
         self._close_pending = False
         self._exit_requested = False
         self._closed = False
         self._tray: QSystemTrayIcon | None = None
         self._selection_status = ""
         self._tray_timer = QTimer(self)
-        self._rendered_chars = 0
         self.setWindowTitle(f"{APP_NAME} {__version__}")
         self.setAcceptDrops(True)
         self.resize(1100, 700)
@@ -267,15 +243,8 @@ class MainWindow(QMainWindow):
         self.result_editor.setPlaceholderText(self.tr("Translation"))
         self.result_editor.setReadOnly(True)
         self.counter = QLabel()
-        self._counter_timer = QTimer(self)
-        self._counter_timer.setSingleShot(True)
-        self._counter_timer.setInterval(_COUNT_DELAY_MS)
-        self._counter_timer.timeout.connect(self._update_counter)
         self.copy_button = QPushButton(self.tr("Copy result"))
         self.translate_button = QPushButton(self.tr("Translate"))
-        self.translate_button.setToolTip(
-            translation_unavailable_reason or self.tr("Translate (Ctrl+Enter)")
-        )
         if translation_unavailable_reason:
             self.statusBar().showMessage(translation_unavailable_reason)
         self._dlx_status = QLabel()
@@ -293,13 +262,20 @@ class MainWindow(QMainWindow):
         self._add_api_key_button = QPushButton(self.tr("Add DeepL API key…"))
         self._add_api_key_button.setObjectName("add_api_key")
         self._add_api_key_button.hide()
-        self._add_api_key_button.clicked.connect(self._open_key_settings)
         self.statusBar().addPermanentWidget(self._add_api_key_button)
-        self._dlx_rate_limited = False
-        self._retry_waits: dict[int, tuple[float, type[TranslationError]]] = {}
-        self._retry_timer = QTimer(self)
-        self._retry_timer.setInterval(100)
-        self._retry_timer.timeout.connect(self._update_retry_status)
+        self.operations = Operations(self)
+        self.translation = TranslationController(
+            self.operations,
+            self.source_editor.document(),
+            self.result_editor.document(),
+            self,
+            source=source,
+            target=target,
+            chunk_size=chunk_size,
+            job=translation_job,
+            formality=formality,
+            unavailable_reason=translation_unavailable_reason,
+        )
 
         languages = QHBoxLayout()
         source_controls = QHBoxLayout()
@@ -419,11 +395,10 @@ class MainWindow(QMainWindow):
         self._translate_shortcut.activated.connect(self.translate_button.click)
         self.translate_button.clicked.connect(self._request_translation)
         self.translation_requested.connect(self._start_translation)
-        self.cancel_button.clicked.connect(self._cancel_translation)
+        self.cancel_button.clicked.connect(self.operations.cancel)
         self.copy_button.clicked.connect(self._copy_result)
-        self.swap_button.clicked.connect(self._swap)
-        self.source_editor.textChanged.connect(self._schedule_counter)
-        self.source_editor.textChanged.connect(self._clear_detected_source)
+        self.swap_button.clicked.connect(self.translation.swap)
+        self._add_api_key_button.clicked.connect(self.translation.open_key_settings)
         self.source_editor.textChanged.connect(self._clear_inspector)
         self.source_editor.cursorPositionChanged.connect(partial(self._inspect_cursor, True))
         self.result_editor.cursorPositionChanged.connect(partial(self._inspect_cursor, False))
@@ -432,12 +407,27 @@ class MainWindow(QMainWindow):
         self.source_editor.focused.connect(partial(self._inspect_cursor, True))
         self.result_editor.focused.connect(partial(self._inspect_cursor, False))
         self.result_editor.textChanged.connect(self._update_copy)
-        self.source_languages.currentIndexChanged.connect(self._clear_detected_source)
-        self.target_languages.currentIndexChanged.connect(self._clear_detected_source)
-        self.source_languages.currentIndexChanged.connect(self._update_glossary_actions)
-        self.target_languages.currentIndexChanged.connect(self._update_glossary_actions)
+        self.source_languages.currentIndexChanged.connect(self._choose_languages)
+        self.target_languages.currentIndexChanged.connect(self._choose_languages)
+        translation = self.translation
+        translation.languages_changed.connect(self._show_languages)
+        translation.state_changed.connect(self._update_actions)
+        translation.counter_changed.connect(self._show_counter)
+        translation.status_changed.connect(self._show_status)
+        translation.message_changed.connect(self.statusBar().showMessage)
+        translation.settings_requested.connect(self.settings_requested)
+        translation.started.connect(self._forget_result)
+        translation.file_finished.connect(self._keep_file_translation)
+        translation.annotated.connect(self._set_annotations)
+        translation.failure_raised.connect(self._show_chunk_failure)
+        translation.failure_withdrawn.connect(self._withdraw_chunk_failure)
+        self.operations.progress_changed.connect(self._show_progress)
+        self.operations.busy_changed.connect(self._set_input_locked)
+        self.operations.cancelled.connect(self._forget_term_request)
+        self.operations.stopped.connect(self._worker_stopped)
         self._update_mode()
         self._update_copy()
+        self._show_counter()
         self._set_input_locked(False)
         self.source_editor.setFocus()
 
@@ -447,17 +437,16 @@ class MainWindow(QMainWindow):
 
     @property
     def is_busy(self) -> bool:
-        return self._thread is not None
+        return self.operations.is_busy
 
     @Slot()
     def _update_mode(self) -> None:
         self._ai_choices.setVisible(self.ai_mode)
         self._ai_analysis.setVisible(self.ai_mode)
         self._update_inspector_visibility()
-        self._provider_status.hide()
-        self._reset_retry_status()
+        self.translation.set_ai_mode(self.ai_mode)
         self.mode_changed.emit()
-        self._update_counter()
+        self.translation.update_counter()
 
     def open_selection_in_ai(self, text: str) -> None:
         if self._closed or self.is_busy:
@@ -471,8 +460,7 @@ class MainWindow(QMainWindow):
         self.notes_toggle.setChecked(True)
         self.source_editor.setPlainText(text)
         self.result_editor.clear()
-        self._provider_status.hide()
-        self._reset_retry_status()
+        self.translation.clear_status()
         self.statusBar().clearMessage()
         self.translate_button.setFocus()
 
@@ -553,9 +541,9 @@ class MainWindow(QMainWindow):
 
     def set_history(self, path: Path, *, enabled: bool, limit: int) -> None:
         self._history_path = path
-        self._history_enabled = enabled
         self._history_limit = limit
-        self.history_action.setEnabled(self._thread is None)
+        self.translation.set_history(path, enabled=enabled, limit=limit)
+        self.history_action.setEnabled(not self.is_busy)
 
     @Slot()
     def _show_about(self) -> None:
@@ -569,11 +557,11 @@ class MainWindow(QMainWindow):
 
     @property
     def diagnostic_provider(self) -> DiagnosticProvider | None:
-        return None if self._provider_status.isHidden() else self._last_provider
+        return self.translation.diagnostic_provider
 
     @property
     def diagnostic_rate_limited(self) -> bool:
-        return self._dlx_rate_limited
+        return self.translation.rate_limited
 
     @property
     def is_closed(self) -> bool:
@@ -596,10 +584,10 @@ class MainWindow(QMainWindow):
             wait = (
                 self.tr("DLX cooldown: {seconds} s").format(seconds=ceil(cooldown))
                 if cooldown > 0
-                else self._rate_limit_status.text()
+                else self.translation.retry_text
             )
-            provider = self._provider_status.text() if not self._provider_status.isHidden() else ""
-            status = self._dlx_status.text()
+            provider = self.translation.provider_text
+            status = self.translation.connection_status
             selection = (
                 self.tr("Selection hotkey: {status}").format(status=self._selection_status)
                 if self._selection_status and self._selection_status != status
@@ -670,7 +658,7 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def _show_history(self) -> None:
-        if self._history_path is None or self._thread is not None:
+        if self._history_path is None or self.is_busy:
             return
         dialog = HistoryDialog(partial(HistoryStore, self._history_path, self._history_limit), self)
         try:
@@ -697,14 +685,13 @@ class MainWindow(QMainWindow):
         self._set_annotations(
             entry.annotations, entry.source_text, entry.target_text, from_history=True
         )
-        self._provider_status.hide()
-        self._reset_retry_status()
+        self.translation.clear_status()
         self.statusBar().showMessage(self.tr("Opened translation from history."))
         self.source_editor.setFocus()
 
     @Slot()
     def _choose_file(self) -> None:
-        if self._thread is not None:
+        if self.is_busy:
             return
         filename, _ = QFileDialog.getOpenFileName(
             self, self.tr("Open file"), "", self.tr("Supported files (*.txt *.docx *.pdf)")
@@ -713,7 +700,7 @@ class MainWindow(QMainWindow):
             self._open_file(Path(filename))
 
     def _drop_path(self, event: QDropEvent) -> Path | None:
-        if self._thread is not None or not event.possibleActions() & Qt.DropAction.CopyAction:
+        if self.is_busy or not event.possibleActions() & Qt.DropAction.CopyAction:
             return None
         urls = event.mimeData().urls()
         if len(urls) == 1 and urls[0].isLocalFile():
@@ -762,12 +749,17 @@ class MainWindow(QMainWindow):
         if first_file:
             self.source_editor.show_file_preview()
             self.result_editor.show_file_preview()
+        self._attach_documents()
         self.setWindowTitle(f"{source.path.name} — {APP_NAME} {__version__}")
         self.source_editor.setPlainText(source.assemble(source.segments))
         self.result_editor.clear()
-        self._provider_status.hide()
-        self._reset_retry_status()
+        self.translation.clear_status()
         self.statusBar().clearMessage()
+
+    def _attach_documents(self) -> None:
+        self.translation.show_file(
+            self._file, self.source_editor.document(), self.result_editor.document()
+        )
 
     @Slot(object)
     def _show_open_failure(self, error: type[Exception]) -> None:
@@ -781,7 +773,7 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def _close_file(self) -> None:
-        if self._thread is not None or self._file is None:
+        if self.is_busy or self._file is None:
             return
         if not self._confirm_discard_file_translation():
             return
@@ -793,11 +785,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{APP_NAME} {__version__}")
         self.source_editor.restore_text_document()
         self.result_editor.restore_text_document()
-        self._update_counter()
+        self._attach_documents()
         self._update_copy()
-        self._clear_detected_source()
-        self._provider_status.hide()
-        self._reset_retry_status()
+        self.translation.clear_status()
         self.statusBar().clearMessage()
         self._set_input_locked(False)
         self.source_editor.setFocus()
@@ -806,7 +796,7 @@ class MainWindow(QMainWindow):
     def _choose_destination(self) -> None:
         source = self._file
         translations = self._file_translations
-        if self._thread is not None or source is None or translations is None:
+        if self.is_busy or source is None or translations is None:
             return
         filters = {".docx": self.tr("Word document (*.docx)"), ".txt": self.tr("Text file (*.txt)")}
         suffixes = source.output_suffixes
@@ -905,11 +895,7 @@ class MainWindow(QMainWindow):
 
     def _start_file_operation(self, worker: FileIOWorker, label: str) -> None:
         self.statusBar().clearMessage()
-        self.progress_bar.setRange(0, 0)
-        self.progress_label.setText(label)
-        self.cancel_button.hide()
-        self._progress_row.show()
-        self._start_worker(worker)
+        self.operations.start(worker, label, cancellable=False)
 
     def set_dlx_connection(
         self,
@@ -923,25 +909,15 @@ class MainWindow(QMainWindow):
         select_job: JobSelector | None = None,
     ) -> None:
         """Show the startup outcome and enable translation when a job is available."""
-        self._job = job
-        self._select_job = select_job
-        self._translation_requires_settings = requires_settings
-        self._can_add_api_key = can_add_api_key
-        if not can_add_api_key:
-            self._add_api_key_button.hide()
-        self._translation_unavailable_reason = status if job is None else None
-        self._dlx_status.setText(status)
-        self._dlx_status.show()
-        self.translate_button.setToolTip(
-            self._translation_unavailable_reason or self.tr("Translate (Ctrl+Enter)")
+        self.translation.set_connection(
+            status,
+            job,
+            chunk_size=chunk_size,
+            formality=formality,
+            requires_settings=requires_settings,
+            can_add_api_key=can_add_api_key,
+            select_job=select_job,
         )
-        if job is not None:
-            self._chunk_size = job.chunk_budget
-        elif chunk_size is not None:
-            self._chunk_size = chunk_size
-        if formality is not None:
-            self._formality = formality
-        self._update_counter()
 
     def set_selection_status(self, status: str) -> None:
         self._selection_status = status
@@ -952,7 +928,7 @@ class MainWindow(QMainWindow):
         self._update_glossary_actions()
 
     def _update_glossary_actions(self) -> None:
-        idle = self._thread is None
+        idle = not self.is_busy
         available = idle and self.ai_mode
         for control in (
             self.register_picker,
@@ -978,7 +954,7 @@ class MainWindow(QMainWindow):
             if active is not None
             else self.tr("Clear glossary selection")
         )
-        can_extract = available and self._glossary_path is not None and self._has_source()
+        can_extract = available and self._glossary_path is not None and self.translation.has_source
         self.extract_terms_action.setVisible(self.ai_mode)
         self.extract_terms_action.setEnabled(can_extract)
         self.extract_terms_button.setEnabled(can_extract)
@@ -994,7 +970,7 @@ class MainWindow(QMainWindow):
             self._update_glossary_actions()
 
     def _manage_glossaries(self) -> None:
-        if self._glossary_path is None or self._thread is not None:
+        if self._glossary_path is None or self.is_busy:
             return
         active_id = self._active_glossary[0].id if self._active_glossary is not None else None
         dialog = GlossaryManager(
@@ -1021,7 +997,9 @@ class MainWindow(QMainWindow):
         if self._term_cloud is None:
             self.settings_requested.emit()
             return
-        content = self._file if self._file is not None else _editor_text(self.source_editor)
+        content = (
+            self._file if self._file is not None else document_text(self.source_editor.document())
+        )
         if isinstance(content, str) and not content.strip():
             return
         source, target = self.selected_languages
@@ -1037,12 +1015,7 @@ class MainWindow(QMainWindow):
         worker.finished.connect(self._term_extracted)
         worker.failed.connect(self._term_extraction_failed)
         self.statusBar().clearMessage()
-        self.progress_bar.setRange(0, 0)
-        self.progress_label.setText(self.tr("Extracting document terms…"))
-        self.cancel_button.setEnabled(True)
-        self.cancel_button.show()
-        self._progress_row.show()
-        self._start_worker(worker)
+        self.operations.start(worker, self.tr("Extracting document terms…"), cancellable=True)
 
     @Slot(object)
     def _term_extracted(self, response: ExtractTermsResponse | None) -> None:
@@ -1135,94 +1108,59 @@ class MainWindow(QMainWindow):
         self.source_languages.setCurrentIndex(self.source_languages.findData(source.value))
         self.target_languages.setCurrentIndex(self.target_languages.findData(target.value))
 
-    def _schedule_counter(self) -> None:
-        """Count a short text at once and a long one after a pause in editing."""
-        if self.source_editor.document().characterCount() <= _IMMEDIATE_COUNT_CHARS:
-            self._update_counter()
-        else:
-            self._counter_timer.start()
-            self._update_translate()
-
-    def _has_source(self) -> bool:
-        # A long text waiting to be counted is treated as translatable until then.
-        return self._file is not None or self._progress_total > 0 or self._counter_timer.isActive()
-
-    def _update_counter(self) -> None:
-        self._counter_timer.stop()
-        if self._file is not None:
-            self.counter.setText(self.tr("File translation"))
-            self.counter.setToolTip("")
-            self._update_translate()
-            return
-        self.counter.setToolTip(self.tr("Characters are counted in UTF-16 code units."))
-        text = _editor_text(self.source_editor)
-        chars = chunker.utf16_len(text)
-        official = self._job is not None and self._job.translator.name == DEEPL_NAME
-        if self.ai_mode or official:
-            self._progress_total = sum(
-                bool(segment.text.strip()) for segment in chunker.paragraphs(text)
-            )
-            if official:
-                label = self.tr("{chars} characters · Segments: {segments}")
-                self.counter.setText(label.format(chars=chars, segments=self._progress_total))
-            else:
-                label = self.tr("{chars} characters · Paragraphs: {paragraphs}")
-                self.counter.setText(label.format(chars=chars, paragraphs=self._progress_total))
-        else:
-            self._progress_total = sum(
-                chunk.translatable
-                for paragraph in chunker.paragraphs(text)
-                for chunk in chunker.split_segment(paragraph.text, self._chunk_size)
-            )
-            label = self.tr("{chars} characters · {chunks} chunks")
-            self.counter.setText(label.format(chars=chars, chunks=self._progress_total))
-        self._update_translate()
-
-    def _update_translate(self) -> None:
-        enabled = (
-            (self._translation_unavailable_reason is None or self._translation_requires_settings)
-            and self._thread is None
-            and self._has_source()
+    @Slot()
+    def _show_counter(self) -> None:
+        self.counter.setText(self.translation.counter_text)
+        self.counter.setToolTip(
+            ""
+            if self._file is not None
+            else self.tr("Characters are counted in UTF-16 code units.")
         )
-        self.translate_button.setEnabled(enabled)
-        self._translate_shortcut.setEnabled(enabled)
+
+    @Slot()
+    def _update_actions(self) -> None:
+        translation = self.translation
+        self.translate_button.setEnabled(translation.can_translate)
+        self._translate_shortcut.setEnabled(translation.can_translate)
+        self.translate_button.setToolTip(
+            translation.unavailable_reason or self.tr("Translate (Ctrl+Enter)")
+        )
         self._update_glossary_actions()
+        self._update_swap()
+        detected = translation.detected_source
+        if detected is not None:
+            name = self.target_languages.itemText(self.target_languages.findData(detected.value))
+            self.detected_language.setText(self.tr("Detected: {language}").format(language=name))
+        self.detected_language.setVisible(detected is not None)
 
     def _update_copy(self) -> None:
         self.copy_button.setEnabled(not self.result_editor.document().isEmpty())
 
     def _update_swap(self) -> None:
-        explicit_source = self.source_languages.currentData() != Language.AUTO.value
-        enabled = explicit_source or self._detected_source is not None
-        self.swap_button.setEnabled(enabled and self._thread is None and self._file is None)
+        self.swap_button.setEnabled(self.translation.can_swap)
         self.swap_button.setToolTip(
             self.tr("Close the file to swap languages and texts.")
             if self._file is not None
             else (
                 self.tr("Swap languages and texts")
-                if enabled
+                if self.translation.knows_source_language
                 else self.tr("Translate to detect the source language, or choose it to swap.")
             )
         )
 
-    def _clear_detected_source(self) -> None:
-        self._detected_source = None
-        self.detected_language.hide()
-        self._update_swap()
+    @Slot()
+    def _choose_languages(self) -> None:
+        source, target = self.selected_languages
+        if self.sender() is self.source_languages:
+            self.translation.set_source_language(source)
+        else:
+            self.translation.set_target_language(target)
 
-    def _swap(self) -> None:
-        source = self.source_languages.currentData()
-        if source == Language.AUTO.value:
-            if self._detected_source is None:
-                return
-            source = self._detected_source.value
-        target = self.target_languages.currentData().partition("-")[0]
-        self.source_languages.setCurrentIndex(self.source_languages.findData(target))
-        self.target_languages.setCurrentIndex(self.target_languages.findData(source))
-        if not self.result_editor.document().isEmpty():
-            source_text = _editor_text(self.source_editor)
-            self.source_editor.setPlainText(_editor_text(self.result_editor))
-            self.result_editor.setPlainText(source_text)
+    @Slot()
+    def _show_languages(self) -> None:
+        source, target = self.translation.languages
+        self.source_languages.setCurrentIndex(self.source_languages.findData(source.value))
+        self.target_languages.setCurrentIndex(self.target_languages.findData(target.value))
 
     @property
     def selected_languages(self) -> tuple[Language, Language]:
@@ -1232,7 +1170,7 @@ class MainWindow(QMainWindow):
         )
 
     def _request_translation(self) -> None:
-        if self._translation_requires_settings:
+        if self.translation.requires_settings:
             self.settings_requested.emit()
             return
         if self._file is not None:
@@ -1240,7 +1178,7 @@ class MainWindow(QMainWindow):
                 self._translate(self._file, *self.selected_languages)
         else:
             self.translation_requested.emit(
-                _editor_text(self.source_editor), *self.selected_languages
+                document_text(self.source_editor.document()), *self.selected_languages
             )
 
     @Slot(str, object, object)
@@ -1257,10 +1195,6 @@ class MainWindow(QMainWindow):
         document_terms: tuple[GlossaryEntry, ...] = (),
         document_brief: str = "",
     ) -> None:
-        if self._thread is not None:
-            return
-        if self._counter_timer.isActive():
-            self._update_counter()
         active = self._active_glossary
         saved_terms = (
             active[1]
@@ -1273,68 +1207,23 @@ class MainWindow(QMainWindow):
             document_glossary=document_terms,
             document_brief=document_brief,
         )
-        if self._select_job is not None:
-            job = self._select_job(options)
-        else:
-            job = self._job
-            if job is not None and self.ai_mode:
-                job = replace(job, default_options=options)
-        if job is None:
-            return
+        self.translation.translate(content, source, target, options)
 
-        open_history = (
-            partial(HistoryStore, self._history_path, self._history_limit)
-            if self._history_path is not None and self._history_enabled
-            else None
-        )
-        worker = TranslationWorker(job, content, source, target, self._formality, open_history)
-        worker.progress.connect(self._show_progress)
-        worker.provider_changed.connect(self._show_provider)
-        worker.dlx_rate_limited.connect(self._show_dlx_rate_limit)
-        worker.retry_wait_started.connect(self._start_retry_wait)
-        worker.retry_wait_finished.connect(self._finish_retry_wait)
-        worker.chunk_failed.connect(self._show_chunk_failure)
-        worker.finished.connect(self._show_finished)
-        worker.failed.connect(self._show_failure)
-        worker.history_saving.connect(self._show_history_saving)
-        worker.history_save_failed.connect(self._show_history_save_failure)
+    @Slot()
+    def _forget_result(self) -> None:
         self._file_translations = None
         self._file_notes = ()
         self._file_unsaved = False
         self._clear_inspector()
-        self._rendered_chars = 0
-        self._clear_detected_source()
-        self.result_editor.clear()
-        self.statusBar().clearMessage()
-        self._provider_status.hide()
-        self._reset_retry_status()
-        self.progress_bar.setRange(0, 0 if self._file is not None else self._progress_total)
-        self.progress_bar.setValue(0)
-        self.progress_label.setText(
-            self.tr("Preparing file translation…")
-            if self._file is not None
-            else self.tr("Starting translation…")
-        )
-        self.cancel_button.setEnabled(True)
-        self.cancel_button.show()
-        self._progress_row.show()
-        self._start_worker(worker)
 
-    def _start_worker(
-        self, worker: TranslationWorker | FileIOWorker | TermExtractionWorker
-    ) -> None:
-        thread = QThread(self)
-        self._thread = thread
-        self._worker = worker
-        worker.moveToThread(thread)
-        thread.started.connect(worker.run)
-        worker.finished.connect(thread.quit)
-        worker.failed.connect(thread.quit)
-        thread.finished.connect(worker.deleteLater)
-        thread.finished.connect(self._worker_stopped)
-        self._set_input_locked(True)
-        thread.start()
+    @Slot(object)
+    def _keep_file_translation(self, result: FileJobResult) -> None:
+        self._file_translations = result.translations
+        self._file_hyperlink_budget = result.hyperlink_budget
+        self._file_unsaved = result.translations is not None
+        self._file_notes = result.preview.segment_notes
 
+    @Slot(bool)
     def _set_input_locked(self, locked: bool) -> None:
         self.dlx_button.setEnabled(not locked)
         self.ai_button.setEnabled(not locked and config.AI_AVAILABLE)
@@ -1347,169 +1236,42 @@ class MainWindow(QMainWindow):
         self.source_editor.setReadOnly(locked or self._file is not None)
         self.source_languages.setEnabled(not locked)
         self.target_languages.setEnabled(not locked)
-        self._update_glossary_actions()
-        self._update_translate()
-        self._update_swap()
+        self._update_actions()
         self.busy_changed.emit(locked)
 
-    @Slot(int, int, str)
-    def _show_progress(self, processed: int, total: int, text: str) -> None:
-        self.progress_bar.setMaximum(total)
-        self.progress_bar.setValue(processed)
-        if self.cancel_button.isEnabled():
-            label = (
-                self.tr("File translation · Segments completed {processed} of {total}")
-                if self._file is not None
-                else self.tr("Paragraphs completed {processed} of {total}")
-            )
-            self.progress_label.setText(label.format(processed=processed, total=total))
-        self._append_result(text)
-
-    @Slot(str)
-    def _show_provider(self, provider: str) -> None:
-        if provider == DLX_NAME:
-            self._last_provider = DLX_NAME
-        elif provider == DEEPL_NAME:
-            self._last_provider = DEEPL_NAME
-        elif provider == "cloud_ai":
-            self._last_provider = "cloud_ai"
-        else:
-            self._last_provider = None
-        names = {DLX_NAME: "DLX", DEEPL_NAME: self.tr("DeepL API"), "cloud_ai": self.tr("Cloud AI")}
-        self._provider_status.setText(
-            self.tr("Provider: {name}").format(name=names.get(provider, provider))
-        )
-        self._provider_status.show()
-
     @Slot()
-    def _show_dlx_rate_limit(self) -> None:
-        if self.cancel_button.isEnabled():
-            self._dlx_rate_limited = True
-            self._update_retry_status()
-
-    @Slot(object, float, object)
-    def _start_retry_wait(
-        self, caller: int, deadline: float, error_type: type[TranslationError]
-    ) -> None:
-        if self.cancel_button.isEnabled():
-            self._retry_waits[caller] = (deadline, error_type)
-            self._update_retry_status()
-
-    @Slot(object)
-    def _finish_retry_wait(self, caller: int) -> None:
-        self._retry_waits.pop(caller, None)
-        self._update_retry_status()
-
-    @Slot()
-    def _update_retry_status(self) -> None:
-        now = monotonic()
-        self._retry_waits = {
-            caller: wait for caller, wait in self._retry_waits.items() if wait[0] > now
-        }
-        if self._retry_waits:
-            # Show the next retry when two request threads are waiting.
-            deadline, error_type = min(self._retry_waits.values(), key=lambda wait: wait[0])
-            if issubclass(error_type, LocalCooldownError):
-                warning = self.tr("Tray cooldown. Retrying in {seconds} s.")
-            elif issubclass(error_type, RateLimitedError):
-                warning = self.tr("Rate limited. Retrying in {seconds} s.")
-            else:
-                warning = self.tr("Retrying in {seconds} s.")
-            warning = warning.format(seconds=ceil(deadline - now))
-            if not self._retry_timer.isActive():
-                self._retry_timer.start()
-        else:
-            self._retry_timer.stop()
-            warning = self.tr("DLX rate limit reached.") if self._dlx_rate_limited else ""
-        self._rate_limit_status.setText(warning)
-        self._rate_limit_status.setVisible(bool(warning))
-
-    def _reset_retry_status(self) -> None:
-        self._dlx_rate_limited = False
-        self._add_api_key_button.hide()
-        self._retry_waits.clear()
-        self._update_retry_status()
-
-    @Slot()
-    def _open_key_settings(self) -> None:
-        self._add_api_key_button.hide()
-        self.settings_requested.emit()
-
-    def _append_result(self, text: str) -> None:
-        if len(text) > self._rendered_chars:
-            cursor = QTextCursor(self.result_editor.document())
-            cursor.movePosition(QTextCursor.MoveOperation.End)
-            cursor.insertText(text[self._rendered_chars :])
-            self._rendered_chars = len(text)
-
-    @Slot(object)
-    def _show_finished(self, result: JobResult | FileJobResult) -> None:
-        source_preview = _editor_text(self.source_editor)
-        if isinstance(result, FileJobResult):
-            self._file_translations = result.translations
-            self._file_hyperlink_budget = result.hyperlink_budget
-            self._file_unsaved = result.translations is not None
-            source = self._file
-            if source is not None:
-                rendered_source = result.source_preview or source.assemble(source.segments)
-                if rendered_source != source_preview:
-                    self.source_editor.setPlainText(rendered_source)
-                source_preview = rendered_source
-            result = result.preview
-            self._file_notes = result.segment_notes
-        self._append_result(result.text)
-        if result.annotations is not None and not result.cancelled:
-            self._set_annotations(result.annotations, source_preview, result.text)
-        detected = result.detected_source
-        if (
-            not result.cancelled
-            and self.source_languages.currentData() == Language.AUTO.value
-            and detected is not None
-            and detected.can_be_target
-        ):
-            self._detected_source = detected
-            index = self.target_languages.findData(detected.value)
-            label = self.tr("Detected: {language}")
-            self.detected_language.setText(
-                label.format(language=self.target_languages.itemText(index))
-            )
-            self.detected_language.show()
-        self.statusBar().showMessage(
-            self.tr("Translation cancelled.")
-            if result.cancelled
-            else self.tr("Translation complete.")
-        )
-
-    @Slot()
-    def _show_failure(self) -> None:
-        # Provider errors reach the user through ErrorDialog. This one can come from any mode.
-        self.statusBar().showMessage(
-            self.tr(
-                "Translation failed unexpectedly. "
-                "Report it from Help → About DLX Tray → Copy diagnostics."
-            )
-        )
-
-    @Slot()
-    def _show_history_saving(self) -> None:
-        self.cancel_button.setEnabled(False)
-        self.progress_label.setText(self.tr("Saving translation to history…"))
-
-    @Slot()
-    def _show_history_save_failure(self) -> None:
-        self.statusBar().showMessage(self.tr("Translation complete. Could not save to history."))
-
-    @Slot(object, int)
-    def _show_chunk_failure(self, error: TranslationError, paragraphs: int) -> None:
-        if not isinstance(self._worker, TranslationWorker) or not self.cancel_button.isEnabled():
+    def _show_progress(self) -> None:
+        operations = self.operations
+        self._progress_row.setVisible(operations.is_busy)
+        if not operations.is_busy:
             return
+        self.progress_bar.setRange(0, operations.maximum)
+        self.progress_bar.setValue(operations.value)
+        self.progress_label.setText(operations.text)
+        self.cancel_button.setVisible(operations.cancellable)
+        self.cancel_button.setEnabled(operations.can_cancel)
+
+    @Slot()
+    def _show_status(self) -> None:
+        translation = self.translation
+        for label, text in (
+            (self._dlx_status, translation.connection_status),
+            (self._provider_status, translation.provider_text),
+            (self._rate_limit_status, translation.retry_text),
+        ):
+            label.setText(text)
+            label.setVisible(bool(text))
+        self._add_api_key_button.setVisible(translation.key_offered)
+
+    @Slot(object)
+    def _show_chunk_failure(self, failure: ChunkFailure) -> None:
         dialog = ErrorDialog(
-            self.progress_bar.value() + 1,
-            self.progress_bar.maximum(),
-            error,
+            failure.number,
+            failure.total,
+            failure.error,
             self,
-            location="segment" if self._file is not None else "paragraph",
-            count=paragraphs,
+            location="segment" if failure.in_file else "paragraph",
+            count=failure.count,
         )
         self._error_dialog = dialog
         dialog.diagnostics_requested.connect(self.diagnostics_requested)
@@ -1520,46 +1282,22 @@ class MainWindow(QMainWindow):
     @Slot()
     def _answer_chunk_failure(self) -> None:
         dialog = self._error_dialog
-        assert dialog is not None and isinstance(self._worker, TranslationWorker)
+        assert dialog is not None
         self._error_dialog = None
-        self._worker.answer_failure(dialog.action)
+        self.translation.answer_failure(dialog.action)
         dialog.deleteLater()
 
     @Slot()
-    def _cancel_translation(self) -> None:
-        if isinstance(self._worker, TermExtractionWorker):
-            self._term_snapshot = None
-            self._worker.cancel()
-            self.cancel_button.setEnabled(False)
-            self.progress_label.setText(self.tr("Cancelling…"))
-            return
-        if isinstance(self._worker, TranslationWorker) and self._worker.cancel():
-            self.cancel_button.setEnabled(False)
-            self._retry_waits.clear()
-            self._update_retry_status()
-            self.progress_label.setText(self.tr("Cancelling…"))
-            if self._error_dialog is not None:
-                self._error_dialog.reject()
+    def _withdraw_chunk_failure(self) -> None:
+        if self._error_dialog is not None:
+            self._error_dialog.reject()
+
+    @Slot()
+    def _forget_term_request(self) -> None:
+        self._term_snapshot = None
 
     @Slot()
     def _worker_stopped(self) -> None:
-        thread = self._thread
-        assert thread is not None
-        if (
-            isinstance(self._worker, TranslationWorker)
-            and self._dlx_rate_limited
-            and self._can_add_api_key
-            and not self._close_pending
-        ):
-            self._add_api_key_button.show()
-        thread.wait()
-        thread.deleteLater()
-        self._thread = None
-        self._worker = None
-        self._progress_row.hide()
-        self._retry_waits.clear()
-        self._update_retry_status()
-        self._set_input_locked(False)
         snapshot, response = self._term_snapshot, self._term_result
         self._term_snapshot = self._term_result = None
         if self._close_pending:
@@ -1576,9 +1314,9 @@ class MainWindow(QMainWindow):
             self.hide()
             event.ignore()
             return
-        if self._thread is not None:
+        if self.is_busy:
             self._close_pending = True
-            self._cancel_translation()
+            self.operations.cancel()
             event.ignore()
             return
         self._close_pending = False
@@ -1598,10 +1336,7 @@ class MainWindow(QMainWindow):
 
     def stop_translation(self) -> None:
         """Join an active translation or file worker after the event loop exits."""
-        if self._thread is not None:
-            self._cancel_translation()
-            self._thread.quit()
-            self._thread.wait()
+        self.operations.shut_down()
 
     def _copy_result(self) -> None:
-        QApplication.clipboard().setText(_editor_text(self.result_editor))
+        QApplication.clipboard().setText(document_text(self.result_editor.document()))
