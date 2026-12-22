@@ -869,8 +869,8 @@
         <translation>Переклад завершено.</translation>
     </message>
     <message>
-        <source>Translation failed. Check DLX and try again.</source>
-        <translation>Не вдалося перекласти. Перевірте DLX і повторіть спробу.</translation>
+        <source>Translation failed unexpectedly. Report it from Help → About DLX Tray → Copy diagnostics.</source>
+        <translation>Неочікувана помилка перекладу. Повідомити: Довідка → Про DLX Tray → Копіювати діагностику.</translation>
     </message>
     <message>
         <source>Saving translation to history…</source>
@@ -969,6 +969,10 @@
     <message>
         <source>DLX translation failed. Check Settings and try again.</source>
         <translation>Не вдалося перекласти через DLX. Перевірте налаштування й повторіть спробу.</translation>
+    </message>
+    <message>
+        <source>Translation failed unexpectedly. Report it from Help → About DLX Tray → Copy diagnostics.</source>
+        <translation>Неочікувана помилка перекладу. Повідомити: Довідка → Про DLX Tray → Копіювати діагностику.</translation>
     </message>
     <message>
         <source>Translation complete. Could not save to history.</source>

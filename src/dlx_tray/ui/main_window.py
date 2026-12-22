@@ -1467,7 +1467,13 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def _show_failure(self) -> None:
-        self.statusBar().showMessage(self.tr("Translation failed. Check DLX and try again."))
+        # Provider errors reach the user through ErrorDialog. This one can come from any mode.
+        self.statusBar().showMessage(
+            self.tr(
+                "Translation failed unexpectedly. "
+                "Report it from Help → About DLX Tray → Copy diagnostics."
+            )
+        )
 
     @Slot()
     def _show_history_saving(self) -> None:
