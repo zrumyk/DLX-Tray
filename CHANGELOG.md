@@ -19,6 +19,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   sends only the texts that are still untranslated.
 
 ### Fixed
+- Editing a very long text no longer slows down on every keystroke. The chunk counter updates after
+  a short pause.
 - An empty answer for one text in a grouped DLX request no longer discards the other translations.
 
 ## [3.1.1] - 2026-12-22
