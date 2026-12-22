@@ -21,7 +21,14 @@ from tests.conftest import FIXTURES_DIR
 from tests.fakes.fake_dlx import FakeDLXFactory
 
 from dlx_tray.core.chunker import join, split
-from dlx_tray.core.pipeline import TranslationJob
+from dlx_tray.core.models import (
+    NoteKind,
+    PhilologicalNote,
+    SegmentAnnotation,
+    StylisticRegister,
+    TranslationAnnotations,
+)
+from dlx_tray.core.pipeline import JobResult, TranslationJob
 from dlx_tray.core.profiles import DLX_PROFILE
 from dlx_tray.fileio.pdf_io import read_pdf
 from dlx_tray.providers import deeplx
@@ -31,6 +38,7 @@ from dlx_tray.services.cache import TranslationCache
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui.error_dialog import ErrorDialog
 from dlx_tray.ui.main_window import MainWindow
+from dlx_tray.ui.workers import FileJobResult
 
 
 @pytest.fixture
@@ -652,3 +660,27 @@ def test_file_mode_preserves_text_and_confirms_discard(
         assert window.copy_button.isEnabled()
         window.source_editor.undo()
         assert window.source_editor.toPlainText() == "Draft"
+
+
+@pytest.mark.usefixtures("ai_available")
+def test_inspector_starts_at_the_first_segment_of_a_crlf_file(
+    qtbot: QtBot,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    file_window: Callable[[TranslationJob], MainWindow],
+) -> None:
+    path = tmp_path / "windows.txt"
+    path.write_bytes(b"One\r\n\r\nTwo")
+    window = file_window(TranslationJob(translator=Mock()))
+    window.ai_button.click()
+    _open(window, qtbot, monkeypatch, path)
+    segments = tuple(
+        SegmentAnnotation(start, start, ("cloud_ai",), (), (PhilologicalNote(NoteKind.IDIOM, "x"),))
+        for start in (0, 7)
+    )
+    annotations = TranslationAnnotations(StylisticRegister.NEUTRAL, segments)
+    preview = JobResult("Uno\r\n\r\nDos", None, annotations=annotations)
+    window.translation._show_finished(FileJobResult(preview, ("Uno", "Dos")))
+    window._file_unsaved = False
+    assert window.inspector.isVisible()
+    assert window.inspector.toPlainText().startswith("Segment 1")

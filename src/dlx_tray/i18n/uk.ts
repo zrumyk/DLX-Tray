@@ -785,32 +785,8 @@
         <translation>Визначити автоматично</translation>
     </message>
     <message>
-        <source>File translation</source>
-        <translation>Переклад файлу</translation>
-    </message>
-    <message>
         <source>Characters are counted in UTF-16 code units.</source>
         <translation>Символи рахуються в кодових одиницях UTF-16.</translation>
-    </message>
-    <message>
-        <source>{chars} characters · Segments: {segments}</source>
-        <translation>{chars} симв. · Сегменти: {segments}</translation>
-    </message>
-    <message>
-        <source>{chars} characters · {chunks} chunks</source>
-        <translation>Символів: {chars} · Фрагментів: {chunks}</translation>
-    </message>
-    <message>
-        <source>{chars} characters · Paragraphs: {paragraphs}</source>
-        <translation>Символів: {chars} · Абзаців: {paragraphs}</translation>
-    </message>
-    <message>
-        <source>File translation · Segments completed {processed} of {total}</source>
-        <translation>Переклад файлу · Оброблено сегментів {processed} з {total}</translation>
-    </message>
-    <message>
-        <source>Paragraphs completed {processed} of {total}</source>
-        <translation>Оброблено абзаців {processed} з {total}</translation>
     </message>
     <message>
         <source>Close the file to swap languages and texts.</source>
@@ -821,30 +797,6 @@
         <translation>Перекладіть текст, щоб визначити його мову, або виберіть її вручну, щоб поміняти мови місцями.</translation>
     </message>
     <message>
-        <source>Preparing file translation…</source>
-        <translation>Підготовка перекладу файлу…</translation>
-    </message>
-    <message>
-        <source>Starting translation…</source>
-        <translation>Початок перекладу…</translation>
-    </message>
-    <message>
-        <source>DeepL API</source>
-        <translation>API DeepL</translation>
-    </message>
-    <message>
-        <source>Provider: {name}</source>
-        <translation>Сервіс перекладу: {name}</translation>
-    </message>
-    <message>
-        <source>DLX rate limit reached.</source>
-        <translation>Досягнуто ліміту запитів до DLX.</translation>
-    </message>
-    <message>
-        <source>Tray cooldown. Retrying in {seconds} s.</source>
-        <translation>Пауза в DLX Tray. Повторна спроба через {seconds} с.</translation>
-    </message>
-    <message>
         <source>Clear glossary selection</source>
         <translation>Скасувати вибір глосарія</translation>
     </message>
@@ -853,44 +805,15 @@
         <translation>Скасувати вибір глосарія ({name})</translation>
     </message>
     <message>
-        <source>Rate limited. Retrying in {seconds} s.</source>
-        <translation>Досягнуто ліміту запитів. Повторна спроба через {seconds} с.</translation>
-    </message>
-    <message>
-        <source>Retrying in {seconds} s.</source>
-        <translation>Повторна спроба через {seconds} с.</translation>
-    </message>
-    <message>
         <source>Detected: {language}</source>
         <translation>Визначено мову: {language}</translation>
     </message>
-    <message>
-        <source>Translation cancelled.</source>
-        <translation>Переклад скасовано.</translation>
-    </message>
-    <message>
-        <source>Translation complete.</source>
-        <translation>Переклад завершено.</translation>
-    </message>
-    <message>
-        <source>Translation failed unexpectedly. Report it from Help → About DLX Tray → Copy diagnostics.</source>
-        <translation>Неочікувана помилка перекладу. Повідомити: Довідка → Про DLX Tray → Копіювати діагностику.</translation>
-    </message>
-    <message>
-        <source>Saving translation to history…</source>
-        <translation>Збереження перекладу в історії…</translation>
-    </message>
-    <message>
-        <source>Translation complete. Could not save to history.</source>
-        <translation>Переклад завершено. Не вдалося зберегти його в історії.</translation>
-    </message>
+</context>
+<context>
+    <name>Operations</name>
     <message>
         <source>Cancelling…</source>
         <translation>Скасування…</translation>
-    </message>
-    <message>
-        <source>Cloud AI</source>
-        <translation>Cloud AI</translation>
     </message>
 </context>
 <context>
@@ -1299,6 +1222,89 @@
     <message>
         <source>Using Cloud AI</source>
         <translation>Використовується Cloud AI</translation>
+    </message>
+</context>
+<context>
+    <name>TranslationController</name>
+    <message>
+        <source>File translation</source>
+        <translation>Переклад файлу</translation>
+    </message>
+    <message>
+        <source>{chars} characters · {chunks} chunks</source>
+        <translation>Символів: {chars} · Фрагментів: {chunks}</translation>
+    </message>
+    <message>
+        <source>DeepL API</source>
+        <translation>API DeepL</translation>
+    </message>
+    <message>
+        <source>Cloud AI</source>
+        <translation>Cloud AI</translation>
+    </message>
+    <message>
+        <source>File translation · Segments completed {processed} of {total}</source>
+        <translation>Переклад файлу · Оброблено сегментів {processed} з {total}</translation>
+    </message>
+    <message>
+        <source>Paragraphs completed {processed} of {total}</source>
+        <translation>Оброблено абзаців {processed} з {total}</translation>
+    </message>
+    <message>
+        <source>Translation failed unexpectedly. Report it from Help → About DLX Tray → Copy diagnostics.</source>
+        <translation>Неочікувана помилка перекладу. Повідомити: Довідка → Про DLX Tray → Копіювати діагностику.</translation>
+    </message>
+    <message>
+        <source>Saving translation to history…</source>
+        <translation>Збереження перекладу в історії…</translation>
+    </message>
+    <message>
+        <source>Translation complete. Could not save to history.</source>
+        <translation>Переклад завершено. Не вдалося зберегти його в історії.</translation>
+    </message>
+    <message>
+        <source>{chars} characters · Segments: {segments}</source>
+        <translation>{chars} симв. · Сегменти: {segments}</translation>
+    </message>
+    <message>
+        <source>{chars} characters · Paragraphs: {paragraphs}</source>
+        <translation>Символів: {chars} · Абзаців: {paragraphs}</translation>
+    </message>
+    <message>
+        <source>Provider: {name}</source>
+        <translation>Сервіс перекладу: {name}</translation>
+    </message>
+    <message>
+        <source>Tray cooldown. Retrying in {seconds} s.</source>
+        <translation>Пауза в DLX Tray. Повторна спроба через {seconds} с.</translation>
+    </message>
+    <message>
+        <source>DLX rate limit reached.</source>
+        <translation>Досягнуто ліміту запитів до DLX.</translation>
+    </message>
+    <message>
+        <source>Preparing file translation…</source>
+        <translation>Підготовка перекладу файлу…</translation>
+    </message>
+    <message>
+        <source>Starting translation…</source>
+        <translation>Початок перекладу…</translation>
+    </message>
+    <message>
+        <source>Translation cancelled.</source>
+        <translation>Переклад скасовано.</translation>
+    </message>
+    <message>
+        <source>Translation complete.</source>
+        <translation>Переклад завершено.</translation>
+    </message>
+    <message>
+        <source>Rate limited. Retrying in {seconds} s.</source>
+        <translation>Досягнуто ліміту запитів. Повторна спроба через {seconds} с.</translation>
+    </message>
+    <message>
+        <source>Retrying in {seconds} s.</source>
+        <translation>Повторна спроба через {seconds} с.</translation>
     </message>
 </context>
 <context>

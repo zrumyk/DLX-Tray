@@ -1,0 +1,511 @@
+"""Run translations and hold their state without depending on a view."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from functools import partial
+from math import ceil
+from pathlib import Path
+from time import monotonic
+
+from PySide6.QtCore import QObject, QTimer, Signal, Slot
+from PySide6.QtGui import QTextCursor, QTextDocument
+
+from dlx_tray.core import chunker
+from dlx_tray.core.diagnostics import DiagnosticProvider
+from dlx_tray.core.models import (
+    Formality,
+    Language,
+    LocalCooldownError,
+    RateLimitedError,
+    TranslationError,
+    TranslationOptions,
+)
+from dlx_tray.core.pipeline import FailureAction, JobResult, TranslationJob
+from dlx_tray.fileio.translation import SourceFile
+from dlx_tray.providers.deepl_official import PROVIDER_NAME as DEEPL_NAME
+from dlx_tray.providers.deeplx import PROVIDER_NAME as DLX_NAME
+from dlx_tray.services.history import HistoryStore
+from dlx_tray.ui.operations import Operations, Worker
+from dlx_tray.ui.workers import FileJobResult, TranslationWorker
+
+type JobSelector = Callable[[TranslationOptions], TranslationJob | None]
+
+# Splitting this much ordinary text takes a few milliseconds. Many tiny paragraphs take longer.
+_IMMEDIATE_COUNT_CHARS = 10_000
+_COUNT_DELAY_MS = 200
+
+
+def document_text(document: QTextDocument) -> str:
+    # QTextDocument.toPlainText() turns non-breaking spaces into ordinary spaces.
+    return document.toRawText().replace("\u2029", "\n")
+
+
+@dataclass(frozen=True, slots=True)
+class ChunkFailure:
+    number: int
+    total: int
+    error: TranslationError
+    in_file: bool
+    count: int
+
+
+class TranslationController(QObject):
+    # Whether actions are available: connection, languages, detected source or input changed.
+    state_changed = Signal()
+    languages_changed = Signal()
+    # A whole document was replaced, so its view should return to the start.
+    text_replaced = Signal(object)
+    counter_changed = Signal()
+    # Provider, retry countdown, rate limit or key offer changed.
+    status_changed = Signal()
+    message_changed = Signal(str)
+    settings_requested = Signal()
+    # A new translation replaces the previous result.
+    started = Signal()
+    file_finished = Signal(object)
+    annotated = Signal(object, str, str)
+    failure_raised = Signal(object)
+    failure_withdrawn = Signal()
+
+    def __init__(
+        self,
+        operations: Operations,
+        source_document: QTextDocument,
+        result_document: QTextDocument,
+        parent: QObject | None = None,
+        *,
+        source: Language = Language.AUTO,
+        target: Language = Language.UK,
+        chunk_size: int = chunker.DEFAULT_MAX_UNITS,
+        job: TranslationJob | None = None,
+        formality: Formality = Formality.DEFAULT,
+        unavailable_reason: str | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.operations = operations
+        self.source_document = source_document
+        self.result_document = result_document
+        self.source_language = source
+        self.target_language = target
+        self.detected_source: Language | None = None
+        self.source_file: SourceFile | None = None
+        self.ai_mode = False
+        self.job = job
+        self._select_job: JobSelector | None = None
+        self._chunk_size = job.chunk_budget if job else chunk_size
+        self._formality = formality
+        self.unavailable_reason = unavailable_reason
+        self.connection_status = ""
+        self.requires_settings = False
+        self._can_add_api_key = False
+        self.key_offered = False
+        self._open_history: Callable[[], HistoryStore] | None = None
+        self.counter_text = ""
+        self._pieces = 0
+        self._count_timer = QTimer(self)
+        self._count_timer.setSingleShot(True)
+        self._count_timer.setInterval(_COUNT_DELAY_MS)
+        self._count_timer.timeout.connect(self.update_counter)
+        self.provider: str | None = None
+        self.rate_limited = False
+        self.retry_text = ""
+        self._retry_waits: dict[int, tuple[float, type[TranslationError]]] = {}
+        self._retry_timer = QTimer(self)
+        self._retry_timer.setInterval(100)
+        self._retry_timer.timeout.connect(self._update_retry)
+        self._rendered_chars = 0
+        self._failure_pending = False
+        source_document.contentsChanged.connect(self._source_edited)
+        operations.busy_changed.connect(self.state_changed)
+        operations.cancelled.connect(self._cancelled)
+        operations.stopped.connect(self._stopped)
+        self.update_counter()
+
+    # Input
+
+    def show_file(
+        self,
+        source: SourceFile | None,
+        source_document: QTextDocument,
+        result_document: QTextDocument,
+    ) -> None:
+        """Switch between the text documents and the preview documents of a file."""
+        self.source_document.contentsChanged.disconnect(self._source_edited)
+        self.source_file = source
+        self.source_document = source_document
+        self.result_document = result_document
+        source_document.contentsChanged.connect(self._source_edited)
+        self.detected_source = None
+        self.update_counter()
+
+    @Slot()
+    def _source_edited(self) -> None:
+        self.detected_source = None
+        # Count a short text at once and a long one after a pause in editing.
+        if self.source_document.characterCount() <= _IMMEDIATE_COUNT_CHARS:
+            self.update_counter()
+        else:
+            self._count_timer.start()
+            self.state_changed.emit()
+
+    @property
+    def has_source(self) -> bool:
+        # A long text waiting to be counted is treated as translatable until then.
+        return self.source_file is not None or self._pieces > 0 or self._count_timer.isActive()
+
+    @property
+    def can_translate(self) -> bool:
+        return (
+            (self.unavailable_reason is None or self.requires_settings)
+            and not self.operations.is_busy
+            and self.has_source
+        )
+
+    @Slot()
+    def update_counter(self) -> None:
+        self._count_timer.stop()
+        if self.source_file is not None:
+            self.counter_text = self.tr("File translation")
+        else:
+            self._count_text(document_text(self.source_document))
+        self.counter_changed.emit()
+        self.state_changed.emit()
+
+    def _count_text(self, text: str) -> None:
+        chars = chunker.utf16_len(text)
+        official = self.job is not None and self.job.translator.name == DEEPL_NAME
+        if self.ai_mode or official:
+            self._pieces = sum(bool(segment.text.strip()) for segment in chunker.paragraphs(text))
+            if official:
+                label = self.tr("{chars} characters · Segments: {segments}")
+                self.counter_text = label.format(chars=chars, segments=self._pieces)
+            else:
+                label = self.tr("{chars} characters · Paragraphs: {paragraphs}")
+                self.counter_text = label.format(chars=chars, paragraphs=self._pieces)
+        else:
+            self._pieces = sum(
+                chunk.translatable
+                for paragraph in chunker.paragraphs(text)
+                for chunk in chunker.split_segment(paragraph.text, self._chunk_size)
+            )
+            label = self.tr("{chars} characters · {chunks} chunks")
+            self.counter_text = label.format(chars=chars, chunks=self._pieces)
+
+    # Languages
+
+    @property
+    def languages(self) -> tuple[Language, Language]:
+        return self.source_language, self.target_language
+
+    def set_source_language(self, language: Language) -> None:
+        if language != self.source_language:
+            self.source_language = language
+            self._clear_detected()
+
+    def set_target_language(self, language: Language) -> None:
+        if language != self.target_language:
+            self.target_language = language
+            self._clear_detected()
+
+    @property
+    def knows_source_language(self) -> bool:
+        return self.source_language != Language.AUTO or self.detected_source is not None
+
+    @property
+    def can_swap(self) -> bool:
+        return (
+            self.knows_source_language and not self.operations.is_busy and self.source_file is None
+        )
+
+    def _clear_detected(self) -> None:
+        self.detected_source = None
+        self.state_changed.emit()
+
+    @Slot()
+    def swap(self) -> None:
+        source = self.source_language
+        if source == Language.AUTO:
+            if self.detected_source is None:
+                return
+            source = self.detected_source
+        self.source_language = Language(self.target_language.partition("-")[0])
+        self.target_language = source
+        # Views read the languages when the state changes, so they need the new ones first.
+        self.languages_changed.emit()
+        self._clear_detected()
+        if not self.result_document.isEmpty():
+            source_text = document_text(self.source_document)
+            self._replace_text(self.source_document, document_text(self.result_document))
+            self._replace_text(self.result_document, source_text)
+
+    def _replace_text(self, document: QTextDocument, text: str) -> None:
+        document.setPlainText(text)
+        self.text_replaced.emit(document)
+
+    # Provider configuration
+
+    def set_ai_mode(self, enabled: bool) -> None:
+        self.ai_mode = enabled
+        self.clear_status()
+
+    def set_history(self, path: Path, *, enabled: bool, limit: int) -> None:
+        self._open_history = partial(HistoryStore, path, limit) if enabled else None
+
+    def set_connection(
+        self,
+        status: str,
+        job: TranslationJob | None = None,
+        *,
+        chunk_size: int | None = None,
+        formality: Formality | None = None,
+        requires_settings: bool = False,
+        can_add_api_key: bool = False,
+        select_job: JobSelector | None = None,
+    ) -> None:
+        """Record the startup outcome and enable translation when a job is available."""
+        self.job = job
+        self._select_job = select_job
+        self.requires_settings = requires_settings
+        self._can_add_api_key = can_add_api_key
+        if not can_add_api_key:
+            self.key_offered = False
+        self.unavailable_reason = status if job is None else None
+        self.connection_status = status
+        if job is not None:
+            self._chunk_size = job.chunk_budget
+        elif chunk_size is not None:
+            self._chunk_size = chunk_size
+        if formality is not None:
+            self._formality = formality
+        self.status_changed.emit()
+        self.update_counter()
+
+    # Status
+
+    @property
+    def provider_text(self) -> str:
+        if self.provider is None:
+            return ""
+        names = {DLX_NAME: "DLX", DEEPL_NAME: self.tr("DeepL API"), "cloud_ai": self.tr("Cloud AI")}
+        return self.tr("Provider: {name}").format(name=names.get(self.provider, self.provider))
+
+    @property
+    def diagnostic_provider(self) -> DiagnosticProvider | None:
+        if self.provider == DLX_NAME:
+            return DLX_NAME
+        if self.provider == DEEPL_NAME:
+            return DEEPL_NAME
+        return "cloud_ai" if self.provider == "cloud_ai" else None
+
+    def clear_status(self) -> None:
+        self.provider = None
+        self.rate_limited = False
+        self.key_offered = False
+        self._retry_waits.clear()
+        self._update_retry()
+
+    @Slot(str)
+    def _show_provider(self, provider: str) -> None:
+        self.provider = provider
+        self.status_changed.emit()
+
+    @Slot()
+    def _show_rate_limit(self) -> None:
+        if self.operations.can_cancel:
+            self.rate_limited = True
+            self._update_retry()
+
+    @Slot(object, float, object)
+    def _start_retry_wait(
+        self, caller: int, deadline: float, error_type: type[TranslationError]
+    ) -> None:
+        if self.operations.can_cancel:
+            self._retry_waits[caller] = (deadline, error_type)
+            self._update_retry()
+
+    @Slot(object)
+    def _finish_retry_wait(self, caller: int) -> None:
+        self._retry_waits.pop(caller, None)
+        self._update_retry()
+
+    @Slot()
+    def _update_retry(self) -> None:
+        now = monotonic()
+        self._retry_waits = {
+            caller: wait for caller, wait in self._retry_waits.items() if wait[0] > now
+        }
+        if self._retry_waits:
+            # Show the next retry when two request threads are waiting.
+            deadline, error_type = min(self._retry_waits.values(), key=lambda wait: wait[0])
+            if issubclass(error_type, LocalCooldownError):
+                warning = self.tr("Tray cooldown. Retrying in {seconds} s.")
+            elif issubclass(error_type, RateLimitedError):
+                warning = self.tr("Rate limited. Retrying in {seconds} s.")
+            else:
+                warning = self.tr("Retrying in {seconds} s.")
+            self.retry_text = warning.format(seconds=ceil(deadline - now))
+            if not self._retry_timer.isActive():
+                self._retry_timer.start()
+        else:
+            self._retry_timer.stop()
+            self.retry_text = self.tr("DLX rate limit reached.") if self.rate_limited else ""
+        self.status_changed.emit()
+
+    @Slot()
+    def open_key_settings(self) -> None:
+        self.key_offered = False
+        self.status_changed.emit()
+        self.settings_requested.emit()
+
+    # Translation
+
+    def translate(
+        self,
+        content: str | SourceFile,
+        source: Language,
+        target: Language,
+        options: TranslationOptions,
+    ) -> None:
+        if self.operations.is_busy:
+            return
+        if self._count_timer.isActive():
+            self.update_counter()
+        if self._select_job is not None:
+            job = self._select_job(options)
+        else:
+            job = self.job
+            if job is not None and self.ai_mode:
+                job = replace(job, default_options=options)
+        if job is None:
+            return
+
+        worker = TranslationWorker(
+            job, content, source, target, self._formality, self._open_history
+        )
+        worker.progress.connect(self._show_progress)
+        worker.provider_changed.connect(self._show_provider)
+        worker.dlx_rate_limited.connect(self._show_rate_limit)
+        worker.retry_wait_started.connect(self._start_retry_wait)
+        worker.retry_wait_finished.connect(self._finish_retry_wait)
+        worker.chunk_failed.connect(self._raise_failure)
+        worker.finished.connect(self._show_finished)
+        worker.failed.connect(self._show_failure)
+        worker.history_saving.connect(self._show_history_saving)
+        worker.history_save_failed.connect(self._show_history_save_failure)
+        self.started.emit()
+        self._rendered_chars = 0
+        self._clear_detected()
+        self.result_document.clear()
+        self.message_changed.emit("")
+        self.clear_status()
+        in_file = self.source_file is not None
+        self.operations.start(
+            worker,
+            self.tr("Preparing file translation…") if in_file else self.tr("Starting translation…"),
+            maximum=0 if in_file else self._pieces,
+            cancellable=True,
+        )
+
+    @Slot(int, int, str)
+    def _show_progress(self, processed: int, total: int, text: str) -> None:
+        label = (
+            self.tr("File translation · Segments completed {processed} of {total}")
+            if self.source_file is not None
+            else self.tr("Paragraphs completed {processed} of {total}")
+        )
+        self.operations.report(processed, total, label.format(processed=processed, total=total))
+        self._append_result(text)
+
+    def _append_result(self, text: str) -> None:
+        if len(text) > self._rendered_chars:
+            cursor = QTextCursor(self.result_document)
+            cursor.movePosition(QTextCursor.MoveOperation.End)
+            cursor.insertText(text[self._rendered_chars :])
+            self._rendered_chars = len(text)
+
+    @Slot(object)
+    def _show_finished(self, result: JobResult | FileJobResult) -> None:
+        source_text = document_text(self.source_document)
+        if isinstance(result, FileJobResult):
+            self.file_finished.emit(result)
+            source = self.source_file
+            if source is not None:
+                rendered = result.source_preview or source.assemble(source.segments)
+                if rendered != source_text:
+                    self._replace_text(self.source_document, rendered)
+                source_text = rendered
+            result = result.preview
+        self._append_result(result.text)
+        if result.annotations is not None and not result.cancelled:
+            self.annotated.emit(result.annotations, source_text, result.text)
+        detected = result.detected_source
+        if (
+            not result.cancelled
+            and self.source_language == Language.AUTO
+            and detected is not None
+            and detected.can_be_target
+        ):
+            self.detected_source = detected
+            self.state_changed.emit()
+        self.message_changed.emit(
+            self.tr("Translation cancelled.")
+            if result.cancelled
+            else self.tr("Translation complete.")
+        )
+
+    @Slot()
+    def _show_failure(self) -> None:
+        # Provider errors reach the user through a failure dialog. This one can come from any mode.
+        self.message_changed.emit(
+            self.tr(
+                "Translation failed unexpectedly. "
+                "Report it from Help → About DLX Tray → Copy diagnostics."
+            )
+        )
+
+    @Slot()
+    def _show_history_saving(self) -> None:
+        self.operations.finalize(self.tr("Saving translation to history…"))
+
+    @Slot()
+    def _show_history_save_failure(self) -> None:
+        self.message_changed.emit(self.tr("Translation complete. Could not save to history."))
+
+    @Slot(object, int)
+    def _raise_failure(self, error: TranslationError, count: int) -> None:
+        operations = self.operations
+        if not isinstance(operations.worker, TranslationWorker) or not operations.can_cancel:
+            return
+        self._failure_pending = True
+        self.failure_raised.emit(
+            ChunkFailure(
+                operations.value + 1,
+                operations.maximum,
+                error,
+                self.source_file is not None,
+                count,
+            )
+        )
+
+    def answer_failure(self, action: FailureAction) -> None:
+        worker = self.operations.worker
+        if self._failure_pending and isinstance(worker, TranslationWorker):
+            self._failure_pending = False
+            worker.answer_failure(action)
+
+    @Slot()
+    def _cancelled(self) -> None:
+        self._retry_waits.clear()
+        self._update_retry()
+        if self._failure_pending:
+            self.failure_withdrawn.emit()
+
+    @Slot(object)
+    def _stopped(self, worker: Worker) -> None:
+        self._failure_pending = False
+        if isinstance(worker, TranslationWorker) and self.rate_limited and self._can_add_api_key:
+            self.key_offered = True
+        self._retry_waits.clear()
+        self._update_retry()

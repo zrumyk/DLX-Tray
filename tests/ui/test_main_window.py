@@ -14,6 +14,7 @@ from dlx_tray.core import chunker
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.providers.deeplx import DeeplxTranslator
+from dlx_tray.services.glossary import Glossary
 from dlx_tray.ui.main_window import MainWindow
 
 
@@ -75,6 +76,22 @@ def test_swap_uses_base_source_language_and_exchanges_texts(window: MainWindow) 
     assert window.target_languages.currentData() == Language.DE
     assert window.source_editor.toPlainText() == "Hello\n\nthere"
     assert window.result_editor.document().toRawText() == "Guten\u00a0Tag"
+    # The next typed character belongs at the start of the exchanged text.
+    assert window.source_editor.textCursor().position() == 0
+    assert window.result_editor.textCursor().position() == 0
+
+
+@pytest.mark.usefixtures("ai_available")
+def test_swap_updates_the_glossary_label_without_a_result(window: MainWindow) -> None:
+    window.ai_button.click()
+    window.set_glossary_provider(None, 1)
+    window._active_glossary = (Glossary("Terms", Language.DE, Language.EN), ())
+    window.target_languages.setCurrentIndex(window.target_languages.findData(Language.EN.value))
+    assert window.glossary_selector.text() == "Glossary: Terms"
+    window.swap_button.click()
+    assert window.glossary_selector.text() == "Choose glossary…"
+    window.swap_button.click()
+    assert window.glossary_selector.text() == "Glossary: Terms"
 
 
 def test_swap_keeps_source_text_when_result_is_empty(window: MainWindow) -> None:
@@ -141,7 +158,7 @@ def test_translation_starts_with_the_current_total(qtbot: QtBot, fake_dlx: FakeD
         qtbot.addWidget(window)
         try:
             window.source_editor.setPlainText("\n\n".join(["a" * 1400] * 15))
-            window._update_counter()
+            window.translation.update_counter()
             window.source_editor.appendPlainText("\nlast")
             window.translate_button.click()
             assert window.progress_bar.maximum() == 16
@@ -158,11 +175,12 @@ def test_counter_performance_on_a_long_text(window: MainWindow) -> None:
 
     def timed() -> None:
         started = perf_counter()
-        window._schedule_counter()
+        window.translation._source_edited()
         elapsed.append(perf_counter() - started)
 
-    window.source_editor.textChanged.disconnect(window._schedule_counter)
-    window.source_editor.textChanged.connect(timed)
+    document = window.source_editor.document()
+    document.contentsChanged.disconnect(window.translation._source_edited)
+    document.contentsChanged.connect(timed)
     for _ in range(10):
         _type(window, "x")
     assert len(elapsed) == 10
