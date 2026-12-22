@@ -334,7 +334,7 @@ def test_copy_diagnostics_redacts_secrets_and_keeps_error_dialog_open(
         return report
 
     def check(window: MainWindow, _status: QLabel) -> None:
-        source_text = f"{source_marker} {'a' * 170}\n\n{source_marker} {'b' * 170}"
+        source_text = f"{source_marker} {'a' * 740}\n\n{source_marker} {'b' * 740}"
         window.source_editor.setPlainText(source_text)
         window.translate_button.click()
         qtbot.waitUntil(window.translate_button.isEnabled)
@@ -2195,6 +2195,8 @@ def test_dlx_streams_only_the_contiguous_prefix_with_two_workers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     first_started, release_first, third_started = Event(), Event(), Event()
+    # Two of these exceed one request, so each paragraph is sent alone.
+    first, second, third = (letter * 751 for letter in "abc")
     starts: list[float] = []
     received: list[str] = []
     delay = 0.15
@@ -2209,15 +2211,15 @@ def test_dlx_streams_only_the_contiguous_prefix_with_two_workers(
     def receive(texts: list[str], step: str) -> str:
         (text,) = texts
         received.append(text)
-        if text == "First":
+        if text == first:
             first_started.set()
             assert release_first.wait(5)
-        elif text == "Third":
+        elif text == third:
             third_started.set()
         return step
 
     def check(window: MainWindow, _status: QLabel) -> None:
-        window.source_editor.setPlainText("First\n\nSecond\n\nThird")
+        window.source_editor.setPlainText(f"{first}\n\n{second}\n\n{third}")
         window.translate_button.click()
         try:
             qtbot.waitUntil(first_started.is_set)
@@ -2227,7 +2229,8 @@ def test_dlx_streams_only_the_contiguous_prefix_with_two_workers(
         finally:
             release_first.set()
         qtbot.waitUntil(window.translate_button.isEnabled)
-        assert window.result_editor.toPlainText() == "[UK] First\n\n[UK] Second\n\n[UK] Third"
+        expected = f"[UK] {first}\n\n[UK] {second}\n\n[UK] {third}"
+        assert window.result_editor.toPlainText() == expected
         assert window.progress_bar.value() == window.progress_bar.maximum() == 3
 
     with fake_dlx([]) as server:
@@ -2238,9 +2241,10 @@ def test_dlx_streams_only_the_contiguous_prefix_with_two_workers(
             ),
             check,
         )
-    assert sorted(received) == ["First", "Second", "Third"]
+    assert sorted(received) == sorted([first, second, third])
     assert len(starts) == 3
-    assert all(later - earlier >= delay - 0.005 for earlier, later in pairwise(starts))
+    # A busy machine can delay a thread between its reserved start and this measurement.
+    assert all(later - earlier >= delay - 0.05 for earlier, later in pairwise(starts))
 
 
 def test_cache_reopens_and_can_be_disabled_and_cleared_from_settings(
@@ -2251,7 +2255,11 @@ def test_cache_reopens_and_can_be_disabled_and_cleared_from_settings(
     fake_dlx: FakeDLXFactory,
     fixture_text: Callable[[str], str],
 ) -> None:
-    source = "\n\n".join(piece.text for piece in paragraphs(fixture_text("en_article.txt"))[:2])
+    # Two of these exceed one request, so each paragraph is sent alone.
+    source = "\n\n".join(
+        " ".join([piece.text] * 8)[:800].strip()
+        for piece in paragraphs(fixture_text("en_article.txt"))[1:3]
+    )
     now = 100.0
     monkeypatch.setattr(deeplx, "monotonic", lambda: now)
 

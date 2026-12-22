@@ -1479,8 +1479,8 @@ class MainWindow(QMainWindow):
     def _show_history_save_failure(self) -> None:
         self.statusBar().showMessage(self.tr("Translation complete. Could not save to history."))
 
-    @Slot(object)
-    def _show_chunk_failure(self, error: TranslationError) -> None:
+    @Slot(object, int)
+    def _show_chunk_failure(self, error: TranslationError, paragraphs: int) -> None:
         if not isinstance(self._worker, TranslationWorker) or not self.cancel_button.isEnabled():
             return
         dialog = ErrorDialog(
@@ -1489,6 +1489,7 @@ class MainWindow(QMainWindow):
             error,
             self,
             location="segment" if self._file is not None else "paragraph",
+            count=paragraphs,
         )
         self._error_dialog = dialog
         dialog.diagnostics_requested.connect(self.diagnostics_requested)

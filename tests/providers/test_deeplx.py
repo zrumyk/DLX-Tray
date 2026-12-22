@@ -11,10 +11,12 @@ import respx
 from dlx_tray.core.chunker import DLX_MAX_UNITS
 from dlx_tray.core.diagnostics import DiagnosticTimeline, ProviderAttempt
 from dlx_tray.core.models import (
+    BlankTranslationError,
     DlxAuthError,
     DlxForbiddenError,
     Formality,
     Language,
+    PartialTranslationError,
     ProviderUnavailableError,
     RateLimitedError,
     TextTooLongError,
@@ -278,8 +280,11 @@ def test_blank_answer_fails_only_for_nonblank_text(
 ) -> None:
     mock.post(URL).mock(side_effect=[ok(["", " \n", "Привіт"]), ok(["Привіт", ""])])
     assert translate(dlx, "", " \n", "Hello") == ["", " \n", "Привіт"]
-    with pytest.raises(ProviderUnavailableError, match="blank translation"):
+    with pytest.raises(PartialTranslationError) as partial:
         translate(dlx, "Hello", "World")
+    first, second = partial.value.results
+    assert first is not None and first.text == "Привіт" and second is None
+    assert isinstance(partial.value.take_error(), BlankTranslationError)
 
 
 @pytest.mark.parametrize(

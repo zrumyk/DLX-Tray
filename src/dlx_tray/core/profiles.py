@@ -39,13 +39,13 @@ class ProviderProfile:
 
 
 PROVIDER_LIMITS = {
-    ("dlx", AnalysisTier.STANDARD): (DLX_MAX_UNITS, 2, 2, 0),
+    ("dlx", AnalysisTier.STANDARD): (DLX_MAX_UNITS, 2, 50, 0),
     ("deepl", AnalysisTier.STANDARD): (10_000, 1, 20, 0),
     ("cloud_ai", AnalysisTier.STANDARD): (HARD_MAX_UNITS, 4, 25, 1_500),
     ("cloud_ai", AnalysisTier.DEEP): (12_000, 2, 16, 2_000),
 }
 
-DLX_PROFILE = ProviderProfile("dlx", DLX_MAX_UNITS, 2, 2)
+DLX_PROFILE = ProviderProfile("dlx", DLX_MAX_UNITS, 2, 50)
 DEEPL_PROFILE = ProviderProfile("deepl", 5_000, 1, 20)
 CLOUD_STANDARD_PROFILE = ProviderProfile("cloud_ai", 12_000, 3, 25, 1_500)
 CLOUD_STANDARD_MEDIUM_PROFILE = ProviderProfile("cloud_ai", 12_000, 3, 20, 1_500)

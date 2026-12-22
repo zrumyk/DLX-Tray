@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from threading import Event
 from unittest.mock import Mock
@@ -21,6 +22,7 @@ from tests.fakes.fake_dlx import FakeDLXFactory
 
 from dlx_tray.core.chunker import join, split
 from dlx_tray.core.pipeline import TranslationJob
+from dlx_tray.core.profiles import DLX_PROFILE
 from dlx_tray.fileio.pdf_io import read_pdf
 from dlx_tray.providers import deeplx
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
@@ -255,6 +257,7 @@ def test_docx_reuses_cached_segments_before_pacing_and_preserves_export(
             cache=TranslationCache(tmp_path / "cache.db"),
             request_delay=2.5,
             sleep=wait,
+            profile=replace(DLX_PROFILE, max_segments=1, max_concurrency=1),
         )
         window = file_window(job)
         _open(window, qtbot, monkeypatch, source)
@@ -485,7 +488,8 @@ def test_twenty_page_docx_through_window(
         assert not window.open_file_action.isEnabled()
         qtbot.waitUntil(window.save_file_action.isEnabled, timeout=10000)
         assert window.progress_bar.value() == window.progress_bar.maximum() == 62
-        assert waits == ([] if delay is None else [delay] * 61)
+        # Its 62 short segments fit in two requests.
+        assert waits == ([] if delay is None else [delay])
         _save(window, qtbot, monkeypatch, destination)
 
     translated = Document(str(destination))
@@ -543,7 +547,9 @@ def test_file_failure_dialog_uses_document_progress_and_cancel_preserves_preview
 ) -> None:
     source = tmp_path / "chapters.docx"
     document = Document()
-    document.add_paragraph("First")
+    # The first paragraph fills a request, so the second one is sent alone.
+    first = "F" * 1500
+    document.add_paragraph(first)
     document.add_paragraph("Second")
     document.save(str(source))
     with (
@@ -560,7 +566,7 @@ def test_file_failure_dialog_uses_document_progress_and_cancel_preserves_preview
         assert window.progress_label.text() == "File translation · Segments completed 1 of 2"
         dialog.cancel_button.click()
         qtbot.waitUntil(window.translate_button.isEnabled)
-        assert window.result_editor.toPlainText() == "[UK] First"
+        assert window.result_editor.toPlainText() == f"[UK] {first}"
         assert not window.save_file_action.isEnabled()
         assert window.statusBar().currentMessage() == "Translation cancelled."
 
@@ -574,7 +580,9 @@ def test_cancel_during_retry_preserves_file_preview(
 ) -> None:
     source = tmp_path / "chapters.docx"
     document = Document()
-    document.add_paragraph("First")
+    # The first paragraph fills a request, so the second one is sent alone.
+    first = "F" * 1500
+    document.add_paragraph(first)
     document.add_paragraph("Second")
     document.save(str(source))
     requests: list[list[str]] = []
@@ -597,11 +605,11 @@ def test_cancel_during_retry_preserves_file_preview(
         qtbot.waitUntil(lambda: warning.text() == "Rate limited. Retrying in 9 s.")
         window.cancel_button.click()
         qtbot.waitUntil(window.translate_button.isEnabled)
-        assert window.result_editor.toPlainText() == "[UK] First"
+        assert window.result_editor.toPlainText() == f"[UK] {first}"
         assert window.progress_bar.value() == 1
         assert not window.save_file_action.isEnabled()
         assert window.statusBar().currentMessage() == "Translation cancelled."
-        assert requests == [["First"], ["Second"]]
+        assert requests == [[first], ["Second"]]
 
 
 def test_file_mode_preserves_text_and_confirms_discard(

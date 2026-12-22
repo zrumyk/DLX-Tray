@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from threading import Event, Lock
 from time import monotonic
@@ -18,9 +18,11 @@ from dlx_tray.core.models import (
     IndexedResult,
     IndexedSegment,
     Language,
+    PartialTranslationError,
     RateLimitedError,
     TranslationCancelledError,
     TranslationError,
+    TranslationFailure,
     TranslationResult,
 )
 from dlx_tray.core.profiles import DEEPL_PROFILE, DLX_PROFILE, ProviderProfile
@@ -94,6 +96,7 @@ class FallbackTranslator:
             return []
         block = ContextBlock(tuple(IndexedSegment(index, text) for index, text in enumerate(texts)))
         dispatch = dispatch or RequestDispatch(cancel or Event(), 0, 1, event_sleep)
+        translated: dict[int, TranslationResult] = {}
         for index, provider in enumerate(self._providers):
             if dispatch.cancel.is_set():
                 raise TranslationCancelledError("cancelled before provider request")
@@ -123,8 +126,22 @@ class FallbackTranslator:
                     output = _translate_segments(
                         provider, block, source, target, formality, control
                     )
-                return [item.result for item in output]
-            except FALLBACK_ERRORS as exc:
+                translated.update((item.index, item.result) for item in output)
+                return [translated[position] for position in range(len(texts))]
+            except (TranslationError, TranslationCancelledError) as exc:
+                if isinstance(exc, PartialTranslationError):
+                    # Keep what this provider translated. The next one gets only the rest.
+                    translated.update(
+                        (segment.index, result)
+                        for segment, result in zip(block.segments, exc.results, strict=True)
+                        if result is not None
+                    )
+                    block = ContextBlock(
+                        tuple(item for item in block.segments if item.index not in translated)
+                    )
+                    exc = exc.take_error()
+                if not isinstance(exc, FALLBACK_ERRORS):
+                    raise _stopped(translated, len(texts), exc) from None
                 if isinstance(exc, CloudQuotaExceededError):
                     with self._lock:
                         self._quota_exhausted = True
@@ -138,7 +155,7 @@ class FallbackTranslator:
                     if on_rate_limit is not None:
                         on_rate_limit(name)
                 if last:
-                    raise
+                    raise _stopped(translated, len(texts), exc) from None
                 log.info(
                     "Translation provider %s failed (%s), falling back to %s",
                     name,
@@ -146,6 +163,14 @@ class FallbackTranslator:
                     self._providers[index + 1].name,
                 )
         raise AssertionError("fallback chain did not dispatch")
+
+
+def _stopped(
+    translated: dict[int, TranslationResult], count: int, error: TranslationFailure
+) -> TranslationFailure:
+    if not translated:
+        return error
+    return PartialTranslationError([translated.get(index) for index in range(count)], error)
 
 
 def _translate_segments(
@@ -174,34 +199,65 @@ def _translate_segments(
     profile: ProviderProfile | None = {"dlx": DLX_PROFILE, "deepl": DEEPL_PROFILE}.get(
         provider.name
     )
-    texts = [segment.text for segment in block.segments]
-    if profile is None or (
-        len(texts) <= profile.max_segments
-        and sum(map(chunker.utf16_len, texts)) <= profile.max_units
-    ):
-        results = send(texts)
-        if len(results) != len(texts):
-            raise TranslationError("provider returned mismatched segment count")
-        return [
-            IndexedResult(segment.index, result)
-            for segment, result in zip(block.segments, results, strict=True)
-        ]
+    groups = [block.segments] if profile is None else _request_groups(block.segments, profile)
+    translated: dict[int, TranslationResult] = {}
+    try:
+        for group in groups:
+            try:
+                if profile is not None and chunker.utf16_len(group[0].text) > profile.max_units:
+                    results = [_translate_pieces(group[0].text, profile, send)]
+                else:
+                    results = send([segment.text for segment in group])
+            except PartialTranslationError as partial:
+                translated.update(
+                    (segment.index, result)
+                    for segment, result in zip(group, partial.results, strict=True)
+                    if result is not None
+                )
+                raise partial.take_error() from None
+            if len(results) != len(group):
+                raise TranslationError("provider returned mismatched segment count")
+            translated.update(
+                (segment.index, result) for segment, result in zip(group, results, strict=True)
+            )
+    except (TranslationError, TranslationCancelledError) as exc:
+        if not translated:
+            raise
+        raise PartialTranslationError(
+            [translated.get(segment.index) for segment in block.segments], exc
+        ) from None
+    return [IndexedResult(segment.index, translated[segment.index]) for segment in block.segments]
 
-    # Keep each original segment's index and separators even when sent in pieces.
-    output = []
-    for segment in block.segments:
-        chunks = chunker.split_segment(segment.text, profile.max_units)
-        parts = []
-        detected = None
-        for chunk in chunks:
-            translated = send([chunk.text]) if chunk.translatable else []
-            if chunk.translatable:
-                if len(translated) != 1:
-                    raise TranslationError("provider returned mismatched segment count")
-                parts.append(translated[0].text)
-                detected = detected or translated[0].detected_source
-            parts.append(chunk.separator)
-        output.append(
-            IndexedResult(segment.index, TranslationResult("".join(parts), detected, provider.name))
-        )
-    return output
+
+def _request_groups(
+    segments: Sequence[IndexedSegment], profile: ProviderProfile
+) -> Iterator[tuple[IndexedSegment, ...]]:
+    """Pack adjacent segments into the provider's budget. An oversized one stays alone."""
+    group: list[IndexedSegment] = []
+    units = 0
+    for segment in segments:
+        size = chunker.utf16_len(segment.text)
+        if group and (len(group) == profile.max_segments or units + size > profile.max_units):
+            yield tuple(group)
+            group, units = [], 0
+        group.append(segment)
+        units += size
+    if group:
+        yield tuple(group)
+
+
+def _translate_pieces(
+    text: str, profile: ProviderProfile, send: Callable[[list[str]], list[TranslationResult]]
+) -> TranslationResult:
+    """Translate an oversized segment in pieces and keep its separators."""
+    parts = []
+    detected = None
+    for chunk in chunker.split_segment(text, profile.max_units):
+        if chunk.translatable:
+            results = send([chunk.text])
+            if len(results) != 1:
+                raise TranslationError("provider returned mismatched segment count")
+            parts.append(results[0].text)
+            detected = detected or results[0].detected_source
+        parts.append(chunk.separator)
+    return TranslationResult("".join(parts), detected, profile.provider)

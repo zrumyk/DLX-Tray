@@ -15,11 +15,13 @@ from dlx_tray.config import is_loopback_host
 from dlx_tray.core.chunker import DLX_MAX_UNITS, utf16_len
 from dlx_tray.core.diagnostics import DiagnosticTimeline, ProviderAttempt
 from dlx_tray.core.models import (
+    BlankTranslationError,
     DlxAuthError,
     DlxForbiddenError,
     Formality,
     Language,
     LocalCooldownError,
+    PartialTranslationError,
     ProviderUnavailableError,
     RateLimitedError,
     TextTooLongError,
@@ -45,6 +47,8 @@ _DLX_WHITESPACE = (
 
 class DeeplxTranslator:
     """Translates through DLX. One request per call: all ``texts`` go in one batch.
+
+    Blank answers raise ``PartialTranslationError`` with the other translations.
 
     DLX has no formality support, so ``formality`` is ignored. Pass an empty token for a
     server without authentication. Pass ``client`` to share or mock the ``httpx.Client``;
@@ -155,16 +159,22 @@ class DeeplxTranslator:
                 self._recovering = True
                 self._next_cooldown = min(self._next_cooldown * 2, _MAX_COOLDOWN)
             raise RateLimitedError(str(error), retry_after=cooldown) from error
+        except PartialTranslationError:
+            self._recovered(generation)
+            raise
         else:
-            with self._dispatch:
-                if generation == self._cooldown_generation:
-                    self._recovering = False
-                    self._next_cooldown = _INITIAL_COOLDOWN
+            self._recovered(generation)
             return results
         finally:
             with self._dispatch:
                 self._active -= 1
                 self._dispatch.notify_all()
+
+    def _recovered(self, generation: int) -> None:
+        with self._dispatch:
+            if generation == self._cooldown_generation:
+                self._recovering = False
+                self._next_cooldown = _INITIAL_COOLDOWN
 
     def _start(self, dispatch: RequestDispatch) -> int:
         while True:
@@ -278,14 +288,19 @@ def _parse_success(body: Any, texts: Sequence[str]) -> list[TranslationResult]:
         raise ProviderUnavailableError(
             f"DLX returned {len(translations)} translations for {len(texts)} texts"
         )
-    if any(
-        text.strip() and not translation.strip()
-        for text, translation in zip(texts, translations, strict=True)
-    ):
-        log.warning("DLX returned a blank translation")
-        raise ProviderUnavailableError("DLX returned a blank translation")
     detected = _detected_language(body.get("source_lang"))
-    return [TranslationResult(t, detected, PROVIDER_NAME) for t in translations]
+    results = [TranslationResult(t, detected, PROVIDER_NAME) for t in translations]
+    answers = [
+        None if text.strip() and not result.text.strip() else result
+        for text, result in zip(texts, results, strict=True)
+    ]
+    if None in answers:
+        log.warning("DLX returned a blank translation")
+        error = BlankTranslationError("DLX returned a blank translation")
+        if any(result is not None and result.text.strip() for result in answers):
+            raise PartialTranslationError(answers, error)
+        raise error
+    return results
 
 
 def _detected_language(code: Any) -> Language | None:

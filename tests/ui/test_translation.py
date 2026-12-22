@@ -406,6 +406,34 @@ def test_chunk_failure_actions(
         assert window.statusBar().currentMessage() == "Translation complete."
 
 
+def test_failed_group_shows_one_dialog_for_all_its_paragraphs(
+    qtbot: QtBot,
+    translation_window: Callable[[TranslationJob], MainWindow],
+    fake_dlx: FakeDLXFactory,
+) -> None:
+    long = "a" * 1500
+    with (
+        fake_dlx(["ok", "503", "reverse"]) as server,
+        DeeplxTranslator(server.url, server.token) as translator,
+    ):
+        window = translation_window(
+            TranslationJob(translator=translator, retry_policy=RetryPolicy(max_attempts=1))
+        )
+        window.source_editor.setPlainText(f"{long}\n\none\n\ntwo\n\nsix")
+        window.translate_button.click()
+        dialog = _wait_for_failure_dialog(qtbot, window)
+        assert (
+            dialog.heading.text()
+            == "Translation failed. Affected paragraphs: 3, starting with 2 of 4."
+        )
+        assert "Continue retries all of them in one request." in dialog.detail.text()
+        dialog.continue_button.click()
+        qtbot.waitUntil(window.translate_button.isEnabled)
+        assert QApplication.activeModalWidget() is None
+        expected = f"[EN] {long}\n\n[EN] eno\n\n[EN] owt\n\n[EN] xis"
+        assert window.result_editor.toPlainText() == expected
+
+
 def test_close_waits_for_in_flight_request_without_blocking_gui(
     qtbot: QtBot,
     translation_window: Callable[[TranslationJob], MainWindow],

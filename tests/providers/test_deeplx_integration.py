@@ -13,6 +13,7 @@ import pytest
 from dlx_tray.core.chunker import DLX_MAX_UNITS, utf16_len
 from dlx_tray.core.diagnostics import DiagnosticTimeline, LocalCache, SharedResult
 from dlx_tray.core.models import (
+    BlankTranslationError,
     Chunk,
     DlxAuthError,
     DlxForbiddenError,
@@ -25,12 +26,16 @@ from dlx_tray.core.models import (
     TranslationResult,
 )
 from dlx_tray.core.pipeline import FailureAction, JobResult, TranslationJob
+from dlx_tray.core.profiles import DLX_PROFILE
 from dlx_tray.core.retry import DispatchTicket, RequestDispatch, RetryPolicy, call_with_retry
 from dlx_tray.core.single_flight import SingleFlight
 from dlx_tray.providers import deeplx
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services.cache import TranslationCache, translation_key
 from tests.fakes.fake_dlx import FakeDLXFactory
+
+# Scheduling tests that need one text per request.
+SEPARATE = replace(DLX_PROFILE, max_segments=1)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -107,7 +112,7 @@ def test_later_failure_stops_dispatch_and_preserves_only_the_prefix(
             return "401"
         return step
 
-    def on_failure(_chunk: Chunk, _error: TranslationError) -> FailureAction:
+    def on_failure(_chunk: Chunk, _error: TranslationError, _paragraphs: int) -> FailureAction:
         assert release_failure.wait(5)
         return FailureAction.CANCEL
 
@@ -117,7 +122,7 @@ def test_later_failure_stops_dispatch_and_preserves_only_the_prefix(
         ThreadPoolExecutor() as executor,
     ):
         server.on_request = receive
-        job = TranslationJob(translator=translator, concurrency=2, flights=SingleFlight())
+        job = TranslationJob(translator=translator, profile=SEPARATE, flights=SingleFlight())
         result = executor.submit(
             job.run,
             "First\n\nSecond\n\nThird",
@@ -169,7 +174,7 @@ def test_parallel_dispatch_rechecks_state_after_pacing(
         server.on_request = receive
         job = TranslationJob(
             translator=translator,
-            concurrency=2,
+            profile=SEPARATE,
             flights=SingleFlight(),
             request_delay=0.5,
             sleep=sleep,
@@ -240,7 +245,7 @@ def test_parallel_dlx_reopens_with_one_probe_after_a_429(
         server.on_request = receive
         job = TranslationJob(
             translator=translator,
-            concurrency=2,
+            profile=SEPARATE,
             flights=SingleFlight(),
             retry_policy=RetryPolicy(max_attempts=1),
         )
@@ -296,7 +301,7 @@ def test_parallel_duplicate_reuses_the_resolved_attempt(
             return "401"
         return step
 
-    def decide(chunk: Chunk, _error: TranslationError) -> FailureAction:
+    def decide(chunk: Chunk, _error: TranslationError, _paragraphs: int) -> FailureAction:
         failures.append(chunk.text)
         return action
 
@@ -360,7 +365,7 @@ def test_parallel_skip_releases_a_paced_request_after_cooldown(
         release_pacing.set()
         assert cooldown_seen.wait(5)
 
-    def skip(chunk: Chunk, _error: TranslationError) -> FailureAction:
+    def skip(chunk: Chunk, _error: TranslationError, _paragraphs: int) -> FailureAction:
         nonlocal now
         failures.append(chunk.text)
         if chunk.text == "First":
@@ -373,7 +378,7 @@ def test_parallel_skip_releases_a_paced_request_after_cooldown(
         server.on_request = receive
         result = TranslationJob(
             translator=translator,
-            concurrency=2,
+            profile=SEPARATE,
             flights=SingleFlight(),
             request_delay=0.5,
             sleep=wait_for_pacing,
@@ -439,7 +444,7 @@ def test_job_retries_only_the_failed_chunk(
     def on_retry(attempt: int, seconds: float, exc: TranslationError) -> None:
         retries.append((attempt, seconds, type(exc)))
 
-    def on_failure(chunk: Chunk, exc: TranslationError) -> FailureAction:
+    def on_failure(chunk: Chunk, exc: TranslationError, _paragraphs: int) -> FailureAction:
         pytest.fail("The transient error should recover before a failure decision is needed")
 
     def on_progress(index: int, total: int, text: str) -> None:
@@ -508,7 +513,11 @@ def test_batches_neighbouring_misses_and_keeps_the_tail(
         )
         assert job.run(source, Language.EN, Language.UK) == result
 
-    assert sorted(requests) == sorted([[first, second], [tail]])
+    expected_requests = {
+        700: [[first, second, tail]],
+        750: [[first, second], [tail]],
+    }
+    assert sorted(requests) == sorted(expected_requests[units])
     assert sum(utf16_len(text) for text in (first, second)) == units * 2
     prefix = f"[UK] {first}\r\n\r\n"
     middle = f"{prefix}[UK] {second}\n\n"
@@ -518,36 +527,50 @@ def test_batches_neighbouring_misses_and_keeps_the_tail(
 
 
 @pytest.mark.parametrize("concurrency", [1, 2])
-def test_batch_failure_resolves_each_chunk_individually(
-    fake_dlx: FakeDLXFactory, concurrency: int
+@pytest.mark.parametrize("final", [FailureAction.CONTINUE, FailureAction.SKIP])
+def test_failed_batch_is_resolved_and_retried_as_one_request(
+    fake_dlx: FakeDLXFactory, concurrency: int, final: FailureAction
 ) -> None:
     requests: list[list[str]] = []
-    failures: list[str] = []
+    failures: list[tuple[str, int]] = []
+    decisions = [FailureAction.CONTINUE, final]
+    retries: list[int] = []
 
     def receive(texts: list[str], step: str) -> str:
         requests.append(texts)
         return step
 
-    def decide(chunk: Chunk, _error: TranslationError) -> FailureAction:
-        failures.append(chunk.text)
-        return FailureAction.SKIP if chunk.text == "Hello" else FailureAction.CONTINUE
+    def decide(chunk: Chunk, _error: TranslationError, paragraphs: int) -> FailureAction:
+        failures.append((chunk.text, paragraphs))
+        return decisions[len(failures) - 1]
 
+    # Two attempts for the first request, then a fresh budget of two after Continue.
     with (
-        fake_dlx(["503", "reverse"]) as server,
+        fake_dlx(["503"] * 4 + ["reverse"]) as server,
         DeeplxTranslator(server.url, server.token) as translator,
     ):
         server.on_request = receive
         result = TranslationJob(
             translator=translator,
             concurrency=concurrency,
-            max_units=5,
             flights=SingleFlight(),
-            retry_policy=RetryPolicy(max_attempts=1),
-        ).run("Hello\r\nWorld", Language.EN, Language.UK, on_failure=decide)
+            retry_policy=RetryPolicy(max_attempts=2, initial_delay=0),
+        ).run(
+            "Hello\n\nWorld\n\nAgain",
+            Language.EN,
+            Language.UK,
+            on_failure=decide,
+            on_retry=lambda attempt, *_: retries.append(attempt),
+        )
 
-    assert requests == [["Hello", "World"], ["World"]]
-    assert failures == ["Hello", "World"]
-    assert result == JobResult("Hello\r\n[UK] dlroW", Language.EN, chunk_providers=(None, "dlx"))
+    assert failures == [("Hello", 3), ("Hello", 3)]
+    assert retries == [1, 1]
+    if final is FailureAction.SKIP:
+        assert requests == [["Hello", "World", "Again"]] * 4
+        assert result == JobResult("Hello\n\nWorld\n\nAgain", None, chunk_providers=(None,) * 3)
+    else:
+        assert requests == [["Hello", "World", "Again"]] * 5
+        assert result.text == "[UK] olleH\n\n[UK] dlroW\n\n[UK] niagA"
 
 
 def test_neighbour_with_in_flight_batch_result_is_not_requested_again(
@@ -747,11 +770,12 @@ def test_batch_failure_is_ready_before_first_chunk_can_be_skipped(
         now += seconds
         return not cancel.is_set()
 
-    def decide(chunk: Chunk, _error: TranslationError) -> FailureAction:
-        if chunk.text == "Alpha":
-            skipped.set()
-            return FailureAction.SKIP
-        return FailureAction.CANCEL
+    decisions: list[tuple[str, int]] = []
+
+    def skip(chunk: Chunk, _error: TranslationError, paragraphs: int) -> FailureAction:
+        decisions.append((chunk.text, paragraphs))
+        skipped.set()
+        return FailureAction.SKIP
 
     monkeypatch.setattr(flights, "fail", pause_second)
     with (
@@ -762,8 +786,7 @@ def test_batch_failure_is_ready_before_first_chunk_can_be_skipped(
         server.on_request = receive
         job = TranslationJob(
             translator=translator,
-            concurrency=2,
-            max_units=750,
+            profile=replace(DLX_PROFILE, max_segments=2),
             flights=flights,
             request_delay=0.5,
             sleep=sleep,
@@ -773,19 +796,21 @@ def test_batch_failure_is_ready_before_first_chunk_can_be_skipped(
             "Alpha\n\nBeta\n\nGamma",
             Language.EN,
             Language.UK,
-            on_failure=decide,
+            on_failure=skip,
             on_progress=lambda *_update: release_pacing.set(),
         )
         try:
             assert publishing_second.wait(5)
             assert not skipped.wait(0.2)
+            assert requests == [["Alpha", "Beta"]]
         finally:
             release_failure.set()
             release_pacing.set()
         outcome = result.result(5)
 
-    assert requests == [["Alpha", "Beta"]]
-    assert outcome.cancelled and outcome.text == "Alpha\n\n"
+    assert requests == [["Alpha", "Beta"], ["Gamma"]]
+    assert decisions == [("Alpha", 2)]
+    assert outcome.text == "Alpha\n\nBeta\n\n[UK] Gamma"
 
 
 @pytest.mark.parametrize(
@@ -930,7 +955,7 @@ def test_blank_translation_is_retried_then_reported_and_never_cached(
     path = tmp_path / "cache.db"
     failures: list[TranslationError] = []
 
-    def on_failure(_chunk: Chunk, error: TranslationError) -> FailureAction:
+    def on_failure(_chunk: Chunk, error: TranslationError, _paragraphs: int) -> FailureAction:
         failures.append(error)
         assert not path.exists()
         return FailureAction.CONTINUE
@@ -949,7 +974,7 @@ def test_blank_translation_is_retried_then_reported_and_never_cached(
         # Two failed attempts reach the user once. Continue starts a fresh retry budget.
         result = job.run("Hello", Language.EN, Language.UK, on_failure=on_failure)
         assert result.text == "[UK] Hello"
-        assert [type(error) for error in failures] == [ProviderUnavailableError]
+        assert [type(error) for error in failures] == [BlankTranslationError]
         assert job.run(" \n\n ", Language.EN, Language.UK).text == " \n\n "
 
 

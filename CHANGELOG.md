@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- DLX translates neighbouring paragraphs together, up to 1,500 UTF-16 units and 50 texts per
+  request. Texts and files with many short paragraphs finish in far fewer requests.
+- When a grouped request fails, one dialog covers all its paragraphs. **Continue** sends them again
+  in one request, and **Skip** keeps their original text.
+- When DLX hands a group to the official DeepL API, the group is split to fit that service. A retry
+  sends only the texts that are still untranslated.
+
+### Fixed
+- An empty answer for one text in a grouped DLX request no longer discards the other translations.
+
 ## [3.1.1] - 2026-12-22
 
 ### Changed

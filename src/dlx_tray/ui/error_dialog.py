@@ -42,6 +42,7 @@ class ErrorDialog(QDialog):
         parent: QWidget,
         *,
         location: FailureLocation = "paragraph",
+        count: int = 1,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(self.tr("Translation paused"))
@@ -59,14 +60,35 @@ class ErrorDialog(QDialog):
         labels = QVBoxLayout()
         body.addLayout(labels)
         if location == "paragraph":
-            heading = self.tr("Translation failed in paragraph {number} of {total}.")
+            heading = (
+                self.tr("Translation failed in paragraph {number} of {total}.")
+                if count == 1
+                else self.tr(
+                    "Translation failed. Affected paragraphs: {count}, "
+                    "starting with {number} of {total}."
+                )
+            )
         else:
-            heading = self.tr("Translation failed in file segment {number} of {total}.")
-        self.heading = QLabel(heading.format(number=number, total=total))
+            heading = (
+                self.tr("Translation failed in file segment {number} of {total}.")
+                if count == 1
+                else self.tr(
+                    "Translation failed. Affected file segments: {count}, "
+                    "starting with {number} of {total}."
+                )
+            )
+        self.heading = QLabel(heading.format(number=number, total=total, count=count))
         labels.addWidget(self.heading)
-        choices = self.tr(
-            "Continue retries this chunk. Skip keeps its original text. "
-            "Cancel stops and keeps the result so far."
+        choices = (
+            self.tr(
+                "Continue retries this chunk. Skip keeps its original text. "
+                "Cancel stops and keeps the result so far."
+            )
+            if count == 1
+            else self.tr(
+                "Continue retries all of them in one request. Skip keeps their original text. "
+                "Cancel stops and keeps the result so far."
+            )
         )
         self.detail = QLabel(f"{self._reason(error)}\n\n{choices}")
         self.detail.setWordWrap(True)
