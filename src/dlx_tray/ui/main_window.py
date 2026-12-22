@@ -58,7 +58,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from dlx_tray import APP_NAME, __version__
+from dlx_tray import APP_NAME, __version__, config
 from dlx_tray.contracts.cloud_v1 import EXTRACT_TERMS_MAX_UNITS, ExtractTermsResponse
 from dlx_tray.core import chunker
 from dlx_tray.core.diagnostics import DiagnosticProvider
@@ -330,7 +330,9 @@ class MainWindow(QMainWindow):
         self.inspector_toggle = QPushButton(self.tr("Inspector"))
         self.inspector_toggle.setCheckable(True)
         self.dlx_button = QPushButton(self.tr("DLX"))
-        self.ai_button = QPushButton(self.tr("AI"))
+        self.ai_button = QPushButton(
+            self.tr("AI") if config.AI_AVAILABLE else self.tr("AI · Coming soon")
+        )
         modes = QButtonGroup(self)
         mode_controls = QHBoxLayout()
         mode_controls.setSpacing(0)
@@ -1315,7 +1317,7 @@ class MainWindow(QMainWindow):
 
     def _set_input_locked(self, locked: bool) -> None:
         self.dlx_button.setEnabled(not locked)
-        self.ai_button.setEnabled(not locked)
+        self.ai_button.setEnabled(not locked and config.AI_AVAILABLE)
         self.settings_action.setEnabled(not locked)
         self._add_api_key_button.setEnabled(not locked)
         self.history_action.setEnabled(not locked and self._history_path is not None)

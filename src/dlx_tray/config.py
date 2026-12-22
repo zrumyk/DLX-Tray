@@ -44,6 +44,10 @@ type Theme = Literal["system", "light", "dark"]
 type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 type DlxMode = Literal["dlx_with_deepl_fallback", "dlx_only", "official_only"]
 
+# Off until Cloud AI costs less (ADR-071). While it is off, the UI shows AI as "Coming soon" and no
+# Cloud client is created. Saved Cloud settings, credentials, glossaries and notes stay untouched.
+AI_AVAILABLE: bool = False
+
 DEFAULT_SELECTION_HOTKEY = "Ctrl+C,C"
 _SETTINGS_VERSION = 3
 _LEGACY_REQUEST_DELAY = 2.5

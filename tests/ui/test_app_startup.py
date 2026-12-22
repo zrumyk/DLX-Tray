@@ -40,8 +40,12 @@ from dlx_tray.core.models import (
     Formality,
     GlossaryEntry,
     Language,
+    NoteKind,
+    PhilologicalNote,
     ProviderUnavailableError,
+    SegmentAnnotation,
     StylisticRegister,
+    TranslationAnnotations,
     TranslationResult,
 )
 from dlx_tray.core.retry import RequestDispatch
@@ -136,6 +140,7 @@ def test_selection_translates_in_a_popup_and_keeps_main_window_text(
         )
 
 
+@pytest.mark.usefixtures("ai_available")
 @respx.mock
 def test_ai_editor_translation_applies_reviewed_terms(
     run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None], qtbot: QtBot
@@ -1031,6 +1036,7 @@ def test_official_only_without_hotkey_and_switch_to_dlx_fallback(
             process.stop.assert_called_once_with()
 
 
+@pytest.mark.usefixtures("ai_available")
 @pytest.mark.parametrize("action", ["translate_button", "extract_terms_button"])
 def test_unconfigured_ai_opens_cloud_settings(
     action: str,
@@ -1063,6 +1069,7 @@ def test_unconfigured_ai_opens_cloud_settings(
     assert not route.called
 
 
+@pytest.mark.usefixtures("ai_available")
 def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
     run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
     qtbot: QtBot,
@@ -1145,6 +1152,7 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
     factory.assert_called_once_with()
 
 
+@pytest.mark.usefixtures("ai_available")
 def test_mode_is_session_scoped_and_preserves_philology_defaults(
     run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
     tmp_path: Path,
@@ -1185,6 +1193,126 @@ def test_mode_is_session_scoped_and_preserves_philology_defaults(
     run_window(settings, check)
     assert "ai_mode" not in json.loads(path.read_text(encoding="utf-8"))
     run_window(Settings.load(path, env_file=None), check)
+
+
+def test_disabled_ai_sends_nothing_and_keeps_saved_data(
+    respx_mock: respx.MockRouter,
+    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    tmp_path: Path,
+    vault: Mock,
+    fake_dlx: FakeDLXFactory,
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert not config.AI_AVAILABLE
+    path = tmp_path / "settings.json"
+    preferences = {
+        "settings_version": 3,
+        "cloud_url": "https://cloud.example/",
+        "cloud_cache_epoch": "0123456789ab",
+        "stylistic_register": "literary",
+        "analysis_tier": "deep",
+        "style_context": "A synthetic hint",
+        "include_notes": True,
+        "ui_language": "en",
+    }
+    path.write_text(json.dumps(preferences), encoding="utf-8")
+    vault.get_password.side_effect = lambda _service, name: (
+        "saved-cloud-token" if name == "cloud_api_token" else None
+    )
+    annotations = TranslationAnnotations(
+        StylisticRegister.LITERARY,
+        (
+            SegmentAnnotation(
+                0, 0, ("cloud_ai",), (), (PhilologicalNote(NoteKind.IDIOM, "Synthetic note"),)
+            ),
+        ),
+    )
+    history = HistoryStore(tmp_path / "history.sqlite3", 500)
+    history.add(
+        source_lang=Language.EN,
+        target_lang=Language.UK,
+        source_text="Annotated input",
+        target_text="Annotated result",
+        provider="cloud_ai",
+        annotations=annotations,
+    )
+    glossary = GlossaryStore(tmp_path / "glossaries.sqlite3")
+    terms = (GlossaryEntry("ledger", "register"),)
+    saved = glossary.save(Glossary("Saved", Language.EN, Language.UK), terms)
+    assert saved.id is not None
+    cloud = respx_mock.route(host="cloud.example")
+    hotkey = SelectionHotkey()
+    monkeypatch.setattr(app, "SelectionHotkey", lambda _window: hotkey)
+
+    def save_settings() -> None:
+        dialog = QApplication.activeModalWidget()
+        assert isinstance(dialog, SettingsDialog)
+        try:
+            assert dialog.cloud_url.text() == "https://cloud.example/"
+            for control in (dialog.cloud_url, dialog.cloud_token, dialog.test_cloud_button):
+                assert not control.isEnabled()
+            # Checking the DeepL key re-enables the Cloud fields when it finishes.
+            dialog._start_operation(lambda: None, dialog._key_check_finished)
+            qtbot.waitUntil(lambda: dialog._operation is None)
+            assert not dialog.cloud_url.isEnabled() and not dialog.test_cloud_button.isEnabled()
+            dialog._start_cloud_check()
+            assert dialog._operation is None
+            dialog.retries.setText("1")
+        finally:
+            dialog.buttons.button(QDialogButtonBox.StandardButton.Save).click()
+
+    def open_annotated_entry() -> None:
+        dialog = QApplication.activeModalWidget()
+        assert isinstance(dialog, HistoryDialog)
+        dialog.selected_entry = history.search("Annotated")[0]
+        dialog.accept()
+
+    def check(window: MainWindow, _status: QLabel) -> None:
+        def ai_is_disabled() -> bool:
+            window.ai_button.click()
+            return (
+                window.ai_button.isVisible()
+                and not window.ai_button.isEnabled()
+                and not window.ai_mode
+            )
+
+        assert window.ai_button.text() == "AI · Coming soon"
+        assert ai_is_disabled()
+        window.source_editor.setPlainText("Hello")
+        window.translate_button.click()
+        assert ai_is_disabled()
+        qtbot.waitUntil(window.translate_button.isEnabled)
+        assert window.result_editor.toPlainText() == "[UK] Hello"
+        assert ai_is_disabled()
+
+        hotkey.selection_ready.emit("Selected text")
+        popup = window.findChild(SelectionPopup)
+        assert popup is not None and not popup.open_in_ai_button.isVisible()
+        qtbot.waitUntil(popup.copy_button.isEnabled)
+        with qtbot.waitSignal(popup.finished):
+            popup.close()
+
+        QTimer.singleShot(0, save_settings)
+        window.settings_action.trigger()
+        assert ai_is_disabled()
+        QTimer.singleShot(0, open_annotated_entry)
+        window.history_action.trigger()
+        assert window.inspector_toggle.isVisible() and window._annotations == annotations
+
+    with fake_dlx([]) as server:
+        monkeypatch.setenv("DLX_DEEPLX_URL", server.url)
+        monkeypatch.setenv("DLX_DEEPLX_TOKEN", server.token)
+        respx_mock.route(host="127.0.0.1").pass_through()
+        run_window(Settings.load(path, env_file=None, migrate=True), check)
+
+    assert not cloud.called
+    after = json.loads(path.read_text(encoding="utf-8"))
+    assert after["retries"] == 1
+    assert {name: after[name] for name in preferences} == preferences
+    assert not vault._set_password.called and not vault.set_password.called
+    assert not vault.delete_password.called
+    assert glossary.list() == (saved,) and glossary.entries(saved.id) == terms
 
 
 def test_v2_profile_keeps_history_glossary_and_credentials_at_startup(
@@ -1247,6 +1375,7 @@ def test_v2_profile_keeps_history_glossary_and_credentials_at_startup(
     assert "provider_mode" not in migrated and "hybrid_dlx_threshold" not in migrated
 
 
+@pytest.mark.usefixtures("ai_available")
 def test_inspector_follows_both_editors_and_reopens_history_annotations(
     run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
     qtbot: QtBot,
@@ -1336,6 +1465,7 @@ def test_inspector_follows_both_editors_and_reopens_history_annotations(
     )
 
 
+@pytest.mark.usefixtures("ai_available")
 @pytest.mark.parametrize("size", [20, 800])
 @pytest.mark.parametrize("step", ["ok", "429-retry-after-15", "503"])
 def test_selection_in_ai_mode_uses_only_dlx(
@@ -1405,6 +1535,7 @@ def test_selection_in_ai_mode_uses_only_dlx(
         process.stop.assert_called_once_with()
 
 
+@pytest.mark.usefixtures("ai_available")
 def test_open_selection_in_ai_confirms_unsaved_file_and_waits_for_translate(
     run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
     qtbot: QtBot,
@@ -1470,6 +1601,7 @@ def test_open_selection_in_ai_confirms_unsaved_file_and_waits_for_translate(
     assert json.loads(cloud.calls.last.request.content)["include_notes"] is True
 
 
+@pytest.mark.usefixtures("ai_available")
 def test_cloud_settings_verify_and_store_token_outside_settings_json(
     run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
     qtbot: QtBot,
@@ -1537,6 +1669,7 @@ def test_cloud_settings_verify_and_store_token_outside_settings_json(
     assert json.loads(saved)["cloud_cache_epoch"] == "abcdef987654"
 
 
+@pytest.mark.usefixtures("ai_available")
 def test_same_url_token_verification_refreshes_existing_cache_epoch(
     run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
     qtbot: QtBot,
@@ -1608,6 +1741,7 @@ def test_same_url_token_verification_refreshes_existing_cache_epoch(
     ]
 
 
+@pytest.mark.usefixtures("ai_available")
 @pytest.mark.parametrize("failure", ["vault", "preferences"])
 def test_failed_cloud_rotation_keeps_previous_endpoint_and_token(
     failure: str,

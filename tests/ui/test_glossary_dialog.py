@@ -30,6 +30,7 @@ from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.ui.glossary_dialog import DocumentTermReview, GlossaryManager
 from dlx_tray.ui.main_window import MainWindow
 
+pytestmark = pytest.mark.usefixtures("ai_available")
 _CLOUD_URL = "https://cloud.example"
 
 

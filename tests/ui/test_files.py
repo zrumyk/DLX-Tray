@@ -59,6 +59,7 @@ def _save(window: MainWindow, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, pat
     qtbot.waitUntil(window.open_file_action.isEnabled, timeout=5000)
 
 
+@pytest.mark.usefixtures("ai_available")
 def test_ai_docx_sends_linked_paragraph_and_keeps_previews_and_history_plain(
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
@@ -150,6 +151,7 @@ def test_ai_docx_sends_linked_paragraph_and_keeps_previews_and_history_plain(
     _save(window, qtbot, monkeypatch, tmp_path / "dlx-translated.docx")
 
 
+@pytest.mark.usefixtures("ai_available")
 @pytest.mark.parametrize("source_suffix", [".docx", ".pdf"])
 def test_gui_word_notes_export_is_opt_in(
     source_suffix: str,
