@@ -1315,6 +1315,7 @@ def test_disabled_ai_sends_nothing_and_keeps_saved_data(
     assert glossary.list() == (saved,) and glossary.entries(saved.id) == terms
 
 
+@pytest.mark.parametrize("ai_enabled", [False, True])
 def test_v2_profile_keeps_history_glossary_and_credentials_at_startup(
     run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
     tmp_path: Path,
@@ -1323,7 +1324,9 @@ def test_v2_profile_keeps_history_glossary_and_credentials_at_startup(
     monkeypatch: pytest.MonkeyPatch,
     fake_dlx: FakeDLXFactory,
     qtbot: QtBot,
+    ai_enabled: bool,
 ) -> None:
+    monkeypatch.setattr(config, "AI_AVAILABLE", ai_enabled)
     path = tmp_path / "settings.json"
     path.write_text(
         '{"settings_version": 2, "provider_mode": "cloud_only", '
