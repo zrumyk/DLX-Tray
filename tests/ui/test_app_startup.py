@@ -1258,11 +1258,12 @@ def test_disabled_ai_sends_nothing_and_keeps_saved_data(
             for control in (dialog.cloud_url, dialog.cloud_token, dialog.test_cloud_button):
                 assert not control.isEnabled()
             # Checking the DeepL key re-enables the Cloud fields when it finishes.
-            dialog._start_operation(lambda: None, dialog._key_check_finished)
-            qtbot.waitUntil(lambda: dialog._operation is None)
+            controller = dialog.controller
+            controller._start(lambda: None, controller._key_checked)
+            qtbot.waitUntil(lambda: not controller.is_busy)
             assert not dialog.cloud_url.isEnabled() and not dialog.test_cloud_button.isEnabled()
-            dialog._start_cloud_check()
-            assert dialog._operation is None
+            controller.check_cloud()
+            assert not controller.is_busy
             dialog.retries.setText("1")
         finally:
             dialog.buttons.button(QDialogButtonBox.StandardButton.Save).click()
@@ -1303,7 +1304,7 @@ def test_disabled_ai_sends_nothing_and_keeps_saved_data(
         assert ai_is_disabled()
         QTimer.singleShot(0, open_annotated_entry)
         window.history_action.trigger()
-        assert window.inspector_toggle.isVisible() and window._annotations == annotations
+        assert window.inspector_toggle.isVisible() and window.notes.annotations == annotations
 
     with fake_dlx([]) as server:
         monkeypatch.setenv("DLX_DEEPLX_URL", server.url)

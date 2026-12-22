@@ -201,6 +201,44 @@
     </message>
 </context>
 <context>
+    <name>GlossaryController</name>
+    <message>
+        <source>Extracting document terms…</source>
+        <translation>Виділення термінів документа…</translation>
+    </message>
+    <message>
+        <source>Cloud AI rejected the token. Check it in Settings.</source>
+        <translation>Cloud AI відхилив токен. Перевірте його в налаштуваннях.</translation>
+    </message>
+    <message>
+        <source>The Cloud AI quota has been reached.</source>
+        <translation>Квоту Cloud AI вичерпано.</translation>
+    </message>
+    <message>
+        <source>Could not extract document terms.</source>
+        <translation>Не вдалося виділити терміни документа.</translation>
+    </message>
+</context>
+<context>
+    <name>GlossaryLibrary</name>
+    <message>
+        <source>Working…</source>
+        <translation>Виконується…</translation>
+    </message>
+    <message>
+        <source>Glossary exported.</source>
+        <translation>Глосарій експортовано.</translation>
+    </message>
+    <message>
+        <source>The glossary file or its entries are invalid.</source>
+        <translation>Файл глосарія або його записи мають некоректний формат.</translation>
+    </message>
+    <message>
+        <source>Could not complete the glossary operation.</source>
+        <translation>Не вдалося виконати операцію з глосарієм.</translation>
+    </message>
+</context>
+<context>
     <name>GlossaryManager</name>
     <message>
         <source>Glossary Manager</source>
@@ -255,18 +293,6 @@
         <translation>Перевірені відповідники замінять відповідники тих самих термінів у глосарії.</translation>
     </message>
     <message>
-        <source>Working…</source>
-        <translation>Виконується…</translation>
-    </message>
-    <message>
-        <source>The glossary file or its entries are invalid.</source>
-        <translation>Файл глосарія або його записи мають некоректний формат.</translation>
-    </message>
-    <message>
-        <source>Could not complete the glossary operation.</source>
-        <translation>Не вдалося виконати операцію з глосарієм.</translation>
-    </message>
-    <message>
         <source>{name} ({source} → {target})</source>
         <translation>{name} ({source} → {target})</translation>
     </message>
@@ -293,10 +319,6 @@
     <message>
         <source>Export glossary</source>
         <translation>Експорт глосарія</translation>
-    </message>
-    <message>
-        <source>Glossary exported.</source>
-        <translation>Глосарій експортовано.</translation>
     </message>
 </context>
 <context>
@@ -623,22 +645,6 @@
         <translation>Вибрати глосарій…</translation>
     </message>
     <message>
-        <source>Extracting document terms…</source>
-        <translation>Виділення термінів документа…</translation>
-    </message>
-    <message>
-        <source>Cloud AI rejected the token. Check it in Settings.</source>
-        <translation>Cloud AI відхилив токен. Перевірте його в налаштуваннях.</translation>
-    </message>
-    <message>
-        <source>The Cloud AI quota has been reached.</source>
-        <translation>Квоту Cloud AI вичерпано.</translation>
-    </message>
-    <message>
-        <source>Could not extract document terms.</source>
-        <translation>Не вдалося виділити терміни документа.</translation>
-    </message>
-    <message>
         <source>Arabic</source>
         <translation>Арабська</translation>
     </message>
@@ -913,6 +919,69 @@
     </message>
 </context>
 <context>
+    <name>SettingsController</name>
+    <message>
+        <source>Checking the API key…</source>
+        <translation>Перевірка ключа API…</translation>
+    </message>
+    <message>
+        <source>Clearing the translation cache…</source>
+        <translation>Очищення кешу перекладів…</translation>
+    </message>
+    <message>
+        <source>DeepL accepted the API key.</source>
+        <translation>DeepL прийняв ключ API.</translation>
+    </message>
+    <message>
+        <source>Checking the Cloud AI token…</source>
+        <translation>Перевірка токена Cloud AI…</translation>
+    </message>
+    <message>
+        <source>Translation cache cleared.</source>
+        <translation>Кеш перекладів очищено.</translation>
+    </message>
+    <message>
+        <source>Could not clear the translation cache.</source>
+        <translation>Не вдалося очистити кеш перекладів.</translation>
+    </message>
+    <message>
+        <source>DeepL rejected the API key.</source>
+        <translation>DeepL відхилив ключ API.</translation>
+    </message>
+    <message>
+        <source>Could not verify the key. Check the connection and retry.</source>
+        <translation>Не вдалося перевірити ключ. Перевірте з’єднання й повторіть спробу.</translation>
+    </message>
+    <message>
+        <source>Cloud AI rejected the token.</source>
+        <translation>Cloud AI відхилив токен.</translation>
+    </message>
+    <message>
+        <source>Could not verify the Cloud AI token.</source>
+        <translation>Не вдалося перевірити токен Cloud AI.</translation>
+    </message>
+    <message>
+        <source>Enter a valid Cloud AI server URL.</source>
+        <translation>Введіть дійсний URL сервера Cloud AI.</translation>
+    </message>
+    <message>
+        <source>Enter a retry count of 0 or more and a history limit of 1 or more.</source>
+        <translation>Введіть щонайменше 0 повторних спроб і ліміт історії щонайменше 1.</translation>
+    </message>
+    <message>
+        <source>Enter Ctrl+C,C or Ctrl+Shift plus a letter.</source>
+        <translation>Введіть Ctrl+C,C або Ctrl+Shift і латинську літеру.</translation>
+    </message>
+    <message>
+        <source>Preferences saved. Could not update Windows startup settings.</source>
+        <translation>Налаштування збережено. Не вдалося змінити автозапуск Windows.</translation>
+    </message>
+    <message>
+        <source>Cloud AI accepted the token. {daily} characters left today and {monthly} this month.</source>
+        <translation>Cloud AI прийняв токен. Залишилося {daily} симв. на сьогодні та {monthly} на цей місяць.</translation>
+    </message>
+</context>
+<context>
     <name>SettingsDialog</name>
     <message>
         <source>Start DLX Tray when I sign in to Windows</source>
@@ -921,10 +990,6 @@
     <message>
         <source>Could not read Windows startup settings.</source>
         <translation>Не вдалося прочитати налаштування автозапуску Windows.</translation>
-    </message>
-    <message>
-        <source>Preferences saved. Could not update Windows startup settings.</source>
-        <translation>Налаштування збережено. Не вдалося змінити автозапуск Windows.</translation>
     </message>
     <message>
         <source>Official DeepL API only</source>
@@ -1067,22 +1132,6 @@
         <translation>Видалити всі переклади з кешу?</translation>
     </message>
     <message>
-        <source>Clearing the translation cache…</source>
-        <translation>Очищення кешу перекладів…</translation>
-    </message>
-    <message>
-        <source>Translation cache cleared.</source>
-        <translation>Кеш перекладів очищено.</translation>
-    </message>
-    <message>
-        <source>Could not clear the translation cache.</source>
-        <translation>Не вдалося очистити кеш перекладів.</translation>
-    </message>
-    <message>
-        <source>Enter Ctrl+C,C or Ctrl+Shift plus a letter.</source>
-        <translation>Введіть Ctrl+C,C або Ctrl+Shift і латинську літеру.</translation>
-    </message>
-    <message>
         <source>DeepL API key</source>
         <translation>Ключ API DeepL</translation>
     </message>
@@ -1107,26 +1156,6 @@
         <translation>Задано змінною середовища {name}.</translation>
     </message>
     <message>
-        <source>Checking the API key…</source>
-        <translation>Перевірка ключа API…</translation>
-    </message>
-    <message>
-        <source>DeepL accepted the API key.</source>
-        <translation>DeepL прийняв ключ API.</translation>
-    </message>
-    <message>
-        <source>DeepL rejected the API key.</source>
-        <translation>DeepL відхилив ключ API.</translation>
-    </message>
-    <message>
-        <source>Could not verify the key. Check the connection and retry.</source>
-        <translation>Не вдалося перевірити ключ. Перевірте з’єднання й повторіть спробу.</translation>
-    </message>
-    <message>
-        <source>Enter a retry count of 0 or more and a history limit of 1 or more.</source>
-        <translation>Введіть щонайменше 0 повторних спроб і ліміт історії щонайменше 1.</translation>
-    </message>
-    <message>
         <source>Cloud AI server &amp;URL</source>
         <translation>&amp;URL сервера Cloud AI</translation>
     </message>
@@ -1145,26 +1174,6 @@
     <message>
         <source>Cloud AI &amp;token</source>
         <translation>&amp;Токен Cloud AI</translation>
-    </message>
-    <message>
-        <source>Enter a valid Cloud AI server URL.</source>
-        <translation>Введіть дійсний URL сервера Cloud AI.</translation>
-    </message>
-    <message>
-        <source>Checking the Cloud AI token…</source>
-        <translation>Перевірка токена Cloud AI…</translation>
-    </message>
-    <message>
-        <source>Cloud AI accepted the token. {daily} characters left today and {monthly} this month.</source>
-        <translation>Cloud AI прийняв токен. Залишилося {daily} симв. на сьогодні та {monthly} на цей місяць.</translation>
-    </message>
-    <message>
-        <source>Cloud AI rejected the token.</source>
-        <translation>Cloud AI відхилив токен.</translation>
-    </message>
-    <message>
-        <source>Could not verify the Cloud AI token.</source>
-        <translation>Не вдалося перевірити токен Cloud AI.</translation>
     </message>
     <message>
         <source>Could not update the stored Cloud AI token.</source>
