@@ -1,15 +1,129 @@
 """Verify the privacy filter and packaged binary identity in support reports."""
 
 import hashlib
+import importlib
 import json
+import pkgutil
 from pathlib import Path
 from threading import Event
 
 import pytest
 
+import dlx_tray
 from dlx_tray.core import diagnostics
 from dlx_tray.core.diagnostics import DiagnosticSnapshot, DiagnosticTimeline, TrayWait
 from dlx_tray.services.diagnostics import markdown_report
+
+LEVEL = "2026-12-22 10:00:00,000 WARNING"
+
+
+def reported(tmp_path: Path, *messages: str, logger: str = "dlx_tray.app") -> list[str]:
+    """Log the messages and return their text in the report."""
+    log_path = tmp_path / "dlx-tray.log"
+    log_path.write_text(
+        "".join(f"{LEVEL} {logger} {message}\n" for message in messages), encoding="utf-8"
+    )
+    report = markdown_report(
+        binary=tmp_path / "no-binary",
+        dlx_lock=tmp_path / "no-lock",
+        log_path=log_path,
+        provider=None,
+        dlx_status="ready",
+        rate_limited=False,
+        has_key=False,
+        chunk_size=1500,
+        request_delay=0,
+        concurrency=None,
+        retries=3,
+        timeline=DiagnosticSnapshot(),
+    )
+    lines = report.partition("### Latest log lines\n\n")[2].splitlines()
+    return [line.removeprefix(f"    {LEVEL} ") for line in lines]
+
+
+def project_errors() -> list[str]:
+    """Name every exception class defined in the application package."""
+    names = set[str]()
+    for module in pkgutil.walk_packages(dlx_tray.__path__, "dlx_tray."):
+        if module.name == "dlx_tray.__main__":
+            continue
+        names.update(
+            name
+            for name, value in vars(importlib.import_module(module.name)).items()
+            if isinstance(value, type)
+            and issubclass(value, Exception)
+            and value.__module__.startswith("dlx_tray.")
+        )
+    return sorted(names)
+
+
+def test_report_names_every_project_error(tmp_path: Path) -> None:
+    names = project_errors()
+    assert {"LocalCooldownError", "CloudQuotaExceededError", "NoTextLayerError"} <= set(names)
+    messages = [
+        f"{message} ({name})"
+        for name in names
+        for message in ("Translation failed for chunk 1", "Term extraction failed")
+    ]
+    assert reported(tmp_path, *messages) == messages
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "DLX startup failed: DLX did not answer GET / within 7.5 s",
+        "DLX startup failed: DLX exited with code -1 on startup (3 attempts)",
+        "DLX startup failed: Bundled DLX failed SHA-256 verification",
+        "DLX returned a blank translation",
+        "DLX unreachable: ConnectError",
+        "DeepL key check failed (AuthorizationException)",
+        "Translation provider dlx failed (LocalCooldownError), falling back to deepl",
+        "Translation provider cloud_ai failed (CloudQuotaExceededError), falling back to deepl",
+        "Unexpected translation worker failure (KeyError)",
+        "File operation failed (PermissionError)",
+        "Glossary operation failed (GlossaryFormatError)",
+        "Could not read translation cache (DatabaseError)",
+        "Could not save translation history (OperationalError)",
+        "Could not save settings (PermissionError)",
+        "Could not read deepl_api_key from Windows Credential Manager",
+        "Could not update the stored Cloud AI token",
+        "Could not initialize single-instance control: OSError",
+    ],
+)
+def test_report_keeps_fixed_application_messages(tmp_path: Path, message: str) -> None:
+    assert reported(tmp_path, message, f"{message} PRIVATE_PAYLOAD") == [message, "[redacted]"]
+
+
+def test_report_keeps_the_message_but_not_an_unknown_error_name(tmp_path: Path) -> None:
+    assert reported(
+        tmp_path,
+        "Unexpected translation worker failure (PRIVATE_PAYLOAD)",
+        "DLX unreachable: PRIVATE_PAYLOAD",
+    ) == ["Unexpected translation worker failure ([redacted])", "DLX unreachable: [redacted]"]
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Translation failed for chunk 1 (KeyError: 'PRIVATE_PAYLOAD')",
+        "Translation failed for chunk PRIVATE_PAYLOAD (KeyError)",
+        "Translation provider PRIVATE_PAYLOAD failed (KeyError), falling back to deepl",
+        "Translation provider dlx failed (KeyError), falling back to PRIVATE_PAYLOAD",
+        "DLX startup failed: DLX binary not found: C:\\Users\\PRIVATE_PAYLOAD\\deeplx.exe",
+        "DLX unreachable: https://user:PRIVATE_PAYLOAD@dlx.example/translate?token=PRIVATE_PAYLOAD",
+        "DLX unreachable: ConnectError https://dlx.example/PRIVATE_PAYLOAD",
+        "Could not read PRIVATE_PAYLOAD from Windows Credential Manager",
+        "Authorization: Bearer PRIVATE_PAYLOAD",
+        "PRIVATE_PAYLOAD:fx",
+    ],
+)
+def test_report_redacts_text_keys_tokens_and_urls(tmp_path: Path, message: str) -> None:
+    assert reported(tmp_path, message) == ["[redacted]"]
+
+
+def test_report_reads_logger_names_with_digits(tmp_path: Path) -> None:
+    message = "Could not install selection hotkey (Windows error 5)"
+    assert reported(tmp_path, message, logger="dlx_tray.ui._win32_hotkey") == [message]
 
 
 def test_report_keeps_safe_rotated_logs_and_only_attributes_matching_dlx(tmp_path: Path) -> None:
