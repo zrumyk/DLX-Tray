@@ -161,7 +161,6 @@ class Settings(BaseSettings):
     cloud_api_token: SecretStr | None = Field(default=None, exclude=True, repr=False)
     deeplx_token: SecretStr | None = Field(default=None, exclude=True, repr=False)
     deeplx_url: AnyHttpUrl | None = Field(default=None, exclude=True, repr=False)
-    deeplx_port: int | None = Field(default=None, ge=1, le=65535, exclude=True)
     log_level: LogLevel = Field(default="INFO", exclude=True)
 
     _overridden_preferences: set[str] = PrivateAttr(default_factory=set)

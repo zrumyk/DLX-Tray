@@ -28,7 +28,7 @@ from dlx_tray.core.models import (
 )
 from dlx_tray.core.pipeline import FailureAction
 
-type FailureLocation = Literal["chunk", "paragraph", "segment"]
+type FailureLocation = Literal["paragraph", "segment"]
 
 
 class ErrorDialog(QDialog):
@@ -41,7 +41,7 @@ class ErrorDialog(QDialog):
         error: TranslationError,
         parent: QWidget,
         *,
-        location: FailureLocation = "chunk",
+        location: FailureLocation = "paragraph",
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(self.tr("Translation paused"))
@@ -60,10 +60,8 @@ class ErrorDialog(QDialog):
         body.addLayout(labels)
         if location == "paragraph":
             heading = self.tr("Translation failed in paragraph {number} of {total}.")
-        elif location == "segment":
-            heading = self.tr("Translation failed in file segment {number} of {total}.")
         else:
-            heading = self.tr("Could not translate chunk {number} of {total}.")
+            heading = self.tr("Translation failed in file segment {number} of {total}.")
         self.heading = QLabel(heading.format(number=number, total=total))
         labels.addWidget(self.heading)
         choices = self.tr(

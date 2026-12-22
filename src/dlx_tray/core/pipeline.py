@@ -58,7 +58,7 @@ from dlx_tray.providers.base import BlockTranslator
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.providers.deepl_official import DeepLOfficialTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
-from dlx_tray.providers.fallback import BlockFallbackTranslator, FallbackTranslator
+from dlx_tray.providers.fallback import FallbackTranslator
 from dlx_tray.services.cache import translation_key
 from dlx_tray.services.glossary import GlossaryMatcher
 
@@ -183,14 +183,6 @@ class TranslationJob:
         return self.max_units or (profile.max_units if profile else chunker.DEFAULT_MAX_UNITS)
 
     @property
-    def uses_segments(self) -> bool:
-        return (
-            self.cache is not None
-            or self.flights is not None
-            or isinstance(self.translator, BlockTranslator | DeepLOfficialTranslator)
-        )
-
-    @property
     def _has_dlx(self) -> bool:
         return isinstance(self.translator, DeeplxTranslator) or (
             isinstance(self.translator, FallbackTranslator) and self.translator.has_dlx
@@ -215,14 +207,12 @@ class TranslationJob:
         on_retry_finished: Callable[[], None] | None = None,
         on_provider: Callable[[str], None] | None = None,
         on_rate_limit: Callable[[str], None] | None = None,
-        file_segment: bool = False,
-        pacing: RequestPacing | None = None,
         file_segments: Sequence[str] | None = None,
         file_hyperlinks: frozenset[int] = frozenset(),
         on_segment: Callable[[str], None] | None = None,
         options: TranslationOptions | None = None,
     ) -> JobResult:
-        """Report progress and partial text after each translated or skipped chunk.
+        """Count paragraphs or file segments and report partial text after each chunk.
 
         Continue retries the failed chunk with a fresh retry budget. Skip keeps its source
         text. Without a failure callback, the result carries the error and processed prefix.
@@ -231,8 +221,7 @@ class TranslationJob:
         options = options if options is not None else self.default_options
         if cancel is None:
             cancel = Event()
-        if pacing is None:
-            pacing = RequestPacing()
+        pacing = RequestPacing()
         translator = self.translator
         dlx = self._has_dlx
         block_translator = isinstance(translator, BlockTranslator)
@@ -323,9 +312,7 @@ class TranslationJob:
 
         def request(pieces: Sequence[_Piece], attempt: RequestDispatch) -> list[TranslationResult]:
             texts = [piece.chunk.text for piece in pieces]
-            if isinstance(translator, FallbackTranslator) and not isinstance(
-                translator, BlockFallbackTranslator
-            ):
+            if isinstance(translator, FallbackTranslator):
                 return translator.translate(
                     texts,
                     source,
@@ -336,7 +323,7 @@ class TranslationJob:
                     on_rate_limit=on_rate_limit,
                     dispatch=attempt if dlx else None,
                 )
-            if on_provider is not None and not isinstance(translator, BlockFallbackTranslator):
+            if on_provider is not None:
                 on_provider(translator.name)
             try:
                 if isinstance(translator, BlockTranslator):
@@ -364,22 +351,10 @@ class TranslationJob:
                         if glossary_matcher
                         else wire_options
                     )
-                    if isinstance(translator, BlockFallbackTranslator):
-                        output = translator.translate_block(
-                            block,
-                            source,
-                            target,
-                            block_options,
-                            attempt,
-                            formality=formality,
-                            on_provider=on_provider,
-                            on_rate_limit=on_rate_limit,
-                        )
-                    else:
-                        wait_for_request_start(attempt)
-                        output = translator.translate_block(
-                            block, source, target, block_options, attempt
-                        )
+                    wait_for_request_start(attempt)
+                    output = translator.translate_block(
+                        block, source, target, block_options, attempt
+                    )
                     indexed = {item.index: item.result for item in output}
                     if len(output) != len(pieces) or indexed.keys() != {
                         segment.index for segment in block.segments
@@ -392,9 +367,7 @@ class TranslationJob:
                     return translator.translate(texts, source, target, formality, dispatch=attempt)
                 return translator.translate(texts, source, target, formality)
             except RateLimitedError:
-                if on_rate_limit is not None and not isinstance(
-                    translator, BlockFallbackTranslator
-                ):
+                if on_rate_limit is not None:
                     on_rate_limit(translator.name)
                 raise
 
@@ -455,10 +428,8 @@ class TranslationJob:
 
         if file_segments is not None:
             segments = [Chunk(content, "", index) for index, content in enumerate(file_segments)]
-        elif self.uses_segments and not file_segment:
-            segments = chunker.paragraphs(text)
         else:
-            segments = [Chunk(text, "", 0)]
+            segments = chunker.paragraphs(text)
         visible_segments = (
             [
                 replace(segment, text=plain_hyperlink_text(segment.text))
@@ -469,13 +440,7 @@ class TranslationJob:
             if file_hyperlinks
             else segments
         )
-        count_segments = self.uses_segments or file_segments is not None
-        legacy_chunks = None if count_segments else chunker.split(text, max_units)
-        total = (
-            sum(bool(segment.text.strip()) for segment in segments)
-            if legacy_chunks is None
-            else sum(piece.translatable for piece in legacy_chunks)
-        )
+        total = sum(bool(segment.text.strip()) for segment in segments)
         processed = 0
         editorial = block_translator and options.editorial_check
         cache = None if editorial else self.cache
@@ -541,11 +506,7 @@ class TranslationJob:
                     and segment_index + 1 < len(segments)
                     and segments[segment_index + 1].text == segment.text
                 )
-                chunks = (
-                    legacy_chunks
-                    if legacy_chunks is not None
-                    else chunker.split_segment(segment.text, max_units)
-                )
+                chunks = chunker.split_segment(segment.text, max_units)
                 if segment.separator:
                     last = chunks[-1]
                     chunks[-1] = replace(last, separator=last.separator + segment.separator)
@@ -713,7 +674,7 @@ class TranslationJob:
                                 group.glossary.update(dict.fromkeys(piece.glossary))
                         if piece.cached is not None and on_provider is not None:
                             on_provider(piece.cached.provider)
-                        if not count_segments or piece.last:
+                        if piece.last:
                             processed += 1
                         report(processed)
                     else:

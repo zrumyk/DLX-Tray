@@ -51,7 +51,7 @@ def test_load_applies_environment_then_dotenv_then_json(
         encoding="utf-8",
     )
     (tmp_path / ".env").write_text(
-        "DLX_CHUNK_SIZE=1100\nDLX_REQUEST_DELAY=2.5\nDLX_DEEPLX_PORT=\nUNRELATED=1\n",
+        "DLX_CHUNK_SIZE=1100\nDLX_REQUEST_DELAY=2.5\nUNRELATED=1\n",
         encoding="utf-8",
     )
     monkeypatch.setenv("DLX_CHUNK_SIZE", "1200")
@@ -60,7 +60,6 @@ def test_load_applies_environment_then_dotenv_then_json(
     assert settings.request_delay == 2.5
     assert settings.target_lang is Language.EN_GB
     assert settings.max_attempts == 1
-    assert settings.deeplx_port is None
 
 
 def test_legacy_profile_term_budget_is_capped_without_losing_settings(tmp_path: Path) -> None:
@@ -261,7 +260,6 @@ def test_round_trip_keeps_preferences_and_excludes_runtime_fields(
         "deepl_api_key": "test-key",
         "deeplx_token": "test-token",
         "deeplx_url": "http://localhost:1234/",
-        "deeplx_port": "1234",
         "log_level": "DEBUG",
     }
     path = tmp_path / APP_NAME / "settings.json"
@@ -274,7 +272,6 @@ def test_round_trip_keeps_preferences_and_excludes_runtime_fields(
     assert settings.deeplx_token is not None
     assert settings.deeplx_token.get_secret_value() == "test-token"
     assert str(settings.deeplx_url) == runtime["deeplx_url"]
-    assert settings.deeplx_port == 1234
     assert settings.log_level == "DEBUG"
     settings.formality = Formality.MORE
     settings.save()
@@ -286,13 +283,7 @@ def test_round_trip_keeps_preferences_and_excludes_runtime_fields(
     path.write_text(json.dumps(data | runtime), encoding="utf-8")
     loaded = Settings.load()
     assert loaded.model_dump() == settings.model_dump()
-    assert (
-        loaded.deepl_api_key
-        is loaded.deeplx_token
-        is loaded.deeplx_url
-        is loaded.deeplx_port
-        is None
-    )
+    assert loaded.deepl_api_key is loaded.deeplx_token is loaded.deeplx_url is None
     assert loaded.log_level == "INFO"
 
 
@@ -304,7 +295,6 @@ def test_round_trip_keeps_preferences_and_excludes_runtime_fields(
         ("RETRIES", "-1"),
         ("TARGET_LANG", "auto"),
         ("SOURCE_LANG", "EN-US"),
-        ("DEEPLX_PORT", "65536"),
         ("DEEPLX_URL", "ftp://localhost"),
         ("CLOUD_URL", "http://cloud.example"),
         ("CLOUD_URL", "http://0.0.0.0:8080"),

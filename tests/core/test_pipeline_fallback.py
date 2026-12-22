@@ -14,8 +14,6 @@ from dlx_tray.contracts.cloud_v1 import CLOUD_CACHE_EPOCH_HEADER
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import (
     CloudAuthError,
-    ContextBlock,
-    IndexedSegment,
     Language,
     ProviderUnavailableError,
     TranslationOptions,
@@ -27,7 +25,7 @@ from dlx_tray.core.single_flight import SingleFlight
 from dlx_tray.providers.base import BlockTranslator, Translator
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
-from dlx_tray.providers.fallback import BlockFallbackTranslator, FallbackTranslator
+from dlx_tray.providers.fallback import FallbackTranslator
 from tests.fakes.fake_dlx import FakeDLXFactory
 
 
@@ -66,7 +64,7 @@ def test_cloud_auth_does_not_fall_through_to_deepl() -> None:
     cloud.translate_block.side_effect = CloudAuthError("rejected")
     official = Mock(spec=Translator)
     official.name = "deepl"
-    route = BlockFallbackTranslator(cloud, official)
+    route = FallbackTranslator(cloud, official)
     outcome = TranslationJob(translator=route).run("Source", Language.EN, Language.UK)
     assert isinstance(outcome.error, CloudAuthError)
     official.translate.assert_not_called()
@@ -94,17 +92,13 @@ def test_block_failover_splits_by_utf16_and_preserves_shape_and_dispatch() -> No
 
     official.translate.side_effect = translate
     source = "\U0001f600" * 2501 + "  \r\nend"
-    block = ContextBlock((IndexedSegment(10, source), IndexedSegment(3, "sentence")), ("context",))
     dispatch = RequestDispatch(Event(), 2, 1, wait, clock=RequestStartClock(lambda: current))
-    route = BlockFallbackTranslator(cloud, official)
-    outcomes = route.translate_block(
-        block, Language.EN, Language.UK, TranslationOptions(), dispatch
-    )
-    assert [outcome.index for outcome in outcomes] == [10, 3]
-    assert [outcome.result.text for outcome in outcomes] == [source.upper(), "SENTENCE"]
-    assert all(outcome.result.provider == "deepl" for outcome in outcomes)
+    route = FallbackTranslator(cloud, official)
+    outcomes = route.translate([source, "sentence"], Language.EN, Language.UK, dispatch=dispatch)
+    assert [outcome.text for outcome in outcomes] == [source.upper(), "SENTENCE"]
+    assert all(outcome.provider == "deepl" for outcome in outcomes)
     assert starts == [2.0, 4.0, 6.0]
-    assert cloud.translate_block.call_args.args[0] is block
+    cloud.translate_block.assert_called_once()
 
 
 @pytest.mark.parametrize("change", ["brief", "epoch"])
@@ -137,7 +131,7 @@ def test_cloud_fallback_does_not_share_long_segment_across_cache_namespaces(
 
     def run(index: int) -> str:
         cloud = CloudAiTranslator(base_url, ("first", "second")[index], cache_epoch=epochs[index])
-        job = TranslationJob(translator=BlockFallbackTranslator(cloud, official), flights=flights)
+        job = TranslationJob(translator=FallbackTranslator(cloud, official), flights=flights)
         options = TranslationOptions(
             document_brief="Different narrator." if change == "brief" and index else ""
         )

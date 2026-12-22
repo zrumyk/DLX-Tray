@@ -12,9 +12,9 @@ from dlx_tray.fileio.pdf_io import (
     _Line,
     _Page,
     read_pdf,
-    translate_pdf,
     write_pdf_translation,
 )
+from dlx_tray.fileio.translation import SourceFile
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 SOURCE = FIXTURES / "field_notes.pdf"
@@ -78,7 +78,8 @@ def test_cross_page_sentence_exports_once_without_merging_structural_boundaries(
     )
     assert actual.count("Journal of field surveys") == 7
     destination = tmp_path / f"translated{suffix}"
-    translate_pdf(source, destination, str.upper)
+    snapshot = SourceFile.read(source)
+    snapshot.save(destination, tuple(map(str.upper, snapshot.segments)))
     assert _read_export(destination) == [text.upper() for text in actual]
 
 
@@ -97,9 +98,8 @@ def test_pdf_notes_are_aligned_to_exported_paragraphs_and_skipped_in_txt(tmp_pat
     txt = tmp_path / "pdf-comments.txt"
     notes = ((), (PhilologicalNote(NoteKind.GRAMMAR, "A note on the second paragraph."),))
     for path in (docx, txt):
-        translate_pdf(
-            SOURCE, path, lambda text: text, segment_notes=notes, include_notes_comments=True
-        )
+        snapshot = SourceFile.read(SOURCE)
+        snapshot.save(path, snapshot.segments, segment_notes=notes, include_notes_comments=True)
 
     reopened = Document(str(docx))
     assert [paragraph.text for paragraph in reopened.paragraphs] == read_pdf(SOURCE)
@@ -118,39 +118,31 @@ def _read_export(path: Path) -> list[str]:
 
 
 @pytest.mark.parametrize("suffix", [".DOCX", ".txt"])
-def test_translate_pdf_exports_each_paragraph(tmp_path: Path, suffix: str) -> None:
+def test_pdf_exports_each_paragraph(tmp_path: Path, suffix: str) -> None:
     destination = tmp_path / f"translated{suffix}"
-    received: list[str] = []
-
-    def translate(paragraph: str) -> str:
-        received.append(paragraph)
-        return f"Переклад {len(received)}"
-
-    translate_pdf(SOURCE, destination, translate)
-
-    assert received == read_pdf(SOURCE)
-    assert _read_export(destination) == [f"Переклад {number}" for number in range(1, 21)]
+    snapshot = SourceFile.read(SOURCE)
+    assert list(snapshot.segments) == read_pdf(SOURCE)
+    translations = tuple(f"Переклад {number}" for number in range(1, 21))
+    snapshot.save(destination, translations)
+    assert _read_export(destination) == list(translations)
 
 
 @pytest.mark.parametrize("suffix", [".docx", ".txt"])
-def test_callback_failure_keeps_existing_output(tmp_path: Path, suffix: str) -> None:
+def test_incomplete_pdf_export_keeps_existing_output(tmp_path: Path, suffix: str) -> None:
     destination = tmp_path / f"translated{suffix}"
     destination.write_bytes(b"previous output")
-
-    def translate(paragraph: str) -> str:
-        if paragraph.startswith("The second marker"):
-            raise RuntimeError("Translation interrupted")
-        return paragraph.upper()
-
-    with pytest.raises(RuntimeError, match="interrupted"):
-        translate_pdf(SOURCE, destination, translate)
+    snapshot = SourceFile.read(SOURCE)
+    with pytest.raises(ValueError, match="Invalid file translation export"):
+        snapshot.save(destination, snapshot.segments[:-1])
     assert destination.read_bytes() == b"previous output"
     assert list(tmp_path.iterdir()) == [destination]
 
 
-def test_translate_pdf_rejects_unsupported_format_before_opening(tmp_path: Path) -> None:
+def test_pdf_export_rejects_unsupported_format(tmp_path: Path) -> None:
+    destination = tmp_path / "output.pdf"
     with pytest.raises(ValueError, match=r"\.docx or \.txt"):
-        translate_pdf(tmp_path / "missing.pdf", tmp_path / "output.pdf", str.upper)
+        write_pdf_translation(destination, ["Text"])
+    assert not destination.exists()
 
 
 def test_pdf_docx_export_sanitizes_control_chars_and_read_enforces_size_limit(

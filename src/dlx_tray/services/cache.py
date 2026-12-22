@@ -143,7 +143,8 @@ class TranslationCache:
                     text, detected, notes = row
                     if not text.strip():
                         # Versions before 3.1.1 cached blank DLX answers. Only nonblank text is
-                        # looked up, so such an entry is a miss and the next result replaces it.
+                        # looked up, so such an entry is a miss until this provider's next result
+                        # replaces it.
                         return None
                     return TranslationResult(
                         text,

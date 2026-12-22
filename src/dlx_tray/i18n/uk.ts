@@ -73,10 +73,6 @@
         <translation>Переклад призупинено</translation>
     </message>
     <message>
-        <source>Could not translate chunk {number} of {total}.</source>
-        <translation>Не вдалося перекласти фрагмент {number} із {total}.</translation>
-    </message>
-    <message>
         <source>Translation failed in paragraph {number} of {total}.</source>
         <translation>Помилка перекладу в абзаці {number} із {total}.</translation>
     </message>
@@ -819,14 +815,6 @@
     <message>
         <source>Starting translation…</source>
         <translation>Початок перекладу…</translation>
-    </message>
-    <message>
-        <source>File translation · Chunk {processed} of {total}</source>
-        <translation>Переклад файлу · Фрагмент {processed} із {total}</translation>
-    </message>
-    <message>
-        <source>Chunk {processed} of {total}</source>
-        <translation>Фрагмент {processed} із {total}</translation>
     </message>
     <message>
         <source>DeepL API</source>

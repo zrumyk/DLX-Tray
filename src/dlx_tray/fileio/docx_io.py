@@ -14,7 +14,6 @@ from xml.sax.saxutils import escape
 from zipfile import BadZipFile, ZipFile
 
 import lxml.etree as etree
-from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.oxml.text.hyperlink import CT_Hyperlink
@@ -27,7 +26,7 @@ from dlx_tray.contracts.hyperlinks import hyperlink_spans, strip_residual_hyperl
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import PhilologicalNote
 
-from .txt import MAX_INPUT_FILE_BYTES, check_input_file_size
+from .txt import MAX_INPUT_FILE_BYTES
 
 if TYPE_CHECKING:
     from docx.document import Document as WordDocument
@@ -64,29 +63,6 @@ def validate_docx_package(package: bytes) -> None:
         raise ValueError("DOCX archive contains too many entries.")
     if sum(max(0, info.file_size) for info in infos) > MAX_DOCX_UNCOMPRESSED_BYTES:
         raise ValueError("DOCX uncompressed content exceeds the safety limit.")
-
-
-def translate_docx(
-    source: Path,
-    destination: Path,
-    translate: Callable[[str], str],
-    *,
-    segment_notes: Sequence[tuple[PhilologicalNote, ...]] = (),
-    include_notes_comments: bool = False,
-) -> None:
-    """Translate body, table and header/footer text, then atomically publish the document.
-
-    The synchronous callback receives each nonblank text segment in order. A callback or
-    save failure leaves the destination untouched. Returning the original text preserves
-    its runs, so a caller can skip a segment without changing it.
-    """
-    check_input_file_size(source)
-    package = source.read_bytes()
-    validate_docx_package(package)
-    document = Document(BytesIO(package))
-
-    _translate_document(document, translate, segment_notes if include_notes_comments else ())
-    _save_docx(document, destination)
 
 
 class _NoteComments:
