@@ -145,7 +145,7 @@ class DeeplxTranslator:
             dispatch = RequestDispatch(Event(), 0, 1, event_sleep)
         generation = self._start(dispatch)
         try:
-            results = self._request(payload, len(batch))
+            results = self._request(payload, batch)
         except RateLimitedError as error:
             with self._dispatch:
                 cooldown = max(minimum_cooldown, error.retry_after or self._next_cooldown)
@@ -192,7 +192,9 @@ class DeeplxTranslator:
             if not dispatch.sleep(pause, dispatch.cancel):
                 raise TranslationCancelledError("cancelled during DLX pacing")
 
-    def _request(self, payload: dict[str, list[str] | str], count: int) -> list[TranslationResult]:
+    def _request(
+        self, payload: dict[str, list[str] | str], texts: Sequence[str]
+    ) -> list[TranslationResult]:
         started = monotonic()
         response = None
         try:
@@ -212,7 +214,7 @@ class DeeplxTranslator:
         assert response is not None
         if response.status_code != httpx.codes.OK:
             raise _status_error(response)
-        return _parse_success(_json_or_none(response), count)
+        return _parse_success(_json_or_none(response), texts)
 
     def _record_attempt(self, started: float, response: httpx.Response | None) -> None:
         assert self._diagnostics is not None
@@ -263,7 +265,7 @@ def _status_error(response: httpx.Response) -> TranslationError:
     return TranslationError(f"DLX error (HTTP {status})")
 
 
-def _parse_success(body: Any, count: int) -> list[TranslationResult]:
+def _parse_success(body: Any, texts: Sequence[str]) -> list[TranslationResult]:
     if not isinstance(body, dict):
         raise ProviderUnavailableError("DLX sent a response that is not a JSON object")
     data: Any = body.get("data")
@@ -272,10 +274,16 @@ def _parse_success(body: Any, count: int) -> list[TranslationResult]:
     if not isinstance(data, list) or not all(isinstance(t, str) for t in data):
         raise ProviderUnavailableError("DLX sent a response without translations")
     translations: list[str] = data
-    if len(translations) != count:
+    if len(translations) != len(texts):
         raise ProviderUnavailableError(
-            f"DLX returned {len(translations)} translations for {count} texts"
+            f"DLX returned {len(translations)} translations for {len(texts)} texts"
         )
+    if any(
+        text.strip() and not translation.strip()
+        for text, translation in zip(texts, translations, strict=True)
+    ):
+        log.warning("DLX returned a blank translation")
+        raise ProviderUnavailableError("DLX returned a blank translation")
     detected = _detected_language(body.get("source_lang"))
     return [TranslationResult(t, detected, PROVIDER_NAME) for t in translations]
 

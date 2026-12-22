@@ -930,6 +930,59 @@ def test_cooldown_doubles_across_jobs_and_resets_on_success(
         expect_cooldown(15.0)
 
 
+def test_blank_translation_is_retried_then_reported_and_never_cached(
+    fake_dlx: FakeDLXFactory, tmp_path: Path
+) -> None:
+    path = tmp_path / "cache.db"
+    failures: list[TranslationError] = []
+
+    def on_failure(_chunk: Chunk, error: TranslationError) -> FailureAction:
+        failures.append(error)
+        assert not path.exists()
+        return FailureAction.CONTINUE
+
+    with (
+        fake_dlx(["blank", "blank", "blank", "ok"]) as server,
+        DeeplxTranslator(server.url, server.token) as translator,
+    ):
+        job = TranslationJob(
+            translator=translator,
+            cache=TranslationCache(path),
+            flights=SingleFlight(),
+            concurrency=2,
+            retry_policy=RetryPolicy(max_attempts=2, initial_delay=0),
+        )
+        # Two failed attempts reach the user once. Continue starts a fresh retry budget.
+        result = job.run("Hello", Language.EN, Language.UK, on_failure=on_failure)
+        assert result.text == "[UK] Hello"
+        assert [type(error) for error in failures] == [ProviderUnavailableError]
+        assert job.run(" \n\n ", Language.EN, Language.UK).text == " \n\n "
+
+
+def test_old_blank_cache_entry_is_translated_again(
+    fake_dlx: FakeDLXFactory, tmp_path: Path
+) -> None:
+    cache = TranslationCache(tmp_path / "cache.db")
+    key = translation_key("dlx", Language.EN, Language.UK, Formality.DEFAULT, "Hello")
+    cache.store(key, TranslationResult("", Language.EN, "dlx"))
+    diagnostics = DiagnosticTimeline()
+    with (
+        fake_dlx(["ok", "503"]) as server,
+        DeeplxTranslator(server.url, server.token) as translator,
+    ):
+        job = TranslationJob(
+            translator=translator,
+            cache=cache,
+            diagnostics=diagnostics,
+            retry_policy=RetryPolicy(max_attempts=1),
+        )
+        # The second run would fail if the new translation had not replaced the blank entry.
+        for _ in range(2):
+            assert job.run("Hello", Language.EN, Language.UK).text == "[UK] Hello"
+    report = diagnostics.snapshot()
+    assert (report.cache_hits, report.cache_misses) == (1, 1)
+
+
 def test_slow_step_times_out_without_blocking_next_request(fake_dlx: FakeDLXFactory) -> None:
     with fake_dlx(["slow", "ok"]) as server:
         with DeeplxTranslator(server.url, server.token, timeout=0.5) as translator:

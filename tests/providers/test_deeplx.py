@@ -261,6 +261,8 @@ def test_timeouts_are_unavailable(
         httpx.Response(200, json={"code": 200}),
         httpx.Response(200, json={"code": 200, "data": [1]}),
         httpx.Response(200, json={"code": 200, "data": ["a", "b"]}),
+        httpx.Response(200, json={"code": 200, "data": [""]}),
+        httpx.Response(200, json={"code": 200, "data": " \n\u00a0"}),
     ],
 )
 def test_malformed_success_is_unavailable(
@@ -269,6 +271,15 @@ def test_malformed_success_is_unavailable(
     mock.post(URL).mock(return_value=response)
     with pytest.raises(ProviderUnavailableError, match="DLX"):
         translate(dlx, "Hello")
+
+
+def test_blank_answer_fails_only_for_nonblank_text(
+    mock: respx.MockRouter, dlx: DeeplxTranslator
+) -> None:
+    mock.post(URL).mock(side_effect=[ok(["", " \n", "Привіт"]), ok(["Привіт", ""])])
+    assert translate(dlx, "", " \n", "Hello") == ["", " \n", "Привіт"]
+    with pytest.raises(ProviderUnavailableError, match="blank translation"):
+        translate(dlx, "Hello", "World")
 
 
 @pytest.mark.parametrize(

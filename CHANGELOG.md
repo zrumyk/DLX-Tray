@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- An empty answer from DLX now counts as a failure and is retried instead of appearing as a
+  finished translation. Empty results saved by earlier versions are ignored.
+
 ## [3.1.0] - 2026-11-29
 
 ### Added
