@@ -202,7 +202,9 @@ class DLXProcess:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except OSError as exc:
-            raise ProviderUnavailableError(f"cannot start DLX: {exc}") from exc
+            # The OS message can contain the user's folder names.
+            code = getattr(exc, "winerror", None) or exc.errno
+            raise ProviderUnavailableError(f"cannot start DLX (system error {code})") from exc
         self._job = _JobObject.for_process(self._process.pid)
         try:
             exit_code = self._wait_healthy()

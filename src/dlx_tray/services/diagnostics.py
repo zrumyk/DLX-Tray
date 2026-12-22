@@ -31,6 +31,7 @@ _SAFE_MESSAGES = re.compile(
     r"|DLX exited with code -?\d+ during startup \(attempt \d+\)"
     r"|DLX startup failed: (?:Bundled DLX failed SHA-256 verification"
     r"|DLX exited with code -?\d+ on startup \(\d+ attempts\)"
+    r"|cannot start DLX \(system error (?:\d+|None)\)"
     r"|DLX did not answer GET / within \d+(?:\.\d+)? s)"
     r"|Bundled DLX failed SHA-256 verification"
     r"|could not put DLX in a Job Object; it may outlive a crash"
@@ -101,6 +102,8 @@ _ERROR_NAMES = frozenset(
         "ReadError",
         "RemoteProtocolError",
         "UnsupportedProtocol",
+        "DecodingError",
+        "TooManyRedirects",
         "WriteError",
         "AuthorizationException",
         "ConnectionException",
@@ -125,6 +128,7 @@ _ERROR_NAMES = frozenset(
         "SettingsError",
         "ValidationError",
         "XMLSyntaxError",
+        "error",  # zlib.error from a damaged DOCX
     ]
 )
 
