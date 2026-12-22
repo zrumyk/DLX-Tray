@@ -208,19 +208,22 @@ def ordered_attempts[T](
 
     def retry(entry: _Pending[T]) -> None:
         """Send everything that failed with ``entry`` again, as one request."""
-        entries = failed_together(entry)
+        entries = [
+            member for member in failed_together(entry) if member is entry or not member.skipped
+        ]
         with changed:
             for member in entries:
-                assert member.future is not None
-                release(member)
-                member.failures.append(member.future)
-                shared = member.work.shared
-                member.future, leader = (
-                    shared.flights.claim(shared.key, shared.segment)
-                    if shared is not None
-                    else (Future(), True)
-                )
-                member.follower = not leader
+                # Another job may have retried and failed meanwhile. Start a new attempt then.
+                while (future := member.future) is not None and member.error() is not None:
+                    release(member)
+                    member.failures.append(future)
+                    shared = member.work.shared
+                    member.future, leader = (
+                        shared.flights.claim(shared.key, shared.segment)
+                        if shared is not None
+                        else (Future(), True)
+                    )
+                    member.follower = not leader
                 member.request = entry.index
                 member.retrying = True
         try:
@@ -352,7 +355,7 @@ def ordered_attempts[T](
                                 entries.append(paired)
                                 items.append(paired.work.item)
                             started = Event()
-                            # The final result is published last and tracks this request's slot.
+                            # All outcomes are published together. The last one tracks the slot.
                             last_future = entries[-1].future
                             assert last_future is not None
                             if wait_for_first_result and first_request is None:
@@ -383,6 +386,8 @@ def ordered_attempts[T](
                     result = None if future is None else result_for(head)
                     with changed:
                         pending.popleft()
+                        head.future = None
+                        head.failures.clear()
                     yield head.work.item, result
                 elif stopped.is_set() and head.follower:
                     raise TranslationCancelledError(
@@ -401,3 +406,6 @@ def ordered_attempts[T](
                 raise TranslationCancelledError("cancelled before all chunks were processed")
         finally:
             stopped.set()
+            # A failure's traceback can keep this frame. Leave no finished flight in it.
+            leaders.clear()
+            future = last_future = first_request = None

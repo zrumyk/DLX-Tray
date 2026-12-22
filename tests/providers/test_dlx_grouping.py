@@ -1,7 +1,8 @@
 """Exercise grouped DLX requests over loopback HTTP."""
 
+import gc
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
 from unittest.mock import Mock
@@ -18,7 +19,7 @@ from dlx_tray.core.models import (
 )
 from dlx_tray.core.pipeline import FailureAction, TranslationJob
 from dlx_tray.core.retry import RetryPolicy
-from dlx_tray.core.single_flight import SingleFlight
+from dlx_tray.core.single_flight import SegmentFlights, SingleFlight
 from dlx_tray.providers import deeplx, fallback
 from dlx_tray.providers.base import Translator
 from dlx_tray.providers.deeplx import DeeplxTranslator
@@ -228,13 +229,13 @@ def test_duplicate_of_a_retried_group_member_is_not_requested_again(
             flights=SingleFlight(),
             retry_policy=RetryPolicy(max_attempts=1),
         ).run(
-            "One\n\nTwo\n\nTwo\n\nOne",
+            "One\n\nTwo\n\nTwo",
             Language.EN,
             Language.UK,
             on_failure=lambda *_: FailureAction.CONTINUE,
         )
     assert requests == [["One", "Two"]] * 2
-    assert result.text == "[UK] One\n\n[UK] Two\n\n[UK] Two\n\n[UK] One"
+    assert result.text == "[UK] One\n\n[UK] Two\n\n[UK] Two"
 
 
 @pytest.mark.parametrize("concurrency", [1, 2])
@@ -336,3 +337,147 @@ def test_overlapping_job_takes_over_a_cancelled_group(fake_dlx: FakeDLXFactory) 
     assert requests[0] == ["One", "Two", "Six"]
     # The jobs publish independently, so the second one may see the cancellation in parts.
     assert [text for texts in requests[1:] for text in texts] == ["One", "Two", "Six"]
+
+
+@pytest.mark.parametrize(
+    "groups",
+    [[["One"]], [["One", "Two", "Six"]], [["One", "Two"], ["x" * 1500], ["y" * 1500]]],
+    ids=["single", "group", "several"],
+)
+@pytest.mark.parametrize("concurrency", [1, 2])
+def test_retried_request_is_not_shared_with_a_later_job(
+    fake_dlx: FakeDLXFactory, groups: list[list[str]], concurrency: int
+) -> None:
+    text = "\n\n".join(text for group in groups for text in group)
+    with fake_dlx(["503"]) as server, DeeplxTranslator(server.url, server.token) as translator:
+        requests = record(server)
+        job = TranslationJob(
+            translator=translator,
+            concurrency=concurrency,
+            flights=SingleFlight(),
+            retry_policy=RetryPolicy(max_attempts=1),
+        )
+        # Reference cycles must not keep the finished flights until the next collection.
+        gc.disable()
+        try:
+            for _ in range(2):
+                job.run(
+                    text,
+                    Language.EN,
+                    Language.UK,
+                    on_failure=lambda *_: FailureAction.CONTINUE,
+                )
+        finally:
+            gc.enable()
+    assert sorted(requests) == sorted([groups[0], *groups, *groups])
+
+
+def test_skip_keeps_the_group_when_a_duplicate_is_retried(fake_dlx: FakeDLXFactory) -> None:
+    started, joined, release = Event(), Event(), Event()
+    followers: list[bool] = []
+    flights = SingleFlight()
+    claim = flights.claim
+
+    def observe(key: bytes, segment: SegmentFlights) -> tuple[Future[TranslationResult], bool]:
+        future, leader = claim(key, segment)
+        followers.append(leader)
+        if followers.count(False) == 3:
+            joined.set()
+        return future, leader
+
+    requests: list[list[str]] = []
+
+    def receive(texts: list[str], step: str) -> str:
+        requests.append(texts)
+        started.set()
+        assert release.wait(5)
+        return step
+
+    with (
+        pytest.MonkeyPatch.context() as patch,
+        fake_dlx(["503"]) as server,
+        DeeplxTranslator(server.url, server.token) as translator,
+        ThreadPoolExecutor(2) as jobs,
+    ):
+        patch.setattr(flights, "claim", observe)
+        server.on_request = receive
+        job = TranslationJob(
+            translator=translator,
+            concurrency=2,
+            flights=flights,
+            retry_policy=RetryPolicy(max_attempts=1),
+        )
+        first = jobs.submit(job.run, "One\n\nTwo", Language.EN, Language.UK)
+        try:
+            assert started.wait(5)
+            second = jobs.submit(
+                job.run,
+                "One\n\nOne\n\nTwo",
+                Language.EN,
+                Language.UK,
+                on_failure=lambda *_: FailureAction.SKIP,
+            )
+            assert joined.wait(5)
+        finally:
+            release.set()
+        assert first.result(5).error is not None
+        assert second.result(5).text == "One\n\n[UK] One\n\nTwo"
+    assert requests == [["One", "Two"], ["One"]]
+
+
+def test_continue_sends_the_whole_group_after_another_job_failed_again(
+    fake_dlx: FakeDLXFactory,
+) -> None:
+    """Both jobs share a failed group. The second continues after the first one's retry failed."""
+    text = "One\n\nTwo\n\nSix"
+    asked, retried = Event(), Event()
+    decisions: list[tuple[str, int]] = []
+
+    def first_decision(*_: object) -> FailureAction:
+        if not asked.is_set():
+            assert asked.wait(5)
+            return FailureAction.CONTINUE
+        retried.set()
+        return FailureAction.CANCEL
+
+    def second_decision(chunk: Chunk, _error: TranslationError, count: int) -> FailureAction:
+        decisions.append((chunk.text, count))
+        asked.set()
+        assert retried.wait(5)
+        return FailureAction.CONTINUE
+
+    started, release = Event(), Event()
+    requests: list[list[str]] = []
+
+    def receive(texts: list[str], step: str) -> str:
+        requests.append(texts)
+        started.set()
+        assert release.wait(5)
+        return step
+
+    with (
+        fake_dlx(["503", "503"]) as server,
+        DeeplxTranslator(server.url, server.token) as translator,
+        ThreadPoolExecutor(2) as jobs,
+    ):
+        server.on_request = receive
+        job = TranslationJob(
+            translator=translator,
+            concurrency=2,
+            flights=SingleFlight(),
+            retry_policy=RetryPolicy(max_attempts=1),
+        )
+        first = jobs.submit(job.run, text, Language.EN, Language.UK, on_failure=first_decision)
+        try:
+            assert started.wait(5)
+            second = jobs.submit(
+                job.run, text, Language.EN, Language.UK, on_failure=second_decision
+            )
+            # Let the second job join all three flights before they fail.
+            assert not asked.wait(0.3)
+        finally:
+            release.set()
+        assert first.result(10).cancelled
+        assert second.result(10).text == "[UK] One\n\n[UK] Two\n\n[UK] Six"
+    assert decisions == [("One", 3)]
+    assert requests == [["One", "Two", "Six"]] * 3
