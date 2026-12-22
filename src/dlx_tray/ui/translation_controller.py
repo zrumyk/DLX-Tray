@@ -55,6 +55,8 @@ class TranslationController(QObject):
     # Whether actions are available: connection, languages, detected source or input changed.
     state_changed = Signal()
     languages_changed = Signal()
+    # A whole document was replaced, so its view should return to the start.
+    text_replaced = Signal(object)
     counter_changed = Signal()
     # Provider, retry countdown, rate limit or key offer changed.
     status_changed = Signal()
@@ -230,12 +232,17 @@ class TranslationController(QObject):
             source = self.detected_source
         self.source_language = Language(self.target_language.partition("-")[0])
         self.target_language = source
-        self._clear_detected()
+        # Views read the languages when the state changes, so they need the new ones first.
         self.languages_changed.emit()
+        self._clear_detected()
         if not self.result_document.isEmpty():
             source_text = document_text(self.source_document)
-            self.source_document.setPlainText(document_text(self.result_document))
-            self.result_document.setPlainText(source_text)
+            self._replace_text(self.source_document, document_text(self.result_document))
+            self._replace_text(self.result_document, source_text)
+
+    def _replace_text(self, document: QTextDocument, text: str) -> None:
+        document.setPlainText(text)
+        self.text_replaced.emit(document)
 
     # Provider configuration
 
@@ -427,7 +434,7 @@ class TranslationController(QObject):
             if source is not None:
                 rendered = result.source_preview or source.assemble(source.segments)
                 if rendered != source_text:
-                    self.source_document.setPlainText(rendered)
+                    self._replace_text(self.source_document, rendered)
                 source_text = rendered
             result = result.preview
         self._append_result(result.text)

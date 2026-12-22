@@ -14,6 +14,7 @@ from dlx_tray.core import chunker
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.providers.deeplx import DeeplxTranslator
+from dlx_tray.services.glossary import Glossary
 from dlx_tray.ui.main_window import MainWindow
 
 
@@ -75,6 +76,22 @@ def test_swap_uses_base_source_language_and_exchanges_texts(window: MainWindow) 
     assert window.target_languages.currentData() == Language.DE
     assert window.source_editor.toPlainText() == "Hello\n\nthere"
     assert window.result_editor.document().toRawText() == "Guten\u00a0Tag"
+    # The next typed character belongs at the start of the exchanged text.
+    assert window.source_editor.textCursor().position() == 0
+    assert window.result_editor.textCursor().position() == 0
+
+
+@pytest.mark.usefixtures("ai_available")
+def test_swap_updates_the_glossary_label_without_a_result(window: MainWindow) -> None:
+    window.ai_button.click()
+    window.set_glossary_provider(None, 1)
+    window._active_glossary = (Glossary("Terms", Language.DE, Language.EN), ())
+    window.target_languages.setCurrentIndex(window.target_languages.findData(Language.EN.value))
+    assert window.glossary_selector.text() == "Glossary: Terms"
+    window.swap_button.click()
+    assert window.glossary_selector.text() == "Choose glossary…"
+    window.swap_button.click()
+    assert window.glossary_selector.text() == "Glossary: Terms"
 
 
 def test_swap_keeps_source_text_when_result_is_empty(window: MainWindow) -> None:

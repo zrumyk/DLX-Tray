@@ -31,6 +31,7 @@ from PySide6.QtGui import (
     QKeySequence,
     QRegularExpressionValidator,
     QShortcut,
+    QTextCursor,
     QTextDocument,
 )
 from PySide6.QtWidgets import (
@@ -411,6 +412,7 @@ class MainWindow(QMainWindow):
         self.target_languages.currentIndexChanged.connect(self._choose_languages)
         translation = self.translation
         translation.languages_changed.connect(self._show_languages)
+        translation.text_replaced.connect(self._show_text_start)
         translation.state_changed.connect(self._update_actions)
         translation.counter_changed.connect(self._show_counter)
         translation.status_changed.connect(self._show_status)
@@ -1161,6 +1163,12 @@ class MainWindow(QMainWindow):
         source, target = self.translation.languages
         self.source_languages.setCurrentIndex(self.source_languages.findData(source.value))
         self.target_languages.setCurrentIndex(self.target_languages.findData(target.value))
+
+    @Slot(object)
+    def _show_text_start(self, document: QTextDocument) -> None:
+        for editor in (self.source_editor, self.result_editor):
+            if editor.document() is document:
+                editor.moveCursor(QTextCursor.MoveOperation.Start)
 
     @property
     def selected_languages(self) -> tuple[Language, Language]:
