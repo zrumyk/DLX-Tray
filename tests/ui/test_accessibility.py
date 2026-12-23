@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QAccessible, QColor
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -100,6 +100,36 @@ def test_pages_have_names_fit_and_follow_the_keyboard(
             missed = stops - _tab_through(filled)
             assert not missed, (page, [_label(item) for item in missed])
     filled.files.unsaved = False
+
+
+def _overflow(item: QQuickItem, limit: float) -> Iterator[str]:
+    """Find items that reach over the right edge of the clipped view that contains them."""
+    if item.clip():
+        limit = min(limit, item.mapToScene(QPointF(item.width(), 0)).x())
+    for child in item.childItems():
+        if child.isVisible() and child.width() > 0:
+            if child.mapToScene(QPointF(child.width(), 0)).x() > limit + 1:
+                yield _label(child)
+            else:
+                yield from _overflow(child, limit)
+
+
+@pytest.mark.parametrize("language", ["en", "uk"])
+def test_settings_fit_every_window_width(
+    qapp: QApplication, filled: Shell, language: UiLanguage
+) -> None:
+    window = filled.window
+    problems: dict[str, list[int]] = {}
+    with interface_language(qapp, language):
+        filled._engine.retranslate()
+        window.setProperty("page", PAGES.index("settings"))
+        for width in range(640, 1240, 40):
+            window.resize(width, 700)
+            QTest.qWait(20)
+            for label in _overflow(window.contentItem(), width):
+                problems.setdefault(label, []).append(width)
+    filled.files.unsaved = False
+    assert not problems
 
 
 def test_contrast_theme_uses_the_system_colours(qapp: QApplication, shell: Shell) -> None:

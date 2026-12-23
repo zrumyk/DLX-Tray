@@ -444,7 +444,8 @@ Item {
     }
 
     component Line: SettingRow {
-        narrow: page.narrow
+        // The theme samples need this width beside their label.
+        narrow: sheet.width < 660
     }
     component Note: ThemedText {
         Layout.fillWidth: true
