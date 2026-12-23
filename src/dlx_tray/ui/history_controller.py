@@ -117,11 +117,12 @@ class EntryController[S: EntryStore](QObject):
         worker.wait()
         self._worker = None
         worker.deleteLater()
+        if self._next is not None:
+            # A confirmed deletion happens even while the window closes.
+            self._start(self._next)
+            return
         if self._stopping:
             self.stopped.emit()
-            return
-        if self._next is not None:
-            self._start(self._next)
             return
         if worker.query != self.query:
             self.changed.emit()

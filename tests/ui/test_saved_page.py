@@ -70,7 +70,10 @@ def test_star_saves_the_result_with_history_off(
         translate(shell, qtbot)
         width = star.width()
         QAccessible.setActive(True)
-        state = QAccessible.queryAccessibleInterface(star).state()
+        try:
+            state = QAccessible.queryAccessibleInterface(star).state()
+        finally:
+            QAccessible.setActive(False)
         assert state.checkable and not state.checked  # type: ignore[attr-defined]
         click(shell, "star")
         qtbot.waitUntil(lambda: star.property("saved") and star.isEnabled())
@@ -248,6 +251,30 @@ def test_question_deletes_only_the_entry_it_showed(
     release.set()
     qtbot.waitUntil(lambda: _text(shell, "saved_message") == "Saved translations: 1")
     assert _sources(path) == ["old"]
+
+
+def test_closing_waits_for_a_confirmed_deletion(
+    shell: Shell, qtbot: QtBot, path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _add(path, "gone")
+    _open_saved(shell, qtbot)
+    click(shell, "saved_delete")
+    qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
+    release = Event()
+    search = SavedStore.search
+
+    def slow_search(store: SavedStore, query: str) -> list[HistoryEntry]:
+        release.wait(5)
+        return search(store, query)
+
+    monkeypatch.setattr(SavedStore, "search", slow_search)
+    shell.saved_entries.reload()
+    click(shell, "question_accept")
+    shell.window.close()
+    assert not shell.is_closed
+    release.set()
+    qtbot.waitUntil(lambda: shell.is_closed)
+    assert _sources(path) == []
 
 
 def test_closing_waits_for_the_star(
