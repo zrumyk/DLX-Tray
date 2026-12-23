@@ -70,7 +70,7 @@ Item {
         visible: !page.narrow
         width: 190
         spacing: 2
-        Accessible.role: Accessible.List
+        Accessible.role: Accessible.PageTabList
         Accessible.name: qsTr("Sections")
 
         Repeater {
@@ -83,6 +83,8 @@ Item {
                 Layout.fillWidth: true
                 quiet: true
                 current: index === page.currentSection
+                Accessible.role: Accessible.PageTab
+                Accessible.selected: current
                 text: (page.sections[index] as SettingsSection).name
                 onClicked: view.contentY = Math.min(page.sections[index].y, Math.max(0, view.contentHeight - view.height))
             }
@@ -120,17 +122,20 @@ Item {
                         id: themes
                     }
                     ThemeOption {
+                        id: systemTheme
                         code: "system"
                         text: qsTr("Follow Windows")
                         sample: Theme.sampleLight
                         secondSample: Theme.sampleDark
                     }
                     ThemeOption {
+                        id: lightTheme
                         code: "light"
                         text: qsTr("Light")
                         sample: Theme.sampleLight
                     }
                     ThemeOption {
+                        id: darkTheme
                         code: "dark"
                         text: qsTr("Dark")
                         sample: Theme.sampleDark
@@ -291,8 +296,8 @@ Item {
                         field: "request_delay"
                         label: qsTr("Delay between requests (s)")
                         decimals: 3
-                        to: 10000
-                        stepSize: 500
+                        to: 10
+                        stepSize: 0.5
                     }
                 }
                 Line {
@@ -478,10 +483,9 @@ Item {
 
         objectName: field
         enabled: page.editable(field)
-        to: 2147483647
-        value: Math.min(to, Math.round(page.values[field] * scale10))
-        // Typing changes the value without the signal for a modified one.
-        onValueChanged: if (activeFocus) page.settings.edit(field, value / scale10)
+        value: Number(page.values[field])
+        onEdited: value => page.settings.edit(field, value)
+        onAccepted: page.settings.save()
     }
     component Check: ThemedCheck {
         required property string field
@@ -500,5 +504,16 @@ Item {
         enabled: page.editable("theme")
         checked: page.values.theme === code
         onToggled: page.settings.edit("theme", code)
+        Keys.onLeftPressed: chooseNext(-1)
+        Keys.onUpPressed: chooseNext(-1)
+        Keys.onRightPressed: chooseNext(1)
+        Keys.onDownPressed: chooseNext(1)
+
+        function chooseNext(step: int): void {
+            const options = [systemTheme, lightTheme, darkTheme];
+            const next = options[(options.indexOf(this) + step + options.length) % options.length];
+            next.forceActiveFocus(Qt.TabFocusReason);
+            page.settings.edit("theme", next.code);
+        }
     }
 }

@@ -42,6 +42,8 @@ class SettingsPage(QObject):
         self._make = _plain_controller
         self._saved = False
         self._stopping = False
+        # A failed save can have stored a part of the values.
+        self._save_failed = False
         self._controller: SettingsController | None = None
         self._start()
         operations.busy_changed.connect(self.changed)
@@ -56,6 +58,7 @@ class SettingsPage(QObject):
             self._controller.deleteLater()
         controller = self._controller = self._make(self)
         self._initial = dict(controller.values)
+        self._save_failed = False
         controller.changed.connect(self._controller_changed)
         controller.field_rejected.connect(self.field_requested)
         controller.saved.connect(self._show_saved)
@@ -137,7 +140,7 @@ class SettingsPage(QObject):
 
     @qt_property(bool, notify=changed)
     def dirty(self) -> bool:
-        return self.controller.values != self._initial
+        return self._save_failed or self.controller.values != self._initial
 
     @qt_property(bool, notify=changed)
     def is_busy(self) -> bool:
@@ -196,7 +199,10 @@ class SettingsPage(QObject):
     @Slot()
     def save(self) -> None:
         if self.can_save:
+            # A successful save starts over with the stored values.
+            self._save_failed = True
             self.controller.save()
+            self.changed.emit()
 
     @Slot()
     def discard(self) -> None:

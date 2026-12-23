@@ -14,7 +14,7 @@ from tests.fakes.fake_dlx import FakeDLXFactory
 from tests.ui.qml_view import click, item
 
 from dlx_tray.config import Settings
-from dlx_tray.core.models import Formality
+from dlx_tray.core.models import AuthError, Formality, ProviderUnavailableError
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.ui.settings_controller import Credentials, SettingsController
@@ -153,13 +153,29 @@ def test_leaving_with_changes_asks_first(
     save.assert_not_called()
 
 
-def test_key_check_blocks_changes_and_exit(shell: Shell, connect: Connect, qtbot: QtBot) -> None:
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (None, "DeepL accepted the API key."),
+        (AuthError, "DeepL rejected the API key."),
+        (ProviderUnavailableError, "Could not verify the key. Check the connection and retry."),
+    ],
+)
+def test_key_check_blocks_changes_and_exit(
+    shell: Shell,
+    connect: Connect,
+    qtbot: QtBot,
+    error: type[Exception] | None,
+    message: str,
+) -> None:
     release, entered = Event(), Event()
 
     def check(key: str) -> None:
         assert key == "test-key"
         entered.set()
         assert release.wait(timeout=5)
+        if error:
+            raise error("sensitive detail")
 
     connect(check_key=check)
     assert not item(shell, "check_key").isEnabled() and not item(shell, "formality").isEnabled()
@@ -177,7 +193,7 @@ def test_key_check_blocks_changes_and_exit(shell: Shell, connect: Connect, qtbot
     finally:
         release.set()
     qtbot.waitUntil(item(shell, "settings_save").isEnabled)
-    assert _text(shell, "key_message") == "DeepL accepted the API key."
+    assert _text(shell, "key_message") == message
     _type(shell, "api_key", "other")
     assert not _text(shell, "key_message")
 
@@ -275,3 +291,108 @@ def test_changes_are_locked_during_a_translation(
             release.set()
         qtbot.waitUntil(lambda: not shell.is_busy)
     assert item(shell, "settings_save").isEnabled()
+
+
+@pytest.mark.parametrize(
+    ("field", "typed", "expected"),
+    [
+        # A digit that would exceed the maximum is refused.
+        ("chunk_size", "5000", 500),
+        ("retries", "4294967297", 429496729),
+        ("request_delay", "99", 9.0),
+        # A number below the minimum returns to the last valid one.
+        ("chunk_size", "100", 700),
+        ("history_limit", "0", 50),
+        ("request_delay", ".5", 0.5),
+        ("request_delay", "1,255", 1.255),
+    ],
+)
+def test_number_fields_save_what_they_show(
+    shell: Shell, connect: Connect, field: str, typed: str, expected: float
+) -> None:
+    save = connect(Settings(chunk_size=700, history_limit=50))
+    _type(shell, field, typed)
+    QTest.keyClick(shell.window, Qt.Key.Key_Tab)
+    assert _text(shell, field) == str(expected)
+    _press(shell, "theme_dark")
+    click(shell, "settings_save")
+    assert getattr(save.call_args.args[0], field) == expected
+
+
+def test_number_fields_step_with_the_mouse_and_the_keyboard(shell: Shell, connect: Connect) -> None:
+    save = connect(Settings(chunk_size=1450, request_delay=1))
+    item(shell, "chunk_size").forceActiveFocus()
+    click(shell, "chunk_size_up")
+    assert _text(shell, "chunk_size") == "1500"
+    click(shell, "chunk_size_down")
+    assert _text(shell, "chunk_size") == "1400"
+    _type(shell, "request_delay", "")
+    QTest.keyClick(shell.window, Qt.Key.Key_Up)
+    assert _text(shell, "request_delay") == "1.5"
+    QTest.keyClick(shell.window, Qt.Key.Key_Return)
+    settings, _key = save.call_args.args
+    assert (settings.chunk_size, settings.request_delay) == (1400, 1.5)
+
+
+def test_theme_follows_the_arrow_keys(shell: Shell, connect: Connect) -> None:
+    connect()
+    item(shell, "theme_system").forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Right)
+    assert item(shell, "theme_light").hasActiveFocus()
+    assert item(shell, "theme_light").property("checked")
+    QTest.keyClick(shell.window, Qt.Key.Key_Left)
+    QTest.keyClick(shell.window, Qt.Key.Key_Left)
+    assert item(shell, "theme_dark").property("checked")
+    assert shell.settings.values["theme"] == "dark"
+
+
+@pytest.mark.parametrize("registered", [False, True])
+def test_autostart_only_changes_on_successful_save(
+    shell: Shell, connect: Connect, registered: bool
+) -> None:
+    save = Mock(side_effect=["Could not save settings.", None, None])
+    change = Mock(side_effect=[PermissionError, None])
+    connect(save=save, autostart_registered=registered, set_autostart=change)
+    assert item(shell, "autostart").property("checked") is registered
+    _press(shell, "autostart")
+    change.assert_not_called()
+    click(shell, "settings_save")
+    assert _text(shell, "settings_message") == "Could not save settings."
+    change.assert_not_called()
+    click(shell, "settings_save")
+    change.assert_called_once_with(not registered)
+    assert "Could not update Windows startup settings" in _text(shell, "settings_message")
+    assert item(shell, "autostart").property("checked") is not registered
+    # The preferences are stored already, so the old values are a change as well.
+    _press(shell, "autostart")
+    assert shell.settings.dirty and item(shell, "settings_save").isEnabled()
+    _press(shell, "autostart")
+    click(shell, "settings_save")
+    assert change.call_count == 2
+    assert not shell.settings.dirty
+
+
+def test_disabling_history_discards_an_incomplete_limit(shell: Shell, connect: Connect) -> None:
+    save = connect(Settings(history_limit=125))
+    _type(shell, "history_limit", "")
+    _press(shell, "history_enabled")
+    assert not item(shell, "history_limit").isEnabled()
+    click(shell, "settings_save")
+    settings, _key = save.call_args.args
+    assert not settings.history_enabled and settings.history_limit == 125
+
+
+def test_declined_exit_asks_about_the_file_again(shell: Shell, connect: Connect) -> None:
+    connect()
+    click(shell, "theme_dark")
+    shell.files.unsaved = True
+    shell.exit_application()
+    assert _text(shell, "question_text").startswith("The file translation")
+    click(shell, "question_accept")
+    assert _text(shell, "question_text").startswith("The changed settings")
+    click(shell, "question_cancel")
+    assert not shell.is_closed
+    shell.exit_application()
+    assert _text(shell, "question_text").startswith("The file translation")
+    click(shell, "question_cancel")
+    shell.files.unsaved = False

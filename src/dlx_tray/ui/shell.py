@@ -294,6 +294,7 @@ class Shell(QObject):
                 self._translate(text)
 
     def _translate(self, content: str | SourceFile) -> None:
+        self._discard_confirmed = False
         translation = self.translation
         translation.translate(content, *translation.languages, DEFAULT_TRANSLATION_OPTIONS)
 
@@ -430,6 +431,8 @@ class Shell(QObject):
                 action()
             else:
                 self._exit_requested = False
+                # The next close asks about the file translation again.
+                self._discard_confirmed = False
 
         self._ask(
             self.tr("Discard changes?"),
