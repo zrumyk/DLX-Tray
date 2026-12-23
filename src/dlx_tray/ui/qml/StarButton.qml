@@ -14,8 +14,10 @@ ActionButton {
     text: bare ? "" : label
     hint: saved ? qsTr("Remove from saved translations") : qsTr("Keep this translation in Saved")
     Accessible.name: bare ? hint : label
-    Accessible.checkable: true
-    Accessible.checked: saved
+    // Screen readers read this state. Only `saved` decides it.
+    checkable: true
+    checked: saved
+    onToggled: checked = Qt.binding(() => saved)
     // Room for the longer label, so the neighbours keep their place.
     implicitWidth: bare ? 40 : Math.max(savedWidth.advanceWidth, saveWidth.advanceWidth) + 16 + Theme.gap + leftPadding + rightPadding + 2
 

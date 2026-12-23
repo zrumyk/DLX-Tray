@@ -22,7 +22,8 @@ EntriesPage {
     }
     entryActions: StarButton {
         objectName: "history_star"
-        bare: page.width < 700
+        // The preview takes only a part of the page.
+        bare: page.width < 800
         saved: page.history.is_saved
         enabled: page.history.can_star
         onClicked: page.history.toggle_saved()

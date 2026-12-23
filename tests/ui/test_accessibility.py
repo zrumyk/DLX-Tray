@@ -22,7 +22,7 @@ from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.settings_controller import Credentials, SettingsController
 from dlx_tray.ui.shell import Shell
 
-PAGES = ("text", "files", "history", "glossaries", "settings", "about")
+PAGES = ("text", "files", "history", "saved", "glossaries", "settings", "about")
 
 
 @pytest.fixture

@@ -53,11 +53,18 @@ class SavedTranslations(QObject):
         self._keys: frozenset[bytes] = frozenset()
         self._worker: _SavedAccess | None = None
         self._stale = False
+        # The change a star asked for while the keys were being read.
+        self._next: Callable[[SavedStore], None] | None = None
         self._message = ""
 
     @property
+    def _is_changing(self) -> bool:
+        running = self._worker is not None and self._worker.changes
+        return running or self._next is not None
+
+    @property
     def can_change(self) -> bool:
-        return self._path is not None and (self._worker is None or not self._worker.changes)
+        return self._path is not None and not self._is_changing
 
     def contains(self, key: bytes) -> bool:
         return key in self._keys
@@ -79,39 +86,31 @@ class SavedTranslations(QObject):
         """Save the translation, or remove its saved entry."""
         if not self.can_change:
             return
-        if self._worker is not None:
-            # Reading the keys takes a moment and must not swallow a click.
-            self._worker.wait()
-            self._finished()
         key = translation.key
+        # Do what the star showed, even if a running access finds something else.
         if self.contains(key):
             self._message = self.tr("Removed from saved translations.")
-            self._start(lambda store: store.remove(key))
+            self._next = lambda store: store.remove(key)
         else:
             self._message = self.tr("Translation added to Saved.")
-            self._start(lambda store: store.add(translation))
+            self._next = lambda store: store.add(translation)
+        if self._worker is None:
+            self._start()
+        else:
+            self.changed.emit()
 
-    def _start(self, change: Callable[[SavedStore], None] | None = None) -> None:
+    def _start(self) -> None:
         if self._path is None:
             return
+        change, self._next = self._next, None
         self._stale = False
         worker = _SavedAccess(self._path, change, self)
         self._worker = worker
-        worker.finished.connect(self._ended)
+        worker.finished.connect(self._finished)
         worker.start()
         self.changed.emit()
 
     @Slot()
-    def _ended(self) -> None:
-        # toggle() can have taken the result and started the next access already.
-        if self._worker is None or self.sender() is not self._worker:
-            return
-        self._finished()
-        if self._stale:
-            self._start()
-        if self._worker is None:
-            self.stopped.emit()
-
     def _finished(self) -> None:
         worker, self._worker = self._worker, None
         assert worker is not None
@@ -126,12 +125,16 @@ class SavedTranslations(QObject):
                 else self.tr("Could not change the saved translations.")
             )
             self.stored.emit()
+        if self._next is not None or self._stale:
+            self._start()
         self.changed.emit()
+        if self._worker is None:
+            self.stopped.emit()
 
     def stop(self) -> bool:
         """Return False if a star is still being stored and stopped will be emitted."""
         self._stale = False
-        return self._worker is None or not self._worker.changes
+        return not self._is_changing
 
     def wait(self) -> None:
         if self._worker is not None:

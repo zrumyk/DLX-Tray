@@ -441,11 +441,11 @@ class Shell(QObject):
         self.page_requested.emit("text")
         self.translation.show_entry(entry, saved=True)
 
-    @Slot()
-    def _ask_to_delete_saved(self) -> None:
+    @Slot(object)
+    def _ask_to_delete_saved(self, entry: HistoryEntry) -> None:
         def answer(accepted: bool, _option: bool) -> None:
             if accepted:
-                self.saved_entries.delete()
+                self.saved_entries.delete_entry(entry)
 
         self._ask(
             self.tr("Delete saved translation?"),

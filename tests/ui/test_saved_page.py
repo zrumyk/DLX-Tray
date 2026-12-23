@@ -7,6 +7,7 @@ from threading import Event
 
 import pytest
 from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QAccessible
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.fakes.fake_dlx import FakeDLXFactory
@@ -17,7 +18,7 @@ from dlx_tray.config import Settings
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.providers.deeplx import DeeplxTranslator
-from dlx_tray.services.history import HistoryStore, SavedStore, Translation
+from dlx_tray.services.history import HistoryEntry, HistoryStore, SavedStore, Translation
 from dlx_tray.ui import saved_controller
 from dlx_tray.ui.shell import Shell
 
@@ -68,6 +69,9 @@ def test_star_saves_the_result_with_history_off(
         assert not star.isEnabled()
         translate(shell, qtbot)
         width = star.width()
+        QAccessible.setActive(True)
+        state = QAccessible.queryAccessibleInterface(star).state()
+        assert state.checkable and not state.checked  # type: ignore[attr-defined]
         click(shell, "star")
         qtbot.waitUntil(lambda: star.property("saved") and star.isEnabled())
         assert star.width() == width and shell.status.text == "Translation added to Saved."
@@ -195,20 +199,55 @@ def test_unreadable_database_is_reported(shell: Shell, qtbot: QtBot, path: Path)
     assert shell.saved.can_change
 
 
-def test_star_during_the_first_read_is_not_lost(
-    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_star_does_what_it_showed_during_a_read(qtbot: QtBot, tmp_path: Path) -> None:
     path = tmp_path / "history.sqlite3"
     _add(path, "old")
     entry = SavedStore(path).search("")[0]
     saved = saved_controller.SavedTranslations()
     saved.set_path(path)
-    # The entry is already saved, which the controller has not read yet.
+    # The star still looks empty, so pressing it must not remove the saved entry.
     saved.toggle(entry)
     saved.refresh()
-    assert not saved.can_change
+    assert not saved.can_change and not saved.stop()
+    qtbot.waitUntil(lambda: saved._worker is None)
+    assert saved.contains(entry.key) and _sources(path) == ["old"]
+    saved.toggle(entry)
     qtbot.waitUntil(lambda: saved._worker is None)
     assert not saved.contains(entry.key) and _sources(path) == []
+
+
+def test_question_deletes_only_the_entry_it_showed(
+    shell: Shell, qtbot: QtBot, path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for source in ("old", "keep", "gone"):
+        _add(path, source)
+    _open_saved(shell, qtbot)
+    click(shell, "saved_delete")
+    qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
+    # The entry disappears behind the question, and another one gets selected.
+    SavedStore(path).delete(SavedStore(path).search("gone")[0].id)
+    shell.saved_entries.reload()
+    qtbot.waitUntil(lambda: _text(shell, "saved_source_text") == "keep")
+    click(shell, "question_accept")
+    qtbot.wait(100)
+    assert _sources(path) == ["keep", "old"]
+
+    # An accepted deletion waits for a list that is being read.
+    click(shell, "saved_delete")
+    qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
+    release = Event()
+    search = SavedStore.search
+
+    def slow_search(store: SavedStore, query: str) -> list[HistoryEntry]:
+        release.wait(5)
+        return search(store, query)
+
+    monkeypatch.setattr(SavedStore, "search", slow_search)
+    shell.saved_entries.reload()
+    click(shell, "question_accept")
+    release.set()
+    qtbot.waitUntil(lambda: _text(shell, "saved_message") == "Saved translations: 1")
+    assert _sources(path) == ["old"]
 
 
 def test_closing_waits_for_the_star(

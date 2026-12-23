@@ -343,7 +343,7 @@ class HistoryPage(EntriesPage[HistoryStore]):
 
 class SavedPage(EntriesPage[SavedStore]):
     # Deleting asks first, because this can be the only copy.
-    delete_requested = Signal()
+    delete_requested = Signal(object)
     deleted = Signal()
 
     def __init__(self, names: dict[Language, str], operations: Operations, parent: QObject) -> None:
@@ -357,12 +357,12 @@ class SavedPage(EntriesPage[SavedStore]):
     @Slot()
     def ask_to_delete(self) -> None:
         if self.can_change:
-            self.delete_requested.emit()
+            self.delete_requested.emit(self._history.entry(self._row))
 
-    def delete(self) -> None:
-        if self.can_change:
-            self._deleting = True
-            super().delete()
+    def delete_entry(self, entry: HistoryEntry) -> None:
+        """Delete the confirmed entry, whichever one is selected by now."""
+        self._deleting = True
+        self._history.delete_entry(entry.id)
 
     @Slot()
     def _loaded(self) -> None:

@@ -52,6 +52,8 @@ class EntryController[S: EntryStore](QObject):
         super().__init__(parent)
         self._open_store = open_store
         self._worker: _HistoryQuery[S] | None = None
+        # A deletion that waits for a running query.
+        self._next: Callable[[S], None] | None = None
         self._stopping = False
         self.query = ""
         self.entries: list[HistoryEntry] = []
@@ -85,10 +87,21 @@ class EntryController[S: EntryStore](QObject):
     def delete(self, row: int) -> None:
         entry = self.entry(row)
         if entry is not None:
-            entry_id = entry.id
-            self._start(lambda store: store.delete(entry_id))
+            self.delete_entry(entry.id)
+
+    def delete_entry(self, entry_id: int) -> None:
+        """Delete an entry that the user chose, even if the list is being read again."""
+
+        def delete(store: S) -> None:
+            store.delete(entry_id)
+
+        if self._worker is None:
+            self._start(delete)
+        else:
+            self._next = delete
 
     def _start(self, change: Callable[[S], None] | None = None) -> None:
+        self._next = None
         worker = _HistoryQuery(self._open_store, self.query, change, self)
         self._worker = worker
         self.is_current = False
@@ -106,6 +119,9 @@ class EntryController[S: EntryStore](QObject):
         worker.deleteLater()
         if self._stopping:
             self.stopped.emit()
+            return
+        if self._next is not None:
+            self._start(self._next)
             return
         if worker.query != self.query:
             self.changed.emit()
