@@ -10,6 +10,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Translate while typing** on the **Text** page. It is off by default. When it is on, a text that fits one
   DLX request is sent after each pause in typing, and you can go on editing. It uses only DLX, never your DeepL API
   key, and adds nothing to the history. It pauses during a rate limit. Longer texts still need **Translate**.
+- **Saved** translations. The star next to a translation or a history entry keeps it on the new **Saved** page, where
+  you can search, open, and delete it. Saved translations stay on your computer, have no limit, and survive
+  **Clear all** in the history. They also work with the history turned off.
+
+### Changed
+- The history database has a new format. DLX Tray 4.0.0 and earlier cannot open it after the update.
 
 ## [4.0.0] - 2026-12-23
 

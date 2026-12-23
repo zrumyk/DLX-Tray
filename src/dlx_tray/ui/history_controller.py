@@ -1,4 +1,4 @@
-"""Search and change saved translations without depending on a view."""
+"""Search and change the entries of a database without depending on a view."""
 
 from __future__ import annotations
 
@@ -8,19 +8,19 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
 
-from dlx_tray.services.history import HistoryEntry, HistoryStore
+from dlx_tray.services.history import EntryStore, HistoryEntry, HistoryStore, SavedStore
 
 log = logging.getLogger(__name__)
 
 _SEARCH_DELAY_MS = 180
 
 
-class _HistoryQuery(QThread):
+class _HistoryQuery[S: EntryStore](QThread):
     def __init__(
         self,
-        open_store: Callable[[], HistoryStore],
+        open_store: Callable[[], S],
         query: str,
-        change: Callable[[HistoryStore], None] | None,
+        change: Callable[[S], None] | None,
         parent: QObject,
     ) -> None:
         super().__init__(parent)
@@ -40,7 +40,7 @@ class _HistoryQuery(QThread):
             log.warning("Could not access translation history (%s)", type(exc).__name__)
 
 
-class HistoryController(QObject):
+class EntryController[S: EntryStore](QObject):
     # The entries were replaced.
     loaded = Signal()
     # Availability or the message changed.
@@ -48,12 +48,10 @@ class HistoryController(QObject):
     # The last query ended after stop().
     stopped = Signal()
 
-    def __init__(
-        self, open_store: Callable[[], HistoryStore], parent: QObject | None = None
-    ) -> None:
+    def __init__(self, open_store: Callable[[], S], parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._open_store = open_store
-        self._worker: _HistoryQuery | None = None
+        self._worker: _HistoryQuery[S] | None = None
         self._stopping = False
         self.query = ""
         self.entries: list[HistoryEntry] = []
@@ -67,10 +65,6 @@ class HistoryController(QObject):
     @property
     def can_search(self) -> bool:
         return not self._stopping and (self._worker is None or not self._worker.changes)
-
-    @property
-    def can_clear(self) -> bool:
-        return self.is_current and (bool(self.entries) or bool(self.query))
 
     def entry(self, row: int) -> HistoryEntry | None:
         """Return an entry the user can act on, or None while the list is out of date."""
@@ -91,17 +85,14 @@ class HistoryController(QObject):
     def delete(self, row: int) -> None:
         entry = self.entry(row)
         if entry is not None:
-            self._start(lambda store: store.delete(entry.id))
+            entry_id = entry.id
+            self._start(lambda store: store.delete(entry_id))
 
-    def clear(self) -> None:
-        if self.can_clear:
-            self._start(HistoryStore.clear)
-
-    def _start(self, change: Callable[[HistoryStore], None] | None = None) -> None:
+    def _start(self, change: Callable[[S], None] | None = None) -> None:
         worker = _HistoryQuery(self._open_store, self.query, change, self)
         self._worker = worker
         self.is_current = False
-        self.message = self.tr("Loading history…")
+        self.message = self.loading_text()
         self.changed.emit()
         worker.finished.connect(self._finished)
         worker.start()
@@ -125,14 +116,12 @@ class HistoryController(QObject):
         self.entries = worker.entries or []
         self.is_current = worker.entries is not None
         if not self.is_current:
-            self.message = self.tr("Could not access translation history.")
+            self.message = self.failure_text()
         elif self.entries:
             self.message = ""
         else:
             self.message = (
-                self.tr("No matching translations.")
-                if worker.query
-                else self.tr("History is empty.")
+                self.tr("No matching translations.") if worker.query else self.empty_text()
             )
         self.loaded.emit()
         self.changed.emit()
@@ -156,3 +145,44 @@ class HistoryController(QObject):
     def wait(self) -> None:
         if self._worker is not None:
             self._worker.wait()
+
+    # Wording
+
+    def loading_text(self) -> str:
+        raise NotImplementedError
+
+    def failure_text(self) -> str:
+        raise NotImplementedError
+
+    def empty_text(self) -> str:
+        raise NotImplementedError
+
+
+class HistoryController(EntryController[HistoryStore]):
+    @property
+    def can_clear(self) -> bool:
+        return self.is_current and (bool(self.entries) or bool(self.query))
+
+    def clear(self) -> None:
+        if self.can_clear:
+            self._start(HistoryStore.clear)
+
+    def loading_text(self) -> str:
+        return self.tr("Loading history…")
+
+    def failure_text(self) -> str:
+        return self.tr("Could not access translation history.")
+
+    def empty_text(self) -> str:
+        return self.tr("History is empty.")
+
+
+class SavedController(EntryController[SavedStore]):
+    def loading_text(self) -> str:
+        return self.tr("Loading saved translations…")
+
+    def failure_text(self) -> str:
+        return self.tr("Could not access saved translations.")
+
+    def empty_text(self) -> str:
+        return self.tr("Nothing is saved yet. Use the star next to a translation.")

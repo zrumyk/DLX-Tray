@@ -188,7 +188,13 @@ def test_other_actions_drop_the_running_answer(
     qtbot.waitUntil(lambda: len(typing.requests) == 2)
     if action == "entry":
         entry = HistoryEntry(
-            1, datetime.now(UTC), Language.DE, Language.EN_GB, "Ja", "Yes", None, "dlx"
+            id=1,
+            created_at=datetime.now(UTC),
+            source_lang=Language.DE,
+            target_lang=Language.EN_GB,
+            source_text="Ja",
+            target_text="Yes",
+            provider="dlx",
         )
         shell._open_history_entry(entry)
         expected = "Yes"

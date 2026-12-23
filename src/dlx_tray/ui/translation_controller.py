@@ -18,6 +18,7 @@ from dlx_tray.core.models import (
     Language,
     LocalCooldownError,
     RateLimitedError,
+    TranslationAnnotations,
     TranslationError,
     TranslationOptions,
     TranslationResult,
@@ -27,7 +28,7 @@ from dlx_tray.core.retry import whole_seconds
 from dlx_tray.fileio.translation import SourceFile
 from dlx_tray.providers.deepl_official import PROVIDER_NAME as DEEPL_NAME
 from dlx_tray.providers.deeplx import PROVIDER_NAME as DLX_NAME
-from dlx_tray.services.history import HistoryEntry, HistoryStore
+from dlx_tray.services.history import HistoryEntry, HistoryStore, Translation
 from dlx_tray.ui.operations import Operations, Worker
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.text_loader import TextLoader
@@ -101,8 +102,8 @@ class TranslationController(QObject):
         self.detected_source: Language | None = None
         # The languages and the detected language of the documents shown before.
         self._detected: dict[QTextDocument, tuple[tuple[Language, Language], Language | None]] = {}
-        # The languages of the translation next to each source. An edit removes its entry.
-        self._translated: dict[QTextDocument, tuple[Language, Language]] = {}
+        # The translation next to each source. An edit removes its entry.
+        self._translated: dict[QTextDocument, Translation] = {}
         self.source_file: SourceFile | None = None
         self.ai_mode = False
         self.job = job
@@ -172,7 +173,19 @@ class TranslationController(QObject):
     @qt_property(bool, notify=state_changed)
     def is_current(self) -> bool:
         """Whether the result translates the present source with the chosen languages."""
-        return self._translated.get(self.source_document) == self.languages
+        return self._current(self.source_document) is not None
+
+    @property
+    def savable(self) -> Translation | None:
+        """The shown translation of a text, unless every part of it was skipped."""
+        shown = None if self.in_file else self._current(self.source_document)
+        return shown if shown is not None and shown.provider else None
+
+    def _current(self, document: QTextDocument) -> Translation | None:
+        shown = self._translated.get(document)
+        if shown is None or (shown.source_lang, shown.target_lang) != self.languages:
+            return None
+        return shown
 
     @property
     def has_source(self) -> bool:
@@ -297,7 +310,7 @@ class TranslationController(QObject):
 
     @Slot()
     def swap(self) -> None:
-        was_current = self.is_current
+        swapped = self._current(self.source_document)
         source = self.source_language
         if source == Language.AUTO:
             if self.detected_source is None:
@@ -310,10 +323,11 @@ class TranslationController(QObject):
         self._clear_detected()
         if not self.result_document.isEmpty():
             source_text = document_text(self.source_document)
-            self.replace_text(self.source_document, document_text(self.result_document))
+            result_text = document_text(self.result_document)
+            self.replace_text(self.source_document, result_text)
             self.replace_text(self.result_document, source_text)
-            if was_current:
-                self._mark_current()
+            if swapped is not None:
+                self._mark_current(result_text, source_text, swapped.provider)
 
     def replace_text(self, document: QTextDocument, text: str) -> None:
         if self._loader is None:
@@ -322,8 +336,23 @@ class TranslationController(QObject):
             self._loader.replace(document, text)
         self.text_replaced.emit(document)
 
-    def _mark_current(self) -> None:
-        self._translated[self.source_document] = self.languages
+    def _mark_current(
+        self,
+        source_text: str,
+        target_text: str,
+        provider: str,
+        annotations: TranslationAnnotations | None = None,
+        document: QTextDocument | None = None,
+    ) -> None:
+        source, target = self.languages
+        self._translated[self.source_document if document is None else document] = Translation(
+            source_lang=source,
+            target_lang=target,
+            source_text=source_text,
+            target_text=target_text,
+            provider=provider,
+            annotations=annotations,
+        )
         self.state_changed.emit()
 
     def show_automatic(
@@ -338,7 +367,9 @@ class TranslationController(QObject):
         """
         # The view keeps its place, because this happens again and again while the user types.
         result_document.setPlainText(result.text)
-        self._translated[source_document] = self.languages
+        self._mark_current(
+            document_text(source_document), result.text, result.provider, document=source_document
+        )
         detected = result.detected_source
         if self.source_language != Language.AUTO or detected is None or not detected.can_be_target:
             detected = None
@@ -351,7 +382,7 @@ class TranslationController(QObject):
         else:
             self._detected[source_document] = self.languages, detected
 
-    def show_entry(self, entry: HistoryEntry) -> None:
+    def show_entry(self, entry: HistoryEntry, *, saved: bool = False) -> None:
         """Put a saved translation into the text documents."""
         self.source_language = (
             entry.source_lang if entry.source_lang.can_be_source else Language.AUTO
@@ -362,11 +393,15 @@ class TranslationController(QObject):
         self._clear_detected()
         self.replace_text(self.source_document, entry.source_text)
         self.replace_text(self.result_document, entry.target_text)
-        self._mark_current()
+        self._mark_current(entry.source_text, entry.target_text, entry.provider, entry.annotations)
         if entry.annotations is not None:
             self.annotated.emit(entry.annotations, entry.source_text, entry.target_text, True)
         self.clear_status()
-        self.message_changed.emit(self.tr("Opened translation from history."))
+        self.message_changed.emit(
+            self.tr("Opened saved translation.")
+            if saved
+            else self.tr("Opened translation from history.")
+        )
 
     # Provider configuration
 
@@ -575,7 +610,8 @@ class TranslationController(QObject):
             self.detected_source = detected
             self.state_changed.emit()
         if not result.cancelled:
-            self._mark_current()
+            providers = dict.fromkeys(filter(None, result.chunk_providers))
+            self._mark_current(source_text, result.text, ", ".join(providers), result.annotations)
         self.message_changed.emit(
             self.tr("Translation cancelled.")
             if result.cancelled

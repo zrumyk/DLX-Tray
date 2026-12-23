@@ -30,18 +30,19 @@ from dlx_tray.core.models import (
 from dlx_tray.core.pipeline import FailureAction, TranslationJob
 from dlx_tray.fileio.translation import FILE_SUFFIXES, SourceFile
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
-from dlx_tray.services.history import HistoryEntry
+from dlx_tray.services.history import HistoryEntry, Translation
 from dlx_tray.ui.ai_tools import AiTools
 from dlx_tray.ui.automatic_translation import AutomaticTranslation
 from dlx_tray.ui.failure_text import describe_failure
 from dlx_tray.ui.file_controller import Confirmation, FileController
 from dlx_tray.ui.glossaries_page import GlossariesPage
 from dlx_tray.ui.glossary_controller import GlossaryController, TranslationSnapshot
-from dlx_tray.ui.history_page import HistoryPage
+from dlx_tray.ui.history_page import HistoryPage, SavedPage
 from dlx_tray.ui.languages import language_names
 from dlx_tray.ui.notes_controller import NotesController
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
+from dlx_tray.ui.saved_controller import SavedTranslations
 from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_window import SelectionWindow
 from dlx_tray.ui.settings_page import MakeController, SettingsPage
@@ -85,6 +86,7 @@ class Shell(QObject):
     dialog_changed = Signal()
     file_changed = Signal()
     review_changed = Signal()
+    star_changed = Signal()
     page_requested = Signal(str)
     # A page that waited for an answer about the edited settings.
     settings_left = Signal(int)
@@ -120,7 +122,7 @@ class Shell(QObject):
         self.automatic = AutomaticTranslation(
             self.translation, self, enabled=translate_while_typing, formality=formality
         )
-        self.automatic.stopped.connect(self._automatic_stopped)
+        self.automatic.stopped.connect(self._background_stopped)
         self.files = FileController(
             self.operations, self.translation, lambda: QTextDocument(self), self
         )
@@ -148,10 +150,23 @@ class Shell(QObject):
         self._discard_confirmed = False
         self._diagnostics_message = ""
         names = language_names(ui_language)
-        self.history = HistoryPage(dict(names), self.operations, self)
+        self.saved = SavedTranslations(self)
+        self.saved.message_changed.connect(self.status.show_message)
+        self.saved.changed.connect(self.star_changed)
+        self.saved.stopped.connect(self._background_stopped)
+        self.translation.state_changed.connect(self._shown_translation_changed)
+        self._savable: Translation | None = None
+        self._savable_key = b""
+        self.history = HistoryPage(dict(names), self.operations, self.saved, self)
         self.history.opened.connect(self._open_history_entry)
         self.history.clear_requested.connect(self._ask_to_clear_history)
         self.history.stopped.connect(self._page_stopped)
+        self.saved_entries = SavedPage(dict(names), self.operations, self)
+        self.saved_entries.opened.connect(self._open_saved_entry)
+        self.saved_entries.delete_requested.connect(self._ask_to_delete_saved)
+        self.saved_entries.stopped.connect(self._page_stopped)
+        self.saved_entries.deleted.connect(self.saved.refresh)
+        self.saved.stored.connect(self.saved_entries.reload)
         self.glossaries = GlossariesPage(
             glossary_path, dict(names), self.operations, self.translation, self.glossary, self
         )
@@ -219,6 +234,8 @@ class Shell(QObject):
         self.files.show_file(False)
         self._attach(self.history.source_document, "history_source")
         self._attach(self.history.target_document, "history_target")
+        self._attach(self.saved_entries.source_document, "saved_source")
+        self._attach(self.saved_entries.target_document, "saved_target")
         self._normal = self.window.geometry()
         self._placement_timer = QTimer(self)
         self._placement_timer.setSingleShot(True)
@@ -404,10 +421,59 @@ class Shell(QObject):
 
         self._ask(
             self.tr("Clear translation history?"),
-            self.tr("Delete all saved translations, including entries outside this search?"),
+            self.tr(
+                "Delete the whole history, including entries outside this search? "
+                "Saved translations stay."
+            ),
             self.tr("Delete all"),
             answer,
         )
+
+    # Saved translations
+
+    @qt_property(QObject)
+    def saved_page(self) -> QObject:
+        return self.saved_entries
+
+    @Slot(object)
+    def _open_saved_entry(self, entry: HistoryEntry) -> None:
+        self.page_requested.emit("text")
+        self.translation.show_entry(entry, saved=True)
+
+    @Slot()
+    def _ask_to_delete_saved(self) -> None:
+        def answer(accepted: bool, _option: bool) -> None:
+            if accepted:
+                self.saved_entries.delete()
+
+        self._ask(
+            self.tr("Delete saved translation?"),
+            self.tr("This may be the only copy. It cannot be restored."),
+            self.tr("Delete"),
+            answer,
+        )
+
+    @Slot()
+    def _shown_translation_changed(self) -> None:
+        shown = self.translation.savable
+        if shown is not self._savable:
+            self._savable = shown
+            self._savable_key = shown.key if shown is not None else b""
+            self.star_changed.emit()
+
+    @qt_property(bool, notify=star_changed)
+    def can_star(self) -> bool:
+        """Whether the shown translation of the text can be saved or removed."""
+        return self._savable is not None and self.saved.can_change
+
+    @qt_property(bool, notify=star_changed)
+    def is_starred(self) -> bool:
+        return self._savable is not None and self.saved.contains(self._savable_key)
+
+    @Slot()
+    def toggle_star(self) -> None:
+        if self.can_star and self._savable is not None:
+            self.saved.toggle(self._savable)
 
     # Glossaries
 
@@ -712,6 +778,7 @@ class Shell(QObject):
             return True
         if self._waits_for_answer:
             self.history.resume()
+            self.saved_entries.resume()
             if self._close_pending:
                 # A question opened during the cancellation, so the user has to close again.
                 self._close_pending = self._exit_requested = False
@@ -742,7 +809,8 @@ class Shell(QObject):
         if self.settings.dirty and not self.settings.is_busy:
             self._ask_to_discard_settings(self._close_again)
             return False
-        if not self.automatic.stop() or not self.settings.stop() or not self.history.stop():
+        pages = self.settings, self.history, self.saved_entries
+        if not self.automatic.stop() or not self.saved.stop() or not all(p.stop() for p in pages):
             self._page_pending = True
             return False
         self._remember_placement()
@@ -764,8 +832,8 @@ class Shell(QObject):
         self._close_again()
 
     @Slot()
-    def _automatic_stopped(self) -> None:
-        # Requests end all the time, but only a closing window waits for one.
+    def _background_stopped(self) -> None:
+        # Short work ends all the time, but only a closing window waits for it.
         if self._page_pending:
             self._page_stopped()
 
@@ -819,6 +887,8 @@ class Shell(QObject):
     def set_history(self, path: Path, *, enabled: bool, limit: int) -> None:
         self.translation.set_history(path, enabled=enabled, limit=limit)
         self.history.set_store(path, limit)
+        self.saved_entries.set_store(path)
+        self.saved.set_path(path)
 
     def set_settings_source(self, make: MakeController) -> None:
         self.settings.set_source(make)
@@ -1033,6 +1103,8 @@ class Shell(QObject):
             self._selection = None
         self._placement_timer.stop()
         self.history.wait()
+        self.saved_entries.wait()
+        self.saved.wait()
         self.settings.controller.wait()
         self.glossaries.library.wait()
         shiboken6.delete(self._engine)

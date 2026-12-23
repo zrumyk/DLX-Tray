@@ -11,6 +11,7 @@ Button {
     // One of several quiet buttons can stand for what is shown.
     property bool current: false
     property string hint
+    property color glyphColor: textColor
     readonly property color textColor: primary ? Theme.accentInk : dangerous ? Theme.danger : Theme.ink
 
     implicitHeight: Theme.controlHeight
@@ -40,7 +41,7 @@ Button {
         Icon {
             visible: button.glyph
             text: button.glyph
-            color: button.textColor
+            color: button.glyphColor
             height: parent.height
         }
         ThemedText {

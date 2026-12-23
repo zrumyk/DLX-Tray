@@ -32,6 +32,7 @@ ColumnLayout {
             shell: page.shell
             active: !translation.in_file
             outdated: page.shell.automatic_translation.outdated
+            savable: true
             onCopyRequested: page.shell.copy_result()
             onInspected: (position, inSource) => page.shell.text_notes.inspect(position, inSource)
         }
