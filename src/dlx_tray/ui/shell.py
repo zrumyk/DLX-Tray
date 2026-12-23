@@ -91,21 +91,32 @@ _ICON = Path(__file__).parents[1] / "resources" / "dlx-tray.ico"
 _PLACEMENT_DELAY_MS = 100
 
 
-class _FocusFrames(QObject):
+class FocusFrames(QObject):
     """Show the frame of the focused control after Tab, and hide it after a click."""
 
-    def __init__(self, theme: QObject, parent: QObject) -> None:
+    changed = Signal()
+
+    def __init__(self, parent: QObject) -> None:
         super().__init__(parent)
-        self._theme = theme
+        self._shown = True
+
+    @qt_property(bool, notify=changed)
+    def shown(self) -> bool:
+        return self._shown
+
+    def _show(self, shown: bool) -> None:
+        if shown is not self._shown:
+            self._shown = shown
+            self.changed.emit()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         kind = event.type()
         if kind in (QEvent.Type.MouseButtonPress, QEvent.Type.TouchBegin):
-            self._theme.setProperty("showsFocus", False)
+            self._show(False)
         elif kind == QEvent.Type.KeyPress:
             assert isinstance(event, QKeyEvent)
             if event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
-                self._theme.setProperty("showsFocus", True)
+                self._show(True)
         return False
 
 
@@ -264,6 +275,7 @@ class Shell(QObject):
         self._after_selection: Callable[[], None] | None = None
         self._closed = False
 
+        self._focus_frames = FocusFrames(self)
         self._engine = QQmlApplicationEngine()
         self._engine.setInitialProperties({"shell": self})
         self._engine.load(QUrl.fromLocalFile(str(_MAIN)))
@@ -271,7 +283,6 @@ class Shell(QObject):
         if not roots or not isinstance(roots[0], QQuickWindow):
             raise RuntimeError("Could not load the QML interface")
         self.window = roots[0]
-        self._focus_frames = _FocusFrames(self.window.property("theme"), self)
         self.window.installEventFilter(self._focus_frames)
         self._quick_documents: list[QQuickTextDocument] = []
         self._panes: dict[QTextDocument, QQuickItem] = {}
@@ -311,6 +322,10 @@ class Shell(QObject):
     @qt_property(str)
     def version(self) -> str:
         return __version__
+
+    @qt_property(QObject)
+    def focus_frames(self) -> QObject:
+        return self._focus_frames
 
     @qt_property(QUrl)
     def icon_url(self) -> QUrl:

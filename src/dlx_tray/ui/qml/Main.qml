@@ -69,6 +69,11 @@ ApplicationWindow {
             root.page = target;
         }
     }
+    Binding {
+        target: Theme
+        property: "showsFocus"
+        value: root.shell.focus_frames.shown
+    }
     onActiveFocusItemChanged: if (activeFocusItem) view.reveal(activeFocusItem)
 
     FailureDialog {
@@ -83,8 +88,20 @@ ApplicationWindow {
     GlossaryDialog {
         shell: root.shell
     }
-    UpdateDialog {
-        shell: root.shell
+    // Most starts never need it, so it is compiled and created with the first offer.
+    Loader {
+        id: updateDialog
+        anchors.fill: parent
+    }
+    Connections {
+        target: root.shell.update_controller
+        function onChanged(): void {
+            if (root.shell.update_controller.stage && !updateDialog.source.toString())
+                updateDialog.setSource("UpdateDialog.qml", {
+                    parent: updateDialog,
+                    shell: root.shell
+                });
+        }
     }
     QuestionDialog {
         shell: root.shell
