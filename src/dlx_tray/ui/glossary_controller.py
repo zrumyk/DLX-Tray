@@ -82,6 +82,8 @@ class GlossaryLibrary(QObject):
         def finished() -> None:
             task.wait()
             self._task = None
+            # Qt crashes if the library is destroyed first and takes the task with it.
+            task.setParent(None)
             task.deleteLater()
             if task.result is None:
                 self.message = (

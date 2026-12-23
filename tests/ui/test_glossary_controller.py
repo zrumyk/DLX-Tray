@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from PySide6.QtCore import QCoreApplication
 from pytestqt.qtbot import QtBot
 
 from dlx_tray.contracts.cloud_v1 import ExtractTermsResponse
@@ -80,6 +81,17 @@ def test_library_changes_reach_the_active_glossary(qtbot: QtBot, tmp_path: Path)
     qtbot.waitUntil(lambda: len(library.glossaries) == 1)
     assert active.active is None and active.active_id is None
     assert [glossary.name for glossary in GlossaryStore(path).list()] == ["Imported"]
+
+
+def test_library_can_be_destroyed_right_after_an_operation(qtbot: QtBot, tmp_path: Path) -> None:
+    # This used to abort the process within a few hundred attempts.
+    for _ in range(300):
+        library = GlossaryLibrary(tmp_path / "glossaries.sqlite3")
+        library.refresh()
+        while library.is_busy:
+            QCoreApplication.processEvents()
+        del library
+        QCoreApplication.processEvents()
 
 
 @pytest.mark.parametrize(
