@@ -396,3 +396,21 @@ def test_declined_exit_asks_about_the_file_again(shell: Shell, connect: Connect)
     assert _text(shell, "question_text").startswith("The file translation")
     click(shell, "question_cancel")
     shell.files.unsaved = False
+
+
+def test_a_question_during_the_check_ends_the_exit(
+    shell: Shell, connect: Connect, qtbot: QtBot
+) -> None:
+    release = Event()
+    connect(credentials=Credentials(api_key="key"), check_key=lambda _key: release.wait(timeout=5))
+    try:
+        _press(shell, "check_key")
+        shell.exit_application()
+        assert shell.is_closing
+        shell._ask_to_clear_history()
+        assert shell.question
+    finally:
+        release.set()
+    qtbot.waitUntil(lambda: not shell.settings.is_busy)
+    shell.answer_question(False, False)
+    assert not shell.is_closed and not shell.is_closing

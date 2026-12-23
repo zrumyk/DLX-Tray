@@ -7,10 +7,12 @@ from unittest.mock import Mock
 import pytest
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QAccessible, QColor
+from PySide6.QtQml import QQmlProperty
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
+from tests.ui.qml_view import click, item
 
 from dlx_tray.config import Settings, UiLanguage
 from dlx_tray.core.models import GlossaryEntry, Language
@@ -144,3 +146,35 @@ def test_contrast_theme_uses_the_system_colours(qapp: QApplication, shell: Shell
         assert colour(name) == system.window().color(), name
     assert colour("accent") == system.highlight().color()
     assert colour("accentInk") == system.highlightedText().color()
+
+
+def test_contrast_theme_shows_the_current_choice(shell: Shell, qtbot: QtBot) -> None:
+    window = shell.window
+    window.property("theme").setProperty("contrast", True)
+    picker = item(shell, "target_languages")
+    picker.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    qtbot.waitUntil(window.isActive)
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    qtbot.waitUntil(lambda: picker.property("down") or picker.property("popup").property("opened"))
+    QTest.qWait(100)
+    before = window.grabWindow()
+    highlighted = picker.property("highlightedIndex")
+    QTest.keyClick(window, Qt.Key.Key_Up)
+    assert picker.property("highlightedIndex") != highlighted
+    QTest.qWait(100)
+    assert window.grabWindow() != before
+
+
+def test_contrast_theme_frames_the_selected_row(filled: Shell, qtbot: QtBot) -> None:
+    window = filled.window
+    window.property("theme").setProperty("contrast", True)
+    click(filled, "nav_glossaries")
+    qtbot.waitUntil(lambda: item(filled, "glossary_title").property("text") == "Terms")
+    rows = [
+        entry
+        for entry in _visible(item(filled, "glossary_list_view"))
+        if entry.property("current") and entry.property("label") is not None
+    ]
+    assert rows
+    assert all(QQmlProperty.read(row, "border.width") == 2 for row in rows)
+    filled.files.unsaved = False

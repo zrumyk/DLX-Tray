@@ -24,6 +24,9 @@ QtObject {
     readonly property color scrim: dark ? "#99000000" : "#66101820"
     readonly property color danger: contrast ? system.windowText : dark ? "#FF9C93" : "#B3261E"
 
+    // A contrast theme has no soft colour, so the current item gets a frame.
+    readonly property int currentFrame: contrast ? focusWidth : 0
+
     // The theme choices show both themes whatever the current one is.
     readonly property color sampleLight: "#EDF1F4"
     readonly property color sampleDark: "#131A24"

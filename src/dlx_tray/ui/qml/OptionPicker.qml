@@ -60,6 +60,8 @@ ComboBox {
         background: Rectangle {
             radius: Theme.gapSmall
             color: item.highlighted ? Theme.accentSoft : "transparent"
+            border.width: item.highlighted ? Theme.currentFrame : 0
+            border.color: Theme.ink
         }
     }
     popup: Popup {
