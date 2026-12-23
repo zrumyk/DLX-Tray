@@ -12,7 +12,7 @@ from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
-from tests.ui.qml_view import click, item
+from tests.ui.qml_view import click, item, open_page
 
 from dlx_tray.config import Settings, UiLanguage
 from dlx_tray.core.models import GlossaryEntry, Language
@@ -190,6 +190,99 @@ def test_contrast_theme_frames_the_selected_row(filled: Shell, qtbot: QtBot) -> 
     assert rows
     assert all(QQmlProperty.read(row, "border.width") == 2 for row in rows)
     filled.files.unsaved = False
+
+
+def _open_glossary(shell: Shell, qtbot: QtBot) -> None:
+    open_page(shell, "glossaries")
+    row = item(shell, "glossary_list_view").mapToScene(QPointF(20, 20)).toPoint()
+    qtbot.waitUntil(lambda: item(shell, "glossary_list_view").property("count") == 1)
+    QTest.qWait(50)
+    QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, pos=row)
+    qtbot.waitUntil(item(shell, "glossary_delete").isEnabled)
+
+
+def test_only_the_keyboard_frames_the_focused_control(filled: Shell, qtbot: QtBot) -> None:
+    window = filled.window
+
+    def frame(name: str) -> int:
+        owner = item(filled, name)
+        background = owner.property("background") or owner
+        return QQmlProperty.read(background, "border.width")
+
+    def tab(*, back: bool = False) -> None:
+        QTest.keyClick(window, Qt.Key.Key_Backtab if back else Qt.Key.Key_Tab)
+
+    click(filled, "result_text")
+    assert item(filled, "result_text").hasActiveFocus()
+    assert not item(filled, "result_text_focus").isVisible()
+    tab()
+    tab(back=True)
+    assert item(filled, "result_text_focus").isVisible()
+    # A click also takes away the frame of a control that already has the focus.
+    click(filled, "result_text")
+    assert not item(filled, "result_text_focus").isVisible()
+
+    _open_glossary(filled, qtbot)
+    assert item(filled, "glossary_list_view").hasActiveFocus() and frame("glossary_list") == 1
+    tab()
+    tab(back=True)
+    assert frame("glossary_list") == 2
+
+    open_page(filled, "settings")
+    click(filled, "selection_hotkey")
+    assert item(filled, "selection_hotkey").hasActiveFocus()
+    assert frame("selection_hotkey") == 1
+    tab()
+    tab(back=True)
+    assert frame("selection_hotkey") == 2
+    click(filled, "selection_hotkey")
+    assert frame("selection_hotkey") == 1
+
+
+def test_dialogs_frame_their_first_control_only_for_the_keyboard(
+    filled: Shell, qtbot: QtBot
+) -> None:
+    window = filled.window
+    theme = window.property("theme")
+
+    def frame() -> int:
+        return QQmlProperty.read(
+            item(filled, "glossary_name").property("background"), "border.width"
+        )
+
+    def open_and_close(opener: str, *, by_click: bool) -> None:
+        if by_click:
+            click(filled, opener)
+        else:
+            item(filled, opener).forceActiveFocus()
+            QTest.keyClick(window, Qt.Key.Key_Tab)
+            QTest.keyClick(window, Qt.Key.Key_Backtab)
+            QTest.keyClick(window, Qt.Key.Key_Space)
+        qtbot.waitUntil(item(filled, "glossary_name").hasActiveFocus)
+        assert frame() == (1 if by_click else 2)
+        QTest.keyClick(window, Qt.Key.Key_Escape)
+        qtbot.waitUntil(item(filled, opener).isEnabled)
+
+    _open_glossary(filled, qtbot)
+    for opener in ("glossary_create", "glossary_edit"):
+        for by_click in (True, False, True):
+            open_and_close(opener, by_click=by_click)
+
+    click(filled, "glossary_delete")
+    cancel = item(filled, "question_cancel")
+    qtbot.waitUntil(cancel.hasActiveFocus)
+    assert not theme.property("showsFocus")
+    QTest.keyClick(window, Qt.Key.Key_Tab)
+    assert theme.property("showsFocus")
+
+
+def test_a_context_menu_brings_no_frame(filled: Shell, qtbot: QtBot) -> None:
+    result = item(filled, "result_text")
+    click(filled, "result_text", Qt.MouseButton.RightButton)
+    qtbot.waitUntil(lambda: not result.hasActiveFocus())
+    QTest.keyClick(filled.window, Qt.Key.Key_Escape)
+    qtbot.waitUntil(result.hasActiveFocus)
+    assert not item(filled, "result_text_focus").isVisible()
 
 
 def test_screen_readers_hear_the_chosen_language(shell: Shell) -> None:

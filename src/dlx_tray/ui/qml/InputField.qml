@@ -4,6 +4,8 @@ import QtQuick.Controls.Basic
 TextField {
     id: field
 
+    readonly property bool framed: activeFocus && Theme.showsFocus
+
     implicitHeight: Theme.controlHeight
     leftPadding: Theme.gapMedium
     rightPadding: Theme.gapMedium
@@ -20,7 +22,7 @@ TextField {
     background: Rectangle {
         radius: Theme.radius
         color: Theme.surface
-        border.width: field.activeFocus ? Theme.focusWidth : 1
-        border.color: field.activeFocus ? Theme.accent : Theme.control
+        border.width: field.framed ? Theme.focusWidth : 1
+        border.color: field.framed ? Theme.accent : Theme.control
     }
 }

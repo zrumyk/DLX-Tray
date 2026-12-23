@@ -46,8 +46,8 @@ ModalDialog {
         background: Rectangle {
             radius: Theme.radius
             color: Theme.surface
-            border.width: brief.activeFocus ? Theme.focusWidth : 1
-            border.color: brief.activeFocus ? Theme.accent : Theme.control
+            border.width: brief.activeFocus && Theme.showsFocus ? Theme.focusWidth : 1
+            border.color: brief.activeFocus && Theme.showsFocus ? Theme.accent : Theme.control
         }
     }
     ThemedText {

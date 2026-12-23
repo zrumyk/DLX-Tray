@@ -7,6 +7,7 @@ RadioButton {
 
     property color sample
     property color secondSample: sample
+    readonly property bool framed: activeFocus && Theme.showsFocus
 
     implicitWidth: 120
     implicitHeight: 84
@@ -19,8 +20,8 @@ RadioButton {
         height: 60
         radius: Theme.radius
         color: choice.sample
-        border.width: choice.checked || choice.visualFocus ? Theme.focusWidth : 1
-        border.color: choice.visualFocus ? Theme.ink : choice.checked ? Theme.accent : Theme.control
+        border.width: choice.checked || choice.framed ? Theme.focusWidth : 1
+        border.color: choice.framed ? Theme.ink : choice.checked ? Theme.accent : Theme.control
 
         Rectangle {
             x: parent.width / 2

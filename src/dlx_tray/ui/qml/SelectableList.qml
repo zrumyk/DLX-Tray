@@ -28,8 +28,8 @@ Rectangle {
 
     radius: Theme.panelRadius
     color: Theme.surface
-    border.width: focused ? Theme.focusWidth : 1
-    border.color: focused ? Theme.ink : Theme.line
+    border.width: focused && Theme.showsFocus ? Theme.focusWidth : 1
+    border.color: focused && Theme.showsFocus ? Theme.ink : Theme.line
     onRowChanged: Qt.callLater(showRow)
 
     ListView {

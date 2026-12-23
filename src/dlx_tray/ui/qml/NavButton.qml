@@ -7,6 +7,7 @@ AbstractButton {
     property string glyph
     property string badge
     property bool collapsed: false
+    readonly property bool framed: activeFocus && Theme.showsFocus
 
     implicitWidth: collapsed ? Theme.railCollapsedWidth : Theme.railWidth
     implicitHeight: Theme.railItemHeight
@@ -66,7 +67,7 @@ AbstractButton {
     background: Rectangle {
         radius: Theme.radius
         color: button.checked ? Theme.accentSoft : button.hovered && button.enabled ? Theme.hover : "transparent"
-        border.width: button.visualFocus ? Theme.focusWidth : 0
+        border.width: button.framed ? Theme.focusWidth : 0
         border.color: Theme.ink
 
         Rectangle {

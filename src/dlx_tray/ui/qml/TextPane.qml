@@ -215,7 +215,7 @@ Item {
     }
     Rectangle {
         objectName: pane.editorName + "_focus"
-        visible: area.readOnly && area.activeFocus
+        visible: area.readOnly && area.activeFocus && Theme.showsFocus
         anchors.fill: parent
         anchors.margins: 2
         radius: Theme.radius

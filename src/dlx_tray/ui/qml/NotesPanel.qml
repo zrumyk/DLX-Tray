@@ -17,8 +17,8 @@ Rectangle {
 
     radius: Theme.panelRadius
     color: Theme.surface
-    border.width: notes.activeFocus ? Theme.focusWidth : 1
-    border.color: notes.activeFocus ? Theme.ink : Theme.line
+    border.width: notes.activeFocus && Theme.showsFocus ? Theme.focusWidth : 1
+    border.color: notes.activeFocus && Theme.showsFocus ? Theme.ink : Theme.line
 
     PaneDivider {
         objectName: panel.prefix + "notes_divider"
