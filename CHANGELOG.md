@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-23
+
 ### Added
 - **Translate while typing** on the **Text** page. It is off by default. When it is on, a text that fits one
   DLX request is sent after each pause in typing, and you can go on editing. It uses only DLX, never your DeepL API
@@ -362,7 +364,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.1.0...HEAD
+[4.1.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/zrumyk/DLX-Tray/compare/v3.2.0...v4.0.0
 [3.2.0]: https://github.com/zrumyk/DLX-Tray/compare/v3.1.1...v3.2.0
 [3.1.1]: https://github.com/zrumyk/DLX-Tray/compare/v3.1.0...v3.1.1

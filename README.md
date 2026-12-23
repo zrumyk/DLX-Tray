@@ -234,7 +234,8 @@ and maximum are 45,000.
 | `3.1.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v3.1.0) | DLX and AI modes, document briefs, weighted AI quotas, context-aware caching, cross-page PDF paragraphs, AI Word hyperlinks, and optional editorial review |
 | `3.1.1` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v3.1.1) | Empty DLX answers retried, clearer diagnostics, and AI shown as coming soon |
 | `3.2.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v3.2.0) | Short paragraphs grouped into fewer DLX requests, request counts in diagnostics, and a faster editor for long text |
-| `4.0.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | New interface with separate pages for text, files, history, glossaries, and settings, with keyboard and screen reader support |
+| `4.0.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.0.0) | New interface with separate pages for text, files, history, glossaries, and settings, with keyboard and screen reader support |
+| `4.1.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Translation while typing and saved translations with a star |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 
