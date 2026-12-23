@@ -16,14 +16,26 @@ class StatusController(QObject):
         self._translation = translation
         self._message = ""
         self._pause = ""
+        self._outcome = ""
         translation.status_changed.connect(self.changed)
         translation.state_changed.connect(self.changed)
-        translation.message_changed.connect(self.show_message)
+        translation.message_changed.connect(self._show_outcome)
 
     @Slot(str)
     def show_message(self, message: str) -> None:
         self._message = message
         self.changed.emit()
+
+    @Slot(str)
+    def _show_outcome(self, message: str) -> None:
+        self._outcome = message
+        self.show_message(message)
+
+    @Slot()
+    def drop_outcome(self) -> None:
+        """Forget the outcome of an earlier translation, but no other message."""
+        if self._message and self._message == self._outcome:
+            self.show_message("")
 
     @Slot(str)
     def show_pause(self, pause: str) -> None:

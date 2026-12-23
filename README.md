@@ -17,8 +17,10 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 ## Features
 
 ### Desktop integration and workflow
-- Move between **Text**, **Files**, **History**, **Glossaries**, **Settings**, and **About** in one
-  window. Pages stay readable while a translation runs.
+- Move between **Text**, **Files**, **History**, **Saved**, **Glossaries**, **Settings**, and **About**
+  in one window. Pages stay readable while a translation runs.
+- Turn on **Translate while typing** to translate a short text after each pause. It is off by default,
+  uses only DLX, and adds nothing to the history.
 - Keep translations running in the Windows notification area when you minimize or close the window.
 - Translate selected text from any Windows application in a popup using a configurable global
   shortcut (`Ctrl+C` twice by default, or `Ctrl+Shift+<letter>`).
@@ -56,6 +58,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   (reconstructing paragraphs across page breaks and exporting to `.docx` or `.txt`).
 - Search saved text and file translations case-insensitively in SQLite history, reopen entries in
   the editors, delete individual items, clear history, or configure retention limits.
+- Keep a translation with the star. The **Saved** page has no entry limit, and clearing the history
+  or turning it off does not affect it.
 - Open **About** for version and license notices, or copy a privacy-filtered
   Markdown diagnostics report (timings, worker limit, request counts, local cache hits/misses,
   retry waits, and redacted log tail—never user text or credentials).

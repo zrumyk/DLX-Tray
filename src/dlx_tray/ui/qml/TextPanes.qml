@@ -15,6 +15,8 @@ Rectangle {
     property bool translateFirst: true
     // Whether a new translation is on its way to replace the shown one.
     property bool outdated: false
+    // Whether the result can be starred.
+    property bool savable: false
     // Distinguishes the object names of the two pages.
     property string prefix
     // The part of the width that the source takes. The user can drag the border.
@@ -137,16 +139,29 @@ Rectangle {
             color: Theme.line
         }
         RowLayout {
+            id: footer
             Layout.fillWidth: true
             Layout.margins: 10
             layoutDirection: Qt.RightToLeft
+            spacing: Theme.gap
+
+            // Its own width would follow the buttons.
+            readonly property bool tight: panes.width - panes.sourceWidth < 380
 
             ActionButton {
                 objectName: panes.prefix + "copy_result"
                 enabled: result.length > 0 && !panes.translation.is_loading
                 glyph: "\uE8C8"
-                text: qsTr("Copy result")
+                text: footer.tight && panes.savable ? qsTr("Copy") : qsTr("Copy result")
                 onClicked: panes.copyRequested()
+            }
+            StarButton {
+                objectName: panes.prefix + "star"
+                visible: panes.savable
+                bare: footer.tight
+                saved: panes.shell.is_starred
+                enabled: panes.shell.can_star
+                onClicked: panes.shell.toggle_star()
             }
             Item {
                 Layout.fillWidth: true

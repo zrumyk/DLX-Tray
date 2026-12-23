@@ -15,6 +15,7 @@ ApplicationWindow {
         Text,
         Files,
         History,
+        Saved,
         Glossaries,
         Settings,
         About
@@ -30,6 +31,7 @@ ApplicationWindow {
         if (page === Main.Text || page === Main.Files)
             shell.show_file(page === Main.Files);
         shell.history_page.show(page === Main.History);
+        shell.saved_page.show(page === Main.Saved);
         shell.glossaries_page.show(page === Main.Glossaries);
         shell.settings_page.show(page === Main.Settings);
     }
@@ -136,6 +138,12 @@ ApplicationWindow {
                     target: Main.History
                     glyph: "\uE81C"
                     text: qsTr("History")
+                }
+                PageButton {
+                    objectName: "nav_saved"
+                    target: Main.Saved
+                    glyph: "\uE734"
+                    text: qsTr("Saved")
                 }
                 PageButton {
                     objectName: "nav_glossaries"
@@ -246,6 +254,9 @@ ApplicationWindow {
                             onOpening: root.page = Main.Files
                         }
                         HistoryPage {
+                            shell: root.shell
+                        }
+                        SavedPage {
                             shell: root.shell
                         }
                         GlossariesPage {

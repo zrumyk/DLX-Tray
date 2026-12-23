@@ -126,6 +126,44 @@
     </message>
 </context>
 <context>
+    <name>EntriesPage</name>
+    <message>
+        <source>Provider: {name}</source>
+        <translation>Сервіс перекладу: {name}</translation>
+    </message>
+    <message>
+        <source>Saved</source>
+        <translation>Збережено</translation>
+    </message>
+    <message>
+        <source>Source text</source>
+        <translation>Початковий текст</translation>
+    </message>
+    <message>
+        <source>Translation result</source>
+        <translation>Результат перекладу</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Видалити</translation>
+    </message>
+    <message>
+        <source>Open in editors</source>
+        <translation>Відкрити в редакторах</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Відкрити</translation>
+    </message>
+</context>
+<context>
+    <name>EntryController</name>
+    <message>
+        <source>No matching translations.</source>
+        <translation>Перекладів за цим запитом не знайдено.</translation>
+    </message>
+</context>
+<context>
     <name>ErrorDialog</name>
     <message>
         <source>Translation failed in paragraph {number} of {total}.</source>
@@ -475,10 +513,6 @@
         <translation>Не вдалося отримати доступ до історії перекладів.</translation>
     </message>
     <message>
-        <source>No matching translations.</source>
-        <translation>Перекладів за цим запитом не знайдено.</translation>
-    </message>
-    <message>
         <source>History is empty.</source>
         <translation>Історія порожня.</translation>
     </message>
@@ -501,10 +535,6 @@
 <context>
     <name>HistoryPage</name>
     <message>
-        <source>Provider: {name}</source>
-        <translation>Сервіс перекладу: {name}</translation>
-    </message>
-    <message>
         <source>Search source text and translations</source>
         <translation>Пошук у початкових текстах і перекладах</translation>
     </message>
@@ -513,8 +543,8 @@
         <translation>Пошук в історії</translation>
     </message>
     <message>
-        <source>Saved translations</source>
-        <translation>Збережені переклади</translation>
+        <source>Translation history</source>
+        <translation>Історія перекладів</translation>
     </message>
     <message>
         <source>Entries: %1</source>
@@ -523,26 +553,6 @@
     <message>
         <source>Clear all</source>
         <translation>Очистити все</translation>
-    </message>
-    <message>
-        <source>Source text</source>
-        <translation>Початковий текст</translation>
-    </message>
-    <message>
-        <source>Translation result</source>
-        <translation>Результат перекладу</translation>
-    </message>
-    <message>
-        <source>Delete</source>
-        <translation>Видалити</translation>
-    </message>
-    <message>
-        <source>Open in editors</source>
-        <translation>Відкрити в редакторах</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Відкрити</translation>
     </message>
 </context>
 <context>
@@ -761,6 +771,10 @@
         <translation>Історія</translation>
     </message>
     <message>
+        <source>Saved</source>
+        <translation>Збережені</translation>
+    </message>
+    <message>
         <source>Glossaries</source>
         <translation>Глосарії</translation>
     </message>
@@ -889,6 +903,51 @@
     <message>
         <source>Cancel</source>
         <translation>Скасувати</translation>
+    </message>
+</context>
+<context>
+    <name>SavedController</name>
+    <message>
+        <source>Loading saved translations…</source>
+        <translation>Завантаження збережених перекладів…</translation>
+    </message>
+    <message>
+        <source>Could not access saved translations.</source>
+        <translation>Не вдалося отримати доступ до збережених перекладів.</translation>
+    </message>
+    <message>
+        <source>Nothing is saved yet. Use the star next to a translation.</source>
+        <translation>Тут поки порожньо. Натисніть зірочку біля перекладу.</translation>
+    </message>
+</context>
+<context>
+    <name>SavedPage</name>
+    <message>
+        <source>Saved translations</source>
+        <translation>Збережені переклади</translation>
+    </message>
+    <message>
+        <source>Search saved translations</source>
+        <translation>Пошук у збережених перекладах</translation>
+    </message>
+    <message>
+        <source>Saved translations: %1</source>
+        <translation>Збережено перекладів: %1</translation>
+    </message>
+</context>
+<context>
+    <name>SavedTranslations</name>
+    <message>
+        <source>Removed from saved translations.</source>
+        <translation>Переклад прибрано зі збережених.</translation>
+    </message>
+    <message>
+        <source>Translation added to Saved.</source>
+        <translation>Переклад додано до збережених.</translation>
+    </message>
+    <message>
+        <source>Could not change the saved translations.</source>
+        <translation>Не вдалося змінити збережені переклади.</translation>
     </message>
 </context>
 <context>
@@ -1261,6 +1320,18 @@
         <translation>Текстовий файл (*.txt)</translation>
     </message>
     <message>
+        <source>Delete the whole history, including entries outside this search? Saved translations stay.</source>
+        <translation>Видалити всю історію, включно із записами, яких немає в результатах пошуку? Збережені переклади залишаться.</translation>
+    </message>
+    <message>
+        <source>Delete saved translation?</source>
+        <translation>Видалити збережений переклад?</translation>
+    </message>
+    <message>
+        <source>This may be the only copy. It cannot be restored.</source>
+        <translation>Це може бути єдина копія. Відновити її не можна буде.</translation>
+    </message>
+    <message>
         <source>Replace file?</source>
         <translation>Замінити файл?</translation>
     </message>
@@ -1309,10 +1380,6 @@
         <translation>Очистити історію перекладів?</translation>
     </message>
     <message>
-        <source>Delete all saved translations, including entries outside this search?</source>
-        <translation>Видалити всі збережені переклади, включно з тими, яких немає в результатах пошуку?</translation>
-    </message>
-    <message>
         <source>Delete all</source>
         <translation>Видалити все</translation>
     </message>
@@ -1347,6 +1414,25 @@
     <message>
         <source>Clear</source>
         <translation>Очистити</translation>
+    </message>
+</context>
+<context>
+    <name>StarButton</name>
+    <message>
+        <source>Saved</source>
+        <translation>Збережено</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Зберегти</translation>
+    </message>
+    <message>
+        <source>Remove from saved translations</source>
+        <translation>Прибрати зі збережених</translation>
+    </message>
+    <message>
+        <source>Keep this translation in Saved</source>
+        <translation>Додати переклад до збережених</translation>
     </message>
 </context>
 <context>
@@ -1572,6 +1658,10 @@
         <source>Copy result</source>
         <translation>Копіювати результат</translation>
     </message>
+    <message>
+        <source>Copy</source>
+        <translation>Копіювати</translation>
+    </message>
 </context>
 <context>
     <name>TranslationController</name>
@@ -1614,6 +1704,10 @@
     <message>
         <source>{chars} characters · Paragraphs: {paragraphs}</source>
         <translation>Символів: {chars} · Абзаців: {paragraphs}</translation>
+    </message>
+    <message>
+        <source>Opened saved translation.</source>
+        <translation>Відкрито збережений переклад.</translation>
     </message>
     <message>
         <source>Provider: {name}</source>

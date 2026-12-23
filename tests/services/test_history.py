@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -18,7 +19,8 @@ from dlx_tray.core.models import (
     StylisticRegister,
     TranslationAnnotations,
 )
-from dlx_tray.services.history import HistoryStore
+from dlx_tray.services import history
+from dlx_tray.services.history import HistoryStore, SavedStore, Translation
 
 
 def _add(store: HistoryStore, source: str, target: str = "") -> None:
@@ -55,7 +57,7 @@ def test_migrates_v2_application_history_without_changing_existing_rows(tmp_path
     with ThreadPoolExecutor(max_workers=4) as pool:
         stores = list(pool.map(lambda _: HistoryStore(path, 5), range(4)))
     with closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (2,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (3,)
         assert connection.execute("SELECT * FROM history").fetchone() == (*original, None)
     (old,) = stores[0].search("OLD")
     assert old.id == 41 and old.annotations is None
@@ -86,14 +88,112 @@ def test_migrates_v2_application_history_without_changing_existing_rows(tmp_path
     assert unchanged == old
 
 
+def _dump(path: Path, table: str) -> list[tuple[object, ...]]:
+    with closing(sqlite3.connect(path)) as connection:
+        return connection.execute(f"SELECT * FROM {table} ORDER BY id").fetchall()
+
+
+def test_migrates_v4_0_history_and_keeps_new_ids(tmp_path: Path) -> None:
+    path = tmp_path / "history.sqlite3"
+    note = (
+        '{"register":"neutral","segments":[{"source_start":0,"target_start":0,'
+        '"providers":["cloud_ai"],"glossary":[],"notes":[]}]}'
+    )
+    rows = [
+        (3, "2026-12-01T10:00:00+00:00", "EN", "UK", "One\u00a0two", "Раз", None, "dlx", None),
+        (7, "2026-12-02T10:00:00+00:00", "auto", "DE", "x\0y", "z", "a.docx", "cloud_ai", note),
+    ]
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute(
+            """CREATE TABLE history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL,
+                source_lang TEXT NOT NULL, target_lang TEXT NOT NULL, source_text TEXT NOT NULL,
+                target_text TEXT NOT NULL, file_name TEXT, provider TEXT NOT NULL
+            )"""
+        )
+        connection.execute("ALTER TABLE history ADD COLUMN annotations TEXT")
+        connection.executemany("INSERT INTO history VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        connection.execute("DELETE FROM history WHERE id = 9")
+        connection.execute("PRAGMA user_version = 2")
+    # The history and the saved entries can be opened at the same time.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda n: HistoryStore(path, 5) if n % 2 else SavedStore(path), range(4)))
+    assert _dump(path, "history") == rows
+    assert _dump(path, "saved") == []
+    entries = HistoryStore(path, 5).list()
+    assert [entry.id for entry in entries] == [7, 3]
+    assert entries[0].annotations is not None
+
+
+def test_failed_migration_changes_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "history.sqlite3"
+    with closing(sqlite3.connect(path)) as connection, connection:
+        # The first step succeeds and the second one cannot.
+        connection.execute("CREATE TABLE saved (id INTEGER)")
+    with pytest.raises(sqlite3.OperationalError):
+        SavedStore(path)
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone() == (0,)
+        tables = connection.execute("SELECT name FROM sqlite_master").fetchall()
+    assert ("history",) not in tables
+
+
+def _saved(source: str, target: str = "Ціль", **values: Any) -> Translation:
+    return Translation(
+        **{
+            "source_lang": Language.AUTO,
+            "target_lang": Language.UK,
+            "source_text": source,
+            "target_text": target,
+            "provider": "dlx",
+            **values,
+        }
+    )
+
+
+def test_saved_entries_survive_the_limit_and_clearing(tmp_path: Path) -> None:
+    path = tmp_path / "history.sqlite3"
+    recent, saved = HistoryStore(path, 1), SavedStore(path)
+    _add(recent, "first", "перший")
+    (entry,) = recent.list()
+    saved.add(entry)
+    _add(recent, "second")
+    assert [entry.source_text for entry in recent.list()] == ["second"]
+    recent.clear()
+    (kept,) = SavedStore(path).search("ПЕРШИЙ")
+    assert (kept.source_text, kept.target_text, kept.provider) == ("first", "перший", "dlx")
+    assert kept.created_at >= entry.created_at and kept.key == entry.key
+    assert saved.search("second") == []
+
+
+def test_same_translation_is_saved_once(tmp_path: Path) -> None:
+    saved = SavedStore(tmp_path / "history.sqlite3")
+    first = _saved("one", file_name="a.txt")
+    others = [
+        _saved("one", "Інша"),
+        _saved("one", source_lang=Language.EN),
+        _saved("one", target_lang=Language.DE),
+        _saved("oneЦ", "іль"),
+    ]
+    for translation in (first, _saved("one", provider="deepl"), *others):
+        saved.add(translation)
+    assert saved.keys() == {first.key, *(translation.key for translation in others)}
+    entries = saved.search("")
+    assert len(entries) == 5 and entries[-1].file_name == "a.txt"
+    saved.remove(first.key)
+    saved.remove(first.key)
+    saved.delete(entries[0].id)
+    assert saved.keys() == {translation.key for translation in others[:3]}
+
+
 def test_does_not_modify_newer_history_schema(tmp_path: Path) -> None:
     path = tmp_path / "history.sqlite3"
     with closing(sqlite3.connect(path)) as connection:
-        connection.execute("PRAGMA user_version = 3")
+        connection.execute("PRAGMA user_version = 4")
     with pytest.raises(ValueError, match="Unsupported translation history schema"):
         HistoryStore(path, 5)
     with closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (3,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (4,)
 
 
 def test_persists_translation_metadata(tmp_path: Path) -> None:
@@ -271,7 +371,7 @@ def test_secure_delete_scrubs_removed_entries_and_disables_trusted_schema(tmp_pa
             "CREATE TRIGGER untrusted_udf AFTER INSERT ON history "
             "BEGIN SELECT casefold(NEW.source_text); END"
         )
-    with closing(store._connect()) as guarded:  # pyright: ignore[reportPrivateUsage]
+    with closing(history._connect(path)) as guarded:
         assert guarded.execute("PRAGMA trusted_schema").fetchone() == (0,)
         assert guarded.execute("PRAGMA secure_delete").fetchone() == (1,)
         guarded.create_function("casefold", 1, str.casefold, deterministic=True)

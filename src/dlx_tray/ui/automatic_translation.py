@@ -66,6 +66,8 @@ class AutomaticTranslation(QObject):
     switched = Signal(bool)
     # The cooldown text for the status line, or nothing.
     pause_changed = Signal(str)
+    # A new translation is in sight.
+    translated = Signal()
     # Something the user should know although the typing goes on.
     announced = Signal(str)
     # The last request ended.
@@ -142,7 +144,7 @@ class AutomaticTranslation(QObject):
     def _is_idle(self) -> bool:
         """Whether a text without its translation waits for the user."""
         return not (
-            self._source.isEmpty()
+            not self._translation.has_source
             or self._waiting
             or self._typing.isActive()
             or self._request is not None
@@ -295,6 +297,7 @@ class AutomaticTranslation(QObject):
         self._announced = ""
         self._limited = False
         self._translation.show_automatic(self._source, self._result, result)
+        self.translated.emit()
         self._set_state("")
 
     @Slot()

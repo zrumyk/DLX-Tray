@@ -1,4 +1,4 @@
-"""Values and actions of the QML history page."""
+"""Values and actions of the QML pages with recent and saved translations."""
 
 from __future__ import annotations
 
@@ -24,11 +24,12 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QTextDocument
 
 from dlx_tray.core.models import Language
-from dlx_tray.services.history import HistoryEntry, HistoryStore
-from dlx_tray.ui.history_controller import HistoryController
+from dlx_tray.services.history import EntryStore, HistoryEntry, HistoryStore, SavedStore
+from dlx_tray.ui.history_controller import EntryController, HistoryController, SavedController
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.philology_text import PROVIDER_NAMES
 from dlx_tray.ui.qt_property import qt_property
+from dlx_tray.ui.saved_controller import SavedTranslations
 from dlx_tray.ui.text_loader import TextLoader
 
 _PREVIEW_CHARS = 160
@@ -39,20 +40,44 @@ class _Role(IntEnum):
     LANGUAGES = Qt.ItemDataRole.UserRole + 1
     SOURCE = Qt.ItemDataRole.UserRole + 2
     TARGET = Qt.ItemDataRole.UserRole + 3
+    SAVED = Qt.ItemDataRole.UserRole + 4
 
 
 class HistoryModel(QAbstractListModel):
     """Format the entries that are in view."""
 
-    def __init__(self, names: dict[Language, str], parent: QObject) -> None:
+    def __init__(
+        self, names: dict[Language, str], saved: SavedTranslations | None, parent: QObject
+    ) -> None:
         super().__init__(parent)
         self._names = names
+        self._saved = saved
+        # Hashing a long text takes a moment, so it happens once and only for rows in view.
+        self._keys: dict[int, bytes] = {}
+        if saved is not None:
+            saved.changed.connect(self._saved_changed)
         self.entries: list[HistoryEntry] = []
 
     def replace(self, entries: list[HistoryEntry]) -> None:
         self.beginResetModel()
         self.entries = entries
+        self._keys.clear()
         self.endResetModel()
+
+    @Slot()
+    def _saved_changed(self) -> None:
+        if self.entries:
+            last = self.index(len(self.entries) - 1)
+            self.dataChanged.emit(self.index(0), last, [_Role.SAVED.value])
+
+    def is_saved(self, row: int) -> bool:
+        if self._saved is None or not 0 <= row < len(self.entries):
+            return False
+        entry = self.entries[row]
+        key = self._keys.get(entry.id)
+        if key is None:
+            key = self._keys[entry.id] = entry.key
+        return self._saved.contains(key)
 
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
         return 0 if parent.isValid() else len(self.entries)
@@ -62,7 +87,7 @@ class HistoryModel(QAbstractListModel):
 
     def data(
         self, index: QModelIndex | QPersistentModelIndex, role: int = Qt.ItemDataRole.DisplayRole
-    ) -> str | None:
+    ) -> str | bool | None:
         if not index.isValid():
             return None
         entry = self.entries[index.row()]
@@ -70,6 +95,8 @@ class HistoryModel(QAbstractListModel):
             return self.time_text(entry.created_at)
         if role == _Role.LANGUAGES:
             return f"{self.language(entry.source_lang)} → {self.language(entry.target_lang)}"
+        if role == _Role.SAVED:
+            return self.is_saved(index.row())
         if role == _Role.TARGET:
             return " ".join(entry.target_text[:_PREVIEW_CHARS].split())
         if role == _Role.SOURCE:
@@ -94,22 +121,31 @@ class HistoryModel(QAbstractListModel):
         return locale.toString(moment, QLocale.FormatType.ShortFormat)
 
 
-class HistoryPage(QObject):
+class EntriesPage[S: EntryStore](QObject):
+    """A searched list with a preview of the selected entry."""
+
     changed = Signal()
     selection_changed = Signal()
-    clear_requested = Signal()
     # The user wants an entry in the editors.
     opened = Signal(object)
     # The last query ended after stop().
     stopped = Signal()
 
-    def __init__(self, names: dict[Language, str], operations: Operations, parent: QObject) -> None:
+    def __init__(
+        self,
+        make_controller: Callable[[Callable[[], S]], EntryController[S]],
+        names: dict[Language, str],
+        operations: Operations,
+        parent: QObject,
+        saved: SavedTranslations | None = None,
+    ) -> None:
         super().__init__(parent)
         self._operations = operations
-        self._store: Callable[[], HistoryStore] | None = None
+        self._store: Callable[[], S] | None = None
         self._visible = False
-        self._history = HistoryController(self._open_store, self)
-        self._model = HistoryModel(names, self)
+        self._history = make_controller(self._open_store)
+        self._history.setParent(self)
+        self._model = HistoryModel(names, saved, self)
         self._loader = TextLoader(self)
         self.source_document = QTextDocument(self)
         self.target_document = QTextDocument(self)
@@ -119,24 +155,24 @@ class HistoryPage(QObject):
         self._history.changed.connect(self.changed)
         self._history.stopped.connect(self.stopped)
         operations.busy_changed.connect(self.changed)
-        operations.stopped.connect(self._reload)
+        operations.stopped.connect(self.reload)
 
-    def _open_store(self) -> HistoryStore:
+    def _open_store(self) -> S:
         if self._store is None:
-            raise OSError("No history database")
+            raise OSError("No database")
         return self._store()
 
-    def set_store(self, path: Path, limit: int) -> None:
-        self._store = partial(HistoryStore, path, limit)
-        self._reload()
+    def _set_store(self, open_store: Callable[[], S]) -> None:
+        self._store = open_store
+        self.reload()
 
     @Slot(bool)
     def show(self, visible: bool) -> None:
         self._visible = visible
-        self._reload()
+        self.reload()
 
     @Slot()
-    def _reload(self) -> None:
+    def reload(self) -> None:
         # A finished translation adds an entry.
         if self._visible:
             self._history.load()
@@ -170,22 +206,9 @@ class HistoryPage(QObject):
     def can_search(self) -> bool:
         return self._history.can_search
 
-    @qt_property(bool, notify=changed)
-    def can_clear(self) -> bool:
-        return self._history.can_clear and not self._operations.is_busy
-
     @Slot(str)
     def search(self, query: str) -> None:
         self._history.search(query)
-
-    @Slot()
-    def ask_to_clear(self) -> None:
-        if self.can_clear:
-            self.clear_requested.emit()
-
-    def clear(self) -> None:
-        if self.can_clear:
-            self._history.clear()
 
     @Slot()
     def _show_entries(self) -> None:
@@ -243,6 +266,27 @@ class HistoryPage(QObject):
         """Whether the selected entry can be opened or deleted."""
         return self._history.entry(self._row) is not None and not self._operations.is_busy
 
+    # What only some pages offer. A property of a subclass could not use the signal of this class.
+
+    @qt_property(bool, notify=changed)
+    def can_clear(self) -> bool:
+        return self._can_clear()
+
+    def _can_clear(self) -> bool:
+        return False
+
+    @qt_property(bool, notify=changed)
+    def is_saved(self) -> bool:
+        """Whether the selected entry has a star."""
+        return self._model.is_saved(self._row)
+
+    @qt_property(bool, notify=changed)
+    def can_star(self) -> bool:
+        return self._can_star()
+
+    def _can_star(self) -> bool:
+        return False
+
     @Slot()
     def open(self) -> None:
         if self.can_change:
@@ -252,3 +296,76 @@ class HistoryPage(QObject):
     def delete(self) -> None:
         if self.can_change:
             self._history.delete(self._row)
+
+
+class HistoryPage(EntriesPage[HistoryStore]):
+    clear_requested = Signal()
+
+    def __init__(
+        self,
+        names: dict[Language, str],
+        operations: Operations,
+        saved: SavedTranslations,
+        parent: QObject,
+    ) -> None:
+        self._saved = saved
+        super().__init__(self._make_controller, names, operations, parent, saved)
+        saved.changed.connect(self.changed)
+
+    def _make_controller(self, open_store: Callable[[], HistoryStore]) -> HistoryController:
+        self._recent = HistoryController(open_store)
+        return self._recent
+
+    def set_store(self, path: Path, limit: int) -> None:
+        self._set_store(partial(HistoryStore, path, limit))
+
+    def _can_clear(self) -> bool:
+        return self._recent.can_clear and not self._operations.is_busy
+
+    @Slot()
+    def ask_to_clear(self) -> None:
+        if self.can_clear:
+            self.clear_requested.emit()
+
+    def clear(self) -> None:
+        if self.can_clear:
+            self._recent.clear()
+
+    def _can_star(self) -> bool:
+        return self.can_change and self._saved.can_change
+
+    @Slot()
+    def toggle_saved(self) -> None:
+        entry = self._history.entry(self._row)
+        if self.can_star and entry is not None:
+            self._saved.toggle(entry)
+
+
+class SavedPage(EntriesPage[SavedStore]):
+    # Deleting asks first, because this can be the only copy.
+    delete_requested = Signal(object)
+    deleted = Signal()
+
+    def __init__(self, names: dict[Language, str], operations: Operations, parent: QObject) -> None:
+        super().__init__(SavedController, names, operations, parent)
+        self._deleting = False
+        self._history.loaded.connect(self._loaded)
+
+    def set_store(self, path: Path) -> None:
+        self._set_store(partial(SavedStore, path))
+
+    @Slot()
+    def ask_to_delete(self) -> None:
+        if self.can_change:
+            self.delete_requested.emit(self._history.entry(self._row))
+
+    def delete_entry(self, entry: HistoryEntry) -> None:
+        """Delete the confirmed entry, whichever one is selected by now."""
+        self._deleting = True
+        self._history.delete_entry(entry.id)
+
+    @Slot()
+    def _loaded(self) -> None:
+        if self._deleting:
+            self._deleting = False
+            self.deleted.emit()

@@ -188,7 +188,13 @@ def test_other_actions_drop_the_running_answer(
     qtbot.waitUntil(lambda: len(typing.requests) == 2)
     if action == "entry":
         entry = HistoryEntry(
-            1, datetime.now(UTC), Language.DE, Language.EN_GB, "Ja", "Yes", None, "dlx"
+            id=1,
+            created_at=datetime.now(UTC),
+            source_lang=Language.DE,
+            target_lang=Language.EN_GB,
+            source_text="Ja",
+            target_text="Yes",
+            provider="dlx",
         )
         shell._open_history_entry(entry)
         expected = "Yes"
@@ -318,7 +324,7 @@ def test_problem_is_announced_once(shell: Shell, connect: Connect, qtbot: QtBot)
 def test_unfinished_manual_translation_does_not_match(
     shell: Shell, connect: Connect, qtbot: QtBot, action: str
 ) -> None:
-    typing = connect("503", pause=2000)
+    typing = connect("503", pause=500)
     write(shell, "one")
     shell.translate()
     qtbot.waitUntil(lambda: bool(shell.failure))
@@ -326,6 +332,18 @@ def test_unfinished_manual_translation_does_not_match(
     qtbot.waitUntil(lambda: not shell.is_busy)
     assert typing.state == "outdated"
     assert item(shell, "typing_note").property("text") == "Change the text or press Translate."
+    outcome = shell.status.text
+    write(shell, "two")
+    _wait(qtbot, typing)
+    # The outcome of the earlier translation must not contradict the new one.
+    assert outcome.startswith("Translation c") and shell.status.text == "DLX ready"
+    write(shell, "three")
+    shell.show_message("Could not save settings.")
+    _wait(qtbot, typing)
+    assert shell.status.text == "Could not save settings."
+    write(shell, "  ")
+    qtbot.waitUntil(lambda: not shell.automatic._typing.isActive())
+    assert shell.automatic.note == ""
 
 
 def test_override_locks_the_option(
