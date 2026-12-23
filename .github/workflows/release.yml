@@ -26,6 +26,14 @@ jobs:
               throw "Expected a vX.Y.Z tag, got $env:GITHUB_REF_NAME."
           }
 
+      # The app shows these notes before an update, so they must not be the ones of an older version.
+      - name: Check the release notes
+        run: |
+          $firstLine = Get-Content -LiteralPath '.github/release-notes.md' -TotalCount 1
+          if ($firstLine -cne "<!-- $env:GITHUB_REF_NAME -->") {
+              throw "Update .github/release-notes.md for $env:GITHUB_REF_NAME."
+          }
+
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
 
       - name: Build the Windows app
@@ -79,6 +87,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@v8
         with:
           name: windows-installer
@@ -109,5 +121,6 @@ jobs:
               gh release edit "$tag" --draft=false
             fi
           else
-            gh release create "$tag" "$asset" --verify-tag --generate-notes
+            gh release create "$tag" "$asset" --verify-tag \
+              --notes-file .github/release-notes.md --generate-notes
           fi

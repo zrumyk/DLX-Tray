@@ -54,8 +54,8 @@ Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Flags: nowait; Check: IsUpdate
 [CustomMessages]
 english.CloseApp=Choose Exit from the DLX Tray notification area icon or File menu, then try uninstalling again.
 ukrainian.CloseApp=Виберіть «Вийти» в меню іконки DLX Tray в області сповіщень або в меню «Файл» і повторіть спробу видалення.
-english.StillRunning=DLX Tray did not close within a minute, so nothing was changed. Close it and update again.
-ukrainian.StillRunning=DLX Tray не закрилася за хвилину, тому нічого не змінено. Закрийте її та повторіть оновлення.
+english.StillRunning=The update was cancelled or DLX Tray did not close within a minute. Nothing was changed. Update again from the app.
+ukrainian.StillRunning=Оновлення скасовано, або DLX Tray не закрилася за хвилину. Нічого не змінено. Повторіть оновлення з програми.
 english.RemoveData=Also remove DLX Tray settings, translation history, and logs from %1?
 ukrainian.RemoveData=Також видалити налаштування, історію перекладів і журнали DLX Tray з %1?
 english.RemoveDataFailed=Some DLX Tray data could not be removed from %1.
@@ -122,7 +122,12 @@ begin
   begin
     if CanRemoveExecutable(ExpandConstant('{app}\{#AppExe}')) and
       CanRemoveExecutable(ExpandConstant('{app}\deeplx.exe')) then
-      Exit;
+    begin
+      { The app takes its file back when it has given up on this Setup. }
+      if FileExists(ExpandConstant('{param:UPDATE}')) then
+        Exit;
+      Break;
+    end;
     Sleep(200);
   end;
   Result := CustomMessage('StillRunning');

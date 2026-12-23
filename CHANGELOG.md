@@ -6,9 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Updates from the app.** When a newer version is on GitHub, a button with its number appears above **Settings**. It
+  tells what is new and can update DLX Tray: it downloads the installer, checks its SHA-256, closes the app, installs
+  the new version, and opens it again. Nothing is downloaded or installed before you press **Update**, and an unsaved
+  file translation is asked about first.
+- **Check for updates** on the **About** page. DLX Tray also checks once a day by itself, which you can turn off in
+  **Settings**. The request contains no texts, settings, or identifiers, but GitHub sees your IP address.
+
 ### Changed
-- Clicking a field, a list, or a text no longer draws a frame around it. The frame still shows where you are when you
-  use the keyboard.
+- A click no longer draws a frame around a control. The frame appears after **Tab** and shows where you are when you use
+  the keyboard.
 
 ## [4.1.0] - 2026-12-23
 
