@@ -9,7 +9,7 @@ temporarily unavailable.
 
 ![DLX Tray showing English input and Ukrainian output side by side](.github/screenshots/translation.png)
 
-The screenshot uses an example translation from a local test server. The features below describe
+The screenshot shows an example translation. The features below describe
 the development branch. See the [changelog](CHANGELOG.md) for released versions.
 
 ---
@@ -229,7 +229,8 @@ and maximum are 45,000.
 | `3.0.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v3.0.0) | Hybrid pipeline, philological registers and notes, two-pass glossaries, DOCX comments, and Cloud AI proxy |
 | `3.1.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v3.1.0) | DLX and AI modes, document briefs, weighted AI quotas, context-aware caching, cross-page PDF paragraphs, AI Word hyperlinks, and optional editorial review |
 | `3.1.1` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v3.1.1) | Empty DLX answers retried, clearer diagnostics, and AI shown as coming soon |
-| `3.2.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Short paragraphs grouped into fewer DLX requests, request counts in diagnostics, and a faster editor for long text |
+| `3.2.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v3.2.0) | Short paragraphs grouped into fewer DLX requests, request counts in diagnostics, and a faster editor for long text |
+| `4.0.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | New interface with separate pages for text, files, history, glossaries, and settings, with keyboard and screen reader support |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 
