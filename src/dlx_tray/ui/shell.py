@@ -540,6 +540,7 @@ class Shell(QObject):
         if self._closed:
             return True
         if self._waits_for_answer:
+            self.history.resume()
             return False
         if (
             not self._exit_requested

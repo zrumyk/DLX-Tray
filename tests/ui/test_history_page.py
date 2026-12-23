@@ -213,3 +213,15 @@ def test_closing_waits_for_a_running_query(shell: Shell, qtbot: QtBot, store: Hi
     with qtbot.waitSignal(shell.closed):
         shell.window.close()
     assert shell.is_closed and not shell.window.isVisible()
+
+
+def test_refused_close_keeps_history_working(
+    shell: Shell, qtbot: QtBot, store: HistoryStore, show: Callable[[], None]
+) -> None:
+    _add(store, "alpha")
+    click(shell, "nav_history")
+    assert not shell.window.close()
+    # The query that delayed the close ends while a system dialog is open.
+    shell.set_file_dialog_open(True)
+    qtbot.waitUntil(lambda: item(shell, "history_list_view").property("count") == 1)
+    assert item(shell, "history_search").isEnabled() and not shell.is_closed

@@ -143,8 +143,11 @@ class HistoryPage(QObject):
 
     def stop(self) -> bool:
         """Stop reading. Return False if a query is still running and will emit stopped."""
-        self._visible = False
         return self._history.stop()
+
+    def resume(self) -> None:
+        """Read again, because the window stayed open."""
+        self._history.resume()
 
     def wait(self) -> None:
         self._history.wait()

@@ -79,6 +79,11 @@ ModalDialog {
             Layout.columnSpan: 3
             Accessible.name: qsTr("Description")
             onAccepted: dialog.save()
+            Keys.onTabPressed: event => {
+                event.accepted = terms.visible;
+                if (terms.visible)
+                    terms.focusCell(0, -1);
+            }
         }
     }
     TermList {
@@ -87,6 +92,8 @@ ModalDialog {
         Layout.fillHeight: true
         visible: dialog.editor?.has_terms ?? false
         prefix: "edit_"
+        previous: description
+        next: addButton
         editable: true
         model: dialog.editor?.terms ?? null
     }
@@ -95,10 +102,12 @@ ModalDialog {
         spacing: Theme.gap
 
         ActionButton {
+            id: addButton
             objectName: "add_term"
             glyph: "\uE710"
             text: qsTr("Add term")
             onClicked: terms.add()
+            Keys.onBacktabPressed: terms.focusCell(terms.count - 1, terms.lastColumn)
         }
         ActionButton {
             objectName: "remove_terms"
@@ -128,6 +137,7 @@ ModalDialog {
         ActionButton {
             objectName: "glossary_save"
             primary: true
+            enabled: dialog.shell.glossaries_page.can_create
             text: qsTr("Save")
             onClicked: dialog.save()
         }

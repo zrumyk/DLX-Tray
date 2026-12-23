@@ -67,10 +67,13 @@ class GlossaryModel(QAbstractListModel):
 
 
 class GlossaryEditor(QObject):
-    """The details of one glossary while the user edits them."""
+    """The details of one glossary while the user edits them.
+
+    The editor stays open until they are saved, so a failure loses nothing.
+    """
 
     error_changed = Signal()
-    closed = Signal()
+    cancelled = Signal()
 
     def __init__(
         self,
@@ -117,19 +120,19 @@ class GlossaryEditor(QObject):
     def error(self) -> str:
         return self._error
 
-    def _show_error(self, message: str) -> None:
+    def show_error(self, message: str) -> None:
         self._error = message
         self.error_changed.emit()
 
     @Slot(str, str, str, str)
     def save(self, name: str, description: str, source: str, target: str) -> None:
         if not name.strip():
-            self._show_error(self.tr("Enter a glossary name."))
+            self.show_error(self.tr("Enter a glossary name."))
             return
         try:
             entries = self._terms.entries()
         except ValueError:
-            self._show_error(
+            self.show_error(
                 self.tr("Enter unique source terms, nonempty equivalents, and integer priorities.")
             )
             return
@@ -140,12 +143,12 @@ class GlossaryEditor(QObject):
             target=Language(target),
             description=description,
         )
-        self.closed.emit()
+        self.show_error("")
         self._save(glossary, entries)
 
     @Slot()
     def cancel(self) -> None:
-        self.closed.emit()
+        self.cancelled.emit()
 
 
 class GlossariesPage(QObject):
@@ -179,6 +182,8 @@ class GlossariesPage(QObject):
         self._loaded: Glossary | None = None
         self._loading = False
         self._editor: GlossaryEditor | None = None
+        self._saving = False
+        self.library.changed.connect(self._finish_saving)
         self.library.changed.connect(self.changed)
         self.library.listed.connect(self._show_glossaries)
         self.library.glossary_changed.connect(glossary.update_saved)
@@ -337,11 +342,32 @@ class GlossariesPage(QObject):
         *,
         metadata_only: bool = False,
     ) -> None:
-        self._editor = GlossaryEditor(glossary, entries, save, self, metadata_only=metadata_only)
-        self._editor.closed.connect(self._close_editor)
+        def save_when_idle(updated: Glossary, terms: tuple[GlossaryEntry, ...]) -> None:
+            if self.can_create:
+                self._saving = True
+                save(updated, terms)
+
+        self._editor = GlossaryEditor(
+            glossary, entries, save_when_idle, self, metadata_only=metadata_only
+        )
+        self._editor.cancelled.connect(self._cancel_editing)
         self.editor_changed.emit()
 
     @Slot()
+    def _finish_saving(self) -> None:
+        if not self._saving or self.library.is_busy:
+            return
+        self._saving = False
+        if self.library.message and self._editor is not None:
+            self._editor.show_error(self.library.message)
+        else:
+            self._close_editor()
+
+    @Slot()
+    def _cancel_editing(self) -> None:
+        if not self._saving:
+            self._close_editor()
+
     def _close_editor(self) -> None:
         editor, self._editor = self._editor, None
         self.editor_changed.emit()
@@ -357,10 +383,14 @@ class GlossariesPage(QObject):
     def edit(self) -> None:
         glossary = self._selected()
         if self.can_change and glossary is not None:
+
+            def loaded(entries: tuple[GlossaryEntry, ...]) -> None:
+                # The user can have moved on while the terms were loading.
+                if self._visible and self.can_change and self._selected() is glossary:
+                    self._edit(glossary, entries, self.library.save)
+
             # The shown terms can be missing after a failed load, and saving them would delete all.
-            self.library.load_entries(
-                glossary, lambda entries: self._edit(glossary, entries, self.library.save)
-            )
+            self.library.load_entries(glossary, loaded)
 
     @Slot()
     def ask_to_delete(self) -> None:

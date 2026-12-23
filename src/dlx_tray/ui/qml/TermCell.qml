@@ -9,6 +9,7 @@ Item {
     required property string value
 
     signal edited(string text)
+    signal keyPressed(var event)
 
     function edit(): void {
         (field.item as InputField)?.forceActiveFocus(Qt.TabFocusReason);
@@ -35,6 +36,8 @@ Item {
             text: cell.value
             Accessible.name: cell.label
             onTextEdited: cell.edited(text)
+            // The field would handle Tab itself before its parents get the key.
+            Keys.onPressed: event => cell.keyPressed(event)
             // A long value shows its beginning.
             onTextChanged: if (!activeFocus) showStart()
             onWidthChanged: if (!activeFocus) showStart()

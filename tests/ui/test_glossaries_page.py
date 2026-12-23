@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from PySide6.QtCore import QMetaObject, Qt
@@ -192,3 +193,81 @@ def test_failed_load_cannot_empty_a_glossary(
     click(shell, "glossary_edit")
     idle()
     assert shell.glossaries.editor is None
+
+
+def test_failed_save_keeps_the_edited_terms(
+    shell: Shell, store: GlossaryStore, idle: Callable[[], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.save(Glossary("First", Language.EN, Language.UK), [GlossaryEntry("tide", "x")])
+    click(shell, "nav_glossaries")
+    idle()
+    click(shell, "glossary_edit")
+    idle()
+    _type(shell, "glossary_name", "Renamed")
+    with monkeypatch.context() as patch:
+        patch.setattr(GlossaryStore, "save", Mock(side_effect=OSError))
+        click(shell, "glossary_save")
+        # Nothing can close the editor while it is being saved.
+        assert not item(shell, "glossary_save").isEnabled()
+        QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+        idle()
+    assert _text(shell, "glossary_error") == "Could not complete the glossary operation."
+    assert _text(shell, "glossary_name") == "Renamed"
+    click(shell, "glossary_save")
+    idle()
+    assert shell.glossaries.editor is None
+    assert [glossary.name for glossary in store.list()] == ["Renamed"]
+
+
+def test_editor_does_not_open_after_the_user_moved_on(
+    shell: Shell, store: GlossaryStore, idle: Callable[[], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("First", "Second"):
+        store.save(Glossary(name, Language.EN, Language.UK), [GlossaryEntry("tide", name)])
+    click(shell, "nav_glossaries")
+    idle()
+    click(shell, "glossary_edit")
+    click(shell, "nav_text")
+    idle()
+    assert shell.glossaries.editor is None
+    click(shell, "nav_glossaries")
+    idle()
+    click(shell, "glossary_edit")
+    shell.glossaries.select(1)
+    idle()
+    assert shell.glossaries.editor is None
+    assert _text(shell, "glossary_title") == "Second"
+
+
+def test_keyboard_reaches_every_term(
+    shell: Shell, qtbot: QtBot, store: GlossaryStore, idle: Callable[[], None]
+) -> None:
+    store.save(
+        Glossary("Long", Language.EN, Language.UK),
+        [GlossaryEntry(f"t{number:02}", "x") for number in range(60)],
+    )
+    click(shell, "nav_glossaries")
+    idle()
+    click(shell, "glossary_edit")
+    idle()
+    qtbot.waitUntil(item(shell, "glossary_name").hasActiveFocus)
+    item(shell, "glossary_description").forceActiveFocus()
+    terms = item(shell, "edit_terms")
+
+    def press(key: Qt.Key, times: int = 1) -> None:
+        for _ in range(times):
+            QTest.keyClick(shell.window, key)
+            field = shell.window.activeFocusItem()
+            top = field.mapToItem(terms, 0, 0).y()
+            assert not terms.isAncestorOf(field) or 0 <= top <= terms.height() - field.height()
+
+    # Every row has a check box and five fields.
+    press(Qt.Key.Key_Tab, 6 * 59 + 2)
+    assert shell.window.activeFocusItem().property("text") == "t59"
+    press(Qt.Key.Key_Tab, 5)
+    assert item(shell, "add_term").hasActiveFocus()
+    press(Qt.Key.Key_Backtab, 5)
+    press(Qt.Key.Key_Up, 59)
+    assert shell.window.activeFocusItem().property("text") == "t00"
+    press(Qt.Key.Key_Backtab, 2)
+    assert item(shell, "glossary_description").hasActiveFocus()

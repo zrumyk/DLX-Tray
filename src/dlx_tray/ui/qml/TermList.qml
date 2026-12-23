@@ -9,6 +9,11 @@ Rectangle {
     required property var model
     property bool editable: false
     property string prefix
+    // The controls before and after an edited table.
+    property Item previous
+    property Item next
+    readonly property int count: model?.count ?? 0
+    readonly property int lastColumn: shares.length - 1
     // A narrow table shows only the terms and their equivalents, unless they are edited.
     readonly property var shares: editable || width > 480 ? [0.23, 0.22, 0.21, 0.2, 0.14] : [0.5, 0.5]
     readonly property var titles: [qsTr("Source term"), qsTr("Equivalent"), qsTr("Part of speech"), qsTr("Notes"), qsTr("Priority")]
@@ -20,8 +25,33 @@ Rectangle {
     }
     function add(): void {
         model.add();
-        list.positionViewAtEnd();
-        (list.itemAtIndex(list.count - 1) as TermRow)?.startEditing();
+        focusCell(count - 1, 0);
+    }
+    // Only rows near the view exist, so the usual Tab order would skip the others.
+    // Column -1 is the check box.
+    function focusCell(row: int, column: int): void {
+        if (row < 0) {
+            previous.forceActiveFocus(Qt.BacktabFocusReason);
+        } else if (row >= count) {
+            next.forceActiveFocus(Qt.TabFocusReason);
+        } else {
+            list.forceLayout();
+            list.positionViewAtIndex(row, ListView.Contain);
+            (list.itemAtIndex(row) as TermRow)?.focusColumn(column);
+        }
+    }
+    function move(event: var, row: int, column: int): void {
+        if (event.key === Qt.Key_Up && row > 0)
+            focusCell(row - 1, column);
+        else if (event.key === Qt.Key_Down && row < count - 1)
+            focusCell(row + 1, column);
+        else if (event.key === Qt.Key_Tab)
+            column < lastColumn ? focusCell(row, column + 1) : focusCell(row + 1, -1);
+        else if (event.key === Qt.Key_Backtab)
+            column >= 0 ? focusCell(row, column - 1) : focusCell(row - 1, lastColumn);
+        else
+            return;
+        event.accepted = true;
     }
 
     color: "transparent"
@@ -105,8 +135,11 @@ Rectangle {
         required property bool chosen
         readonly property var values: [source_term, target_term, pos, notes, priority]
 
-        function startEditing(): void {
-            (cells.itemAt(0) as TermCell)?.edit();
+        function focusColumn(column: int): void {
+            if (column < 0)
+                check.forceActiveFocus(Qt.TabFocusReason);
+            else
+                (cells.itemAt(column) as TermCell).edit();
         }
 
         width: ListView.view?.width ?? 0
@@ -115,6 +148,7 @@ Rectangle {
         Accessible.name: values.filter(value => value).join(", ")
 
         ThemedCheck {
+            id: check
             x: Theme.gapMedium
             visible: table.editable
             height: parent.height
@@ -123,6 +157,7 @@ Rectangle {
             checked: term.chosen
             Accessible.name: qsTr("Select %1").arg(term.source_term)
             onToggled: table.model.choose(term.index, checked)
+            Keys.onPressed: event => table.move(event, term.index, -1)
         }
         Row {
             x: Theme.gapMedium + table.checkWidth
@@ -140,6 +175,7 @@ Rectangle {
                     label: table.titles[index]
                     value: term.values[index]
                     onEdited: text => table.model.edit(term.index, index, text)
+                    onKeyPressed: event => table.move(event, term.index, index)
                 }
             }
         }
