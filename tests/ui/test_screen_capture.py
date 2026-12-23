@@ -1,0 +1,277 @@
+"""Capture a region of a monitor, cancel it, and the global shortcut for it."""
+
+import sys
+from collections.abc import Callable
+from unittest.mock import Mock
+
+import pytest
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QColor, QImage, QScreen
+from PySide6.QtQuick import QQuickItem
+from PySide6.QtTest import QTest
+from pytestqt.qtbot import QtBot
+from tests.ui.conftest import RunShell
+from tests.ui.qml_view import click, item, open_page
+
+from dlx_tray.config import Settings
+from dlx_tray.services import ocr
+from dlx_tray.services.ocr import Recognition
+from dlx_tray.ui import screen_capture
+from dlx_tray.ui.capture_hotkey import CaptureHotkey
+from dlx_tray.ui.screen_capture import region
+from dlx_tray.ui.shell import Shell
+
+if sys.platform == "win32":
+    from dlx_tray.ui import _win32_hotkey as native
+
+LEFT = Qt.MouseButton.LeftButton
+
+
+@pytest.fixture
+def screen(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], list[tuple[int, int]]]:
+    """Give the monitor a picture at a scale, and record the sizes that reach the engine."""
+
+    def show(scale: float) -> list[tuple[int, int]]:
+        def grab(screen: QScreen) -> QImage:
+            size = screen.geometry().size() * scale
+            image = QImage(size, QImage.Format.Format_RGB32)
+            image.fill(QColor("white"))
+            return image
+
+        sizes: list[tuple[int, int]] = []
+
+        def recognize(picture: ocr.Picture, *_args: object, **_options: object) -> Recognition:
+            sizes.append((picture.width, picture.height))
+            return Recognition("Hafen")
+
+        monkeypatch.setattr(screen_capture, "grab", grab)
+        monkeypatch.setattr(ocr, "recognize", recognize)
+        return sizes
+
+    return show
+
+
+def start(shell: Shell, qtbot: QtBot) -> None:
+    shell.capture_from_hotkey()
+    assert shell.capture.is_active
+    qtbot.waitUntil(shell.capture.windows[0].isExposed)
+
+
+def select(shell: Shell, begin: tuple[int, int], end: tuple[int, int]) -> None:
+    window = shell.capture.windows[0]
+    QTest.mousePress(window, LEFT, pos=QPoint(*begin))
+    QTest.mouseMove(window, QPoint(*end))
+    QTest.qWait(20)
+    QTest.mouseRelease(window, LEFT, pos=QPoint(*end))
+
+
+def test_a_region_is_cut_from_physical_pixels() -> None:
+    assert region((3840, 2160), 0.25, 0.5, 0.5, 0.25).getRect() == (960, 1080, 1920, 540)
+    # Dragged to the left and up, and over the edge.
+    assert region((1000, 1000), 0.5, 0.5, -0.7, -0.25).getRect() == (0, 250, 500, 250)
+
+
+@pytest.mark.parametrize("scale", [1.0, 1.25, 1.5, 2.0])
+def test_a_selected_region_is_recognised(
+    shell: Shell, qtbot: QtBot, screen: Callable[[float], list[tuple[int, int]]], scale: float
+) -> None:
+    sizes = screen(scale)
+    start(shell, qtbot)
+    assert shell.dialog_open
+
+    # A click without a drag changes nothing.
+    select(shell, (50, 60), (52, 61))
+    assert shell.capture.is_active
+    select(shell, (300, 200), (100, 80))
+    qtbot.waitUntil(lambda: shell.images.stage == "text")
+
+    assert sizes == [(200 * scale, 120 * scale)]
+    assert not shell.capture.is_active and not shell.dialog_open
+    assert item(shell, "nav_images").property("checked")
+    # Nothing of the whole screen stays in memory.
+    assert set(shell._pictures.images) == {"page"}
+
+
+def test_enter_takes_the_whole_monitor(
+    shell: Shell, qtbot: QtBot, screen: Callable[[float], list[tuple[int, int]]]
+) -> None:
+    sizes = screen(1.0)
+    start(shell, qtbot)
+    full = shell.capture.windows[0].geometry().size().toTuple()
+
+    QTest.keyClick(shell.capture.windows[0], Qt.Key.Key_Return)
+    qtbot.waitUntil(lambda: shell.images.stage == "text")
+
+    assert sizes == [full]
+
+
+@pytest.mark.parametrize("way", ["escape", "escape while dragging", "right button", "exit"])
+def test_a_capture_is_cancelled(
+    shell: Shell, qtbot: QtBot, screen: Callable[[float], list[tuple[int, int]]], way: str
+) -> None:
+    sizes = screen(1.0)
+    shell.window.hide()
+    start(shell, qtbot)
+    window = shell.capture.windows[0]
+
+    if way == "right button":
+        QTest.mouseClick(window, Qt.MouseButton.RightButton, pos=QPoint(50, 50))
+    elif way == "exit":
+        shell.exit_application()
+    else:
+        if way == "escape while dragging":
+            QTest.mousePress(window, LEFT, pos=QPoint(10, 10))
+            QTest.mouseMove(window, QPoint(200, 200))
+        QTest.keyClick(window, Qt.Key.Key_Escape)
+
+    assert not shell.capture.is_active and not shell.dialog_open
+    assert not shell._pictures.images and not sizes
+    # A window that was in the tray stays there.
+    assert not shell.window.isVisible()
+    assert shell.is_closed == (way == "exit")
+
+
+def test_a_cancelled_capture_keeps_the_earlier_text(
+    shell: Shell, qtbot: QtBot, screen: Callable[[float], list[tuple[int, int]]]
+) -> None:
+    screen(1.0)
+    start(shell, qtbot)
+    select(shell, (10, 10), (90, 90))
+    qtbot.waitUntil(lambda: shell.images.stage == "text")
+
+    start(shell, qtbot)
+    QTest.keyClick(shell.capture.windows[0], Qt.Key.Key_Escape)
+
+    assert shell.images.text == "Hafen" and shell.images.picture
+
+
+def test_the_button_hides_the_window_from_the_picture(
+    shell: Shell, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opacity: list[float] = []
+
+    def grab(screen: QScreen) -> QImage:
+        opacity.append(shell.window.opacity())
+        return QImage()
+
+    monkeypatch.setattr(screen_capture, "grab", grab)
+    open_page(shell, "images")
+    click(shell, "image_capture")
+    # A second press waits for the first capture.
+    shell.capture_screen()
+    qtbot.waitUntil(lambda: bool(opacity))
+
+    assert opacity == [0]
+    assert shell.window.opacity() == 1
+    assert not shell.dialog_open
+    assert item(shell, "image_notice").property("title") == "Could not capture the screen"
+
+
+def test_edited_settings_are_asked_about_after_a_capture(
+    shell: Shell, qtbot: QtBot, screen: Callable[[float], list[tuple[int, int]]]
+) -> None:
+    screen(1.0)
+    open_page(shell, "settings")
+    shell.settings.edit("chunk_size", 900)
+    assert shell.settings.dirty
+    start(shell, qtbot)
+    select(shell, (10, 10), (90, 90))
+
+    assert shell.question
+    click(shell, "question_accept")
+    qtbot.waitUntil(lambda: shell.images.stage == "text")
+    assert not shell.settings.dirty
+
+
+def test_a_question_keeps_the_shortcut_from_starting(shell: Shell) -> None:
+    shell._ask("Title", "Text", "OK", lambda _accepted, _option: None)
+
+    shell.capture_from_hotkey()
+
+    assert not shell.capture.is_active
+    shell.answer_question(False, False)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows keyboard hook")
+def test_the_hook_keeps_only_its_own_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    held = {native._CTRL, native._SHIFT}
+    monkeypatch.setattr(native, "_down", lambda key: key in held)
+    report = Mock()
+    hook = native.CaptureHook("Ctrl+Shift+Y", report)
+
+    def key(name: int, flags: int = 0) -> bool:
+        return hook._on_key(native._KeyboardEvent(name, 0, flags, 0, 0))
+
+    escape, enter = 0x1B, 0x0D
+    assert not key(ord("X")) and not key(escape)
+    # Holding the keys starts one capture.
+    assert key(ord("Y")) and key(ord("Y")) and key(ord("Y"), native._KEY_UP)
+    assert not key(ord("Y"), native._KEY_UP)
+    report.assert_called_once_with("capture")
+
+    hook.capturing = True
+    assert key(escape) and key(escape, native._KEY_UP)
+    assert key(enter) and key(enter, native._KEY_UP)
+    assert [call.args[0] for call in report.call_args_list] == ["capture", "cancel", "accept"]
+    hook.capturing = False
+
+    held.add(native._ALT)
+    assert not key(ord("Y"))
+    held.remove(native._ALT)
+    held.remove(native._SHIFT)
+    assert not key(ord("Y"))
+    held.add(native._SHIFT)
+    hook.paused = True
+    assert not key(ord("Y"))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows keyboard hook")
+def test_the_hotkey_starts_and_stops_its_hook(qtbot: QtBot) -> None:
+    hotkey = CaptureHotkey()
+    received: list[str] = []
+    hotkey.requested.connect(lambda: received.append("requested"))
+    hotkey.cancelled.connect(lambda: received.append("cancelled"))
+    hotkey.accepted.connect(lambda: received.append("accepted"))
+    assert hotkey.configure("Ctrl+Shift+Y")
+    hook = hotkey._hook
+    assert hook is not None and hook._thread.is_alive()
+    for action in ("capture", "cancel", "accept"):
+        hook._report(action)
+    qtbot.waitUntil(lambda: len(received) == 3)
+    assert received == ["requested", "cancelled", "accepted"]
+
+    hook._report("capture")
+    hotkey.set_paused(True)
+    QTest.qWait(20)
+    hotkey.configure("")
+    assert not hook._thread.is_alive()
+    assert len(received) == 3
+
+
+def test_the_language_of_images_survives_a_restart(run_shell: RunShell) -> None:
+    def choose(shell: Shell) -> None:
+        shell.images.choose_language("PL")
+
+    run_shell(Settings.load(), choose)
+
+    assert Settings.load().image_lang == "PL"
+    run_shell(Settings.load(), lambda shell: _assert_equal(shell.images.language_code, "PL"))
+
+
+def _assert_equal(actual: object, expected: object) -> None:
+    assert actual == expected
+
+
+def test_the_hint_fits_a_small_monitor(
+    shell: Shell, qtbot: QtBot, screen: Callable[[float], list[tuple[int, int]]]
+) -> None:
+    screen(1.0)
+    start(shell, qtbot)
+    window = shell.capture.windows[0]
+    window.resize(320, 240)
+    QTest.qWait(50)
+
+    hint = window.findChild(QQuickItem, "capture_hint")
+    assert hint is not None
+    assert hint.x() >= 0 and hint.x() + hint.width() <= 320
+    shell.capture.cancel()

@@ -207,13 +207,17 @@ class TranslationController(QObject):
         return self.source_file is not None
 
     @qt_property(bool, notify=state_changed)
-    def can_translate(self) -> bool:
+    def can_start(self) -> bool:
+        """Whether a translation could start if there were a text."""
         return (
             (self.unavailable_reason is None or self.requires_settings)
             and not self.operations.is_busy
             and not self.is_loading
-            and self.has_source
         )
+
+    @qt_property(bool, notify=state_changed)
+    def can_translate(self) -> bool:
+        return self.can_start and self.has_source
 
     @Slot()
     def update_counter(self) -> None:

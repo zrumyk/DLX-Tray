@@ -107,6 +107,7 @@ class SettingsController(QObject):
             "retries": str(settings.retries),
             "history_limit": str(settings.history_limit),
             "selection_hotkey": settings.selection_hotkey,
+            "capture_hotkey": settings.capture_hotkey,
             "cloud_url": str(settings.cloud_url) if settings.cloud_url else "",
             "api_key": "" if credentials.api_key_overridden else credentials.api_key or "",
             "cloud_token": (
@@ -316,6 +317,16 @@ class SettingsController(QObject):
         except ValueError:
             self.message = self.tr("Enter Ctrl+C,C or Ctrl+Shift plus a letter.")
             self._reject("selection_hotkey")
+            return
+        try:
+            settings.capture_hotkey = self.text("capture_hotkey")
+        except ValueError:
+            self.message = self.tr("Enter Ctrl+Shift plus a letter.")
+            self._reject("capture_hotkey")
+            return
+        if settings.capture_hotkey and not settings.usable_capture_hotkey:
+            self.message = self.tr("Choose different hotkeys for the selection and the capture.")
+            self._reject("capture_hotkey")
             return
         for name in _PREFERENCES:
             setattr(settings, name, self.values[name])

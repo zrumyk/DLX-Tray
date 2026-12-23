@@ -14,6 +14,7 @@ ApplicationWindow {
     enum Page {
         Text,
         Files,
+        Images,
         History,
         Saved,
         Glossaries,
@@ -28,6 +29,8 @@ ApplicationWindow {
     title: (shell.file_controller.file_name ? shell.file_controller.file_name + " — " : "") + "DLX Tray " + shell.version
     color: Theme.canvas
     onPageChanged: {
+        if (page === Main.Images)
+            images.active = true;
         if (page === Main.Text || page === Main.Files)
             shell.show_file(page === Main.Files);
         shell.history_page.show(page === Main.History);
@@ -63,6 +66,9 @@ ApplicationWindow {
                 root.page = Main.Settings;
             } else if (name === "files") {
                 root.page = Main.Files;
+            } else if (name === "images") {
+                root.page = Main.Images;
+                images.content.takeFocus();
             }
         }
         function onSettings_left(target: int): void {
@@ -120,8 +126,12 @@ ApplicationWindow {
         onDropped: drop => {
             if (!root.shell.can_drop(drop.urls))
                 return;
-            root.page = Main.Files;
-            root.shell.open_file(drop.urls[0]);
+            if (root.shell.are_images(drop.urls)) {
+                root.shell.open_images(drop.urls);
+            } else {
+                root.page = Main.Files;
+                root.shell.open_file(drop.urls[0]);
+            }
             drop.accept(Qt.CopyAction);
         }
     }
@@ -152,6 +162,12 @@ ApplicationWindow {
                     target: Main.Files
                     glyph: "\uE8A5"
                     text: qsTr("Files")
+                }
+                PageButton {
+                    objectName: "nav_images"
+                    target: Main.Images
+                    glyph: "\uEB9F"
+                    text: qsTr("Images")
                 }
                 PageButton {
                     objectName: "nav_history"
@@ -254,6 +270,8 @@ ApplicationWindow {
                     spacing: Theme.gapMedium
 
                     readonly property real needed: {
+                        if (root.page === Main.Images)
+                            return images.content?.neededHeight ?? 0;
                         if (!languages.visible)
                             return 0;
                         const tools = aiTools.visible ? aiTools.implicitHeight + spacing : 0;
@@ -285,6 +303,18 @@ ApplicationWindow {
                             id: files
                             shell: root.shell
                             onOpening: root.page = Main.Files
+                        }
+                        // Most starts never need it, so it is created with the first visit.
+                        Loader {
+                            id: images
+
+                            readonly property ImagesPage content: item as ImagesPage
+
+                            active: false
+                            sourceComponent: ImagesPage {
+                                shell: root.shell
+                            }
+                            onLoaded: root.shell.attach_images()
                         }
                         HistoryPage {
                             shell: root.shell

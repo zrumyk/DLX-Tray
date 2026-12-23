@@ -85,7 +85,7 @@ def test_rail_opens_pages_with_mouse_and_keyboard(shell: Shell, qtbot: QtBot) ->
     QTest.keyClick(window, Qt.Key.Key_Return)
     assert item(shell, "nav_files").property("checked")
     # The disabled AI entry is skipped.
-    for _ in range(4):
+    for _ in range(5):
         QTest.keyClick(window, Qt.Key.Key_Tab)
     assert item(shell, "nav_settings").hasActiveFocus()
     wide = item(shell, "nav_text").width()

@@ -49,6 +49,7 @@ type DlxMode = Literal["dlx_with_deepl_fallback", "dlx_only", "official_only"]
 AI_AVAILABLE: bool = False
 
 DEFAULT_SELECTION_HOTKEY = "Ctrl+C,C"
+DEFAULT_CAPTURE_HOTKEY = "Ctrl+Shift+Y"
 _SETTINGS_VERSION = 3
 _LEGACY_REQUEST_DELAY = 2.5
 
@@ -157,6 +158,9 @@ class Settings(BaseSettings):
     theme: Theme = "system"
     ui_language: UiLanguage = Field(default_factory=system_ui_language)
     selection_hotkey: str = DEFAULT_SELECTION_HOTKEY
+    capture_hotkey: str = DEFAULT_CAPTURE_HOTKEY
+    # The language that the Images page reads.
+    image_lang: Language = Language.AUTO
     check_updates: bool = True
 
     deepl_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
@@ -219,11 +223,27 @@ class Settings(BaseSettings):
             shortcut = value.strip().upper()
             if shortcut == DEFAULT_SELECTION_HOTKEY.upper():
                 return DEFAULT_SELECTION_HOTKEY
+        return cls._letter_shortcut(value)
+
+    @field_validator("capture_hotkey", mode="before")
+    @classmethod
+    def _validate_capture_hotkey(cls, value: object) -> str:
+        return cls._letter_shortcut(value)
+
+    @staticmethod
+    def _letter_shortcut(value: object) -> str:
+        if isinstance(value, str):
+            shortcut = value.strip().upper()
             if re.fullmatch(r"CTRL\+SHIFT\+[A-Z]", shortcut):
                 return "Ctrl+Shift+" + shortcut[-1]
             if not shortcut:
                 return ""
-        raise ValueError("invalid selection hotkey")
+        raise ValueError("invalid hotkey")
+
+    @property
+    def usable_capture_hotkey(self) -> str:
+        """The capture shortcut, unless an older profile uses the same keys for the selection."""
+        return "" if self.capture_hotkey == self.selection_hotkey else self.capture_hotkey
 
     @classmethod
     def settings_customise_sources(
@@ -237,7 +257,7 @@ class Settings(BaseSettings):
         # load() reads the ambient sources once to track which fields are temporary.
         return (init_settings,)
 
-    @field_validator("source_lang", "target_lang", mode="before")
+    @field_validator("source_lang", "target_lang", "image_lang", mode="before")
     @classmethod
     def _parse_language(cls, value: object) -> object:
         if not isinstance(value, str):
@@ -247,7 +267,7 @@ class Settings(BaseSettings):
         except ValueError:
             raise ValueError("Unknown language code") from None
 
-    @field_validator("source_lang")
+    @field_validator("source_lang", "image_lang")
     @classmethod
     def _validate_source(cls, value: Language) -> Language:
         if not value.can_be_source:
@@ -322,6 +342,9 @@ class Settings(BaseSettings):
         preference_fields = {name for name, field in cls.model_fields.items() if not field.exclude}
         preferences = {name: data[name] for name in preference_fields & data.keys()}
         settings = cls.model_validate(preferences | overrides)
+        if "capture_hotkey" not in preferences | overrides and not settings.usable_capture_hotkey:
+            # A profile from before 4.3 can use these keys for the selection, which goes first.
+            settings.capture_hotkey = ""
         settings._overridden_preferences = preference_fields & overrides.keys()
         return settings
 

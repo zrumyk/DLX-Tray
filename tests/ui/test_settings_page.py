@@ -93,7 +93,8 @@ def test_every_setting_is_saved(shell: Shell, connect: Connect) -> None:
     for name in ("ui_language", "dlx_mode", "formality"):
         item(shell, name).forceActiveFocus()
         QTest.keyClick(shell.window, Qt.Key.Key_Down)
-    _type(shell, "selection_hotkey", "ctrl+shift+y")
+    _type(shell, "selection_hotkey", "ctrl+shift+k")
+    _type(shell, "capture_hotkey", "")
     _type(shell, "api_key", "new")
     _type(shell, "chunk_size", "900")
     _type(shell, "request_delay", "1.25")
@@ -108,7 +109,8 @@ def test_every_setting_is_saved(shell: Shell, connect: Connect) -> None:
     assert key == "new"
     assert (settings.theme, settings.ui_language) == ("dark", "uk")
     assert (settings.dlx_mode, settings.formality) == ("official_only", Formality.MORE)
-    assert settings.selection_hotkey == "Ctrl+Shift+Y"
+    assert settings.selection_hotkey == "Ctrl+Shift+K"
+    assert settings.capture_hotkey == ""
     assert (settings.chunk_size, settings.dlx_concurrency) == (900, 1)
     assert (settings.request_delay, settings.retries, settings.history_limit) == (1.25, 0, 70)
     assert settings.history_enabled and not settings.cache_enabled

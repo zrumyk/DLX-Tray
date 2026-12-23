@@ -1,0 +1,404 @@
+"""Recognise the text of one image for the Images page."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from pathlib import Path
+from threading import Event
+
+from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal, Slot
+from PySide6.QtGui import QImage, QImageReader, QPainter, QTextDocument
+from PySide6.QtQuick import QQuickImageProvider
+
+from dlx_tray.core.models import Language
+from dlx_tray.services import ocr
+from dlx_tray.ui.qt_property import qt_property
+from dlx_tray.ui.translation_controller import document_text
+
+log = logging.getLogger(__name__)
+
+IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".bmp"})
+_FORMATS = frozenset({b"png", b"jpg", b"jpeg", b"bmp"})
+MAX_PIXELS = 50_000_000
+# A larger picture would only fill the memory, because the page shows it much smaller.
+_PREVIEW_SIDE = 2000
+
+
+class ImageTooLargeError(Exception):
+    """The image has more pixels than the app accepts."""
+
+
+class ImageUnreadableError(Exception):
+    """The file is damaged or has another format."""
+
+
+def read_image(path: Path) -> QImage:
+    """Read a file without changing it. The rotation mark of a photo is applied in memory."""
+    reader = QImageReader(str(path))
+    reader.setDecideFormatFromContent(True)
+    reader.setAutoTransform(True)
+    if reader.format().data() not in _FORMATS:
+        raise ImageUnreadableError
+    size = reader.size()
+    if size.width() * size.height() > MAX_PIXELS:
+        raise ImageTooLargeError
+    image = reader.read()
+    if image.isNull():
+        raise ImageUnreadableError
+    return image
+
+
+class ScaledPicture:
+    """Give the engine grey pixels in the size that it asks for."""
+
+    def __init__(self, image: QImage) -> None:
+        if image.hasAlphaChannel():
+            # Dark text on a transparent background would become black on black.
+            opaque = QImage(image.size(), QImage.Format.Format_RGB32)
+            opaque.fill(Qt.GlobalColor.white)
+            painter = QPainter(opaque)
+            painter.drawImage(opaque.rect(), image)
+            painter.end()
+            image = opaque
+        self._image = image.convertToFormat(QImage.Format.Format_Grayscale8)
+
+    @property
+    def width(self) -> int:
+        return self._image.width()
+
+    @property
+    def height(self) -> int:
+        return self._image.height()
+
+    def pixels(self, scale: float) -> ocr.Pixels:
+        size = QSize(max(1, round(self.width * scale)), max(1, round(self.height * scale)))
+        image = self._image.scaled(
+            size,
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        ).convertToFormat(QImage.Format.Format_Grayscale8)
+        return ocr.Pixels(
+            bytes(image.constBits()), image.width(), image.height(), image.bytesPerLine()
+        )
+
+
+class _Recognition(QThread):
+    """Read an image and its text. The engine cannot be interrupted, so the page can leave it."""
+
+    # The whole image and a smaller one for the page.
+    image_read = Signal(QImage, QImage)
+
+    def __init__(self, load: Callable[[], QImage], language: Language, parent: QObject) -> None:
+        super().__init__(parent)
+        self._load = load
+        self._language = language
+        self.cancel = Event()
+        self.result: ocr.Recognition | None = None
+        self.error: type[Exception] | None = None
+
+    def run(self) -> None:
+        try:
+            image = self._load()
+            if image.width() * image.height() > MAX_PIXELS:
+                raise ImageTooLargeError
+            preview = image
+            if max(image.width(), image.height()) > _PREVIEW_SIDE:
+                preview = image.scaled(
+                    _PREVIEW_SIDE,
+                    _PREVIEW_SIDE,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            self.image_read.emit(image, preview)
+            self.result = ocr.recognize(ScaledPicture(image), self._language, cancel=self.cancel)
+        except ocr.OcrCancelledError:
+            self.error = ocr.OcrCancelledError
+        except Exception as exc:
+            # The message can contain the path of the file.
+            log.warning("Could not recognise an image (%s)", type(exc).__name__)
+            self.error = type(exc)
+
+
+class PictureProvider(QQuickImageProvider):
+    """Show images from memory in QML."""
+
+    def __init__(self) -> None:
+        super().__init__(QQuickImageProvider.ImageType.Image)
+        self.images: dict[str, QImage] = {}
+
+    def requestImage(self, id: str, size: QSize, requestedSize: QSize) -> QImage:  # noqa: N803
+        return self.images.get(id.partition("/")[0], QImage())
+
+
+class ImagesPage(QObject):
+    """One image, its recognised text and the corrections of the user."""
+
+    changed = Signal()
+    stage_changed = Signal()
+    notice_changed = Signal()
+    # The page needs an answer before it can drop the corrections of the user.
+    discard_requested = Signal(object)
+
+    def __init__(
+        self,
+        names: list[dict[str, str]],
+        provider: PictureProvider,
+        parent: QObject,
+        *,
+        language: Language = Language.AUTO,
+    ) -> None:
+        super().__init__(parent)
+        automatic = {
+            "code": Language.AUTO.value,
+            "name": self.tr("Automatic: Ukrainian, English, German"),
+        }
+        self._languages = [automatic, *(item for item in names if item["code"] != Language.AUTO)]
+        self._provider = provider
+        self.language = language
+        self.document = QTextDocument(self)
+        self.document.contentsChanged.connect(self.changed)
+        self._recognised = ""
+        self._image: QImage | None = None
+        self._picture_size = QSize()
+        self._revision = 0
+        self._stage = "empty"
+        self._doubtful = False
+        self._notice: dict[str, str] = {}
+        self._shortcut = ""
+        self._job: _Recognition | None = None
+        # Also the ones whose result nobody waits for.
+        self._running: set[_Recognition] = set()
+
+    # Values and actions for QML
+
+    @qt_property(str, notify=changed)
+    def stage(self) -> str:
+        """`empty`, `reading`, `text` or `nothing`, which `notice` explains."""
+        return self._stage
+
+    @qt_property(str, notify=changed)
+    def picture(self) -> str:
+        return f"image://pictures/page/{self._revision}" if self._image is not None else ""
+
+    @qt_property(QSize, notify=changed)
+    def picture_size(self) -> QSize:
+        return self._picture_size
+
+    @qt_property("QVariantMap", notify=changed)
+    def notice(self) -> dict[str, str]:
+        """A title and a text about the last action, or nothing."""
+        return self._notice
+
+    @qt_property(bool, notify=changed)
+    def doubtful(self) -> bool:
+        return self._doubtful and self._stage == "text"
+
+    @qt_property(bool, notify=changed)
+    def has_text(self) -> bool:
+        return self._stage == "text" and bool(self.text.strip())
+
+    @qt_property("QVariantList")
+    def languages(self) -> list[dict[str, str]]:
+        return self._languages
+
+    @qt_property(str, notify=changed)
+    def language_code(self) -> str:
+        return self.language.value
+
+    @qt_property(bool, notify=changed)
+    def is_automatic(self) -> bool:
+        return self.language is Language.AUTO
+
+    @qt_property(str, notify=changed)
+    def shortcut(self) -> str:
+        return self._shortcut
+
+    @Slot(str)
+    def choose_language(self, code: str) -> None:
+        language = Language(code)
+
+        def choose() -> None:
+            self.language = language
+            self._read_again()
+            self.changed.emit()
+
+        if language is not self.language:
+            self.when_discardable(choose)
+            # The picker already shows the new language, also if the user keeps the text.
+            self.changed.emit()
+
+    @Slot()
+    def close(self) -> None:
+        """Stop reading or drop the image, after a question if the text was corrected."""
+        self.when_discardable(self._clear)
+
+    # Interface for the shell
+
+    @property
+    def text(self) -> str:
+        return document_text(self.document)
+
+    @property
+    def is_edited(self) -> bool:
+        return self._stage == "text" and self.text != self._recognised
+
+    @property
+    def is_reading(self) -> bool:
+        return self._job is not None
+
+    def set_shortcut(self, shortcut: str) -> None:
+        self._shortcut = shortcut
+        self.changed.emit()
+
+    def when_discardable(self, action: Callable[[], None]) -> None:
+        if self.is_edited:
+            self.discard_requested.emit(action)
+        else:
+            action()
+
+    def open_image(self, image: QImage) -> None:
+        self.when_discardable(lambda: self._read(lambda: image))
+
+    def open_file(self, path: Path) -> None:
+        self.when_discardable(lambda: self._read(lambda: read_image(path)))
+
+    def keep_text(self) -> None:
+        """Take the present text as finished, because it is on its way to the translation."""
+        self._recognised = self.text
+        self.changed.emit()
+
+    def show_notice(self, title: str, text: str) -> None:
+        self._notice = {"title": title, "text": text}
+        self.changed.emit()
+        self.notice_changed.emit()
+
+    def show_clipboard_empty(self) -> None:
+        self.show_notice(
+            self.tr("The clipboard has no image"),
+            self.tr("Copy an image or a PNG, JPG or BMP file and press Ctrl+V again."),
+        )
+
+    def show_too_many(self) -> None:
+        self.show_notice(
+            self.tr("Open one image"),
+            self.tr("DLX Tray reads one image at a time. Drop only one file."),
+        )
+
+    def show_capture_failed(self) -> None:
+        self.show_notice(
+            self.tr("Could not capture the screen"),
+            self.tr("Try again. If that does not help, press Win+Shift+S and paste here: Ctrl+V."),
+        )
+
+    def wait(self) -> None:
+        """Join every reading thread before the app ends."""
+        self._leave_job()
+        for job in tuple(self._running):
+            job.wait()
+
+    # Reading
+
+    def _clear(self) -> None:
+        self._leave_job()
+        self._image = None
+        self._provider.images.pop("page", None)
+        self._show("empty")
+
+    def _show(self, stage: str, text: str = "") -> None:
+        self._stage = stage
+        self._recognised = text
+        self._doubtful = False
+        self._notice = {}
+        self.document.setPlainText(text)
+        # Undo must not bring back the text of another image.
+        self.document.clearUndoRedoStacks()
+        self.changed.emit()
+        self.stage_changed.emit()
+
+    def _read_again(self) -> None:
+        image = self._image
+        if image is not None:
+            self._read(lambda: image)
+
+    def _leave_job(self) -> None:
+        if self._job is not None:
+            self._job.cancel.set()
+            self._job = None
+
+    def _read(self, load: Callable[[], QImage]) -> None:
+        self._leave_job()
+        job = _Recognition(load, self.language, self)
+        self._job = job
+        self._running.add(job)
+        job.image_read.connect(lambda image, preview: self._image_read(job, image, preview))
+        job.finished.connect(lambda: self._job_finished(job))
+        self._show("reading")
+        job.start()
+
+    def _image_read(self, job: _Recognition, image: QImage, preview: QImage) -> None:
+        if job is self._job:
+            self._image = image
+            self._provider.images["page"] = preview
+            self._picture_size = preview.size()
+            self._revision += 1
+            self.changed.emit()
+
+    def _job_finished(self, job: _Recognition) -> None:
+        job.wait()
+        self._running.discard(job)
+        job.deleteLater()
+        if job is not self._job:
+            return
+        self._job = None
+        if job.result is None:
+            self._show_error(job.error)
+        elif job.result.text:
+            self._show("text", job.result.text)
+            self._doubtful = job.result.doubtful
+            self.changed.emit()
+        else:
+            hint = (
+                self.tr("If the text is in another language, choose it above.") + " "
+                if self.is_automatic
+                else ""
+            )
+            self._show("nothing")
+            self.show_notice(
+                self.tr("No text found"),
+                hint
+                + self.tr(
+                    "Select an area that shows the whole text, or enlarge it on the screen and "
+                    "capture it again. Handwriting is not recognised."
+                ),
+            )
+
+    def _show_error(self, error: type[Exception] | None) -> None:
+        if error in (ImageUnreadableError, ImageTooLargeError):
+            # An older image beside the message would look like the failed one.
+            self._clear()
+        else:
+            self._show("nothing" if self._image is not None else "empty")
+        if error is ImageTooLargeError:
+            title = self.tr("The image is too large")
+            text = self.tr(
+                "The limit is 50 megapixels. Crop the image or capture the part that you need."
+            )
+        elif error is ocr.OcrTimeoutError:
+            title = self.tr("Reading takes too long")
+            text = self.tr("Select a smaller area and try again.")
+        elif error is ocr.OcrUnavailableError:
+            title = self.tr("Could not start the text recognition")
+            text = self.tr(
+                "Files of the app are missing. Install DLX Tray again over this installation. "
+                "Your settings and history will stay."
+            )
+        elif error is ImageUnreadableError:
+            title = self.tr("Could not open the image")
+            text = self.tr(
+                "PNG, JPG and BMP are supported. Check whether the file opens in another app."
+            )
+        else:
+            title = self.tr("Could not read the image")
+            text = self.tr("Try again, or select a smaller area.")
+        self.show_notice(title, text)

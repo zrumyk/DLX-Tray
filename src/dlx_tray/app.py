@@ -49,6 +49,7 @@ from dlx_tray.services.deeplx_process import DLXProcess, resolve_binary, resolve
 from dlx_tray.services.diagnostics import markdown_report
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.services.updates import Updates
+from dlx_tray.ui.capture_hotkey import CaptureHotkey
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
@@ -133,6 +134,7 @@ def _run_window(
             include_notes=settings.include_notes,
         ),
         translate_while_typing=settings.translate_while_typing,
+        image_language=settings.image_lang,
     )
     history_path = data_dir / "history.sqlite3"
     cache = TranslationCache(history_path.with_name("cache.db"))
@@ -201,6 +203,13 @@ def _run_window(
     tray_available = window.enable_tray(app.windowIcon(), cooldown_deadline)
     hotkey = SelectionHotkey(window)
     window.dialog_changed.connect(lambda: hotkey.set_paused(window.dialog_open))
+    capture_hotkey = CaptureHotkey(window)
+    capture_hotkey.requested.connect(window.capture_from_hotkey)
+    capture_hotkey.cancelled.connect(window.capture.cancel)
+    capture_hotkey.accepted.connect(window.capture.select_monitor)
+    window.dialog_changed.connect(lambda: capture_hotkey.set_paused(window.dialog_open))
+    window.capture.changed.connect(lambda: capture_hotkey.set_capturing(window.capture.is_active))
+    window.closed.connect(capture_hotkey.stop)
     popup: SelectionController | None = None
 
     def configure_hotkey() -> None:
@@ -208,6 +217,15 @@ def _run_window(
             window.show_message(
                 QCoreApplication.translate("Startup", "Could not enable the selection hotkey.")
             )
+
+    def configure_capture_hotkey() -> None:
+        shortcut = settings.usable_capture_hotkey
+        if app.platformName() == "windows" and not capture_hotkey.configure(shortcut):
+            shortcut = ""
+            window.show_message(
+                QCoreApplication.translate("Startup", "Could not enable the screen capture hotkey.")
+            )
+        window.images.set_shortcut(shortcut)
 
     def translate_selection(text: str) -> None:
         nonlocal popup
@@ -455,6 +473,7 @@ def _run_window(
         if updated.theme != settings.theme:
             apply_theme(app, updated.theme)
         shortcut_changed = updated.selection_hotkey != settings.selection_hotkey
+        capture_changed = updated.usable_capture_hotkey != settings.usable_capture_hotkey
         cloud_changed = token_changed or updated.cloud_url != settings.cloud_url
         settings = updated
         if token_changed:
@@ -463,6 +482,8 @@ def _run_window(
             cloud = make_cloud()
         if shortcut_changed:
             configure_hotkey()
+        if capture_changed:
+            configure_capture_hotkey()
         window.set_history(
             history_path, enabled=settings.history_enabled, limit=settings.history_limit
         )
@@ -585,12 +606,14 @@ def _run_window(
         if not start_in_tray or not tray_available:
             window.show()
         configure_hotkey()
+        configure_capture_hotkey()
         initial_placement = _window_placement(window)
         if server is not None and server.hasPendingConnections():
             activate_window()
         result = app.exec()
     finally:
         hotkey.stop()
+        capture_hotkey.stop()
         if popup is not None:
             popup.stop_workers()
         window.hide_tray()
@@ -608,6 +631,7 @@ def _run_window(
     if cloud is not None:
         updated.cloud_cache_epoch = cloud.cache_epoch
     updated.source_lang, updated.target_lang = window.selected_languages
+    updated.image_lang = window.images.language
     philology = window.philology_options
     updated.stylistic_register = philology.register
     updated.analysis_tier = philology.analysis_tier

@@ -31,7 +31,7 @@ def screen_reader() -> Iterator[None]:
     QAccessible.setActive(False)
 
 
-PAGES = ("text", "files", "history", "saved", "glossaries", "settings", "about")
+PAGES = ("text", "files", "images", "history", "saved", "glossaries", "settings", "about")
 
 
 @pytest.fixture
@@ -96,7 +96,10 @@ def test_pages_have_names_fit_and_follow_the_keyboard(
     window.resize(*size)
     with interface_language(qapp, language):
         filled._engine.retranslate()
-        for number, page in enumerate(PAGES):
+        for number, page in enumerate((*PAGES, "read image")):
+            if page == "read image":
+                filled.images._show("text", "One")
+                number = PAGES.index("images")
             window.setProperty("page", number)
             QTest.qWait(100)
             items = list(_visible(window.contentItem()))

@@ -25,6 +25,7 @@ from PySide6.QtGui import (
     QAction,
     QGuiApplication,
     QIcon,
+    QImage,
     QKeyEvent,
     QTextCursor,
     QTextDocument,
@@ -57,11 +58,13 @@ from dlx_tray.ui.file_controller import Confirmation, FileController
 from dlx_tray.ui.glossaries_page import GlossariesPage
 from dlx_tray.ui.glossary_controller import GlossaryController, TranslationSnapshot
 from dlx_tray.ui.history_page import HistoryPage, SavedPage
+from dlx_tray.ui.images_page import IMAGE_SUFFIXES, ImagesPage, PictureProvider
 from dlx_tray.ui.languages import language_names
 from dlx_tray.ui.notes_controller import NotesController
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.saved_controller import SavedTranslations
+from dlx_tray.ui.screen_capture import ScreenCapture
 from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_window import SelectionWindow
 from dlx_tray.ui.settings_page import MakeController, SettingsPage
@@ -89,6 +92,8 @@ log = logging.getLogger(__name__)
 _MAIN = Path(__file__).with_name("qml") / "Main.qml"
 _ICON = Path(__file__).parents[1] / "resources" / "dlx-tray.ico"
 _PLACEMENT_DELAY_MS = 100
+# Windows needs a moment to draw the screen without the app.
+_CAPTURE_DELAY_MS = 150
 
 
 class FocusFrames(QObject):
@@ -152,6 +157,7 @@ class Shell(QObject):
         glossary_path: Path,
         philology_options: TranslationOptions = DEFAULT_TRANSLATION_OPTIONS,
         translate_while_typing: bool = False,
+        image_language: Language = Language.AUTO,
     ) -> None:
         super().__init__()
         self.operations = Operations(self)
@@ -263,6 +269,11 @@ class Shell(QObject):
             for language, name in names
             if language.can_be_target
         ]
+        self._pictures = PictureProvider()
+        self.images = ImagesPage(
+            self._source_languages, self._pictures, self, language=image_language
+        )
+        self.images.discard_requested.connect(self._ask_to_discard_corrections)
         self.exit_action = QAction(self.tr("E&xit"), self)
         self.exit_action.triggered.connect(self.exit_application)
         self._tray: TrayIcon | None = None
@@ -277,6 +288,12 @@ class Shell(QObject):
 
         self._focus_frames = FocusFrames(self)
         self._engine = QQmlApplicationEngine()
+        self._engine.addImageProvider("pictures", self._pictures)
+        self.capture = ScreenCapture(self._engine, self._pictures, self)
+        self.capture.changed.connect(self.dialog_changed)
+        self.capture.captured.connect(self._show_capture)
+        self.capture.failed.connect(self._capture_failed)
+        self._capture_waits = False
         self._engine.setInitialProperties({"shell": self})
         self._engine.load(QUrl.fromLocalFile(str(_MAIN)))
         roots = self._engine.rootObjects()
@@ -377,6 +394,8 @@ class Shell(QObject):
 
     @Slot(int, int, result=bool)
     def paste_text(self, start: int, end: int) -> bool:
+        if self.paste_only_image():
+            return True
         return self.insert_text(start, end, QGuiApplication.clipboard().text())
 
     @Slot()
@@ -431,6 +450,8 @@ class Shell(QObject):
 
     @Slot("QVariantList", result=bool)
     def can_drop(self, urls: list[QUrl]) -> bool:
+        if self.are_images(urls):
+            return not self.dialog_open and not self.settings.dirty
         return (
             len(urls) == 1
             and urls[0].isLocalFile()
@@ -465,6 +486,134 @@ class Shell(QObject):
     @Slot()
     def close_file(self) -> None:
         self.files.close()
+
+    # Images
+
+    @qt_property(QObject)
+    def images_page(self) -> QObject:
+        return self.images
+
+    @Slot()
+    def attach_images(self) -> None:
+        self._attach(self.images.document, "image")
+
+    @Slot("QVariantList", result=bool)
+    def are_images(self, urls: list[QUrl]) -> bool:
+        return bool(urls) and all(
+            url.isLocalFile() and Path(url.toLocalFile()).suffix.lower() in IMAGE_SUFFIXES
+            for url in urls
+        )
+
+    @Slot("QVariantList")
+    def open_images(self, urls: list[QUrl]) -> None:
+        self.page_requested.emit("images")
+        if len(urls) == 1:
+            self.images.open_file(Path(urls[0].toLocalFile()))
+        else:
+            self.images.show_too_many()
+
+    @Slot(result=bool)
+    def paste_only_image(self) -> bool:
+        """Open the image in the clipboard, unless the clipboard also has a text."""
+        content = QGuiApplication.clipboard().mimeData()
+        # An app like Word offers its text also as a picture.
+        if content.hasFormat("text/plain"):
+            return False
+        return self._open_clipboard_image()
+
+    def _open_clipboard_image(self) -> bool:
+        content = QGuiApplication.clipboard().mimeData()
+        if self.are_images(content.urls()):
+            self.open_images(content.urls())
+            return True
+        image = QGuiApplication.clipboard().image() if content.hasImage() else QImage()
+        if image.isNull():
+            return False
+        self.page_requested.emit("images")
+        self.images.open_image(image)
+        return True
+
+    @Slot()
+    def paste_image(self) -> None:
+        if not self._open_clipboard_image():
+            self.images.show_clipboard_empty()
+
+    @Slot()
+    def capture_screen(self) -> None:
+        """Capture from the button. The own window must not cover the text."""
+        if self.dialog_open:
+            return
+        self._capture_waits = True
+        self.dialog_changed.emit()
+        # Hiding the window would play an animation and lose its place in front.
+        self.window.setOpacity(0)
+        QTimer.singleShot(_CAPTURE_DELAY_MS, self, self._start_hidden_capture)
+
+    @Slot()
+    def _start_hidden_capture(self) -> None:
+        self._capture_waits = False
+        try:
+            if not self._closed:
+                self.capture.start()
+        finally:
+            self.window.setOpacity(1)
+            self.dialog_changed.emit()
+
+    @Slot()
+    def capture_from_hotkey(self) -> None:
+        """Capture whatever is on the screen, also this window."""
+        if not self.dialog_open and not self.is_closing:
+            self.capture.start()
+
+    @Slot(QImage)
+    def _show_capture(self, image: QImage) -> None:
+        self._show_images(partial(self.images.open_image, image))
+
+    @Slot()
+    def _capture_failed(self) -> None:
+        self._show_images(self.images.show_capture_failed)
+
+    def _show_images(self, action: Callable[[], None]) -> None:
+        self.restore_from_tray()
+        if self.settings.dirty:
+            self._ask_to_discard_settings(partial(self._show_images, action))
+            return
+        self.page_requested.emit("images")
+        action()
+
+    @Slot(object)
+    def _ask_to_discard_corrections(self, action: Callable[[], None]) -> None:
+        def answer(accepted: bool, _option: bool) -> None:
+            if accepted:
+                action()
+
+        self._ask(
+            self.tr("Discard your corrections?"),
+            self.tr("Your corrections to the recognised text will be lost."),
+            self.tr("Discard"),
+            answer,
+        )
+
+    @Slot()
+    def translate_image(self) -> None:
+        """Move the checked text to the Text page and translate it there."""
+        self.finish_input()
+        text = self.images.text
+        translation = self.translation
+        if not text.strip() or not translation.can_start:
+            return
+        if translation.requires_settings:
+            self.settings_requested.emit()
+            return
+        self.images.keep_text()
+        self.page_requested.emit("text")
+        translation.choose_source(self.images.language.value)
+        cursor = QTextCursor(self._source_text)
+        cursor.select(QTextCursor.SelectionType.Document)
+        # Undo brings back the text that was there.
+        cursor.insertText(text)
+        self._show_text_start(self._source_text)
+        self.translate()
 
     # History
 
@@ -755,7 +904,13 @@ class Shell(QObject):
 
     @qt_property(bool, notify=dialog_changed)
     def dialog_open(self) -> bool:
-        return self._has_question or bool(self.updates.stage) or self._selection is not None
+        return (
+            self._has_question
+            or bool(self.updates.stage)
+            or self._selection is not None
+            or self._capture_waits
+            or self.capture.is_active
+        )
 
     @property
     def _has_question(self) -> bool:
@@ -882,6 +1037,7 @@ class Shell(QObject):
         """Decide whether the window may close now."""
         if self._closed:
             return True
+        self.capture.cancel()
         if self._waits_for_answer:
             self.history.resume()
             self.saved_entries.resume()
@@ -1206,6 +1362,7 @@ class Shell(QObject):
 
     def stop_translation(self) -> None:
         self.operations.shut_down()
+        self.images.wait()
         self.automatic.wait()
 
     def release(self) -> None:
@@ -1214,6 +1371,7 @@ class Shell(QObject):
             self._selection.release()
             self._selection = None
         self._placement_timer.stop()
+        self.capture.release()
         self.updates.wait()
         self.history.wait()
         self.saved_entries.wait()

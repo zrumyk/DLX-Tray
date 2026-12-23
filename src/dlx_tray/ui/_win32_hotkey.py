@@ -1,4 +1,4 @@
-"""Windows keyboard hook and clipboard primitives for selection translation."""
+"""Windows keyboard hooks and clipboard primitives for the global shortcuts."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ _MODIFIER_KEYS = {_CTRL, _SHIFT, 0xA0, 0xA1, 0xA2, 0xA3}
 _KEY_UP, _INJECTED = 0x80, 0x10
 _COPY_MARKER = id(_user32)
 _QUIT = 0x12
+_CAPTURE_ACTIONS = {0x1B: "cancel", 0x0D: "accept"}
 _DOUBLE_COPY_MS = 650
 
 
@@ -162,41 +163,28 @@ class Capture:
     copy: bool = False
 
 
-class KeyboardHook:
-    def __init__(
-        self,
-        shortcut: str,
-        activate: Callable[[Capture], None],
-        clipboard_updates: Callable[[], int],
-    ) -> None:
-        self._double_copy = shortcut == DEFAULT_SELECTION_HOTKEY
-        self._key = ord("C" if self._double_copy else shortcut[-1])
-        self._activate = activate
-        self._clipboard_updates = clipboard_updates
-        self._pressed = False
-        self._consumed = False
-        self._first: tuple[int, int] | None = None
-        self.input_serial = 0
-        self._paused = False
+class _HookThread:
+    """Watch the keyboard in a thread of its own."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
         self._ready = Event()
         self._thread_id = 0
-        self._thread = Thread(target=self._run, name="DLX selection hotkey", daemon=True)
+        self._thread = Thread(target=self._run, name=f"DLX {name}", daemon=True)
+
+    def _on_key(self, event: _KeyboardEvent) -> bool:
+        """Return whether to keep the key from other apps."""
+        raise NotImplementedError
 
     def start(self) -> bool:
         self._thread.start()
         self._ready.wait()
         return bool(self._thread_id)
 
-    def set_paused(self, paused: bool) -> None:
-        self._paused = paused
-        if paused:
-            self._first = None
-            self.input_serial += 1
-
     def stop(self) -> None:
         if self._thread_id and not _user32.PostThreadMessageW(self._thread_id, _QUIT, 0, 0):
             if self._thread.is_alive():
-                log.warning("Could not stop the selection hotkey thread")
+                log.warning("Could not stop the %s thread", self._name)
             return
         self._thread.join()
 
@@ -216,7 +204,7 @@ class KeyboardHook:
         hook = _user32.SetWindowsHookExW(13, on_key, _kernel32.GetModuleHandleW(None), 0)
         if not hook:
             log.warning(
-                "Could not install selection hotkey (Windows error %s)", ctypes.get_last_error()
+                "Could not install the %s (Windows error %s)", self._name, ctypes.get_last_error()
             )
             self._ready.set()
             return
@@ -226,10 +214,72 @@ class KeyboardHook:
             while (status := _user32.GetMessageW(ctypes.byref(message), None, 0, 0)) > 0:
                 _user32.DispatchMessageW(ctypes.byref(message))
             if status < 0:
-                log.warning("Selection hotkey message loop failed")
+                log.warning("The message loop of the %s failed", self._name)
         finally:
             _user32.UnhookWindowsHookEx(hook)
             self._thread_id = 0
+
+
+class CaptureHook(_HookThread):
+    """Report the capture shortcut, and Escape and Enter while a capture is open."""
+
+    def __init__(self, shortcut: str, report: Callable[[str], None]) -> None:
+        super().__init__("capture hotkey")
+        self._key = ord(shortcut[-1])
+        self._report = report
+        self._consumed: set[int] = set()
+        self.paused = False
+        self.capturing = False
+
+    def _on_key(self, event: _KeyboardEvent) -> bool:
+        if event.flags & _KEY_UP:
+            consumed = event.vk in self._consumed
+            self._consumed.discard(event.vk)
+            return consumed
+        if event.vk in self._consumed:
+            return True
+        if self.capturing:
+            action = _CAPTURE_ACTIONS.get(event.vk)
+        else:
+            action = "capture" if event.vk == self._key and self._is_shortcut() else None
+        if action is None:
+            return False
+        self._consumed.add(event.vk)
+        self._report(action)
+        return True
+
+    def _is_shortcut(self) -> bool:
+        return (
+            not self.paused
+            and _down(_CTRL)
+            and _down(_SHIFT)
+            and not any(_down(key) for key in (_ALT, _LEFT_WIN, _RIGHT_WIN))
+        )
+
+
+class KeyboardHook(_HookThread):
+    def __init__(
+        self,
+        shortcut: str,
+        activate: Callable[[Capture], None],
+        clipboard_updates: Callable[[], int],
+    ) -> None:
+        super().__init__("selection hotkey")
+        self._double_copy = shortcut == DEFAULT_SELECTION_HOTKEY
+        self._key = ord("C" if self._double_copy else shortcut[-1])
+        self._activate = activate
+        self._clipboard_updates = clipboard_updates
+        self._pressed = False
+        self._consumed = False
+        self._first: tuple[int, int] | None = None
+        self.input_serial = 0
+        self._paused = False
+
+    def set_paused(self, paused: bool) -> None:
+        self._paused = paused
+        if paused:
+            self._first = None
+            self.input_serial += 1
 
     def _on_key(self, event: _KeyboardEvent) -> bool:
         if event.vk != self._key:

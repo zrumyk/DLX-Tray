@@ -119,6 +119,17 @@
     </message>
 </context>
 <context>
+    <name>CaptureWindow</name>
+    <message>
+        <source>Screen capture</source>
+        <translation>Знімок екрана</translation>
+    </message>
+    <message>
+        <source>Select the text. Enter takes the whole screen, Esc cancels.</source>
+        <translation>Виділіть текст. Enter — увесь екран, Esc — скасувати.</translation>
+    </message>
+</context>
+<context>
     <name>Diagnostics</name>
     <message>
         <source>Could not copy diagnostics.</source>
@@ -560,6 +571,193 @@
     </message>
 </context>
 <context>
+    <name>ImagesPage</name>
+    <message>
+        <source>Automatic: Ukrainian, English, German</source>
+        <translation>Автоматично: укр., англ., нім.</translation>
+    </message>
+    <message>
+        <source>The clipboard has no image</source>
+        <translation>У буфері немає зображення</translation>
+    </message>
+    <message>
+        <source>Copy an image or a PNG, JPG or BMP file and press Ctrl+V again.</source>
+        <translation>Скопіюйте зображення або файл PNG, JPG чи BMP і натисніть Ctrl+V ще раз.</translation>
+    </message>
+    <message>
+        <source>Open one image</source>
+        <translation>Відкрийте одне зображення</translation>
+    </message>
+    <message>
+        <source>DLX Tray reads one image at a time. Drop only one file.</source>
+        <translation>DLX Tray розпізнає одне зображення за раз. Перетягніть лише один файл.</translation>
+    </message>
+    <message>
+        <source>Could not capture the screen</source>
+        <translation>Не вдалося зробити знімок екрана</translation>
+    </message>
+    <message>
+        <source>Try again. If that does not help, press Win+Shift+S and paste here: Ctrl+V.</source>
+        <translation>Спробуйте ще раз. Якщо не допоможе, натисніть Win+Shift+S і вставте знімок сюди: Ctrl+V.</translation>
+    </message>
+    <message>
+        <source>If the text is in another language, choose it above.</source>
+        <translation>Якщо текст іншою мовою, виберіть її вгорі.</translation>
+    </message>
+    <message>
+        <source>No text found</source>
+        <translation>Тексту не знайдено</translation>
+    </message>
+    <message>
+        <source>Select an area that shows the whole text, or enlarge it on the screen and capture it again. Handwriting is not recognised.</source>
+        <translation>Виділіть ділянку, де текст видно повністю, або збільште його на екрані й зробіть знімок ще раз. Рукописний текст програма не розпізнає.</translation>
+    </message>
+    <message>
+        <source>The image is too large</source>
+        <translation>Зображення завелике</translation>
+    </message>
+    <message>
+        <source>The limit is 50 megapixels. Crop the image or capture the part that you need.</source>
+        <translation>Найбільший розмір — 50 мегапікселів. Обріжте зображення або зробіть знімок потрібної частини.</translation>
+    </message>
+    <message>
+        <source>Reading takes too long</source>
+        <translation>Розпізнавання триває задовго</translation>
+    </message>
+    <message>
+        <source>Select a smaller area and try again.</source>
+        <translation>Виділіть меншу ділянку й спробуйте ще раз.</translation>
+    </message>
+    <message>
+        <source>Could not start the text recognition</source>
+        <translation>Розпізнавання не запустилося</translation>
+    </message>
+    <message>
+        <source>Files of the app are missing. Install DLX Tray again over this installation. Your settings and history will stay.</source>
+        <translation>Бракує файлів програми. Установіть DLX Tray ще раз поверх наявної: налаштування й історія збережуться.</translation>
+    </message>
+    <message>
+        <source>Could not open the image</source>
+        <translation>Не вдалося відкрити зображення</translation>
+    </message>
+    <message>
+        <source>PNG, JPG and BMP are supported. Check whether the file opens in another app.</source>
+        <translation>Підтримуються PNG, JPG і BMP. Перевірте, чи файл відкривається в іншій програмі.</translation>
+    </message>
+    <message>
+        <source>Could not read the image</source>
+        <translation>Не вдалося розпізнати зображення</translation>
+    </message>
+    <message>
+        <source>Try again, or select a smaller area.</source>
+        <translation>Спробуйте ще раз або виділіть меншу ділянку.</translation>
+    </message>
+    <message>
+        <source>Text recognised. Check it before translating.</source>
+        <translation>Текст розпізнано. Перевірте його перед перекладом.</translation>
+    </message>
+    <message>
+        <source>Open image</source>
+        <translation>Відкрити зображення</translation>
+    </message>
+    <message>
+        <source>Images (*.png *.jpg *.jpeg *.bmp)</source>
+        <translation>Зображення (*.png *.jpg *.jpeg *.bmp)</translation>
+    </message>
+    <message>
+        <source>Language:</source>
+        <translation>Мова:</translation>
+    </message>
+    <message>
+        <source>Language of the text in the image:</source>
+        <translation>Мова тексту на зображенні:</translation>
+    </message>
+    <message>
+        <source>Language of the text in the image</source>
+        <translation>Мова тексту на зображенні</translation>
+    </message>
+    <message>
+        <source>New capture</source>
+        <translation>Новий знімок</translation>
+    </message>
+    <message>
+        <source>Open…</source>
+        <translation>Вибрати…</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Скасувати</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрити</translation>
+    </message>
+    <message>
+        <source>Translate text from an image</source>
+        <translation>Перекласти текст із зображення</translation>
+    </message>
+    <message>
+        <source>Capture an area of the screen, drop a PNG, JPG or BMP file here, or paste an image: Ctrl+V. You check the recognised text first.</source>
+        <translation>Зробіть знімок ділянки екрана, перетягніть сюди файл PNG, JPG чи BMP або вставте зображення: Ctrl+V. Спершу ви перевірите розпізнаний текст.</translation>
+    </message>
+    <message>
+        <source>Capture the screen</source>
+        <translation>Зробити знімок</translation>
+    </message>
+    <message>
+        <source>Open file…</source>
+        <translation>Вибрати файл…</translation>
+    </message>
+    <message>
+        <source>Capture from any app: %1.</source>
+        <translation>Знімок із будь-якої програми: %1.</translation>
+    </message>
+    <message>
+        <source>The image never leaves this computer and is not saved.</source>
+        <translation>Зображення не залишає цей комп’ютер і не зберігається.</translation>
+    </message>
+    <message>
+        <source>Image</source>
+        <translation>Зображення</translation>
+    </message>
+    <message>
+        <source>The image that was read</source>
+        <translation>Розпізнане зображення</translation>
+    </message>
+    <message>
+        <source>Recognised text</source>
+        <translation>Розпізнаний текст</translation>
+    </message>
+    <message>
+        <source>The text is uncertain. Compare it with the image before you translate it.</source>
+        <translation>Текст розпізнано непевно. Звірте його із зображенням, перш ніж перекладати.</translation>
+    </message>
+    <message>
+        <source>If it is in another language, choose it above.</source>
+        <translation>Якщо він іншою мовою, виберіть її вгорі.</translation>
+    </message>
+    <message>
+        <source>The text is empty.</source>
+        <translation>Тексту немає.</translation>
+    </message>
+    <message>
+        <source>Reading the text… Esc cancels.</source>
+        <translation>Розпізнаю текст… Esc — скасувати.</translation>
+    </message>
+    <message>
+        <source>Not sent yet</source>
+        <translation>Ще не надіслано</translation>
+    </message>
+    <message>
+        <source>Another task is running</source>
+        <translation>Триває інше завдання</translation>
+    </message>
+    <message>
+        <source>Translate</source>
+        <translation>Перекласти</translation>
+    </message>
+</context>
+<context>
     <name>InspectorPanel</name>
     <message>
         <source>Segment {number}</source>
@@ -769,6 +967,10 @@
     <message>
         <source>Files</source>
         <translation>Файли</translation>
+    </message>
+    <message>
+        <source>Images</source>
+        <translation>Зображення</translation>
     </message>
     <message>
         <source>History</source>
@@ -1075,6 +1277,14 @@
         <translation>Введіть Ctrl+C,C або Ctrl+Shift і латинську літеру.</translation>
     </message>
     <message>
+        <source>Enter Ctrl+Shift plus a letter.</source>
+        <translation>Введіть Ctrl+Shift і латинську літеру.</translation>
+    </message>
+    <message>
+        <source>Choose different hotkeys for the selection and the capture.</source>
+        <translation>Виберіть різні комбінації для виділення й знімка екрана.</translation>
+    </message>
+    <message>
         <source>Preferences saved. Could not update Windows startup settings.</source>
         <translation>Налаштування збережено. Не вдалося змінити автозапуск Windows.</translation>
     </message>
@@ -1163,6 +1373,14 @@
     <message>
         <source>Use Ctrl+C,C (copy twice), Ctrl+Shift plus a letter, or leave blank to disable.</source>
         <translation>Введіть Ctrl+C,C (копіювати двічі) або Ctrl+Shift і латинську літеру. Щоб вимкнути комбінацію, залиште поле порожнім.</translation>
+    </message>
+    <message>
+        <source>Screen capture hotkey</source>
+        <translation>Комбінація для знімка екрана</translation>
+    </message>
+    <message>
+        <source>Use Ctrl+Shift plus a letter, or leave blank to disable.</source>
+        <translation>Введіть Ctrl+Shift і латинську літеру. Щоб вимкнути комбінацію, залиште поле порожнім.</translation>
     </message>
     <message>
         <source>Start DLX Tray when I sign in to Windows</source>
@@ -1336,6 +1554,14 @@
         <translation>Текстовий файл (*.txt)</translation>
     </message>
     <message>
+        <source>Discard your corrections?</source>
+        <translation>Відкинути виправлення?</translation>
+    </message>
+    <message>
+        <source>Your corrections to the recognised text will be lost.</source>
+        <translation>Ваші виправлення в розпізнаному тексті буде втрачено.</translation>
+    </message>
+    <message>
         <source>Delete the whole history, including entries outside this search? Saved translations stay.</source>
         <translation>Видалити всю історію, включно із записами, яких немає в результатах пошуку? Збережені переклади залишаться.</translation>
     </message>
@@ -1472,6 +1698,10 @@
     <message>
         <source>Could not enable the selection hotkey.</source>
         <translation>Не вдалося ввімкнути комбінацію для перекладу виділення.</translation>
+    </message>
+    <message>
+        <source>Could not enable the screen capture hotkey.</source>
+        <translation>Не вдалося ввімкнути комбінацію для знімка екрана.</translation>
     </message>
     <message>
         <source>Not available in AI mode.</source>

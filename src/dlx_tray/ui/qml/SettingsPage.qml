@@ -51,7 +51,8 @@ Item {
                 api_key: key,
                 cloud_url: cloudUrl,
                 cloud_token: token,
-                selection_hotkey: hotkey
+                selection_hotkey: hotkey,
+                capture_hotkey: captureHotkey
             };
             fields[name].forceActiveFocus(Qt.TabFocusReason);
         }
@@ -168,6 +169,16 @@ Item {
                         id: hotkey
                         field: "selection_hotkey"
                         label: qsTr("Selection hotkey")
+                    }
+                }
+                Line {
+                    label: qsTr("Screen capture hotkey")
+                    note: page.overrides.capture_hotkey ?? qsTr("Use Ctrl+Shift plus a letter, or leave blank to disable.")
+
+                    Field {
+                        id: captureHotkey
+                        field: "capture_hotkey"
+                        label: qsTr("Screen capture hotkey")
                     }
                 }
                 Check {
