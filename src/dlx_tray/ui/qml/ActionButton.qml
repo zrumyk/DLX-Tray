@@ -11,6 +11,8 @@ Button {
     // One of several quiet buttons can stand for what is shown.
     property bool current: false
     property string hint
+    // A window that is cut to its content has no room for a tooltip.
+    property bool showsHint: true
     property color glyphColor: textColor
     readonly property color textColor: primary ? Theme.accentInk : dangerous ? Theme.danger : Theme.ink
 
@@ -31,7 +33,7 @@ Button {
             click();
     }
 
-    ToolTip.visible: hint && (hovered || visualFocus)
+    ToolTip.visible: hint && showsHint && (hovered || visualFocus)
     ToolTip.delay: 600
     ToolTip.text: hint
 

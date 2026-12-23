@@ -92,8 +92,15 @@ class _Recognition(QThread):
     # The whole image and a smaller one for the page.
     image_read = Signal(QImage, QImage)
 
-    def __init__(self, load: Callable[[], QImage], language: Language, parent: QObject) -> None:
+    def __init__(
+        self,
+        load: Callable[[], QImage],
+        language: Language,
+        known: ocr.Recognition | None,
+        parent: QObject,
+    ) -> None:
         super().__init__(parent)
+        self._known = known
         self._load = load
         self._language = language
         self.cancel = Event()
@@ -116,7 +123,9 @@ class _Recognition(QThread):
                     Qt.TransformationMode.SmoothTransformation,
                 )
             self.image_read.emit(image, preview)
-            self.result = ocr.recognize(ScaledPicture(image), self._language, cancel=self.cancel)
+            self.result = self._known or ocr.recognize(
+                ScaledPicture(image), self._language, cancel=self.cancel
+            )
         except ocr.OcrCancelledError:
             self.error = ocr.OcrCancelledError
         except Exception as exc:
@@ -264,8 +273,9 @@ class ImagesPage(QObject):
         else:
             action()
 
-    def open_image(self, image: QImage) -> None:
-        self.when_discardable(lambda: self._read(lambda: image))
+    def open_image(self, image: QImage, known: ocr.Recognition | None = None) -> None:
+        """Show an image, with its text if that has already been read."""
+        self.when_discardable(lambda: self._read(lambda: image, known))
 
     def open_file(self, path: Path) -> None:
         self.when_discardable(lambda: self._read(lambda: read_image(path)))
@@ -336,13 +346,13 @@ class ImagesPage(QObject):
             self._job.cancel.set()
             self._job = None
 
-    def _read(self, load: Callable[[], QImage]) -> None:
+    def _read(self, load: Callable[[], QImage], known: ocr.Recognition | None = None) -> None:
         self._leave_job()
         if load is not self._load:
             # The page must not show an earlier image while it reads this one.
             self._drop_picture()
         self._load = load
-        job = _Recognition(load, self.language, self)
+        job = _Recognition(load, self.language, known, self)
         self._job = job
         self._running.add(job)
         job.image_read.connect(lambda image, preview: self._image_read(job, image, preview))

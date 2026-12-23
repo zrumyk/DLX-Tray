@@ -19,6 +19,7 @@ from dlx_tray.services.ocr import (
     Pixels,
     enlargement,
     join_lines,
+    read_fragments,
     recognize,
 )
 
@@ -194,3 +195,48 @@ def test_two_engines_start_in_a_folder_outside_the_code_page(
     with ThreadPoolExecutor(4) as pool:
         assert set(pool.map(read, range(8))) == {SENTENCE}
     assert Path.cwd() == before
+
+
+def dialog() -> Drawing:
+    """A question with a coloured and an outlined button."""
+    font = ImageFont.truetype("segoeui.ttf", 15)
+    image = Image.new("RGB", (440, 150), (243, 243, 243))
+    draw = ImageDraw.Draw(image)
+    draw.text((24, 24), "The plan and its drawings will be deleted.", (30, 30, 30), font)
+    draw.rounded_rectangle((24, 90, 146, 122), 4, (0, 95, 184))
+    draw.text((60, 95), "Remove", "white", font)
+    draw.rounded_rectangle((158, 90, 280, 122), 4, "white", (200, 200, 200))
+    draw.text((197, 95), "Cancel", (30, 30, 30), font)
+    return Drawing(image)
+
+
+@needs("eng")
+def test_buttons_are_found_with_their_places(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+
+    found = {item.text: item for item in read_fragments(dialog(), Language.EN, cancel=Event())}
+
+    assert set(found) == {"The plan and its drawings will be deleted.", "Remove", "Cancel"}
+    remove = found["Remove"]
+    assert 57 < remove.left < 64 and 105 < remove.right < 118
+    assert 94 < remove.top < 104 and 108 < remove.bottom < 116
+    assert not remove.doubtful
+    assert "Remove" not in caplog.text
+
+
+@needs("eng")
+def test_a_texture_gives_no_places() -> None:
+    noise = Drawing(Image.effect_noise((400, 300), 90))
+
+    assert read_fragments(noise, Language.EN, cancel=Event()) == []
+
+
+@needs("eng")
+def test_reading_places_stops_when_nobody_waits() -> None:
+    cancelled = Event()
+    cancelled.set()
+
+    with pytest.raises(OcrCancelledError):
+        read_fragments(dialog(), Language.EN, cancel=cancelled)
+    with pytest.raises(OcrTimeoutError):
+        read_fragments(dialog(), Language.EN, cancel=Event(), timeout=0)

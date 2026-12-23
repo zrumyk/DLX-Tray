@@ -22,7 +22,8 @@ _KEY_UP, _INJECTED = 0x80, 0x10
 _COPY_MARKER = id(_user32)
 _QUIT = 0x12
 _NO_KEY = 0xE8
-_CAPTURE_ACTIONS = {0x1B: "cancel", 0x0D: "accept"}
+_ESCAPE = 0x1B
+_CAPTURE_ACTIONS = {_ESCAPE: "cancel", 0x0D: "accept"}
 _DOUBLE_COPY_MS = 650
 
 
@@ -237,7 +238,7 @@ class _HookThread:
 
 
 class CaptureHook(_HookThread):
-    """Report the capture shortcut, and Escape and Enter while a capture is open."""
+    """Report the capture shortcut, Escape and Enter during a capture, and Escape after it."""
 
     def __init__(self, shortcut: str, report: Callable[[str], None]) -> None:
         super().__init__("capture hotkey")
@@ -246,6 +247,7 @@ class CaptureHook(_HookThread):
         self._consumed: set[int] = set()
         self.paused = False
         self.capturing = False
+        self.showing = False
 
     def _on_key(self, event: _KeyboardEvent) -> bool:
         if event.flags & _KEY_UP:
@@ -256,6 +258,10 @@ class CaptureHook(_HookThread):
             return True
         if self.capturing:
             action = _CAPTURE_ACTIONS.get(event.vk)
+        elif self.showing and event.vk == _ESCAPE:
+            # Ctrl+Shift+Esc and the like belong to Windows.
+            held = (_CTRL, _SHIFT, _ALT, _LEFT_WIN, _RIGHT_WIN)
+            action = None if any(map(_down, held)) else "cancel"
         else:
             action = "capture" if event.vk == self._key and self._is_shortcut() else None
         if action is None:

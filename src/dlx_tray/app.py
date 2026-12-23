@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from contextlib import ExitStack
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from dlx_tray.core.diagnostics import DiagnosticTimeline, DLXConnection
 from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
     Formality,
+    Language,
     ProviderUnavailableError,
     TranslationOptions,
 )
@@ -51,6 +53,7 @@ from dlx_tray.services.history import HistoryStore
 from dlx_tray.services.updates import Updates
 from dlx_tray.ui.capture_hotkey import CaptureHotkey
 from dlx_tray.ui.localization import interface_language
+from dlx_tray.ui.screen_translation import ScreenTranslator
 from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.settings_controller import Credentials, SettingsController
@@ -211,6 +214,9 @@ def _run_window(
     window.dialog_changed.connect(
         lambda: capture_hotkey.set_capturing(window.capture_waits or window.capture.is_active)
     )
+    window.screen_translation.active_changed.connect(
+        lambda: capture_hotkey.set_showing(window.screen_translation.is_active)
+    )
     window.closed.connect(capture_hotkey.stop)
     popup: SelectionController | None = None
 
@@ -229,25 +235,48 @@ def _run_window(
             )
         window.images.set_shortcut(shortcut)
 
+    def make_popup_worker(
+        text: str, source: Language, target: Language, *, attempts: int | None = None
+    ) -> TranslationWorker | None:
+        """Translate a short text with DLX, outside the pages of the window."""
+        if dlx is None:
+            return None
+        job = make_job(dlx)
+        if attempts is not None:
+            job = replace(job, retry_policy=RetryPolicy(max_attempts=attempts))
+        history = partial(HistoryStore, history_path, settings.history_limit)
+        return TranslationWorker(
+            job,
+            text,
+            source,
+            target,
+            Formality.DEFAULT,
+            history if settings.history_enabled else None,
+        )
+
+    def configure_screen_translation() -> None:
+        # The text goes only to DLX, so the official mode keeps the review on the Images page.
+        window.set_screen_translator(
+            ScreenTranslator(
+                # A rate limit is waited for once. Then the user decides.
+                lambda text, target: make_popup_worker(
+                    text, window.images.language, target, attempts=2
+                ),
+                lambda: dlx_status,
+                cooldown_deadline,
+                lambda: window.operations.is_busy,
+            )
+            if settings.dlx_mode != "official_only"
+            else None
+        )
+
     def translate_selection(text: str) -> None:
         nonlocal popup
         if popup is not None or window.is_closing or window.dialog_open:
             return
         if QGuiApplication.modalWindow() is not None:
             return
-        languages = window.selected_languages
-        history = partial(HistoryStore, history_path, settings.history_limit)
-        worker = (
-            TranslationWorker(
-                make_job(dlx),
-                text,
-                *languages,
-                Formality.DEFAULT,
-                history if settings.history_enabled else None,
-            )
-            if dlx is not None
-            else None
-        )
+        worker = make_popup_worker(text, *window.selected_languages)
 
         def popup_closed(open_in_ai: bool) -> None:
             nonlocal popup
@@ -486,6 +515,7 @@ def _run_window(
             configure_hotkey()
         if capture_changed:
             configure_capture_hotkey()
+        configure_screen_translation()
         window.set_history(
             history_path, enabled=settings.history_enabled, limit=settings.history_limit
         )
@@ -609,6 +639,7 @@ def _run_window(
             window.show()
         configure_hotkey()
         configure_capture_hotkey()
+        configure_screen_translation()
         initial_placement = _window_placement(window)
         if server is not None and server.hasPendingConnections():
             activate_window()

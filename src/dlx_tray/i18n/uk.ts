@@ -1036,6 +1036,41 @@
     </message>
 </context>
 <context>
+    <name>OverlayWindow</name>
+    <message>
+        <source>Translation over the screen</source>
+        <translation>Переклад поверх екрана</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Повторити</translation>
+    </message>
+    <message>
+        <source>Translation</source>
+        <translation>Переклад</translation>
+    </message>
+    <message>
+        <source>Original</source>
+        <translation>Оригінал</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Копіювати</translation>
+    </message>
+    <message>
+        <source>Open in DLX Tray</source>
+        <translation>Відкрити в DLX Tray</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>Правити</translation>
+    </message>
+    <message>
+        <source>Close (Esc)</source>
+        <translation>Закрити (Esc)</translation>
+    </message>
+</context>
+<context>
     <name>Philology</name>
     <message>
         <source>Neutral</source>
@@ -1162,6 +1197,69 @@
     <message>
         <source>Could not change the saved translations.</source>
         <translation>Не вдалося змінити збережені переклади.</translation>
+    </message>
+</context>
+<context>
+    <name>ScreenTranslation</name>
+    <message>
+        <source>Reading the text…</source>
+        <translation>Читаю текст…</translation>
+    </message>
+    <message>
+        <source>Translating…</source>
+        <translation>Перекладаю…</translation>
+    </message>
+    <message>
+        <source>The text is already in this language: {language}</source>
+        <translation>Мова тексту вже та, що потрібна: {language}</translation>
+    </message>
+    <message>
+        <source>Original</source>
+        <translation>Оригінал</translation>
+    </message>
+    <message>
+        <source>Possible errors</source>
+        <translation>Можливі помилки</translation>
+    </message>
+    <message>
+        <source>Reading takes too long. Select a smaller area.</source>
+        <translation>Читання триває задовго. Виділіть меншу ділянку.</translation>
+    </message>
+    <message>
+        <source>Could not start the text recognition. Install DLX Tray again.</source>
+        <translation>Не вдалося запустити розпізнавання. Установіть DLX Tray ще раз.</translation>
+    </message>
+    <message>
+        <source>Could not read the text. Select a smaller area.</source>
+        <translation>Не вдалося прочитати текст. Виділіть меншу ділянку.</translation>
+    </message>
+    <message>
+        <source>No text found</source>
+        <translation>Тексту не знайдено</translation>
+    </message>
+    <message>
+        <source>Another translation is running</source>
+        <translation>Триває інший переклад</translation>
+    </message>
+    <message>
+        <source>DLX limit, trying again in {seconds} s</source>
+        <translation>Ліміт DLX, повторю за {seconds} с</translation>
+    </message>
+    <message>
+        <source>DLX limit, try again in {seconds} s</source>
+        <translation>Ліміт DLX, повторіть за {seconds} с</translation>
+    </message>
+    <message>
+        <source>DLX was rate-limited. Try again.</source>
+        <translation>Ліміт DLX минув. Повторіть спробу.</translation>
+    </message>
+    <message>
+        <source>DLX is unavailable</source>
+        <translation>DLX недоступний</translation>
+    </message>
+    <message>
+        <source>The translation failed</source>
+        <translation>Не вдалося перекласти</translation>
     </message>
 </context>
 <context>

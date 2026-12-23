@@ -6,9 +6,10 @@ ThemedText {
     id: line
 
     property string hint
+    property bool showsHint: true
 
     elide: Text.ElideRight
-    ToolTip.visible: hover.hovered && (truncated || hint)
+    ToolTip.visible: showsHint && hover.hovered && (truncated || hint)
     ToolTip.delay: 600
     ToolTip.text: hint || text
 

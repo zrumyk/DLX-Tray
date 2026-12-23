@@ -1,0 +1,262 @@
+"""Fit translations into the places of a picture and draw them (ADR-079)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetricsF,
+    QImage,
+    QPainter,
+    QTextLayout,
+    QTextOption,
+)
+
+from dlx_tray.services.placement import Box, Extent, FreeSpace, Place, Room
+
+if TYPE_CHECKING:
+    from PIL.Image import Image
+
+_FAMILY = "Segoe UI"
+_MEASURED_SIZE = 100
+_SMALLEST_SHARE = 0.7
+_SMALLEST_PIXELS = 11
+# A paragraph may be a little higher than its place before its letters shrink.
+_SPARE_HEIGHT = 0.55
+_LABEL_PADDING = 7
+
+
+def text_font(size: float, bold: bool) -> QFont:
+    font = QFont(_FAMILY)
+    font.setPixelSize(max(1, round(size)))
+    font.setBold(bold)
+    return font
+
+
+class FontMetrics:
+    """Measures the font of the translation for the search of the places."""
+
+    def __init__(self) -> None:
+        # The texts are forgotten together with this object.
+        self._extents: dict[str, Extent] = {}
+
+    @staticmethod
+    def _measure(text: str) -> Extent:
+        rect = QFontMetricsF(text_font(_MEASURED_SIZE, False)).tightBoundingRect(text)
+        return Extent(*(v / _MEASURED_SIZE for v in (rect.width(), rect.height(), rect.top())))
+
+    def extent(self, text: str) -> Extent:
+        if text not in self._extents:
+            self._extents[text] = self._measure(text)
+        return self._extents[text]
+
+    def coverage(self, text: str, width: int, height: int, bold: bool) -> float:
+        image = QImage(width, height, QImage.Format.Format_Grayscale8)
+        image.fill(0)
+        # The height of the box fits the regular letters.
+        font = text_font(height / max(self.extent(text).height, 0.01), bold)
+        rect = QFontMetricsF(font).tightBoundingRect(text)
+        painter = QPainter(image)
+        painter.setPen(QColor("white"))
+        painter.setFont(font)
+        painter.scale(width / max(rect.width(), 1), 1)
+        painter.drawText(-rect.topLeft(), text)
+        painter.end()
+        pixels = to_grey(image).histogram()
+        return sum(value * count for value, count in enumerate(pixels)) / (255 * width * height)
+
+
+def to_grey(image: QImage) -> Image:
+    from PIL import Image
+
+    size = image.width(), image.height()
+    data = bytes(image.constBits())
+    return Image.frombuffer("L", size, data, "raw", "L", image.bytesPerLine(), 1)
+
+
+def to_rgb(image: QImage) -> Image:
+    from PIL import Image
+
+    image = image.convertToFormat(QImage.Format.Format_RGB888)
+    size = image.width(), image.height()
+    data = bytes(image.constBits())
+    return Image.frombuffer("RGB", size, data, "raw", "RGB", image.bytesPerLine(), 1)
+
+
+@dataclass(frozen=True, slots=True)
+class Label:
+    """The colours of the theme for a text on a background that cannot be painted over."""
+
+    background: QColor
+    ink: QColor
+
+
+@dataclass(frozen=True, slots=True)
+class DrawnText:
+    """A translation in its place, in the pixels of the picture."""
+
+    rect: QRect
+    image: QImage
+    text: str
+    # Not all of it could be drawn.
+    cut: bool
+    doubtful: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Fitted:
+    text: str
+    font: QFont
+    width: float
+    used_width: float
+    cut: bool
+
+
+def _arrange(
+    text: str, font: QFont, width: float, alignment: Qt.AlignmentFlag
+) -> tuple[QTextLayout, float, float]:
+    """Break a text into lines. Return it with its height and its widest line."""
+    layout = QTextLayout(text, font)
+    option = QTextOption(alignment)
+    option.setWrapMode(QTextOption.WrapMode.WordWrap)
+    option.setTextDirection(
+        Qt.LayoutDirection.RightToLeft
+        if _is_right_to_left(text)
+        else Qt.LayoutDirection.LeftToRight
+    )
+    layout.setTextOption(option)
+    layout.beginLayout()
+    height = widest = 0.0
+    while (line := layout.createLine()).isValid():
+        line.setLineWidth(width)
+        line.setPosition(QPointF(0, height))
+        height += line.height()
+        widest = max(widest, line.naturalTextWidth())
+    layout.endLayout()
+    return layout, height, widest
+
+
+def _is_right_to_left(text: str) -> bool:
+    letter = next((char for char in text if char.isalpha()), "")
+    return "\u0590" <= letter <= "\u08ff" or "\ufb1d" <= letter <= "\ufefc"
+
+
+def _fit(place: Place, room: Room, text: str, scale: float) -> _Fitted:
+    """Shrink the letters until the text fits, and cut it if they would become too small."""
+    left = Qt.AlignmentFlag.AlignLeft
+    width = max(1, room.box.width)
+    limit = room.box.height + place.size * _SPARE_HEIGHT
+    smallest = max(min(_SMALLEST_PIXELS * scale, place.size), place.size * _SMALLEST_SHARE)
+    size = place.size
+    while True:
+        font = text_font(size, place.bold)
+        _, height, widest = _arrange(text, font, width, left)
+        fits = widest <= width + 0.5 and height <= limit
+        if fits or size <= smallest:
+            break
+        size = max(smallest, size - 0.5)
+    if not fits:
+        text = _cut(text, font, width, limit)
+        _, _, widest = _arrange(text, font, width, left)
+    elif len(place.lines) > 1:
+        # A paragraph keeps its old width if the text fits there.
+        own = place.box.width * 1.04
+        narrow = _arrange(text, font, own, left)
+        if narrow[1] <= limit and narrow[2] <= own + 0.5:
+            width = own
+            widest = narrow[2]
+    return _Fitted(text, font, width, min(widest, width), not fits)
+
+
+def _cut(text: str, font: QFont, width: float, limit: float) -> str:
+    """Return the longest beginning that fits, with an ellipsis."""
+    metrics = QFontMetricsF(font)
+    if limit < 2 * metrics.height():
+        return metrics.elidedText(text, Qt.TextElideMode.ElideRight, width)
+    low, high = 0, len(text)
+    while low < high:
+        middle = (low + high + 1) // 2
+        _, height, widest = _arrange(
+            text[:middle].rstrip() + "…", font, width, Qt.AlignmentFlag.AlignLeft
+        )
+        if height <= limit and widest <= width + 0.5:
+            low = middle
+        else:
+            high = middle - 1
+    return text[:low].rstrip() + "…"
+
+
+def draw_translations(
+    picture: QImage,
+    pixels: Image,
+    places: Sequence[Place],
+    texts: Sequence[str],
+    label: Label,
+    scale: float,
+) -> tuple[QImage, list[DrawnText]]:
+    """Return the picture without the old text, and every translation for its place."""
+    # A converted copy, because painting needs a format with real colours.
+    cleaned = picture.convertToFormat(QImage.Format.Format_RGB32)
+    painter = QPainter(cleaned)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    for place in places:
+        if place.plain:
+            for line in place.lines:
+                area = QRectF(line.left - 2, line.top - 2, line.width + 5, line.height + 5)
+                painter.fillRect(area.toAlignedRect(), QColor(*place.background))
+    space = FreeSpace(pixels)
+    drawn: list[DrawnText] = []
+    for place, text in zip(places, texts, strict=True):
+        room = space.around(place)
+        if not place.plain:
+            box = place.box
+            last = min(cleaned.width() - 8, box.left + round(box.width * 1.15))
+            room = Room(Box(box.left, box.top, max(box.right, last), box.bottom))
+        fitted = _fit(place, room, text, scale)
+        rect, image = _draw(place, room, fitted, label)
+        if not place.plain:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(label.background)
+            box = place.box
+            old = QRect(box.left, box.top, box.width, box.height)
+            area = rect.united(old).adjusted(-_LABEL_PADDING, -3, _LABEL_PADDING, 3)
+            painter.drawRoundedRect(QRectF(area), 5, 5)
+        space.take(Box(rect.left(), rect.top(), rect.right() + 1, rect.bottom() + 1))
+        drawn.append(DrawnText(rect, image, text, fitted.cut, place.doubtful))
+    painter.end()
+    return cleaned, drawn
+
+
+def _draw(place: Place, room: Room, fitted: _Fitted, label: Label) -> tuple[QRect, QImage]:
+    right_to_left = _is_right_to_left(fitted.text)
+    alignment = (
+        Qt.AlignmentFlag.AlignHCenter
+        if room.centred
+        else Qt.AlignmentFlag.AlignRight
+        if right_to_left
+        else Qt.AlignmentFlag.AlignLeft
+    )
+    left = float(room.box.left)
+    width = fitted.width
+    if room.centred:
+        left += (width - fitted.used_width) / 2
+    elif right_to_left:
+        # The free space on the right belongs to the text only as far as it is needed.
+        width = max(fitted.used_width, min(width, place.box.width))
+        left += width - fitted.used_width
+    layout, height, _ = _arrange(fitted.text, fitted.font, fitted.used_width + 1, alignment)
+    top = place.baseline - QFontMetricsF(fitted.font).ascent()
+    rect = QRectF(left - 1, top, fitted.used_width + 3, height).toAlignedRect()
+    image = QImage(rect.size(), QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+    painter.setPen(QColor(*place.ink) if place.plain else label.ink)
+    layout.draw(painter, QPointF(left - rect.left(), top - rect.top()))
+    painter.end()
+    return rect, image
