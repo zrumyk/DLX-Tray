@@ -27,6 +27,8 @@ _PLAIN_SHARE = 0.45
 _LONGEST_PITCH = 1.75
 # Narrower than a usual column of text, in heights of its letters.
 _SHORT_LINE = 14
+_LOOSE_PITCH = 1.6
+_CONTINUES = frozenset(",-\u2013\u2014\u3001\u060c")
 _ITEM = re.compile(r"(?:[-\u2013\u2014\u2022\u00b7\u25aa\u25e6*+\u203a]|\(?(?:\d{1,3}|\w)[.)])\s")
 
 
@@ -131,7 +133,7 @@ def group_paragraphs(fragments: Sequence[Fragment], metrics: Metrics) -> list[li
                 break
         else:
             groups.append([line])
-    return groups
+    return [part for group in groups for part in _divide(group, size(group[0]))]
 
 
 def _continues(group: list[Fragment], line: Fragment, last_size: float, size: float) -> bool:
@@ -141,11 +143,6 @@ def _continues(group: list[Fragment], line: Fragment, last_size: float, size: fl
         return False
     if not 0.78 < size / last_size < 1.28:
         return False
-    # Entries of a list, and short entries of a menu that all begin anew.
-    if _ITEM.match(line.text) or (
-        max(last.width, line.width) < _SHORT_LINE * last_size and _begins_anew(last.text, line.text)
-    ):
-        return False
     left = min(item.left for item in group)
     right = max(item.right for item in group)
     offsets = (
@@ -153,17 +150,50 @@ def _continues(group: list[Fragment], line: Fragment, last_size: float, size: fl
         line.right - right if line.right_to_left else line.left - left,
         (line.left + line.right - last.left - last.right) / 2,
     )
-    if min(map(abs, offsets)) > 0.8 * last_size:
+    # The other lines of a list entry begin under its text and not under its mark.
+    hangs = _ITEM.match(group[0].text) and 0 < line.left - left < 3 * last_size
+    if min(map(abs, offsets)) > 0.8 * last_size and not hangs:
         return False
     # The next word would have fitted, so the line ended on purpose.
     widest = max(right, line.right) - min(left, line.left)
     return widest - last.width <= line.first_word + last_size
 
 
-def _begins_anew(last: str, text: str) -> bool:
-    """Whether a line does not look like the rest of a sentence. Some scripts have no capitals."""
-    first = next(filter(str.isalnum, text), "")
-    return first == first.upper() and last[-1:] not in {",", "-", "\u2013", "\u2014", "\u3001"}
+def _divide(lines: list[Fragment], size: float) -> list[list[Fragment]]:
+    """Separate the entries of a list or a menu, which look like the lines of a paragraph."""
+    if len(lines) < 2:
+        return [lines]
+    marked = [bool(_ITEM.match(line.text)) for line in lines]
+    # One number inside a text can be a date.
+    if marked[0] or sum(marked) > 1:
+        starts = marked
+    elif _is_menu(lines, size):
+        starts = [True] * len(lines)
+    else:
+        return [lines]
+    groups: list[list[Fragment]] = []
+    for line, begins in zip(lines, starts, strict=True):
+        if begins or not groups:
+            groups.append([line])
+        else:
+            groups[-1].append(line)
+    return groups
+
+
+def _is_menu(lines: list[Fragment], size: float) -> bool:
+    if max(line.width for line in lines) >= _SHORT_LINE * size:
+        return False
+    first = [next(filter(str.isalnum, line.text), "") for line in lines]
+    if any(letter.islower() for letter in first) or any(
+        line.text[-1:] in _CONTINUES for line in lines[:-1]
+    ):
+        return False
+    pitch = (lines[-1].top - lines[0].top) / (len(lines) - 1)
+    if pitch >= _LOOSE_PITCH * size:
+        return True
+    # Some scripts have no capitals, so a tight column of them is more likely a text.
+    has_capitals = all(letter.isupper() or letter.isdigit() for letter in first)
+    return has_capitals and all(len(line.text.split()) <= 2 for line in lines)
 
 
 def _distance(one: Colour, other: Colour) -> int:

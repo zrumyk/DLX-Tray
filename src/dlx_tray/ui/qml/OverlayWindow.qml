@@ -224,6 +224,7 @@ Window {
                 ElidedText {
                     id: status
                     objectName: "overlay_status"
+                    showsHint: false
                     height: parent.height
                     width: Math.min(implicitWidth, root.barArea.width - bar.buttonsWidth - 22 - 4 * Theme.gap) + Theme.gap
                     text: root.view.message

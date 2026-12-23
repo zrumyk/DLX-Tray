@@ -59,7 +59,6 @@ def test_list_items_headings_and_columns_stand_apart() -> None:
         ("1. Open the door", "2. Close the window", "3. Call the office"),
         ("- Milk and bread", "- Fresh apples", "- Orange juice"),
         ("Settings", "Downloads", "Bookmarks", "History"),
-        ("\u6e2f\u306e\u5730\u56f3", "\u8239\u306e\u6642\u9593"),
         (
             "- The harbour office opens at half past eight in the morning",
             "- The boats leave from the northern pier at nine in the week",
@@ -72,11 +71,36 @@ def test_items_of_similar_width_stand_apart(items: tuple[str, ...]) -> None:
     assert texts(*lines) == [[text] for text in items]
 
 
-def test_a_wrapped_sentence_with_a_capital_stays_together() -> None:
-    wrapped = "The small harbour office of the town of", "Seagull Bay opens at nine"
-    assert len(texts(*(line(text, 20, 20 + 24 * i) for i, text in enumerate(wrapped)))) == 1
-    narrow = "Bring your ticket", "and your coat"
-    assert len(texts(*(line(text, 20, 20 + 24 * i) for i, text in enumerate(narrow)))) == 1
+def test_a_loose_column_without_capitals_is_a_menu() -> None:
+    items = "\u6e2f\u306e\u5730\u56f3", "\u8239\u306e\u6642\u9593"
+    assert len(texts(*(line(text, 20, 20 + 27 * i) for i, text in enumerate(items)))) == 2
+
+
+@pytest.mark.parametrize(
+    "wrapped",
+    [
+        ("The small harbour office of the town of", "Seagull Bay opens at nine"),
+        ("Bring your ticket", "and your coat"),
+        ("Bitte beachten Sie die", "Öffnungszeiten der", "Hafenverwaltung"),
+        ("\u6e2f\u306e\u4e8b\u52d9\u6240\u306f", "\u4e5d\u6642\u306b\u958b\u304f"),
+        ("Der Hafen bleibt wegen des Sturms bis zum", "3. Oktober geschlossen und danach"),
+        ("Please ask for the harbour master", "J. Miller at the northern pier"),
+    ],
+)
+def test_a_wrapped_sentence_stays_together(wrapped: tuple[str, ...]) -> None:
+    lines = [line(text, 20, 20 + 22 * index) for index, text in enumerate(wrapped)]
+
+    assert len(texts(*lines)) == 1
+
+
+def test_the_lines_of_a_list_entry_begin_under_its_text() -> None:
+    lines = (
+        line("1. The harbour office opens at nine in the morning", 20, 20),
+        line("and closes at five", 42, 42),
+        line("2. The boats leave from the northern pier at ten", 20, 64),
+    )
+
+    assert texts(*lines) == [[lines[0].text, lines[1].text], [lines[2].text]]
 
 
 def test_centred_and_right_to_left_lines_are_joined() -> None:
