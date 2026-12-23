@@ -2,29 +2,6 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="uk" sourcelanguage="en">
 <context>
-    <name>AboutDialog</name>
-    <message>
-        <source>About DLX Tray</source>
-        <translation>Про DLX Tray</translation>
-    </message>
-    <message>
-        <source>DLX Tray: MIT License</source>
-        <translation>DLX Tray: ліцензія MIT</translation>
-    </message>
-    <message>
-        <source>Bundled DLX: MIT License</source>
-        <translation>Комплектний DLX: ліцензія MIT</translation>
-    </message>
-    <message>
-        <source>Qt and PySide6: GNU Lesser General Public License, version 3 (LGPLv3).</source>
-        <translation>Qt і PySide6: Мала загальна публічна ліцензія GNU, версія 3 (LGPLv3).</translation>
-    </message>
-    <message>
-        <source>Copy diagnostics</source>
-        <translation>Копіювати діагностику</translation>
-    </message>
-</context>
-<context>
     <name>AboutPage</name>
     <message>
         <source>Version %1</source>
@@ -114,42 +91,7 @@
     </message>
 </context>
 <context>
-    <name>DocumentTermReview</name>
-    <message>
-        <source>Document brief</source>
-        <translation>Контекст документа</translation>
-    </message>
-    <message>
-        <source>The document brief can contain up to {count} characters.</source>
-        <translation>Опис контексту документа може містити до {count} символів.</translation>
-    </message>
-    <message>
-        <source>Review document terms</source>
-        <translation>Перевірка термінів документа</translation>
-    </message>
-    <message>
-        <source>No document terms were found. You can add your own.</source>
-        <translation>Термінів у документі не знайдено. Можна додати власні.</translation>
-    </message>
-    <message>
-        <source>Translate</source>
-        <translation>Перекласти</translation>
-    </message>
-    <message>
-        <source>Save to glossary…</source>
-        <translation>Зберегти до глосарія…</translation>
-    </message>
-    <message>
-        <source>Enter unique source terms, nonempty equivalents, and integer priorities.</source>
-        <translation>Введіть унікальні терміни оригіналу, непорожні відповідники й цілі значення пріоритетів.</translation>
-    </message>
-</context>
-<context>
     <name>ErrorDialog</name>
-    <message>
-        <source>Translation paused</source>
-        <translation>Переклад призупинено</translation>
-    </message>
     <message>
         <source>Translation failed in paragraph {number} of {total}.</source>
         <translation>Помилка перекладу в абзаці {number} із {total}.</translation>
@@ -173,22 +115,6 @@
     <message>
         <source>Continue retries this chunk. Skip keeps its original text. Cancel stops and keeps the result so far.</source>
         <translation>«Продовжити» повторює спробу перекладу цього фрагмента. «Пропустити» залишає його початковий текст. «Скасувати» зупиняє переклад і зберігає вже перекладений текст.</translation>
-    </message>
-    <message>
-        <source>Continue</source>
-        <translation>Продовжити</translation>
-    </message>
-    <message>
-        <source>Skip</source>
-        <translation>Пропустити</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>Скасувати</translation>
-    </message>
-    <message>
-        <source>Copy diagnostics</source>
-        <translation>Копіювати діагностику</translation>
     </message>
     <message>
         <source>DLX authentication failed (HTTP 401). Check the DLX access token.</source>
@@ -504,89 +430,6 @@
     </message>
 </context>
 <context>
-    <name>GlossaryManager</name>
-    <message>
-        <source>Glossary Manager</source>
-        <translation>Керування глосаріями</translation>
-    </message>
-    <message>
-        <source>Save reviewed terms</source>
-        <translation>Збереження перевірених термінів</translation>
-    </message>
-    <message>
-        <source>Saved glossaries</source>
-        <translation>Збережені глосарії</translation>
-    </message>
-    <message>
-        <source>Save as new glossary…</source>
-        <translation>Зберегти як новий глосарій…</translation>
-    </message>
-    <message>
-        <source>New…</source>
-        <translation>Створити…</translation>
-    </message>
-    <message>
-        <source>Edit…</source>
-        <translation>Редагувати…</translation>
-    </message>
-    <message>
-        <source>Delete…</source>
-        <translation>Видалити…</translation>
-    </message>
-    <message>
-        <source>Import…</source>
-        <translation>Імпортувати…</translation>
-    </message>
-    <message>
-        <source>Export…</source>
-        <translation>Експортувати…</translation>
-    </message>
-    <message>
-        <source>Merge reviewed terms</source>
-        <translation>Об’єднати перевірені терміни</translation>
-    </message>
-    <message>
-        <source>Use for translation</source>
-        <translation>Використати для перекладу</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>Закрити</translation>
-    </message>
-    <message>
-        <source>Reviewed equivalents replace matching saved terms.</source>
-        <translation>Перевірені відповідники замінять відповідники тих самих термінів у глосарії.</translation>
-    </message>
-    <message>
-        <source>{name} ({source} → {target})</source>
-        <translation>{name} ({source} → {target})</translation>
-    </message>
-    <message>
-        <source>Delete glossary “{name}”?</source>
-        <translation>Видалити глосарій «{name}»?</translation>
-    </message>
-    <message>
-        <source>Import glossary</source>
-        <translation>Імпорт глосарія</translation>
-    </message>
-    <message>
-        <source>Glossaries (*.csv *.tsv)</source>
-        <translation>Глосарії (*.csv *.tsv)</translation>
-    </message>
-    <message>
-        <source>CSV glossary (*.csv)</source>
-        <translation>Глосарій CSV (*.csv)</translation>
-    </message>
-    <message>
-        <source>TSV glossary (*.tsv)</source>
-        <translation>Глосарій TSV (*.tsv)</translation>
-    </message>
-    <message>
-        <source>Export glossary</source>
-        <translation>Експорт глосарія</translation>
-    </message>
-</context>
-<context>
     <name>HistoryController</name>
     <message>
         <source>Loading history…</source>
@@ -603,57 +446,6 @@
     <message>
         <source>History is empty.</source>
         <translation>Історія порожня.</translation>
-    </message>
-</context>
-<context>
-    <name>HistoryDialog</name>
-    <message>
-        <source>Translation history</source>
-        <translation>Історія перекладів</translation>
-    </message>
-    <message>
-        <source>Search source text and translations</source>
-        <translation>Пошук у початкових текстах і перекладах</translation>
-    </message>
-    <message>
-        <source>Search history</source>
-        <translation>Пошук в історії</translation>
-    </message>
-    <message>
-        <source>Saved translations</source>
-        <translation>Збережені переклади</translation>
-    </message>
-    <message>
-        <source>&amp;Open in editors</source>
-        <translation>&amp;Відкрити в редакторах</translation>
-    </message>
-    <message>
-        <source>&amp;Delete</source>
-        <translation>В&amp;идалити</translation>
-    </message>
-    <message>
-        <source>Clear &amp;all</source>
-        <translation>&amp;Очистити все</translation>
-    </message>
-    <message>
-        <source>&amp;Close</source>
-        <translation>&amp;Закрити</translation>
-    </message>
-    <message>
-        <source>{file}: {text}</source>
-        <translation>{file}: {text}</translation>
-    </message>
-    <message>
-        <source>{time} · {source_lang} → {target_lang} · {source} → {target}</source>
-        <translation>{time} · {source_lang} → {target_lang} · {source} → {target}</translation>
-    </message>
-    <message>
-        <source>Clear translation history?</source>
-        <translation>Очистити історію перекладів?</translation>
-    </message>
-    <message>
-        <source>Delete all saved translations, including entries outside this search?</source>
-        <translation>Видалити всі збережені переклади, включно з тими, яких немає в результатах пошуку?</translation>
     </message>
 </context>
 <context>
@@ -720,14 +512,6 @@
 </context>
 <context>
     <name>InspectorPanel</name>
-    <message>
-        <source>Philological Inspector</source>
-        <translation>Філологічний інспектор</translation>
-    </message>
-    <message>
-        <source>Select a translated segment to inspect it.</source>
-        <translation>Виберіть перекладений сегмент, щоб переглянути подробиці.</translation>
-    </message>
     <message>
         <source>Segment {number}</source>
         <translation>Сегмент {number}</translation>
@@ -975,241 +759,6 @@
     </message>
 </context>
 <context>
-    <name>MainWindow</name>
-    <message>
-        <source>E&amp;xit</source>
-        <translation>Ви&amp;йти</translation>
-    </message>
-    <message>
-        <source>&amp;File</source>
-        <translation>&amp;Файл</translation>
-    </message>
-    <message>
-        <source>&amp;Open file…</source>
-        <translation>&amp;Відкрити файл…</translation>
-    </message>
-    <message>
-        <source>&amp;Save translation…</source>
-        <translation>&amp;Зберегти переклад…</translation>
-    </message>
-    <message>
-        <source>&amp;Close file</source>
-        <translation>За&amp;крити файл</translation>
-    </message>
-    <message>
-        <source>&amp;History…</source>
-        <translation>&amp;Історія…</translation>
-    </message>
-    <message>
-        <source>&amp;Glossaries</source>
-        <translation>&amp;Глосарії</translation>
-    </message>
-    <message>
-        <source>Manage glossaries…</source>
-        <translation>Керувати глосаріями…</translation>
-    </message>
-    <message>
-        <source>Extract document terms…</source>
-        <translation>Виділити терміни документа…</translation>
-    </message>
-    <message>
-        <source>&amp;Settings…</source>
-        <translation>&amp;Налаштування…</translation>
-    </message>
-    <message>
-        <source>Hel&amp;p</source>
-        <translation>&amp;Довідка</translation>
-    </message>
-    <message>
-        <source>&amp;About DLX Tray…</source>
-        <translation>&amp;Про DLX Tray…</translation>
-    </message>
-    <message>
-        <source>Source language</source>
-        <translation>Мова оригіналу</translation>
-    </message>
-    <message>
-        <source>Target language</source>
-        <translation>Мова перекладу</translation>
-    </message>
-    <message>
-        <source>Swap</source>
-        <translation>Поміняти місцями</translation>
-    </message>
-    <message>
-        <source>Swap languages and texts</source>
-        <translation>Поміняти місцями мови й тексти</translation>
-    </message>
-    <message>
-        <source>Source text</source>
-        <translation>Початковий текст</translation>
-    </message>
-    <message>
-        <source>Enter text to translate</source>
-        <translation>Введіть текст для перекладу</translation>
-    </message>
-    <message>
-        <source>Translation result</source>
-        <translation>Результат перекладу</translation>
-    </message>
-    <message>
-        <source>Translation</source>
-        <translation>Переклад</translation>
-    </message>
-    <message>
-        <source>Copy result</source>
-        <translation>Копіювати результат</translation>
-    </message>
-    <message>
-        <source>Translate</source>
-        <translation>Перекласти</translation>
-    </message>
-    <message>
-        <source>Translate (Ctrl+Enter)</source>
-        <translation>Перекласти (Ctrl+Enter)</translation>
-    </message>
-    <message>
-        <source>Add DeepL API key…</source>
-        <translation>Додати ключ DeepL API…</translation>
-    </message>
-    <message>
-        <source>&amp;Register</source>
-        <translation>&amp;Регістр</translation>
-    </message>
-    <message>
-        <source>Glossary</source>
-        <translation>Глосарій</translation>
-    </message>
-    <message>
-        <source>Philological notes</source>
-        <translation>Філологічні примітки</translation>
-    </message>
-    <message>
-        <source>Deep analysis</source>
-        <translation>Поглиблений аналіз</translation>
-    </message>
-    <message>
-        <source>Editorial check</source>
-        <translation>Редакторська перевірка</translation>
-    </message>
-    <message>
-        <source>Check for translation defects using extra AI quota.</source>
-        <translation>Перевірити переклад на помилки з додатковою витратою квоти ШІ.</translation>
-    </message>
-    <message>
-        <source>Context hint</source>
-        <translation>Контекстна підказка</translation>
-    </message>
-    <message>
-        <source>Inspector</source>
-        <translation>Інспектор</translation>
-    </message>
-    <message>
-        <source>DLX</source>
-        <translation>DLX</translation>
-    </message>
-    <message>
-        <source>AI</source>
-        <translation>AI</translation>
-    </message>
-    <message>
-        <source>AI · Coming soon</source>
-        <translation>AI · Скоро</translation>
-    </message>
-    <message>
-        <source>Extract terms…</source>
-        <translation>Виділити терміни…</translation>
-    </message>
-    <message>
-        <source>Translation progress</source>
-        <translation>Перебіг перекладу</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>Скасувати</translation>
-    </message>
-    <message>
-        <source>Open file</source>
-        <translation>Відкрити файл</translation>
-    </message>
-    <message>
-        <source>Supported files (*.txt *.docx *.pdf)</source>
-        <translation>Підтримувані файли (*.txt *.docx *.pdf)</translation>
-    </message>
-    <message>
-        <source>Word document (*.docx)</source>
-        <translation>Документ Word (*.docx)</translation>
-    </message>
-    <message>
-        <source>Text file (*.txt)</source>
-        <translation>Текстовий файл (*.txt)</translation>
-    </message>
-    <message>
-        <source>Save translation</source>
-        <translation>Зберегти переклад</translation>
-    </message>
-    <message>
-        <source>Word export options</source>
-        <translation>Параметри експорту у Word</translation>
-    </message>
-    <message>
-        <source>Save the Word translation?</source>
-        <translation>Зберегти переклад у форматі Word?</translation>
-    </message>
-    <message>
-        <source>Attach philological notes as Word comments</source>
-        <translation>Додати філологічні примітки як коментарі Word</translation>
-    </message>
-    <message>
-        <source>Replace file?</source>
-        <translation>Замінити файл?</translation>
-    </message>
-    <message>
-        <source>Replace the existing file {name}?</source>
-        <translation>Замінити наявний файл {name}?</translation>
-    </message>
-    <message>
-        <source>Discard file translation?</source>
-        <translation>Відкинути переклад файлу?</translation>
-    </message>
-    <message>
-        <source>The file translation has not been saved. Discard it?</source>
-        <translation>Переклад файлу ще не збережено. Відкинути його?</translation>
-    </message>
-    <message>
-        <source>Glossary: {name}</source>
-        <translation>Глосарій: {name}</translation>
-    </message>
-    <message>
-        <source>Choose glossary…</source>
-        <translation>Вибрати глосарій…</translation>
-    </message>
-    <message>
-        <source>Characters are counted in UTF-16 code units.</source>
-        <translation>Символи рахуються в кодових одиницях UTF-16.</translation>
-    </message>
-    <message>
-        <source>Close the file to swap languages and texts.</source>
-        <translation>Закрийте файл, щоб поміняти місцями мови й тексти.</translation>
-    </message>
-    <message>
-        <source>Translate to detect the source language, or choose it to swap.</source>
-        <translation>Перекладіть текст, щоб визначити його мову, або виберіть її вручну, щоб поміняти мови місцями.</translation>
-    </message>
-    <message>
-        <source>Clear glossary selection</source>
-        <translation>Скасувати вибір глосарія</translation>
-    </message>
-    <message>
-        <source>Clear glossary selection ({name})</source>
-        <translation>Скасувати вибір глосарія ({name})</translation>
-    </message>
-    <message>
-        <source>Detected: {language}</source>
-        <translation>Визначено мову: {language}</translation>
-    </message>
-</context>
-<context>
     <name>NotesPanel</name>
     <message>
         <source>Philological notes</source>
@@ -1347,61 +896,6 @@
     </message>
 </context>
 <context>
-    <name>SelectionPopup</name>
-    <message>
-        <source>Selection translation</source>
-        <translation>Переклад виділеного тексту</translation>
-    </message>
-    <message>
-        <source>Translation</source>
-        <translation>Переклад</translation>
-    </message>
-    <message>
-        <source>&amp;Copy</source>
-        <translation>&amp;Копіювати</translation>
-    </message>
-    <message>
-        <source>Translation complete.</source>
-        <translation>Переклад завершено.</translation>
-    </message>
-    <message>
-        <source>Translating with DLX…</source>
-        <translation>Переклад через DLX…</translation>
-    </message>
-    <message>
-        <source>Open in AI</source>
-        <translation>Відкрити в AI</translation>
-    </message>
-    <message>
-        <source>DLX is unavailable. Check the connection and try again.</source>
-        <translation>DLX недоступний. Перевірте підключення й повторіть спробу.</translation>
-    </message>
-    <message>
-        <source>DLX is rate-limited. Try again in {seconds} s.</source>
-        <translation>DLX обмежив частоту запитів. Повторіть спробу через {seconds} с.</translation>
-    </message>
-    <message>
-        <source>DLX was rate-limited. Try again.</source>
-        <translation>Обмеження частоти запитів DLX минуло. Повторіть спробу.</translation>
-    </message>
-    <message>
-        <source>DLX translation failed. Check Settings and try again.</source>
-        <translation>Не вдалося перекласти через DLX. Перевірте налаштування й повторіть спробу.</translation>
-    </message>
-    <message>
-        <source>Translation failed unexpectedly. Report it from Help → About DLX Tray → Copy diagnostics.</source>
-        <translation>Неочікувана помилка перекладу. Повідомити: Довідка → Про DLX Tray → Копіювати діагностику.</translation>
-    </message>
-    <message>
-        <source>Translation complete. Could not save to history.</source>
-        <translation>Переклад завершено. Не вдалося зберегти його в історії.</translation>
-    </message>
-    <message>
-        <source>Cancelling…</source>
-        <translation>Скасування…</translation>
-    </message>
-</context>
-<context>
     <name>SelectionWindow</name>
     <message>
         <source>Selection translation</source>
@@ -1490,196 +984,12 @@
 <context>
     <name>SettingsDialog</name>
     <message>
-        <source>Start DLX Tray when I sign in to Windows</source>
-        <translation>Запускати DLX Tray під час входу у Windows</translation>
-    </message>
-    <message>
-        <source>Could not read Windows startup settings.</source>
-        <translation>Не вдалося прочитати налаштування автозапуску Windows.</translation>
-    </message>
-    <message>
-        <source>Official DeepL API only</source>
-        <translation>Лише офіційний API DeepL</translation>
-    </message>
-    <message>
-        <source>DLX only</source>
-        <translation>Лише DLX</translation>
-    </message>
-    <message>
         <source>Could not save settings.</source>
         <translation>Не вдалося зберегти налаштування.</translation>
     </message>
     <message>
         <source>Preferences saved. Could not update the stored API key.</source>
         <translation>Налаштування збережено. Не вдалося оновити збережений ключ API.</translation>
-    </message>
-    <message>
-        <source>Settings</source>
-        <translation>Налаштування</translation>
-    </message>
-    <message>
-        <source>DLX with DeepL API fallback</source>
-        <translation>DLX із резервним DeepL API</translation>
-    </message>
-    <message>
-        <source>&amp;DLX mode backend</source>
-        <translation>Сервіс для режиму &amp;DLX</translation>
-    </message>
-    <message>
-        <source>Cloud AI</source>
-        <translation>Cloud AI</translation>
-    </message>
-    <message>
-        <source>Cloud AI · Coming soon</source>
-        <translation>Cloud AI · Скоро</translation>
-    </message>
-    <message>
-        <source>&amp;Chunk size (UTF-16 units)</source>
-        <translation>&amp;Розмір фрагмента (одиниці UTF-16)</translation>
-    </message>
-    <message>
-        <source>&amp;Delay between requests (s)</source>
-        <translation>&amp;Пауза між запитами (с)</translation>
-    </message>
-    <message>
-        <source>Concurrent DLX &amp;requests</source>
-        <translation>Одночасні &amp;запити DLX</translation>
-    </message>
-    <message>
-        <source>&amp;Retries after the first attempt</source>
-        <translation>По&amp;вторні спроби після першої</translation>
-    </message>
-    <message>
-        <source>Default</source>
-        <translation>Типова</translation>
-    </message>
-    <message>
-        <source>More formal</source>
-        <translation>Більш формально</translation>
-    </message>
-    <message>
-        <source>Less formal</source>
-        <translation>Менш формально</translation>
-    </message>
-    <message>
-        <source>Prefer more formal</source>
-        <translation>За можливості більш формально</translation>
-    </message>
-    <message>
-        <source>Prefer less formal</source>
-        <translation>За можливості менш формально</translation>
-    </message>
-    <message>
-        <source>&amp;Formality</source>
-        <translation>&amp;Формальність</translation>
-    </message>
-    <message>
-        <source>Formality applies to the official DeepL API only.</source>
-        <translation>Формальність застосовується лише для офіційного API DeepL.</translation>
-    </message>
-    <message>
-        <source>Follow Windows</source>
-        <translation>Як у Windows</translation>
-    </message>
-    <message>
-        <source>Light</source>
-        <translation>Світла</translation>
-    </message>
-    <message>
-        <source>Dark</source>
-        <translation>Темна</translation>
-    </message>
-    <message>
-        <source>&amp;Theme</source>
-        <translation>&amp;Тема</translation>
-    </message>
-    <message>
-        <source>English</source>
-        <translation>Англійська</translation>
-    </message>
-    <message>
-        <source>Ukrainian</source>
-        <translation>Українська</translation>
-    </message>
-    <message>
-        <source>Interface &amp;language</source>
-        <translation>&amp;Мова інтерфейсу</translation>
-    </message>
-    <message>
-        <source>Restart DLX Tray to apply the interface language.</source>
-        <translation>Перезапустіть DLX Tray, щоб змінити мову інтерфейсу.</translation>
-    </message>
-    <message>
-        <source>Selection &amp;hotkey</source>
-        <translation>&amp;Комбінація для перекладу виділення</translation>
-    </message>
-    <message>
-        <source>Use Ctrl+C,C (copy twice), Ctrl+Shift plus a letter, or leave blank to disable.</source>
-        <translation>Введіть Ctrl+C,C (копіювати двічі) або Ctrl+Shift і латинську літеру. Щоб вимкнути комбінацію, залиште поле порожнім.</translation>
-    </message>
-    <message>
-        <source>&amp;Enable translation history</source>
-        <translation>&amp;Зберігати історію перекладів</translation>
-    </message>
-    <message>
-        <source>&amp;History entry limit</source>
-        <translation>&amp;Ліміт записів в історії</translation>
-    </message>
-    <message>
-        <source>Enable translation c&amp;ache</source>
-        <translation>Зберігати &amp;кеш перекладів</translation>
-    </message>
-    <message>
-        <source>Clear translation cache</source>
-        <translation>Очистити кеш перекладів</translation>
-    </message>
-    <message>
-        <source>Remove all cached translations?</source>
-        <translation>Видалити всі переклади з кешу?</translation>
-    </message>
-    <message>
-        <source>DeepL API key</source>
-        <translation>Ключ API DeepL</translation>
-    </message>
-    <message>
-        <source>Provided by DLX_DEEPL_API_KEY</source>
-        <translation>Задано через DLX_DEEPL_API_KEY</translation>
-    </message>
-    <message>
-        <source>&amp;Test key</source>
-        <translation>П&amp;еревірити ключ</translation>
-    </message>
-    <message>
-        <source>DeepL API &amp;key</source>
-        <translation>&amp;Ключ API DeepL</translation>
-    </message>
-    <message>
-        <source>Clear the field and save to remove the stored key.</source>
-        <translation>Очистьте поле та збережіть налаштування, щоб видалити збережений ключ.</translation>
-    </message>
-    <message>
-        <source>Set by the {name} environment override.</source>
-        <translation>Задано змінною середовища {name}.</translation>
-    </message>
-    <message>
-        <source>Cloud AI server &amp;URL</source>
-        <translation>&amp;URL сервера Cloud AI</translation>
-    </message>
-    <message>
-        <source>Cloud AI token</source>
-        <translation>Токен Cloud AI</translation>
-    </message>
-    <message>
-        <source>Provided by DLX_CLOUD_API_TOKEN</source>
-        <translation>Задано через DLX_CLOUD_API_TOKEN</translation>
-    </message>
-    <message>
-        <source>Test Cloud AI token</source>
-        <translation>Перевірити токен Cloud AI</translation>
-    </message>
-    <message>
-        <source>Cloud AI &amp;token</source>
-        <translation>&amp;Токен Cloud AI</translation>
     </message>
     <message>
         <source>Could not update the stored Cloud AI token.</source>
@@ -2239,10 +1549,6 @@
         <translation>Оброблено абзаців {processed} з {total}</translation>
     </message>
     <message>
-        <source>Translation failed unexpectedly. Report it from Help → About DLX Tray → Copy diagnostics.</source>
-        <translation>Неочікувана помилка перекладу. Повідомити: Довідка → Про DLX Tray → Копіювати діагностику.</translation>
-    </message>
-    <message>
         <source>Saving translation to history…</source>
         <translation>Збереження перекладу в історії…</translation>
     </message>
@@ -2298,6 +1604,10 @@
         <source>Opened translation from history.</source>
         <translation>Відкрито переклад з історії.</translation>
     </message>
+    <message>
+        <source>Translation failed unexpectedly. Report it from About → Copy diagnostics.</source>
+        <translation>Неочікувана помилка перекладу. Повідомити: Про програму → Копіювати діагностику.</translation>
+    </message>
 </context>
 <context>
     <name>TrayIcon</name>
@@ -2312,84 +1622,6 @@
     <message>
         <source>Selection hotkey: {status}</source>
         <translation>Гаряча клавіша перекладу виділення: {status}</translation>
-    </message>
-</context>
-<context>
-    <name>_GlossaryEditor</name>
-    <message>
-        <source>Glossary details</source>
-        <translation>Відомості про глосарій</translation>
-    </message>
-    <message>
-        <source>Detect language</source>
-        <translation>Визначити мову</translation>
-    </message>
-    <message>
-        <source>Name</source>
-        <translation>Назва</translation>
-    </message>
-    <message>
-        <source>Source language</source>
-        <translation>Мова оригіналу</translation>
-    </message>
-    <message>
-        <source>Target language</source>
-        <translation>Мова перекладу</translation>
-    </message>
-    <message>
-        <source>Description</source>
-        <translation>Опис</translation>
-    </message>
-    <message>
-        <source>Enter a glossary name.</source>
-        <translation>Введіть назву глосарія.</translation>
-    </message>
-    <message>
-        <source>Enter unique source terms, nonempty equivalents, and integer priorities.</source>
-        <translation>Введіть унікальні терміни оригіналу, непорожні відповідники й цілі значення пріоритетів.</translation>
-    </message>
-</context>
-<context>
-    <name>_TermTable</name>
-    <message>
-        <source>Glossary terms</source>
-        <translation>Терміни глосарія</translation>
-    </message>
-    <message>
-        <source>Source term</source>
-        <translation>Термін оригіналу</translation>
-    </message>
-    <message>
-        <source>Equivalent</source>
-        <translation>Відповідник</translation>
-    </message>
-    <message>
-        <source>Part of speech</source>
-        <translation>Частина мови</translation>
-    </message>
-    <message>
-        <source>Notes</source>
-        <translation>Примітки</translation>
-    </message>
-    <message>
-        <source>Priority</source>
-        <translation>Пріоритет</translation>
-    </message>
-    <message>
-        <source>Category</source>
-        <translation>Категорія</translation>
-    </message>
-    <message>
-        <source>Occurrences</source>
-        <translation>Кількість згадок</translation>
-    </message>
-    <message>
-        <source>Add term</source>
-        <translation>Додати термін</translation>
-    </message>
-    <message>
-        <source>Remove selected terms</source>
-        <translation>Видалити вибрані терміни</translation>
     </message>
 </context>
 </TS>

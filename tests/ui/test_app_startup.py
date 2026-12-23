@@ -16,24 +16,27 @@ import pytest
 import requests
 import respx
 from keyring.errors import KeyringError
-from PySide6.QtCore import QRect, QSize, Qt, QTimer
-from PySide6.QtGui import QShortcut, QTextCursor
+from PySide6.QtCore import QPointF, QRect, QSize, Qt
 from PySide6.QtNetwork import QLocalServer
-from PySide6.QtWidgets import (
-    QApplication,
-    QDialogButtonBox,
-    QFileDialog,
-    QLabel,
-    QMessageBox,
-    QPushButton,
-    QTableWidget,
-)
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QWidget
 from pytestqt.qtbot import QtBot
 from tests.conftest import REAL_APP_DATA_DIR
 from tests.fakes.fake_dlx import FakeDLXFactory, running_fake_dlx
+from tests.ui.conftest import RunShell
+from tests.ui.qml_view import (
+    choose_file,
+    click,
+    edit_settings,
+    item,
+    open_page,
+    result,
+    translate,
+    write,
+)
 
 from dlx_tray import app, config
-from dlx_tray.config import Settings, Theme, UiLanguage
+from dlx_tray.config import Settings, UiLanguage
 from dlx_tray.core.chunker import paragraphs
 from dlx_tray.core.models import (
     AnalysisTier,
@@ -54,89 +57,19 @@ from dlx_tray.services.cache import TranslationCache, translation_key
 from dlx_tray.services.deeplx_process import DLXProcess
 from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.services.history import HistoryStore
-from dlx_tray.ui.about_dialog import AboutDialog
-from dlx_tray.ui.error_dialog import ErrorDialog
-from dlx_tray.ui.glossary_dialog import DocumentTermReview
-from dlx_tray.ui.history_dialog import HistoryDialog
 from dlx_tray.ui.localization import interface_language
-from dlx_tray.ui.main_window import MainWindow
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
-from dlx_tray.ui.selection_popup import SelectionPopup
-from dlx_tray.ui.settings_dialog import SettingsDialog
-
-
-@pytest.fixture
-def run_window(
-    qapp: QApplication, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, vault: Mock, tmp_path: Path
-) -> Callable[[Settings, Callable[[MainWindow, QLabel], None]], None]:
-    monkeypatch.setattr(config, "app_data_dir", lambda: tmp_path)
-    for name in ("DLX_SOURCE_LANG", "DLX_TARGET_LANG", "DLX_WINDOW_GEOMETRY", "DLX_THEME"):
-        monkeypatch.delenv(name, raising=False)
-
-    def run(settings: Settings, check: Callable[[MainWindow, QLabel], None]) -> None:
-        windows: list[MainWindow] = []
-
-        class StartupWindow(MainWindow):
-            def show(self) -> None:
-                windows.append(self)
-                qtbot.addWidget(self)
-                super().show()
-
-        monkeypatch.setattr(app, "MainWindow", StartupWindow)
-
-        def check_and_close() -> None:
-            window = windows[0]
-            try:
-                status = window.findChild(QLabel, "dlx_status")
-                assert status is not None
-                assert status.isVisible()
-                check(window, status)
-            finally:
-                if window.isVisible():
-                    window.close()
-
-        QTimer.singleShot(0, check_and_close)
-        with ExitStack() as stack:
-            assert app._run_window(qapp, settings, stack) == 0
-
-    return run
-
-
-def test_selection_translates_in_a_popup_and_keeps_main_window_text(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
-    fake_dlx: FakeDLXFactory,
-    qtbot: QtBot,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    hotkey = SelectionHotkey()
-    monkeypatch.setattr(app, "SelectionHotkey", lambda _window: hotkey)
-
-    def check(window: MainWindow, _status: QLabel) -> None:
-        window.source_editor.setPlainText("Main window draft")
-        hotkey.selection_ready.emit("Text from another application")
-        popup = window.findChild(SelectionPopup)
-        assert popup is not None and popup.isVisible()
-        qtbot.waitUntil(popup.copy_button.isEnabled)
-        assert popup.preview.toPlainText() == "[UK] Text from another application"
-        assert window.source_editor.toPlainText() == "Main window draft"
-        assert not window.result_editor.toPlainText()
-        assert HistoryStore(tmp_path / "history.sqlite3", 500).search("another application")
-        with qtbot.waitSignal(popup.finished):
-            popup.close()
-
-    with fake_dlx(["ok"]) as server:
-        run_window(
-            Settings.model_validate({"deeplx_url": server.url, "deeplx_token": server.token}),
-            check,
-        )
+from dlx_tray.ui.settings_page import SettingsPage
+from dlx_tray.ui.shell import Shell
+from dlx_tray.ui.term_model import TermModel
+from dlx_tray.ui.term_review import TermReview
+from dlx_tray.ui.translation_controller import document_text
+from dlx_tray.ui.window_placement import read_placement
 
 
 @pytest.mark.usefixtures("ai_available")
 @respx.mock
-def test_ai_editor_translation_applies_reviewed_terms(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None], qtbot: QtBot
-) -> None:
+def test_ai_editor_translation_applies_reviewed_terms(run_shell: RunShell, qtbot: QtBot) -> None:
     extraction = respx.post("https://cloud.example/v1/extract-terms").respond(
         json={
             "terms": [
@@ -148,28 +81,22 @@ def test_ai_editor_translation_applies_reviewed_terms(
         json={"segments": [{"index": 0, "text": "translated"}, {"index": 1, "text": "second"}]}
     )
 
-    def check(window: MainWindow, _status: QLabel) -> None:
-        window.ai_button.click()
-        text = "Tide" + " water" * 260 + "\n\ntide again"
-        window.source_editor.setPlainText(text)
-        assert window.extract_terms_action.isEnabled()
-        window.extract_terms_action.trigger()
-
-        def review_open() -> bool:
-            dialog = window.findChild(DocumentTermReview)
-            return dialog is not None and dialog.isVisible()
-
-        qtbot.waitUntil(review_open)
-        dialog = window.findChild(DocumentTermReview)
-        assert dialog is not None and not translation.called
-        table = dialog.findChild(QTableWidget)
-        assert table is not None
-        equivalent = table.item(0, 1)
-        assert equivalent is not None
-        equivalent.setText("reviewed")
-        dialog.accept()
-        qtbot.waitUntil(window.translate_button.isEnabled)
-        assert window.result_editor.toPlainText() == "translated\n\nsecond"
+    def check(shell: Shell) -> None:
+        click(shell, "nav_ai")
+        write(shell, "Tide" + " water" * 260 + "\n\ntide again")
+        QTest.qWait(50)
+        click(shell, "ai_extract")
+        qtbot.waitUntil(lambda: shell.term_review is not None)
+        assert not translation.called
+        review = shell.term_review
+        assert isinstance(review, TermReview)
+        terms = review.terms
+        assert isinstance(terms, TermModel)
+        terms.edit(0, 1, "reviewed")
+        QTest.qWait(50)
+        click(shell, "review_translate")
+        qtbot.waitUntil(lambda: not shell.is_busy)
+        assert result(shell) == "translated\n\nsecond"
 
     settings = Settings.model_validate(
         {
@@ -180,7 +107,7 @@ def test_ai_editor_translation_applies_reviewed_terms(
             "request_delay": 0,
         }
     )
-    run_window(settings, check)
+    run_shell(settings, check)
     passages = json.loads(extraction.calls.last.request.content)["segments"]
     assert 0 < sum(map(len, passages)) <= 40
     assert passages[0].startswith("Tide") and passages[-1] == "tide again"
@@ -204,7 +131,6 @@ def test_startup_loads_the_window_icon(
         _server: QLocalServer,
         *,
         start_in_tray: bool,
-        qml: bool,
     ) -> int:
         assert not start_in_tray
         icon = application.windowIcon()
@@ -259,7 +185,6 @@ def test_startup_migrates_request_delay_before_opening_the_window(
         _server: QLocalServer,
         *,
         start_in_tray: bool,
-        qml: bool,
     ) -> int:
         assert not start_in_tray
         observed_delays.append(settings.request_delay)
@@ -275,7 +200,7 @@ def test_startup_migrates_request_delay_before_opening_the_window(
 
 
 def test_copy_diagnostics_redacts_secrets_and_keeps_error_dialog_open(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -310,12 +235,13 @@ def test_copy_diagnostics_redacts_secrets_and_keeps_error_dialog_open(
     clipboard = QApplication.clipboard()
     previous_clipboard = clipboard.text()
 
-    def copy(dialog: AboutDialog | ErrorDialog) -> str:
+    def copy(shell: Shell, button: str, feedback: str) -> str:
         clipboard.clear()
-        dialog.diagnostics_button.click()
+        click(shell, button)
         qtbot.waitUntil(lambda: clipboard.text().startswith("## DLX Tray diagnostics"))
-        assert QApplication.activeModalWidget() is dialog
-        assert dialog.diagnostics_feedback.text() == "Diagnostics copied."
+        message = item(shell, feedback)
+        qtbot.waitUntil(lambda: message.property("text") == "Diagnostics copied.")
+        assert message.isVisible()
         report = clipboard.text()
         for marker in markers:
             assert marker not in report
@@ -327,37 +253,29 @@ def test_copy_diagnostics_redacts_secrets_and_keeps_error_dialog_open(
         assert log_lines[-1].endswith("[redacted]")
         return report
 
-    def check(window: MainWindow, _status: QLabel) -> None:
-        source_text = f"{source_marker} {'a' * 740}\n\n{source_marker} {'b' * 740}"
-        window.source_editor.setPlainText(source_text)
-        window.translate_button.click()
-        qtbot.waitUntil(window.translate_button.isEnabled)
-        assert translated_marker in window.result_editor.toPlainText()
+    def check(shell: Shell) -> None:
+        write(shell, f"{source_marker} {'a' * 740}\n\n{source_marker} {'b' * 740}")
+        translate(shell, qtbot)
+        assert translated_marker in result(shell)
 
-        def check_about() -> None:
-            dialog = QApplication.activeModalWidget()
-            assert isinstance(dialog, AboutDialog)
-            try:
-                report = copy(dialog)
-                assert "Active provider: DeepL API" in report
-                assert "HTTP 200, Retry-After unknown" in report
-                assert "HTTP 429, Retry-After 9 s, DLX cache header: unknown" in report
-                assert "Request pacing wait:" in report
-            finally:
-                dialog.reject()
+        open_page(shell, "about")
+        report = copy(shell, "copy_diagnostics", "diagnostics_message")
+        assert "Active provider: DeepL API" in report
+        assert "HTTP 200, Retry-After unknown" in report
+        assert "HTTP 429, Retry-After 9 s, DLX cache header: unknown" in report
+        assert "Request pacing wait:" in report
 
-        QTimer.singleShot(0, check_about)
-        window.about_action.trigger()
-
-        window.source_editor.setPlainText(source_marker)
-        window.translate_button.click()
-        qtbot.waitUntil(lambda: isinstance(QApplication.activeModalWidget(), ErrorDialog))
-        dialog = QApplication.activeModalWidget()
-        assert isinstance(dialog, ErrorDialog)
-        assert dialog.heading.text() == "Translation failed in paragraph 1 of 1."
-        assert "HTTP 403" in copy(dialog)
-        dialog.cancel_button.click()
-        qtbot.waitUntil(window.translate_button.isEnabled)
+        open_page(shell, "text")
+        write(shell, source_marker)
+        click(shell, "translate")
+        qtbot.waitUntil(lambda: bool(shell.failure))
+        QTest.qWait(50)
+        heading = item(shell, "failure_heading")
+        assert heading.property("text") == "Translation failed in paragraph 1 of 1."
+        assert "HTTP 403" in copy(shell, "failure_diagnostics", "failure_feedback")
+        assert heading.isVisible()
+        click(shell, "failure_cancel")
+        qtbot.waitUntil(lambda: not shell.is_busy)
         assert send.call_count == 2
 
     try:
@@ -368,13 +286,13 @@ def test_copy_diagnostics_redacts_secrets_and_keeps_error_dialog_open(
             monkeypatch.setenv("DLX_CHUNK_SIZE", "751")
             monkeypatch.setenv("DLX_REQUEST_DELAY", "0.2")
             monkeypatch.setenv("DLX_RETRIES", "0")
-            run_window(Settings.load(env_file=None), check)
+            run_shell(Settings.load(env_file=None), check)
     finally:
         clipboard.setText(previous_clipboard)
 
 
 def test_copy_translation_timing_after_a_cache_hit_and_retry(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
 ) -> None:
     warm = "DIAG_WARM_PARAGRAPH"
@@ -388,45 +306,34 @@ def test_copy_translation_timing_after_a_cache_hit_and_retry(
         requests_sent.append(text)
         return step
 
-    def check(window: MainWindow, _status: QLabel) -> None:
+    def check(shell: Shell) -> None:
         for text in (warm, f"{warm}\n\n{cold}"):
-            window.source_editor.setPlainText(text)
-            window.translate_button.click()
-            qtbot.waitUntil(window.translate_button.isEnabled, timeout=7000)
-        assert window.result_editor.toPlainText() == f"[UK] {warm}\n\n[UK] {cold}"
+            write(shell, text)
+            translate(shell, qtbot, timeout=7000)
+        assert result(shell) == f"[UK] {warm}\n\n[UK] {cold}"
 
-        def check_about() -> None:
-            dialog = QApplication.activeModalWidget()
-            assert isinstance(dialog, AboutDialog)
-            try:
-                clipboard.clear()
-                dialog.diagnostics_button.click()
-                qtbot.waitUntil(lambda: clipboard.text().startswith("## DLX Tray diagnostics"))
-                report = clipboard.text()
-                assert "Concurrency: 2 (worker limit)" in report
-                assert "Effective request delay: 0.05 s" in report
-                assert "Cache hits/misses (local segments, session): 1/2" in report
-                retry = re.search(
-                    r"Retry waits \(session\): 1, (\d+\.\d{3}) s total elapsed", report
-                )
-                assert retry is not None and float(retry[1]) >= 1.5
-                assert "- Local segment cache: hit" in report
-                assert "- Local segment cache: miss" in report
-                assert re.search(r"dlx, \d+\.\d{3} s, HTTP 503", report)
-                assert "HTTP 200, Retry-After unknown, DLX cache header: hit" in report
-                source, target = window.selected_languages
-                key = translation_key("dlx", source, target, Formality.DEFAULT, warm).hex()
-                assert all(secret not in report for secret in (warm, cold, token, key))
-            finally:
-                dialog.reject()
-
-        QTimer.singleShot(0, check_about)
-        window.about_action.trigger()
+        open_page(shell, "about")
+        clipboard.clear()
+        click(shell, "copy_diagnostics")
+        qtbot.waitUntil(lambda: clipboard.text().startswith("## DLX Tray diagnostics"))
+        report = clipboard.text()
+        assert "Concurrency: 2 (worker limit)" in report
+        assert "Effective request delay: 0.05 s" in report
+        assert "Cache hits/misses (local segments, session): 1/2" in report
+        retry = re.search(r"Retry waits \(session\): 1, (\d+\.\d{3}) s total elapsed", report)
+        assert retry is not None and float(retry[1]) >= 1.5
+        assert "- Local segment cache: hit" in report
+        assert "- Local segment cache: miss" in report
+        assert re.search(r"dlx, \d+\.\d{3} s, HTTP 503", report)
+        assert "HTTP 200, Retry-After unknown, DLX cache header: hit" in report
+        source, target = shell.selected_languages
+        key = translation_key("dlx", source, target, Formality.DEFAULT, warm).hex()
+        assert all(secret not in report for secret in (warm, cold, token, key))
 
     try:
         with running_fake_dlx(["ok", "503", "ok-cache-hit"], token=token) as server:
             server.on_request = receive
-            run_window(
+            run_shell(
                 Settings.model_validate(
                     {
                         "deeplx_url": server.url,
@@ -445,54 +352,49 @@ def test_copy_translation_timing_after_a_cache_hit_and_retry(
 
 @pytest.mark.parametrize("maximized", [False, True], ids=["normal", "maximized"])
 def test_window_geometry_and_languages_survive_restart(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     monkeypatch: pytest.MonkeyPatch,
     fake_dlx: FakeDLXFactory,
     fixture_text: Callable[[str], str],
     maximized: bool,
 ) -> None:
-    expected = QRect(60, 65, 700, 400)
+    expected = QRect(60, 65, 700, 500)
 
-    def change_window(window: MainWindow, _status: QLabel) -> None:
-        assert window.selected_languages == (Language.AUTO, Language.UK)
-        window.setGeometry(expected)
+    def change_window(shell: Shell) -> None:
+        assert shell.selected_languages == (Language.AUTO, Language.UK)
+        shell.window.setGeometry(expected)
+        assert shell.normalGeometry() == expected
         if maximized:
-            window.showMaximized()
-        window.source_languages.setCurrentIndex(window.source_languages.findData(Language.DE.value))
-        window.target_languages.setCurrentIndex(
-            window.target_languages.findData(Language.EN_GB.value)
-        )
-        window.source_editor.setPlainText(fixture_text("en_article.txt"))
+            shell.window.showMaximized()
+        shell.translation.choose_source(Language.DE.value)
+        shell.translation.choose_target(Language.EN_GB.value)
+        write(shell, fixture_text("en_article.txt"))
 
-    def check_restored(window: MainWindow, _status: QLabel) -> None:
-        assert window.selected_languages == (Language.DE, Language.EN_GB)
-        assert window.isMaximized() == maximized
-        if maximized:
-            window.showNormal()
-        assert window.geometry() == expected
-        assert window.source_editor.document().isEmpty()
-        assert window.result_editor.document().isEmpty()
+    def check_restored(shell: Shell) -> None:
+        assert shell.selected_languages == (Language.DE, Language.EN_GB)
+        assert shell.isMaximized() == maximized
+        assert shell.normalGeometry() == expected
+        assert not document_text(shell.translation.source_document)
+        assert not result(shell)
 
     with fake_dlx([]) as server:
         monkeypatch.setenv("DLX_DEEPLX_URL", server.url)
-        run_window(Settings.load(env_file=None), change_window)
-        run_window(Settings.load(env_file=None), check_restored)
+        run_shell(Settings.load(env_file=None), change_window)
+        run_shell(Settings.load(env_file=None), check_restored)
 
 
 def test_window_save_preserves_overrides_and_concurrent_settings(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     monkeypatch: pytest.MonkeyPatch,
     fake_dlx: FakeDLXFactory,
 ) -> None:
     initial = Settings(source_lang=Language.DE)
     initial.save()
 
-    def change_window(window: MainWindow, _status: QLabel) -> None:
-        assert window.selected_languages == (Language.FR, Language.UK)
-        window.source_languages.setCurrentIndex(window.source_languages.findData(Language.ES.value))
-        window.target_languages.setCurrentIndex(
-            window.target_languages.findData(Language.EN_GB.value)
-        )
+    def change_window(shell: Shell) -> None:
+        assert shell.selected_languages == (Language.FR, Language.UK)
+        shell.translation.choose_source(Language.ES.value)
+        shell.translation.choose_target(Language.EN_GB.value)
         concurrent = Settings.load(env_file=None)
         concurrent.theme = "dark"
         concurrent.save(changes_from=initial)
@@ -500,7 +402,7 @@ def test_window_save_preserves_overrides_and_concurrent_settings(
     with fake_dlx([]) as server:
         monkeypatch.setenv("DLX_DEEPLX_URL", server.url)
         monkeypatch.setenv("DLX_SOURCE_LANG", "FR")
-        run_window(Settings.load(env_file=None), change_window)
+        run_shell(Settings.load(env_file=None), change_window)
 
     monkeypatch.delenv("DLX_SOURCE_LANG")
     restored = Settings.load(env_file=None)
@@ -510,30 +412,31 @@ def test_window_save_preserves_overrides_and_concurrent_settings(
 
 
 def test_untouched_restored_window_keeps_concurrent_geometry(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     fake_dlx: FakeDLXFactory,
 ) -> None:
-    other_window = MainWindow()
+    other_window = QWidget()
     qtbot.addWidget(other_window)
-    other_window.setGeometry(100_000, 100_000, 700, 400)
+    other_window.setGeometry(100_000, 100_000, 700, 500)
     other_window.setWindowState(Qt.WindowState.WindowMaximized)
     initial = Settings(window_geometry=other_window.saveGeometry().data().hex())
     initial.save()
     other_window.setWindowState(Qt.WindowState.WindowNoState)
-    other_window.setGeometry(40, 50, 710, 420)
+    other_window.setGeometry(40, 50, 710, 520)
     concurrent_geometry = other_window.saveGeometry().data().hex()
 
-    def change_languages(window: MainWindow, _status: QLabel) -> None:
-        assert window.isMaximized()
+    def change_languages(shell: Shell) -> None:
+        window = shell.window
+        assert shell.isMaximized()
         assert window.screen().availableGeometry().intersects(window.frameGeometry())
         Settings(window_geometry=concurrent_geometry).save(changes_from=initial)
-        window.target_languages.setCurrentIndex(window.target_languages.findData(Language.DE.value))
+        shell.translation.choose_target(Language.DE.value)
 
     with fake_dlx([]) as server:
         monkeypatch.setenv("DLX_DEEPLX_URL", server.url)
-        run_window(Settings.load(env_file=None), change_languages)
+        run_shell(Settings.load(env_file=None), change_languages)
 
     restored = Settings.load(env_file=None)
     assert restored.window_geometry == concurrent_geometry
@@ -542,7 +445,7 @@ def test_untouched_restored_window_keeps_concurrent_geometry(
 
 @pytest.mark.parametrize("geometry", ["not hex", "01d9d0cb", "00" * 66, 42])
 def test_invalid_window_geometry_is_replaced(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     monkeypatch: pytest.MonkeyPatch,
     fake_dlx: FakeDLXFactory,
     tmp_path: Path,
@@ -551,25 +454,26 @@ def test_invalid_window_geometry_is_replaced(
     (tmp_path / "settings.json").write_text(
         json.dumps({"window_geometry": geometry, "source_lang": "DE"}), encoding="utf-8"
     )
-    saved_geometry: str | None = None
+    shown: list[QRect] = []
 
-    def check(window: MainWindow, _status: QLabel) -> None:
-        nonlocal saved_geometry
-        assert not window.isMaximized()
-        assert window.selected_languages == (Language.DE, Language.UK)
-        saved_geometry = window.saveGeometry().data().hex()
+    def check(shell: Shell) -> None:
+        assert not shell.isMaximized()
+        assert shell.selected_languages == (Language.DE, Language.UK)
+        shown.append(shell.normalGeometry())
 
     with fake_dlx([]) as server:
         monkeypatch.setenv("DLX_DEEPLX_URL", server.url)
-        run_window(Settings.load(env_file=None), check)
+        run_shell(Settings.load(env_file=None), check)
 
-    assert saved_geometry is not None
-    assert Settings.load(env_file=None).window_geometry == saved_geometry
+    saved = Settings.load(env_file=None).window_geometry
+    assert saved is not None
+    placement = read_placement(bytes.fromhex(saved))
+    assert placement is not None and placement.normal == shown[0]
 
 
 @pytest.mark.parametrize("fails", [False, True], ids=["ready", "unavailable"])
 def test_bundled_dlx_starts_in_background(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     fake_dlx: FakeDLXFactory,
@@ -587,38 +491,37 @@ def test_bundled_dlx_starts_in_background(
         process.start.side_effect = start
         monkeypatch.setattr(app, "DLXProcess", Mock(return_value=process))
 
-        def check(window: MainWindow, status: QLabel) -> None:
-            shortcut = window.findChild(QShortcut)
+        def check(shell: Shell) -> None:
+            def press_shortcut() -> bool:
+                QTest.keyClick(shell.window, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+                return shell.is_busy
+
+            button, status = item(shell, "translate"), item(shell, "status_text")
             try:
-                assert status.text() == "Starting DLX…"
-                window.source_editor.setPlainText("Hello")
-                assert not window.translate_button.isEnabled()
-                assert shortcut is not None
-                assert not shortcut.isEnabled()
+                assert status.isVisible() and status.property("text") == "Starting DLX…"
+                write(shell, "Hello")
+                assert not button.isEnabled() and not press_shortcut()
             finally:
                 may_finish.set()
 
             if fails:
-                qtbot.waitUntil(lambda: status.text() == "DLX unavailable")
-                assert not window.translate_button.isEnabled()
-                assert not shortcut.isEnabled()
+                qtbot.waitUntil(lambda: status.property("text") == "DLX unavailable")
+                assert not button.isEnabled() and not press_shortcut()
             else:
-                qtbot.waitUntil(window.translate_button.isEnabled)
-                assert status.text() == "DLX ready"
-                assert shortcut.isEnabled()
-                window.translate_button.click()
-                qtbot.waitUntil(window.translate_button.isEnabled)
-                assert window.result_editor.toPlainText() == "[UK] Hello"
-                assert status.text() == "DLX ready"
-                assert status.isVisible()
+                qtbot.waitUntil(button.isEnabled)
+                assert status.property("text") == "DLX ready"
+                assert press_shortcut()
+                qtbot.waitUntil(lambda: not shell.is_busy)
+                assert result(shell) == "[UK] Hello"
+                assert shell.translation.connection_status == "DLX ready"
 
-        run_window(Settings(), check)
+        run_shell(Settings(), check)
         process.start.assert_called_once_with()
         process.stop.assert_called_once_with()
 
 
 def test_external_dlx_skips_bundled_process(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     fake_dlx: FakeDLXFactory,
@@ -626,16 +529,15 @@ def test_external_dlx_skips_bundled_process(
     process_factory = Mock()
     monkeypatch.setattr(app, "DLXProcess", process_factory)
 
-    def check(window: MainWindow, status: QLabel) -> None:
-        assert status.text() == "Using external DLX server"
-        window.source_editor.setPlainText("Hello")
-        window.translate_button.click()
-        qtbot.waitUntil(lambda: window.result_editor.toPlainText() == "[UK] Hello")
-        qtbot.waitUntil(window.translate_button.isEnabled)
+    def check(shell: Shell) -> None:
+        assert shell.translation.connection_status == "Using external DLX server"
+        write(shell, "Hello")
+        translate(shell, qtbot)
+        assert result(shell) == "[UK] Hello"
 
     with fake_dlx([]) as server:
         settings = Settings.model_validate({"deeplx_url": server.url, "deeplx_token": server.token})
-        run_window(settings, check)
+        run_shell(settings, check)
     process_factory.assert_not_called()
 
 
@@ -658,7 +560,7 @@ def test_external_dlx_skips_bundled_process(
     ],
 )
 def test_dlx_access_failure_reason(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     qapp: QApplication,
     fake_dlx: FakeDLXFactory,
@@ -666,16 +568,14 @@ def test_dlx_access_failure_reason(
     language: UiLanguage,
     reason: str,
 ) -> None:
-    def check(window: MainWindow, _status: QLabel) -> None:
-        window.source_editor.setPlainText("Hello")
-        qtbot.waitUntil(window.translate_button.isEnabled)
-        window.translate_button.click()
-        qtbot.waitUntil(lambda: isinstance(QApplication.activeModalWidget(), ErrorDialog))
-        dialog = QApplication.activeModalWidget()
-        assert isinstance(dialog, ErrorDialog)
-        assert dialog.detail.text().splitlines()[0] == reason
-        dialog.cancel_button.click()
-        qtbot.waitUntil(window.translate_button.isEnabled)
+    def check(shell: Shell) -> None:
+        write(shell, "Hello")
+        qtbot.waitUntil(item(shell, "translate").isEnabled)
+        click(shell, "translate")
+        qtbot.waitUntil(lambda: bool(shell.failure))
+        assert item(shell, "failure_reason").property("text") == reason
+        shell.answer_failure("cancel")
+        qtbot.waitUntil(lambda: not shell.is_busy)
 
     with fake_dlx(["403"]) as server, interface_language(qapp, language):
         settings = Settings.model_validate(
@@ -685,7 +585,7 @@ def test_dlx_access_failure_reason(
                 "ui_language": language,
             }
         )
-        run_window(settings, check)
+        run_shell(settings, check)
 
 
 @pytest.mark.parametrize(
@@ -700,12 +600,11 @@ def test_dlx_access_failure_reason(
     ],
 )
 def test_first_file_request_rate_limit_offers_key_settings(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     qapp: QApplication,
     fake_dlx: FakeDLXFactory,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     language: UiLanguage,
     countdown: str,
     offer_text: str,
@@ -713,40 +612,30 @@ def test_first_file_request_rate_limit_offers_key_settings(
     source = tmp_path / "large.txt"
     blocks = [f"{index:02d}" + "a" * 1498 for index in range(40)]
     source.write_text("".join(blocks), encoding="utf-8")
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: (str(source), ""))
     requests: list[list[str]] = []
-    opened_settings: list[bool] = []
 
     def record(texts: list[str], step: str) -> str:
         requests.append(texts)
         return step
 
-    def close_key_settings() -> None:
-        dialog = QApplication.activeModalWidget()
-        assert isinstance(dialog, SettingsDialog)
-        try:
-            opened_settings.append(dialog.focusWidget() is dialog.api_key)
-        finally:
-            dialog.reject()
-
-    def check(window: MainWindow, _status: QLabel) -> None:
-        warning = window.findChild(QLabel, "rate_limit_status")
-        offer = window.findChild(QPushButton, "add_api_key")
-        assert warning is not None and offer is not None
-        window.open_file_action.trigger()
-        qtbot.waitUntil(window.translate_button.isEnabled)
-        window.translate_button.click()
-        qtbot.waitUntil(lambda: warning.text() == countdown.format(seconds=9))
-        assert warning.isVisible() and not offer.isVisible()
+    def check(shell: Shell) -> None:
+        open_page(shell, "files")
+        choose_file(shell, "open_dialog", source)
+        qtbot.waitUntil(lambda: shell.translation.can_translate)
+        QTest.qWait(50)
+        status, offer = item(shell, "status_text"), item(shell, "add_api_key")
+        click(shell, "file_translate")
+        qtbot.waitUntil(lambda: status.property("text") == countdown.format(seconds=9))
+        assert not offer.isVisible()
         assert requests == [[blocks[0]]]
-        window.cancel_button.click()
-        qtbot.waitUntil(window.translate_button.isEnabled)
+        click(shell, "cancel")
+        qtbot.waitUntil(lambda: not shell.is_busy)
         assert requests == [[blocks[0]]]
-        assert QApplication.activeModalWidget() is None
-        assert offer.isVisible() and offer.text() == offer_text
-        QTimer.singleShot(0, close_key_settings)
-        offer.click()
-        assert opened_settings == [True]
+        assert not shell.dialog_open
+        assert offer.isVisible() and offer.property("text") == offer_text
+        QTest.qWait(50)
+        click(shell, "add_api_key")
+        assert item(shell, "api_key").hasActiveFocus()
         assert not offer.isVisible()
 
     with fake_dlx(["429-retry-after"]) as server, interface_language(qapp, language):
@@ -761,13 +650,13 @@ def test_first_file_request_rate_limit_offers_key_settings(
                 "ui_language": language,
             }
         )
-        run_window(settings, check)
+        run_shell(settings, check)
 
 
 @pytest.mark.parametrize("startup_fails", [False, True], ids=["runtime-429", "startup-failure"])
 @pytest.mark.parametrize("key_source", ["environment", "dotenv", "vault"])
 def test_uses_official_api_when_dlx_is_unavailable(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     fake_dlx: FakeDLXFactory,
@@ -797,27 +686,23 @@ def test_uses_official_api_when_dlx_is_unavailable(
     if key_source == "environment":
         monkeypatch.setenv("DLX_DEEPL_API_KEY", "env-key:fx")
 
-    def check(window: MainWindow, status: QLabel) -> None:
-        window.source_editor.setPlainText("Hello")
-        qtbot.waitUntil(window.translate_button.isEnabled)
-        provider = window.findChild(QLabel, "provider_status")
-        warning = window.findChild(QLabel, "rate_limit_status")
-        assert provider is not None and warning is not None
-        window.translate_button.click()
+    def check(shell: Shell) -> None:
+        write(shell, "Hello")
+        qtbot.waitUntil(item(shell, "translate").isEnabled)
+        translation = shell.translation
+        click(shell, "translate")
         try:
-            qtbot.waitUntil(lambda: provider.text() == "Provider: DeepL API")
-            assert provider.isVisible()
-            assert warning.isVisible() == (not startup_fails)
-            assert not window.translation._retry_timer.isActive()
-            if not startup_fails:
-                assert warning.text() == "DLX rate limit reached."
+            qtbot.waitUntil(lambda: translation.provider_text == "Provider: DeepL API")
+            details = item(shell, "status_details")
+            assert details.isVisible() and "Provider: DeepL API" in details.property("text")
+            assert not translation._retry_timer.isActive()
+            assert translation.retry_text == ("" if startup_fails else "DLX rate limit reached.")
         finally:
             allow_response.set()
-        qtbot.waitUntil(window.translate_button.isEnabled)
-        assert window.result_editor.toPlainText() == "Привіт"
-        offer = window.findChild(QPushButton, "add_api_key")
-        assert offer is not None and not offer.isVisible()
-        assert status.text() == (
+        qtbot.waitUntil(lambda: not shell.is_busy)
+        assert result(shell) == "Привіт"
+        assert not item(shell, "add_api_key").isVisible()
+        assert translation.connection_status == (
             "DLX unavailable" if startup_fails else "Using external DLX server"
         )
         official.close.assert_not_called()
@@ -832,7 +717,7 @@ def test_uses_official_api_when_dlx_is_unavailable(
             monkeypatch.setenv("DLX_DEEPLX_URL", server.url)
             monkeypatch.setenv("DLX_DEEPLX_TOKEN", server.token)
         settings = Settings.load(tmp_path / "settings.json", env_file=env_file)
-        run_window(settings, check)
+        run_shell(settings, check)
 
     expected_lookups = [call("DLX Tray", "deepl_api_key")] if key_source == "vault" else []
     assert vault.get_password.call_args_list == [
@@ -852,7 +737,7 @@ def test_uses_official_api_when_dlx_is_unavailable(
 
 
 def test_close_during_dlx_startup_joins_worker_before_stopping_process(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     closed = Event()
@@ -870,19 +755,19 @@ def test_close_during_dlx_startup_joins_worker_before_stopping_process(
     process.stop.side_effect = stop
     monkeypatch.setattr(app, "DLXProcess", Mock(return_value=process))
 
-    def check(window: MainWindow, status: QLabel) -> None:
+    def check(shell: Shell) -> None:
         try:
-            assert status.text() == "Starting DLX…"
-            assert window.close()
+            assert shell.translation.connection_status == "Starting DLX…"
+            assert shell.window.close() and shell.is_closed
         finally:
             closed.set()
 
-    run_window(Settings(), check)
+    run_shell(Settings(), check)
     process.stop.assert_called_once_with()
 
 
 def test_declining_exit_during_dlx_startup_keeps_provider_ready(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -895,50 +780,30 @@ def test_declining_exit_during_dlx_startup_keeps_provider_ready(
     process.start.side_effect = start
     monkeypatch.setattr(app, "DLXProcess", Mock(return_value=process))
 
-    def check(window: MainWindow, status: QLabel) -> None:
-        def decline(*_args: object) -> QMessageBox.StandardButton:
-            wait_for_prompt.set()
-            qtbot.waitUntil(lambda: status.text() == "DLX ready")
-            return QMessageBox.StandardButton.No
-
-        monkeypatch.setattr(QMessageBox, "question", decline)
-        assert status.text() == "Starting DLX…"
-        window.files.unsaved = True
+    def check(shell: Shell) -> None:
+        assert shell.translation.connection_status == "Starting DLX…"
+        shell.files.unsaved = True
         try:
-            window.exit_action.trigger()
-            assert window.isVisible() and window.files.unsaved
-            window.source_editor.setPlainText("Hello")
-            assert window.translate_button.isEnabled()
+            shell.exit_action.trigger()
+            assert shell.question
+            wait_for_prompt.set()
+            qtbot.waitUntil(lambda: shell.translation.connection_status == "DLX ready")
+            QTest.qWait(50)
+            click(shell, "question_cancel")
+            assert shell.window.isVisible() and shell.files.unsaved and not shell.is_closed
+            write(shell, "Hello")
+            assert item(shell, "translate").isEnabled()
         finally:
-            window.files.unsaved = False
+            shell.files.unsaved = False
             wait_for_prompt.set()
 
-    run_window(Settings(), check)
+    run_shell(Settings(), check)
     process.stop.assert_called_once_with()
-
-
-def _edit_settings(
-    window: MainWindow, edit: Callable[[SettingsDialog], None], *, save: bool = True
-) -> None:
-    def interact() -> None:
-        dialog = QApplication.activeModalWidget()
-        assert isinstance(dialog, SettingsDialog)
-        try:
-            edit(dialog)
-            if save:
-                dialog.buttons.button(QDialogButtonBox.StandardButton.Save).click()
-                assert not dialog.isVisible()
-        finally:
-            if dialog.isVisible():
-                dialog.reject()
-
-    QTimer.singleShot(0, interact)
-    window.settings_action.trigger()
 
 
 @pytest.mark.parametrize("external", [False, True], ids=["bundled", "external"])
 def test_official_only_without_hotkey_and_switch_to_dlx_fallback(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -987,23 +852,18 @@ def test_official_only_without_hotkey_and_switch_to_dlx_fallback(
             dlx_key, TranslationResult("Cached DLX result", Language.EN, "dlx")
         )
 
-        def check(window: MainWindow, status: QLabel) -> None:
-            def translate(expected: str) -> None:
-                assert window.translate_button.isEnabled()
-                window.translate_button.click()
-                assert not window.settings_action.isEnabled()
-                qtbot.waitUntil(window.settings_action.isEnabled)
-                assert window.result_editor.toPlainText() == expected
-
-            assert status.text() == "Using the official DeepL API"
-            window.source_editor.setPlainText(editor_text)
-            translate("Official result")
-            monkeypatch.setattr(
-                "PySide6.QtWidgets.QFileDialog.getOpenFileName", lambda *_: (str(source), "")
-            )
-            window.open_file_action.trigger()
-            qtbot.waitUntil(window.translate_button.isEnabled)
-            translate("Official result")
+        def check(shell: Shell) -> None:
+            connection = shell.translation
+            assert connection.connection_status == "Using the official DeepL API"
+            write(shell, editor_text)
+            translate(shell, qtbot)
+            assert result(shell) == "Official result"
+            open_page(shell, "files")
+            choose_file(shell, "open_dialog", source)
+            qtbot.waitUntil(lambda: connection.can_translate)
+            QTest.qWait(50)
+            translate(shell, qtbot, "file_translate")
+            assert result(shell) == "Official result"
             process_factory.assert_not_called()
             dlx_send.assert_not_called()
             assert official_send.call_count == 2
@@ -1012,22 +872,23 @@ def test_official_only_without_hotkey_and_switch_to_dlx_fallback(
                 for request in official_send.call_args_list
             )
 
-            def select_fallback(dialog: SettingsDialog) -> None:
-                assert dialog.dlx_mode.currentData() == "official_only"
-                dialog.dlx_mode.setCurrentIndex(dialog.dlx_mode.findData("dlx_with_deepl_fallback"))
+            def select_fallback(page: SettingsPage) -> None:
+                assert page.values["dlx_mode"] == "official_only"
+                page.edit("dlx_mode", "dlx_with_deepl_fallback")
 
-            monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
-            window.close_file_action.trigger()
-            _edit_settings(window, select_fallback)
-            qtbot.waitUntil(window.translate_button.isEnabled)
-            assert status.text() == ("Using external DLX server" if external else "DLX ready")
-            window.source_editor.setPlainText("New paragraph")
-            translate("[UK] New paragraph")
+            edit_settings(shell, select_fallback)
+            write(shell, "New paragraph")
+            qtbot.waitUntil(lambda: connection.can_translate)
+            assert connection.connection_status == (
+                "Using external DLX server" if external else "DLX ready"
+            )
+            translate(shell, qtbot)
+            assert result(shell) == "[UK] New paragraph"
             assert Settings.load(settings_path, env_file=None).dlx_mode == "dlx_with_deepl_fallback"
             dlx_send.assert_called_once_with("POST", "/translate")
             assert official_send.call_count == 2
 
-        run_window(settings, check)
+        run_shell(settings, check)
         if external:
             process_factory.assert_not_called()
         else:
@@ -1036,41 +897,9 @@ def test_official_only_without_hotkey_and_switch_to_dlx_fallback(
 
 
 @pytest.mark.usefixtures("ai_available")
-@pytest.mark.parametrize("action", ["translate_button", "extract_terms_button"])
-def test_unconfigured_ai_opens_cloud_settings(
-    action: str,
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
-    respx_mock: respx.MockRouter,
-) -> None:
-    route = respx_mock.post("https://cloud.example/v1/translate")
-
-    def check(window: MainWindow, status: QLabel) -> None:
-        window.ai_button.click()
-        assert status.text() == "Add a Cloud AI server URL and token in Settings"
-        window.source_editor.setPlainText("Do not dispatch this source")
-        button = getattr(window, action)
-        assert button.isEnabled()
-
-        def dismiss() -> None:
-            dialog = QApplication.activeModalWidget()
-            assert isinstance(dialog, SettingsDialog)
-            try:
-                assert dialog.focusWidget() is dialog.cloud_token
-                assert dialog.dlx_mode.currentData() == "official_only"
-            finally:
-                dialog.reject()
-
-        QTimer.singleShot(0, dismiss)
-        button.click()
-        assert window.ai_mode
-
-    run_window(Settings(dlx_mode="official_only", selection_hotkey=""), check)
-    assert not route.called
-
-
-@pytest.mark.usefixtures("ai_available")
 def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
+    hotkey: SelectionHotkey,
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     respx_mock: respx.MockRouter,
@@ -1086,8 +915,6 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
     process.start.side_effect = wait_then_fail
     factory = Mock(return_value=process)
     monkeypatch.setattr(app, "DLXProcess", factory)
-    hotkey = SelectionHotkey()
-    monkeypatch.setattr(app, "SelectionHotkey", lambda _window: hotkey)
     file_path = tmp_path / "fixture.txt"
     file_path.write_text("Short file segment", encoding="utf-8")
 
@@ -1106,39 +933,35 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
 
     route = respx_mock.post("https://cloud.example/v1/translate").mock(side_effect=respond)
 
-    def check(window: MainWindow, status: QLabel) -> None:
+    def check(shell: Shell) -> None:
         try:
-            assert status.text() == "Starting DLX…"
-            window.ai_button.click()
+            assert shell.translation.connection_status == "Starting DLX…"
+            click(shell, "nav_ai")
             source = "A" * 1501
-            window.source_editor.setPlainText(source)
-            assert window.translate_button.isEnabled()
-            window.translate_button.click()
-            qtbot.waitUntil(window.translate_button.isEnabled)
-            assert window.result_editor.toPlainText() == "Cloud: " + source
-            assert window.diagnostic_provider == "cloud_ai"
+            write(shell, source)
+            translate(shell, qtbot)
+            assert result(shell) == "Cloud: " + source
+            assert shell.diagnostic_provider == "cloud_ai"
 
-            window.files.open(file_path)
-            qtbot.waitUntil(
-                lambda: window.files.file is not None and window.translate_button.isEnabled()
-            )
-            window.translate_button.click()
-            qtbot.waitUntil(window.translate_button.isEnabled)
-            assert window.result_editor.toPlainText() == "Cloud: Short file segment"
+            open_page(shell, "files")
+            choose_file(shell, "open_dialog", file_path)
+            qtbot.waitUntil(lambda: shell.translation.can_translate)
+            QTest.qWait(50)
+            translate(shell, qtbot, "file_translate")
+            assert result(shell) == "Cloud: Short file segment"
 
             hotkey.selection_ready.emit("Selection")
-            popup = window.findChild(SelectionPopup)
-            assert popup is not None
-            assert popup._status.text() == "Starting DLX…"
-            assert not popup.copy_button.isEnabled()
-            with qtbot.waitSignal(popup.finished):
-                popup.reject()
+            assert shell._selection is not None
+            popup = shell._selection.controller
+            assert popup.message == "Starting DLX…" and not popup.can_copy
+            popup.close()
+            qtbot.waitUntil(lambda: shell._selection is None)
             assert not release_startup.is_set()
         finally:
             release_startup.set()
-            window.files.unsaved = False
+            shell.files.unsaved = False
 
-    run_window(
+    run_shell(
         Settings.model_validate(
             {
                 "cloud_url": "https://cloud.example",
@@ -1153,7 +976,7 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
 
 @pytest.mark.usefixtures("ai_available")
 def test_mode_is_session_scoped_and_preserves_philology_defaults(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "settings.json"
@@ -1166,37 +989,31 @@ def test_mode_is_session_scoped_and_preserves_philology_defaults(
         include_notes=True,
     )
 
-    def check(window: MainWindow, _status: QLabel) -> None:
-        controls = (
-            window.register_picker,
-            window.glossary_selector,
-            window.notes_toggle,
-            window.deep_toggle,
-            window.context_hint,
-            window.extract_terms_button,
-            window.inspector_toggle,
-        )
-        assert window.dlx_button.isChecked() and not window.ai_mode
+    def check(shell: Shell) -> None:
+        names = ("register", "glossary", "notes", "deep", "context", "extract", "inspector")
+        controls = [item(shell, f"ai_{name}") for name in names]
+        assert not shell.ai_mode
         assert not any(control.isVisible() for control in controls)
-        window.ai_button.click()
-        assert window.ai_mode and not window.dlx_button.isChecked()
+        click(shell, "nav_ai")
+        assert shell.ai_mode
         assert all(control.isVisible() for control in controls)
-        assert window.register_picker.currentData() == "academic"
-        assert window.notes_toggle.isChecked() and window.deep_toggle.isChecked()
-        assert window.context_hint.text() == "fixture"
-        window.dlx_button.click()
+        assert shell.tools.register == "academic"
+        assert shell.tools.include_notes and shell.tools.deep
+        assert item(shell, "ai_context").property("text") == "fixture"
+        click(shell, "nav_ai")
         assert not any(control.isVisible() for control in controls)
-        window.ai_button.click()
+        click(shell, "nav_ai")
 
     settings.save(path)
-    run_window(settings, check)
+    run_shell(settings, check)
     assert "ai_mode" not in json.loads(path.read_text(encoding="utf-8"))
-    run_window(Settings.load(path, env_file=None), check)
+    run_shell(Settings.load(path, env_file=None), check)
 
 
 def test_disabled_ai_sends_nothing_and_keeps_saved_data(
     respx_mock: respx.MockRouter,
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
+    hotkey: SelectionHotkey,
     tmp_path: Path,
     vault: Mock,
     fake_dlx: FakeDLXFactory,
@@ -1241,70 +1058,58 @@ def test_disabled_ai_sends_nothing_and_keeps_saved_data(
     saved = glossary.save(Glossary("Saved", Language.EN, Language.UK), terms)
     assert saved.id is not None
     cloud = respx_mock.route(host="cloud.example")
-    hotkey = SelectionHotkey()
-    monkeypatch.setattr(app, "SelectionHotkey", lambda _window: hotkey)
+    shell_of: list[Shell] = []
 
-    def save_settings() -> None:
-        dialog = QApplication.activeModalWidget()
-        assert isinstance(dialog, SettingsDialog)
-        try:
-            assert dialog.cloud_url.text() == "https://cloud.example/"
-            for control in (dialog.cloud_url, dialog.cloud_token, dialog.test_cloud_button):
-                assert not control.isEnabled()
-            # Checking the DeepL key re-enables the Cloud fields when it finishes.
-            controller = dialog.controller
-            controller._start(lambda: None, controller._key_checked)
-            qtbot.waitUntil(lambda: not controller.is_busy)
-            assert not dialog.cloud_url.isEnabled() and not dialog.test_cloud_button.isEnabled()
-            controller.check_cloud()
-            assert not controller.is_busy
-            dialog.retries.setText("1")
-        finally:
-            dialog.buttons.button(QDialogButtonBox.StandardButton.Save).click()
+    def edit(page: SettingsPage) -> None:
+        fields = [item(shell_of[0], name) for name in ("cloud_url", "cloud_token", "check_cloud")]
+        assert fields[0].property("text") == "https://cloud.example/"
+        assert not any(field.isEnabled() for field in fields)
+        # Checking the DeepL key re-enables the Cloud fields when it finishes.
+        controller = page.controller
+        controller._start(lambda: None, controller._key_checked)
+        qtbot.waitUntil(lambda: not controller.is_busy)
+        assert not any(field.isEnabled() for field in fields)
+        controller.check_cloud()
+        assert not controller.is_busy
+        page.edit("retries", "1")
 
-    def open_annotated_entry() -> None:
-        dialog = QApplication.activeModalWidget()
-        assert isinstance(dialog, HistoryDialog)
-        dialog.selected_entry = history.search("Annotated")[0]
-        dialog.accept()
+    def check(shell: Shell) -> None:
+        entry = item(shell, "nav_ai")
+        center = entry.mapToScene(QPointF(entry.width() / 2, entry.height() / 2)).toPoint()
 
-    def check(window: MainWindow, _status: QLabel) -> None:
         def ai_is_disabled() -> bool:
-            window.ai_button.click()
-            return (
-                window.ai_button.isVisible()
-                and not window.ai_button.isEnabled()
-                and not window.ai_mode
-            )
+            left, plain = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+            QTest.mouseClick(shell.window, left, plain, center)
+            return entry.isVisible() and not entry.isEnabled() and not shell.ai_mode
 
-        assert window.ai_button.text() == "AI · Coming soon"
+        shell_of.append(shell)
+        assert entry.property("badge") == "Coming soon"
         assert ai_is_disabled()
-        window.source_editor.setPlainText("Hello")
-        window.translate_button.click()
+        write(shell, "Hello")
+        click(shell, "translate")
         assert ai_is_disabled()
-        qtbot.waitUntil(window.translate_button.isEnabled)
-        assert window.result_editor.toPlainText() == "[UK] Hello"
+        qtbot.waitUntil(lambda: not shell.is_busy)
+        assert result(shell) == "[UK] Hello"
         assert ai_is_disabled()
 
         hotkey.selection_ready.emit("Selected text")
-        popup = window.findChild(SelectionPopup)
-        assert popup is not None and not popup.open_in_ai_button.isVisible()
-        qtbot.waitUntil(popup.copy_button.isEnabled)
-        with qtbot.waitSignal(popup.finished):
-            popup.close()
+        assert shell._selection is not None
+        popup = shell._selection.controller
+        assert not popup.offers_ai
+        qtbot.waitUntil(lambda: popup.can_copy)
+        popup.close()
+        qtbot.waitUntil(lambda: shell._selection is None)
 
-        QTimer.singleShot(0, save_settings)
-        window.settings_action.trigger()
+        edit_settings(shell, edit)
         assert ai_is_disabled()
-        QTimer.singleShot(0, open_annotated_entry)
-        window.history_action.trigger()
-        assert window.inspector_toggle.isVisible() and window.notes.annotations == annotations
+        shell.history.opened.emit(history.search("Annotated")[0])
+        assert item(shell, "notes_text").isVisible() and shell.notes.annotations == annotations
 
     with fake_dlx([]) as server:
         monkeypatch.setenv("DLX_DEEPLX_URL", server.url)
         monkeypatch.setenv("DLX_DEEPLX_TOKEN", server.token)
         respx_mock.route(host="127.0.0.1").pass_through()
-        run_window(Settings.load(path, env_file=None, migrate=True), check)
+        run_shell(Settings.load(path, env_file=None, migrate=True), check)
 
     assert not cloud.called
     after = json.loads(path.read_text(encoding="utf-8"))
@@ -1317,7 +1122,7 @@ def test_disabled_ai_sends_nothing_and_keeps_saved_data(
 
 @pytest.mark.parametrize("ai_enabled", [False, True])
 def test_v2_profile_keeps_history_glossary_and_credentials_at_startup(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     tmp_path: Path,
     vault: Mock,
     respx_mock: respx.MockRouter,
@@ -1353,16 +1158,15 @@ def test_v2_profile_keeps_history_glossary_and_credentials_at_startup(
         monkeypatch.setenv("DLX_DEEPLX_TOKEN", server.token)
         respx_mock.post(f"{server.url}/translate").pass_through()
 
-        def check(window: MainWindow, _status: QLabel) -> None:
-            assert window.dlx_button.isChecked() and not window.register_picker.isVisible()
+        def check(shell: Shell) -> None:
+            assert not shell.ai_mode and not item(shell, "ai_register").isVisible()
             source = "Long source " * 135
-            window.source_editor.setPlainText(source)
-            window.translate_button.click()
-            qtbot.waitUntil(window.translate_button.isEnabled)
-            assert window.result_editor.toPlainText().startswith("[UK] Long source")
+            write(shell, source)
+            translate(shell, qtbot)
+            assert result(shell).startswith("[UK] Long source")
             assert not cloud.called
 
-        run_window(Settings.load(path, env_file=None, migrate=True), check)
+        run_shell(Settings.load(path, env_file=None, migrate=True), check)
 
     (created, existing) = history.list()
     assert created.provider == "dlx" and existing.target_text == "Historical result"
@@ -1379,234 +1183,8 @@ def test_v2_profile_keeps_history_glossary_and_credentials_at_startup(
 
 
 @pytest.mark.usefixtures("ai_available")
-def test_inspector_follows_both_editors_and_reopens_history_annotations(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
-    qtbot: QtBot,
-    respx_mock: respx.MockRouter,
-    tmp_path: Path,
-) -> None:
-    route = respx_mock.post("https://cloud.example/v1/translate").respond(
-        json={
-            "segments": [
-                {
-                    "index": 0,
-                    "text": "🎓\r\nFirst",
-                    "notes": [{"kind": "alternative", "text": "First alternative"}],
-                },
-                {
-                    "index": 1,
-                    "text": "Другий",
-                    "notes": [
-                        {"kind": "idiom", "text": "Second idiom"},
-                        {"kind": "grammar", "text": "Second grammar"},
-                    ],
-                },
-            ]
-        },
-    )
-
-    def check(window: MainWindow, _status: QLabel) -> None:
-        window.ai_button.click()
-        window.source_editor.setPlainText("🌿 First\n\nSecond")
-        window.register_picker.setCurrentIndex(window.register_picker.findData("academic"))
-        window.notes_toggle.setChecked(True)
-        window.deep_toggle.setChecked(True)
-        window.context_hint.setText("  1800s   narrative ")
-        window.translate_button.click()
-        assert not window.notes_toggle.isEnabled() and not window.dlx_button.isEnabled()
-        qtbot.waitUntil(window.translate_button.isEnabled)
-        assert window.inspector.isVisible()
-        request = json.loads(route.calls.last.request.content)
-        assert request["register"] == "academic" and request["analysis_tier"] == "deep"
-        assert request["include_notes"] and request["style_context"] == "1800s narrative"
-
-        source = window.source_editor.textCursor()
-        source.movePosition(QTextCursor.MoveOperation.End)
-        window.source_editor.setTextCursor(source)
-        panel = window.inspector.toPlainText()
-        assert "Second idiom" in panel and "Second grammar" in panel
-        assert "Register: Academic" in panel and "Provider: Cloud AI" in panel
-        result = window.result_editor.textCursor()
-        result.movePosition(QTextCursor.MoveOperation.End)
-        window.result_editor.setTextCursor(result)
-        assert "Second grammar" in window.inspector.toPlainText()
-        result.movePosition(QTextCursor.MoveOperation.Start)
-        window.result_editor.setTextCursor(result)
-        assert "First alternative" in window.inspector.toPlainText()
-        assert "Second grammar" not in window.inspector.toPlainText()
-
-        window.dlx_button.click()
-        assert not window.inspector.isVisible() and not window.inspector_toggle.isVisible()
-        window.source_editor.setPlainText("New draft")
-        assert not window.inspector.toPlainText()
-        (entry,) = HistoryStore(tmp_path / "history.sqlite3", 10).list()
-        assert entry.annotations is not None and len(entry.annotations.segments) == 2
-
-        def reopen() -> None:
-            dialog = window.findChild(HistoryDialog)
-            assert dialog is not None
-            qtbot.waitUntil(lambda: dialog.entries.count() == 1)
-            dialog.entries.setCurrentRow(0)
-            qtbot.waitUntil(dialog.open_button.isEnabled)
-            dialog.open_button.click()
-
-        QTimer.singleShot(0, reopen)
-        window.history_action.trigger()
-        assert not window.ai_mode and window.inspector_toggle.isVisible()
-        assert "First alternative" in window.inspector.toPlainText()
-
-    run_window(
-        Settings.model_validate(
-            {
-                "dlx_mode": "official_only",
-                "selection_hotkey": "",
-                "cloud_url": "https://cloud.example",
-                "cloud_api_token": "test-token",
-            }
-        ),
-        check,
-    )
-
-
-@pytest.mark.usefixtures("ai_available")
-@pytest.mark.parametrize("size", [20, 800])
-@pytest.mark.parametrize("step", ["ok", "429-retry-after-15", "503"])
-def test_selection_in_ai_mode_uses_only_dlx(
-    size: int,
-    step: str,
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
-    qtbot: QtBot,
-    monkeypatch: pytest.MonkeyPatch,
-    fake_dlx: FakeDLXFactory,
-    respx_mock: respx.MockRouter,
-    vault: Mock,
-) -> None:
-    hotkey = SelectionHotkey()
-    monkeypatch.setattr(app, "SelectionHotkey", lambda _window: hotkey)
-    cloud = respx_mock.post("https://cloud.example/v1/translate")
-    official_send = Mock()
-    monkeypatch.setattr(requests.Session, "send", official_send)
-    vault.get_password.return_value = "fixture:fx"
-    captured = "🌿" * size
-    with fake_dlx([step]) as server:
-        respx_mock.post(f"{server.url}/translate").pass_through()
-        dlx = Mock(side_effect=lambda _texts, step: step)
-        server.on_request = dlx
-        process = Mock(spec=DLXProcess, base_url=server.url, token=server.token)
-        factory = Mock(return_value=process)
-        monkeypatch.setattr(app, "DLXProcess", factory)
-
-        def check(window: MainWindow, _status: QLabel) -> None:
-            assert not window.ai_mode
-            qtbot.waitUntil(lambda: process.start.called)
-            window.ai_button.click()
-            window.source_editor.setPlainText("Keep this draft")
-            qtbot.waitUntil(lambda: window._selection_status == "DLX ready")
-            hotkey.selection_ready.emit(captured)
-            popup = window.findChild(SelectionPopup)
-            assert popup is not None
-            if step == "ok":
-                qtbot.waitUntil(popup.copy_button.isEnabled)
-                assert popup.preview.toPlainText().replace("[UK] ", "") == captured
-                assert dlx.call_count == (1 if size == 20 else 2)
-            else:
-                expected = (
-                    "DLX is rate-limited." if step.startswith("429") else "DLX is unavailable."
-                )
-                qtbot.waitUntil(lambda: popup._status.text().startswith(expected))
-                if step.startswith("429"):
-                    assert re.search(r"Try again in (14|15) s", popup._status.text())
-            assert not cloud.called
-            official_send.assert_not_called()
-            assert window.ai_mode and window.source_editor.toPlainText() == "Keep this draft"
-            with qtbot.waitSignal(popup.finished):
-                popup.reject()
-
-        run_window(
-            Settings.model_validate(
-                {
-                    "dlx_mode": "official_only",
-                    "cloud_url": "https://cloud.example",
-                    "cloud_api_token": "token",
-                    "dlx_concurrency": 1,
-                    "retries": 0,
-                }
-            ),
-            check,
-        )
-        factory.assert_called_once_with()
-        process.stop.assert_called_once_with()
-
-
-@pytest.mark.usefixtures("ai_available")
-def test_open_selection_in_ai_confirms_unsaved_file_and_waits_for_translate(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
-    qtbot: QtBot,
-    monkeypatch: pytest.MonkeyPatch,
-    fake_dlx: FakeDLXFactory,
-    respx_mock: respx.MockRouter,
-    tmp_path: Path,
-) -> None:
-    hotkey = SelectionHotkey()
-    monkeypatch.setattr(app, "SelectionHotkey", lambda _window: hotkey)
-    cloud = respx_mock.post("https://cloud.example/v1/translate").respond(
-        json={"segments": [{"index": 0, "text": "AI result"}]}
-    )
-    path = tmp_path / "fixture.txt"
-    path.write_text("File source", encoding="utf-8")
-    confirm = Mock(side_effect=[QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes])
-    monkeypatch.setattr(QMessageBox, "question", confirm)
-    with fake_dlx(["ok", "503", "ok"]) as server:
-        respx_mock.post(f"{server.url}/translate").pass_through()
-
-        def check(window: MainWindow, _status: QLabel) -> None:
-            window.files.open(path)
-            qtbot.waitUntil(window.translate_button.isEnabled)
-            window.translate_button.click()
-            qtbot.waitUntil(window.translate_button.isEnabled)
-            assert window.files.unsaved
-
-            def handoff() -> None:
-                hotkey.selection_ready.emit("Selected source")
-                popups = window.findChildren(SelectionPopup)
-                (popup,) = [dialog for dialog in popups if dialog.isVisible()]
-                assert popup.open_in_ai_button.isVisible()
-                qtbot.waitUntil(lambda: popup._thread is None)
-                with qtbot.waitSignal(popup.finished):
-                    popup.open_in_ai_button.click()
-
-            handoff()
-            assert window.files.unsaved and window.files.file is not None and not window.ai_mode
-            handoff()
-            assert confirm.call_count == 2
-            assert window.files.file is None and window.ai_mode and window.notes_toggle.isChecked()
-            assert window.source_editor.toPlainText() == "Selected source"
-            assert window.result_editor.toPlainText() == ""
-            assert window.focusWidget() is window.translate_button
-            assert not cloud.called
-            window.translate_button.click()
-            qtbot.waitUntil(window.translate_button.isEnabled)
-            assert window.result_editor.toPlainText() == "AI result"
-
-        run_window(
-            Settings.model_validate(
-                {
-                    "deeplx_url": server.url,
-                    "deeplx_token": server.token,
-                    "cloud_url": "https://cloud.example",
-                    "cloud_api_token": "token",
-                    "retries": 0,
-                }
-            ),
-            check,
-        )
-    assert cloud.call_count == 1
-    assert json.loads(cloud.calls.last.request.content)["include_notes"] is True
-
-
-@pytest.mark.usefixtures("ai_available")
 def test_cloud_settings_verify_and_store_token_outside_settings_json(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     respx_mock: respx.MockRouter,
     tmp_path: Path,
@@ -1628,30 +1206,28 @@ def test_cloud_settings_verify_and_store_token_outside_settings_json(
         headers={"X-Cloud-Cache-Epoch": "abcdef987654"},
     )
 
-    def edit(dialog: SettingsDialog) -> None:
-        dialog.cloud_url.setText("https://cloud.example")
-        dialog.cloud_token.setText("cloud-vault-fixture")
-        assert dialog.cloud_token.echoMode() == dialog.cloud_token.EchoMode.Password
-        dialog.test_cloud_button.click()
+    def edit(page: SettingsPage) -> None:
+        page.edit("cloud_url", "https://cloud.example")
+        page.edit("cloud_token", "cloud-vault-fixture")
+        page.check_cloud()
         qtbot.waitUntil(
             lambda: (
-                dialog.cloud_status.text()
+                page.cloud_message
                 == "Cloud AI accepted the token. 100 characters left today and 1000 this month."
             )
         )
 
-    def check(window: MainWindow, status: QLabel) -> None:
-        window.ai_button.click()
-        _edit_settings(window, edit)
-        assert status.text() == "Using Cloud AI"
+    def check(shell: Shell) -> None:
+        click(shell, "nav_ai")
+        edit_settings(shell, edit)
+        assert shell.translation.connection_status == "Using Cloud AI"
         assert (
             Settings.load(tmp_path / "settings.json", env_file=None).cloud_cache_epoch
             == "0123456789ab"
         )
-        window.source_editor.setPlainText("Immediately use new settings")
-        window.translate_button.click()
-        qtbot.waitUntil(window.translate_button.isEnabled)
-        assert window.result_editor.toPlainText() == "Translated after save"
+        write(shell, "Immediately use new settings")
+        translate(shell, qtbot)
+        assert result(shell) == "Translated after save"
         qtbot.waitUntil(
             lambda: (
                 Settings.load(tmp_path / "settings.json", env_file=None).cloud_cache_epoch
@@ -1659,7 +1235,7 @@ def test_cloud_settings_verify_and_store_token_outside_settings_json(
             )
         )
 
-    run_window(Settings(dlx_mode="official_only", selection_hotkey=""), check)
+    run_shell(Settings(dlx_mode="official_only", selection_hotkey=""), check)
     assert route.calls.last.request.headers["Authorization"] == "Bearer cloud-vault-fixture"
     assert not route.calls.last.request.content
     assert translated.calls.last.request.headers["Authorization"] == "Bearer cloud-vault-fixture"
@@ -1674,7 +1250,7 @@ def test_cloud_settings_verify_and_store_token_outside_settings_json(
 
 @pytest.mark.usefixtures("ai_available")
 def test_same_url_token_verification_refreshes_existing_cache_epoch(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     respx_mock: respx.MockRouter,
     tmp_path: Path,
@@ -1719,24 +1295,22 @@ def test_same_url_token_verification_refreshes_existing_cache_epoch(
         ]
     )
 
-    def edit(dialog: SettingsDialog) -> None:
-        dialog.cloud_token.setText("after")
-        dialog.test_cloud_button.click()
-        qtbot.waitUntil(lambda: "accepted the token" in dialog.cloud_status.text())
+    def edit(page: SettingsPage) -> None:
+        page.edit("cloud_token", "after")
+        page.check_cloud()
+        qtbot.waitUntil(lambda: "accepted the token" in page.cloud_message)
 
-    def check(window: MainWindow, _status: QLabel) -> None:
-        window.ai_button.click()
-        window.source_editor.setPlainText("Existing cached source")
-        window.translate_button.click()
-        qtbot.waitUntil(window.translate_button.isEnabled)
-        assert window.result_editor.toPlainText() == "Earlier"
-        _edit_settings(window, edit)
+    def check(shell: Shell) -> None:
+        click(shell, "nav_ai")
+        write(shell, "Existing cached source")
+        translate(shell, qtbot)
+        assert result(shell) == "Earlier"
+        edit_settings(shell, edit)
         assert Settings.load(path, env_file=None).cloud_cache_epoch == new_epoch
-        window.translate_button.click()
-        qtbot.waitUntil(window.translate_button.isEnabled)
-        assert window.result_editor.toPlainText() == "Refreshed"
+        translate(shell, qtbot)
+        assert result(shell) == "Refreshed"
 
-    run_window(settings, check)
+    run_shell(settings, check)
     assert me.calls.last.request.headers["Authorization"] == "Bearer after"
     assert [call.request.headers["Authorization"] for call in route.calls] == [
         "Bearer before",
@@ -1748,7 +1322,7 @@ def test_same_url_token_verification_refreshes_existing_cache_epoch(
 @pytest.mark.parametrize("failure", ["vault", "preferences"])
 def test_failed_cloud_rotation_keeps_previous_endpoint_and_token(
     failure: str,
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     respx_mock: respx.MockRouter,
     monkeypatch: pytest.MonkeyPatch,
@@ -1784,22 +1358,20 @@ def test_failed_cloud_rotation_keeps_previous_endpoint_and_token(
         200, json={"segments": [{"index": 0, "text": "Translated"}]}
     )
 
-    def edit(dialog: SettingsDialog) -> None:
-        dialog.cloud_url.setText("https://replacement.example")
-        dialog.cloud_token.setText("replacement-token")
-        dialog.buttons.button(QDialogButtonBox.StandardButton.Save).click()
-        assert dialog.isVisible()
-        assert dialog.save_status.text() == expected
+    def edit(page: SettingsPage) -> None:
+        page.edit("cloud_url", "https://replacement.example")
+        page.edit("cloud_token", "replacement-token")
+        page.save()
+        assert page.dirty and page.message == expected
 
-    def check(window: MainWindow, _status: QLabel) -> None:
-        window.ai_button.click()
-        _edit_settings(window, edit, save=False)
-        window.source_editor.setPlainText("Source")
-        window.translate_button.click()
-        qtbot.waitUntil(window.translate_button.isEnabled)
-        assert window.result_editor.toPlainText() == "Translated"
+    def check(shell: Shell) -> None:
+        click(shell, "nav_ai")
+        edit_settings(shell, edit, save=False)
+        write(shell, "Source")
+        translate(shell, qtbot)
+        assert result(shell) == "Translated"
 
-    run_window(settings, check)
+    run_shell(settings, check)
     assert route.calls.last.request.headers["Authorization"] == "Bearer old-token"
     assert json.loads(path.read_text(encoding="utf-8"))["cloud_url"] == "https://original.example/"
     attempted = [call("DLX Tray Cloud", "cloud_api_token", "replacement-token")]
@@ -1809,7 +1381,7 @@ def test_failed_cloud_rotation_keeps_previous_endpoint_and_token(
 
 
 def test_dlx_only_uses_bundled_connection_without_official_fallback(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     fake_dlx: FakeDLXFactory,
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
@@ -1822,22 +1394,21 @@ def test_dlx_only_uses_bundled_connection_without_official_fallback(
         process = Mock(spec=DLXProcess, base_url=server.url, token=server.token)
         monkeypatch.setattr(app, "DLXProcess", Mock(return_value=process))
 
-        def check(window: MainWindow, _status: QLabel) -> None:
-            window.source_editor.setPlainText("DLX only")
-            qtbot.waitUntil(window.translate_button.isEnabled)
-            assert window.translation.job is not None
-            assert isinstance(window.translation.job.translator, deeplx.DeeplxTranslator)
-            window.translate_button.click()
-            qtbot.waitUntil(window.translate_button.isEnabled)
-            assert window.result_editor.toPlainText() == "[UK] DLX only"
+        def check(shell: Shell) -> None:
+            write(shell, "DLX only")
+            qtbot.waitUntil(item(shell, "translate").isEnabled)
+            assert shell.translation.job is not None
+            assert isinstance(shell.translation.job.translator, deeplx.DeeplxTranslator)
+            translate(shell, qtbot)
+            assert result(shell) == "[UK] DLX only"
 
-        run_window(Settings(dlx_mode="dlx_only"), check)
+        run_shell(Settings(dlx_mode="dlx_only"), check)
         process.start.assert_called_once()
     official_send.assert_not_called()
 
 
 def test_official_only_missing_key_opens_settings_before_translation(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     vault: Mock,
@@ -1853,40 +1424,30 @@ def test_official_only_missing_key_opens_settings_before_translation(
     monkeypatch.setattr(requests.Session, "send", official_send)
     vault._read_credential.return_value = None
 
-    def check(window: MainWindow, status: QLabel) -> None:
-        assert status.text() == "Add a DeepL API key in Settings"
-        window.source_editor.setPlainText("Editor paragraph")
-        assert window.translate_button.isEnabled()
-
-        def enter_key() -> None:
-            dialog = QApplication.activeModalWidget()
-            assert isinstance(dialog, SettingsDialog)
-            try:
-                assert dialog.focusWidget() is dialog.api_key
-                official_send.assert_not_called()
-                dialog.api_key.setText("test-key:fx")
-                dialog.buttons.button(QDialogButtonBox.StandardButton.Save).click()
-                assert not dialog.isVisible()
-            finally:
-                if dialog.isVisible():
-                    dialog.reject()
-
-        QTimer.singleShot(0, enter_key)
-        window.translate_button.click()
-        assert status.text() == "Using the official DeepL API"
+    def check(shell: Shell) -> None:
+        assert shell.translation.connection_status == "Add a DeepL API key in Settings"
+        write(shell, "Editor paragraph")
+        click(shell, "translate")
+        QTest.qWait(50)
+        assert item(shell, "api_key").hasActiveFocus()
         official_send.assert_not_called()
-        window.translate_button.click()
-        qtbot.waitUntil(window.translate_button.isEnabled)
-        assert window.result_editor.toPlainText() == "Official result"
+        shell.settings.edit("api_key", "test-key:fx")
+        click(shell, "settings_save")
+        assert not shell.settings.dirty
+        assert shell.translation.connection_status == "Using the official DeepL API"
+        official_send.assert_not_called()
+        open_page(shell, "text")
+        translate(shell, qtbot)
+        assert result(shell) == "Official result"
 
-    run_window(Settings(dlx_mode="official_only", selection_hotkey=""), check)
+    run_shell(Settings(dlx_mode="official_only", selection_hotkey=""), check)
     vault._set_password.assert_called_once_with("DLX Tray", "deepl_api_key", "test-key:fx")
     official_send.assert_called_once()
     process.assert_not_called()
 
 
 def test_history_records_prunes_searches_and_reopens_translations(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     tmp_path: Path,
     fake_dlx: FakeDLXFactory,
@@ -1897,62 +1458,49 @@ def test_history_records_prunes_searches_and_reopens_translations(
     source_file.write_text(file_text, encoding="utf-8", newline="")
     path = tmp_path / "history.sqlite3"
 
-    def check(window: MainWindow, _status: QLabel) -> None:
-        def translate() -> None:
-            assert window.translate_button.isEnabled()
-            window.translate_button.click()
-            qtbot.waitUntil(window.history_action.isEnabled)
-
+    def check(shell: Shell) -> None:
         assert not path.exists()
         for text in ("Oldest message", "Вітаю зі Львова"):
-            window.source_editor.setPlainText(text)
-            translate()
+            write(shell, text)
+            translate(shell, qtbot)
 
-        window.files.open(source_file)
-        qtbot.waitUntil(window.translate_button.isEnabled)
-        translate()
+        open_page(shell, "files")
+        choose_file(shell, "open_dialog", source_file)
+        qtbot.waitUntil(lambda: shell.translation.can_translate)
+        QTest.qWait(50)
+        translate(shell, qtbot, "file_translate")
         saved = HistoryStore(path, 2).list()
         assert len(saved) == 2
         file_entry, text_entry = saved
         assert file_entry.file_name == source_file.name
         assert file_entry.source_text == file_text
-        assert file_entry.target_text.strip() == window.result_editor.toPlainText().strip()
+        assert file_entry.target_text.strip() == result(shell).strip()
         assert text_entry.source_text == "Вітаю зі Львова"
         assert text_entry.target_text == "[EN] Вітаю зі Львова"
         assert text_entry.provider == "dlx"
 
-        window.files.unsaved = False
-        window.close_file_action.trigger()
-        _edit_settings(window, lambda dialog: dialog.history_enabled.setChecked(False))
-        window.target_languages.setCurrentIndex(window.target_languages.findData(Language.DE.value))
-        window.source_editor.setPlainText("Do not record this")
-        translate()
+        edit_settings(shell, lambda page: page.edit("history_enabled", False))
+        shell.translation.choose_target(Language.DE.value)
+        write(shell, "Do not record this")
+        translate(shell, qtbot)
         assert HistoryStore(path, 2).list() == saved
 
-        def browse() -> None:
-            dialog = window.findChild(HistoryDialog)
-            assert dialog is not None
-            try:
-                qtbot.waitUntil(lambda: dialog.entries.count() == 2)
-                assert source_file.name in dialog.entries.item(0).text()
-                dialog.entries.setCurrentRow(0)
-                dialog.delete_button.click()
-                qtbot.waitUntil(lambda: dialog.entries.count() == 1)
-                dialog.search.setText("відсутній текст")
-                qtbot.waitUntil(lambda: dialog.status.text() == "No matching translations.")
-                dialog.search.setText(text_entry.source_text.upper())
-                qtbot.waitUntil(lambda: dialog.entries.count() == 1)
-                dialog.entries.setCurrentRow(0)
-                dialog.open_button.click()
-            finally:
-                if dialog.isVisible():
-                    dialog.reject()
-
-        QTimer.singleShot(0, browse)
-        window.history_action.trigger()
-        assert window.selected_languages == (Language.UK, Language.EN)
-        assert window.source_editor.toPlainText() == text_entry.source_text
-        assert window.result_editor.toPlainText() == text_entry.target_text
+        history = shell.history
+        open_page(shell, "history")
+        qtbot.waitUntil(lambda: history.count == 2)
+        assert source_file.name in item(shell, "history_heading").property("text")
+        QTest.qWait(50)
+        click(shell, "history_delete")
+        qtbot.waitUntil(lambda: history.count == 1)
+        history.search("відсутній текст")
+        qtbot.waitUntil(lambda: history.message == "No matching translations.")
+        history.search(text_entry.source_text.upper())
+        qtbot.waitUntil(lambda: history.count == 1)
+        QTest.qWait(50)
+        click(shell, "history_open")
+        assert shell.selected_languages == (Language.UK, Language.EN)
+        assert document_text(shell.translation.source_document) == text_entry.source_text
+        assert result(shell) == text_entry.target_text
         assert HistoryStore(path, 2).list() == [text_entry]
 
     with fake_dlx([]) as server:
@@ -1966,11 +1514,11 @@ def test_history_records_prunes_searches_and_reopens_translations(
                 "request_delay": 0,
             }
         )
-        run_window(settings, check)
+        run_shell(settings, check)
 
 
 def test_theme_applies_on_startup_and_after_saving(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qapp: QApplication,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1982,19 +1530,16 @@ def test_theme_applies_on_startup_and_after_saving(
     monkeypatch.setattr(hints, "setColorScheme", set_scheme)
     path = tmp_path / "settings.json"
 
-    def select_theme(dialog: SettingsDialog, theme: Theme) -> None:
-        dialog.theme.setCurrentIndex(dialog.theme.findData(theme))
-
-    def check(window: MainWindow, _status: QLabel) -> None:
+    def check(shell: Shell) -> None:
         set_scheme.assert_called_once_with(Qt.ColorScheme.Light)
-        _edit_settings(window, lambda dialog: select_theme(dialog, "dark"), save=False)
+        edit_settings(shell, lambda page: page.edit("theme", "dark"), save=False)
         set_scheme.assert_called_once_with(Qt.ColorScheme.Light)
 
-        _edit_settings(window, lambda dialog: select_theme(dialog, "dark"))
+        edit_settings(shell, lambda page: page.edit("theme", "dark"))
         set_scheme.assert_called_with(Qt.ColorScheme.Dark)
         assert Settings.load(path, env_file=None).theme == "dark"
 
-        _edit_settings(window, lambda dialog: select_theme(dialog, "system"))
+        edit_settings(shell, lambda page: page.edit("theme", "system"))
         assert set_scheme.call_args_list == [
             call(Qt.ColorScheme.Light),
             call(Qt.ColorScheme.Dark),
@@ -2006,11 +1551,11 @@ def test_theme_applies_on_startup_and_after_saving(
         initial = Settings.model_validate(
             {"theme": "light", "deeplx_url": server.url, "deeplx_token": server.token}
         )
-        run_window(initial, check)
+        run_shell(initial, check)
 
 
 def test_settings_save_applies_to_next_job_and_reloads(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -2024,13 +1569,13 @@ def test_settings_save_applies_to_next_job_and_reloads(
     official = Mock(spec=app.DeepLOfficialTranslator, name="official")
     official.name = "deepl"
 
-    def translate(
+    def official_answer(
         texts: list[str], *_args: object, dispatch: RequestDispatch
     ) -> list[TranslationResult]:
         dispatch.on_start()
         return [TranslationResult(text, Language.EN, "deepl") for text in texts]
 
-    official.translate.side_effect = translate
+    official.translate.side_effect = official_answer
     rotated_official = Mock(spec=app.DeepLOfficialTranslator)
     rotated_official.name = "deepl"
     rotated_official.translate.side_effect = official.translate.side_effect
@@ -2044,34 +1589,32 @@ def test_settings_save_applies_to_next_job_and_reloads(
     source = paragraphs(fixture_text("en_article.txt"))[1].text[:240]
     path = tmp_path / "settings.json"
 
-    def edit(dialog: SettingsDialog) -> None:
-        assert not dialog.formality.isEnabled()
-        dialog.api_key.setText("saved-key:fx")
-        dialog.formality.setCurrentIndex(dialog.formality.findData(Formality.PREFER_MORE.value))
-        dialog.chunk_size.setValue(200)
-        dialog.delay.setValue(0)
-        dialog.dlx_concurrency.setValue(1)
-        dialog.retries.setText("0")
-        dialog.theme.setCurrentIndex(dialog.theme.findData("dark"))
-        dialog.ui_language.setCurrentIndex(dialog.ui_language.findData("uk"))
-        dialog.history_limit.setText("125")
-        dialog.history_enabled.setChecked(False)
+    def edit(page: SettingsPage) -> None:
+        assert not page.can_edit_formality
+        page.edit("api_key", "saved-key:fx")
+        page.choose_formality(Formality.PREFER_MORE.value)
+        page.edit("chunk_size", 200)
+        page.edit("request_delay", 0)
+        page.edit("dlx_concurrency", 1)
+        page.edit("retries", 0)
+        page.edit("theme", "dark")
+        page.edit("ui_language", "uk")
+        page.edit("history_limit", 125)
+        page.edit("history_enabled", False)
 
-    def check(window: MainWindow, status: QLabel) -> None:
+    def check(shell: Shell) -> None:
         nonlocal now
-        window.source_editor.setPlainText(source)
-        assert "1 chunks" in window.counter.text()
-        _edit_settings(window, edit)
-        assert "2 chunks" in window.counter.text()
+        write(shell, source)
+        assert "1 chunks" in shell.translation.counter_text
+        edit_settings(shell, edit)
+        assert "2 chunks" in shell.translation.counter_text
         job_arguments = job_factory.call_args.kwargs
         assert job_arguments["max_units"] == 200
         assert job_arguments["request_delay"] == 0
         assert job_arguments["concurrency"] == 1
         assert job_arguments["retry_policy"].max_attempts == 1
-        window.translate_button.click()
-        assert not window.settings_action.isEnabled()
-        qtbot.waitUntil(window.settings_action.isEnabled)
-        assert window.result_editor.toPlainText() == source
+        translate(shell, qtbot)
+        assert result(shell) == source
         official.translate.assert_called_once()
         texts, _, _, formality = official.translate.call_args.args
         assert len(texts) == 2 and all(len(text) <= 200 for text in texts)
@@ -2089,28 +1632,26 @@ def test_settings_save_applies_to_next_job_and_reloads(
         assert not persisted.history_enabled
         assert persisted.history_limit == 125
 
-        def rotate(dialog: SettingsDialog) -> None:
-            assert dialog.api_key.text() == "saved-key:fx"
-            dialog.api_key.setText("rotated-key:fx")
+        def rotate(page: SettingsPage) -> None:
+            assert page.values["api_key"] == "saved-key:fx"
+            page.edit("api_key", "rotated-key:fx")
 
-        _edit_settings(window, rotate)
+        edit_settings(shell, rotate)
         official.close.assert_called_once_with()
-        window.translate_button.click()
-        qtbot.waitUntil(window.settings_action.isEnabled)
-        assert window.result_editor.toPlainText() == source
+        translate(shell, qtbot)
+        assert result(shell) == source
         rotated_official.translate.assert_called_once()
         assert rotated_official.translate.call_args.args[0] == texts
 
-        def clear(dialog: SettingsDialog) -> None:
-            assert dialog.api_key.text() == "rotated-key:fx"
-            dialog.api_key.clear()
+        def clear(page: SettingsPage) -> None:
+            assert page.values["api_key"] == "rotated-key:fx"
+            page.edit("api_key", "")
 
-        _edit_settings(window, clear)
+        edit_settings(shell, clear)
         rotated_official.close.assert_called_once_with()
         now += 15.0
-        window.translate_button.click()
-        qtbot.waitUntil(window.settings_action.isEnabled)
-        assert window.result_editor.toPlainText().startswith("[UK]")
+        translate(shell, qtbot)
+        assert result(shell).startswith("[UK]")
         official.translate.assert_called_once()
 
     with fake_dlx(["429"]) as server:
@@ -2122,7 +1663,7 @@ def test_settings_save_applies_to_next_job_and_reloads(
                 "cache_enabled": False,
             }
         )
-        run_window(settings, check)
+        run_shell(settings, check)
 
     assert vault._set_password.call_args_list == [
         call("DLX Tray", "deepl_api_key", "saved-key:fx"),
@@ -2137,7 +1678,7 @@ def test_settings_save_applies_to_next_job_and_reloads(
 
 @pytest.mark.parametrize("settings_fail", [True, False], ids=["json", "credential-manager"])
 def test_settings_save_reports_storage_failures(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -2150,28 +1691,27 @@ def test_settings_save_reports_storage_failures(
     if settings_fail:
         monkeypatch.setattr(Settings, "save", Mock(side_effect=OSError("file unavailable")))
 
-    def edit(dialog: SettingsDialog) -> None:
-        dialog.chunk_size.setValue(200)
-        dialog.api_key.setText("test-key")
-        dialog.buttons.button(QDialogButtonBox.StandardButton.Save).click()
-        assert dialog.isVisible()
-        assert dialog.save_status.text() == (
+    def edit(page: SettingsPage) -> None:
+        page.edit("chunk_size", 200)
+        page.edit("api_key", "test-key")
+        page.save()
+        assert page.dirty
+        assert page.message == (
             "Could not save settings."
             if settings_fail
             else "Preferences saved. Could not update the stored API key."
         )
 
-    def check(window: MainWindow, status: QLabel) -> None:
-        window.source_editor.setPlainText("a" * 201)
-        _edit_settings(window, edit, save=False)
-        window.translate_button.click()
-        qtbot.waitUntil(window.translate_button.isEnabled)
+    def check(shell: Shell) -> None:
+        write(shell, "a" * 201)
+        edit_settings(shell, edit, save=False)
+        translate(shell, qtbot)
 
     with fake_dlx([]) as server:
         requests_sent = Mock(side_effect=lambda _texts, step: step)
         server.on_request = requests_sent
         settings = Settings.model_validate({"deeplx_url": server.url, "deeplx_token": server.token})
-        run_window(settings, check)
+        run_shell(settings, check)
         requests_sent.assert_called_once_with(
             ["a" * 201] if settings_fail else ["a" * 200, "a"], "ok"
         )
@@ -2184,7 +1724,7 @@ def test_settings_save_reports_storage_failures(
 
 
 def test_dlx_streams_only_the_contiguous_prefix_with_two_workers(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     fake_dlx: FakeDLXFactory,
     monkeypatch: pytest.MonkeyPatch,
@@ -2213,24 +1753,24 @@ def test_dlx_streams_only_the_contiguous_prefix_with_two_workers(
             third_started.set()
         return step
 
-    def check(window: MainWindow, _status: QLabel) -> None:
-        window.source_editor.setPlainText(f"{first}\n\n{second}\n\n{third}")
-        window.translate_button.click()
+    def check(shell: Shell) -> None:
+        write(shell, f"{first}\n\n{second}\n\n{third}")
+        click(shell, "translate")
         try:
             qtbot.waitUntil(first_started.is_set)
             qtbot.waitUntil(third_started.is_set)
-            assert window.result_editor.toPlainText() == ""
-            assert window.progress_bar.value() == 0
+            assert result(shell) == ""
+            assert item(shell, "progress").property("value") == 0
         finally:
             release_first.set()
-        qtbot.waitUntil(window.translate_button.isEnabled)
+        qtbot.waitUntil(item(shell, "translate").isEnabled)
         expected = f"[UK] {first}\n\n[UK] {second}\n\n[UK] {third}"
-        assert window.result_editor.toPlainText() == expected
-        assert window.progress_bar.value() == window.progress_bar.maximum() == 3
+        assert result(shell) == expected
+        assert shell.operations.value == shell.operations.maximum == 3
 
     with fake_dlx([]) as server:
         server.on_request = receive
-        run_window(
+        run_shell(
             Settings.model_validate(
                 {"deeplx_url": server.url, "deeplx_token": server.token, "request_delay": delay}
             ),
@@ -2243,7 +1783,7 @@ def test_dlx_streams_only_the_contiguous_prefix_with_two_workers(
 
 
 def test_cache_reopens_and_can_be_disabled_and_cleared_from_settings(
-    run_window: Callable[[Settings, Callable[[MainWindow, QLabel], None]], None],
+    run_shell: RunShell,
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -2267,14 +1807,13 @@ def test_cache_reopens_and_can_be_disabled_and_cleared_from_settings(
     monkeypatch.setattr(app, "event_sleep", waits)
     translated: list[str] = []
 
-    def translate(window: MainWindow, text: str) -> str:
-        window.source_editor.setPlainText(text)
-        window.translate_button.click()
-        qtbot.waitUntil(window.translate_button.isEnabled)
-        return window.result_editor.toPlainText()
+    def translated_text(shell: Shell, text: str) -> str:
+        write(shell, text)
+        translate(shell, qtbot)
+        return result(shell)
 
-    def cold(window: MainWindow, _status: QLabel) -> None:
-        translated.append(translate(window, source))
+    def cold(shell: Shell) -> None:
+        translated.append(translated_text(shell, source))
         assert translated[0].startswith("[UK] ")
 
     with fake_dlx(["reverse", "reverse"]) as server:
@@ -2283,32 +1822,31 @@ def test_cache_reopens_and_can_be_disabled_and_cleared_from_settings(
         settings = Settings.model_validate(
             {"deeplx_url": server.url, "deeplx_token": server.token, "request_delay": 2.5}
         )
-        run_window(settings, cold)
+        run_shell(settings, cold)
         assert requests_sent.call_count == 2
         assert waits.call_count == 1
 
-        def reopened(window: MainWindow, _status: QLabel) -> None:
-            assert translate(window, source) == translated[0]
+        def reopened(shell: Shell) -> None:
+            assert translated_text(shell, source) == translated[0]
             assert requests_sent.call_count == 2
             assert waits.call_count == 1
 
-            _edit_settings(window, lambda dialog: dialog.cache_enabled.setChecked(False))
-            assert translate(window, source) != translated[0]
+            edit_settings(shell, lambda page: page.edit("cache_enabled", False))
+            assert translated_text(shell, source) != translated[0]
             assert requests_sent.call_count == 4
             assert not Settings.load(tmp_path / "settings.json", env_file=None).cache_enabled
-            _edit_settings(window, lambda dialog: dialog.cache_enabled.setChecked(True))
-            assert translate(window, source) == translated[0]
+            edit_settings(shell, lambda page: page.edit("cache_enabled", True))
+            assert translated_text(shell, source) == translated[0]
             assert requests_sent.call_count == 4
 
-            monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
+            def clear(page: SettingsPage) -> None:
+                page.ask_to_clear_cache()
+                QTest.qWait(50)
+                click(shell, "question_accept")
+                qtbot.waitUntil(lambda: page.message == "Translation cache cleared.")
 
-            def clear(dialog: SettingsDialog) -> None:
-                dialog.clear_cache_button.click()
-                qtbot.waitUntil(dialog.clear_cache_button.isEnabled)
-                assert dialog.save_status.text() == "Translation cache cleared."
-
-            _edit_settings(window, clear, save=False)
-            assert translate(window, source) != translated[0]
+            edit_settings(shell, clear, save=False)
+            assert translated_text(shell, source) != translated[0]
             assert requests_sent.call_count == 6
 
-        run_window(settings, reopened)
+        run_shell(settings, reopened)

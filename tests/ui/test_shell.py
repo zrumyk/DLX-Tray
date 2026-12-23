@@ -10,7 +10,7 @@ import pytest
 from PySide6.QtCore import QByteArray, QObject, QPoint, QRect, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPixmap
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog, QSystemTrayIcon, QWidget
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QWidget
 from pytestqt.qtbot import QtBot
 from tests.ui.qml_view import click, item
 
@@ -18,12 +18,11 @@ from dlx_tray import __version__, app, config
 from dlx_tray.config import Settings
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import JobResult
-from dlx_tray.ui import shell as shell_module
 from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.window_placement import Placement, fit_to_screen, read_placement, write_placement
 
-QML = Path(shell_module.__file__).with_name("qml")
+QML = Path(app.__file__).with_name("ui") / "qml"
 
 
 def test_qml_files_pass_qmllint() -> None:
@@ -179,17 +178,7 @@ def test_tray_hides_restores_and_exits(
     assert shell.is_closed and not tray.isVisible()
 
 
-def test_exit_closes_the_popup_and_shows_other_dialogs(shell: Shell, qtbot: QtBot) -> None:
-    dialog = QDialog()
-    qtbot.addWidget(dialog)
-    dialog.setModal(True)
-    dialog.show()
-    shell.window.hide()
-    shell.exit_application()
-    assert shell.window.isVisible() and not shell.is_closed
-    assert QApplication.activeModalWidget() is dialog
-    dialog.close()
-
+def test_exit_closes_the_popup(shell: Shell, qtbot: QtBot) -> None:
     popup = SelectionController(
         None, "Starting DLX…", shell, cooldown_deadline=lambda: 0.0, can_open_in_ai=False
     )
@@ -283,10 +272,10 @@ def test_app_runs_with_the_shell(
             self.window.setGeometry(20, 40, 800, 600)
             self.exit_application()
 
-    monkeypatch.setattr(shell_module, "Shell", RecordedShell)
+    monkeypatch.setattr(app, "Shell", RecordedShell)
     settings = Settings(dlx_mode="official_only", selection_hotkey="")
     with ExitStack() as stack:
-        assert app._run_window(qapp, settings, stack, qml=True) == 0
+        assert app._run_window(qapp, settings, stack) == 0
     saved = Settings.load(tmp_path / "settings.json", env_file=None)
     assert saved.target_lang == Language.DE and saved.window_geometry
     assert saved.retries == 5

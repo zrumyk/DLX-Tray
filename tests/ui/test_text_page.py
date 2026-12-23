@@ -17,7 +17,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from pytestqt.qtbot import QtBot
 from tests.fakes.fake_dlx import FakeDLX, FakeDLXFactory
-from tests.ui.qml_view import click, item
+from tests.ui.qml_view import click, drag, item
 
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import JobResult, TranslationJob
@@ -420,3 +420,31 @@ def test_typing_performance_in_a_long_text(shell: Shell, qtbot: QtBot) -> None:
         elapsed.append(perf_counter() - started)
     # The median tolerates a pause caused by another process.
     assert sorted(elapsed)[5] < 0.01, elapsed
+
+
+def test_border_between_the_texts_can_be_dragged(shell: Shell) -> None:
+    source, result = item(shell, "source_pane"), item(shell, "result_pane")
+    QTest.qWait(50)
+    before, total = source.width(), source.width() + result.width()
+    assert abs(before - result.width()) <= 1
+    divider = item(shell, "divider")
+    # The scroll bar of the source stays free.
+    assert divider.mapToItem(source, 0.0, 0.0).x() >= before
+    drag(shell, "divider", 120)
+    assert abs(source.width() - before - 120) <= 1
+    assert source.width() + result.width() == total
+    # Both texts keep room for their buttons, and the part survives a resize.
+    drag(shell, "divider", 600)
+    assert result.width() == 260
+    # A drag past the limit is not remembered for a wider window.
+    window_width = shell.window.width()
+    shell.window.resize(window_width + 400, shell.window.height())
+    QTest.qWait(50)
+    assert result.width() > 300
+    shell.window.resize(window_width, shell.window.height())
+    QTest.qWait(50)
+    drag(shell, "divider", -100)
+    share = source.width() / total
+    shell.window.resize(shell.window.width() + 200, shell.window.height())
+    QTest.qWait(50)
+    assert source.width() / (source.width() + result.width()) == pytest.approx(share, abs=0.01)

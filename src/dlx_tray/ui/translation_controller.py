@@ -541,10 +541,7 @@ class TranslationController(QObject):
     def _show_failure(self) -> None:
         # Provider errors reach the user through a failure dialog. This one can come from any mode.
         self.message_changed.emit(
-            self.tr(
-                "Translation failed unexpectedly. "
-                "Report it from Help → About DLX Tray → Copy diagnostics."
-            )
+            self.tr("Translation failed unexpectedly. Report it from About → Copy diagnostics.")
         )
 
     @Slot()

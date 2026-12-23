@@ -178,3 +178,14 @@ def test_contrast_theme_frames_the_selected_row(filled: Shell, qtbot: QtBot) -> 
     assert rows
     assert all(QQmlProperty.read(row, "border.width") == 2 for row in rows)
     filled.files.unsaved = False
+
+
+def test_screen_readers_hear_the_chosen_language(shell: Shell) -> None:
+    picker = item(shell, "target_languages")
+
+    def name() -> str:
+        return QAccessible.queryAccessibleInterface(picker).text(QAccessible.Text.Name)
+
+    assert name() == "Target language: Ukrainian"
+    shell.translation.choose_target("DE")
+    assert name() == "Target language: German"

@@ -7,14 +7,13 @@ from collections.abc import Callable
 from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from keyring.errors import KeyringError
 from pydantic_settings import SettingsError
 from PySide6.QtCore import QByteArray, QCoreApplication, QObject, QRect, Qt, QThread, Signal
-from PySide6.QtGui import QCursor, QGuiApplication, QIcon
+from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtNetwork import QLocalServer
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication
 
 from dlx_tray import APP_NAME, __version__, config
 from dlx_tray.config import Settings
@@ -49,38 +48,22 @@ from dlx_tray.services.deeplx_process import DLXProcess, resolve_binary, resolve
 from dlx_tray.services.diagnostics import markdown_report
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui.localization import interface_language
-from dlx_tray.ui.main_window import MainWindow
 from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
-from dlx_tray.ui.selection_popup import SelectionPopup
 from dlx_tray.ui.settings_controller import Credentials, SettingsController
-from dlx_tray.ui.settings_dialog import SettingsDialog
+from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.single_instance import single_instance
+from dlx_tray.ui.system_message import show_error, show_warning
 from dlx_tray.ui.theme import apply_theme
 from dlx_tray.ui.workers import TranslationWorker
 
-if TYPE_CHECKING:
-    from dlx_tray.ui.shell import Shell
-
 log = logging.getLogger(__name__)
-
-# Opens the unfinished QML interface until its pages replace the current one.
-QML_ARGUMENT = "--qml"
 
 # Qt's geometry format v3 has used at least 66 bytes since Qt 5.12.
 _MIN_WINDOW_GEOMETRY_BYTES = 66
 
 
-def _window_class(qml: bool) -> type[MainWindow | Shell]:
-    if qml:
-        # Loading Qt Quick takes time that the current interface does not need.
-        from dlx_tray.ui.shell import Shell
-
-        return Shell
-    return MainWindow
-
-
-def _window_placement(window: MainWindow | Shell) -> tuple[QRect, bool, bool]:
+def _window_placement(window: Shell) -> tuple[QRect, bool, bool]:
     return window.normalGeometry(), window.isMaximized(), window.isFullScreen()
 
 
@@ -131,11 +114,10 @@ def _run_window(
     server: QLocalServer | None = None,
     *,
     start_in_tray: bool = False,
-    qml: bool = False,
 ) -> int:
     apply_theme(app, settings.theme)
     data_dir = config.app_data_dir()
-    window = _window_class(qml)(
+    window = Shell(
         source=settings.source_lang,
         target=settings.target_lang,
         chunk_size=settings.chunk_size,
@@ -215,10 +197,8 @@ def _run_window(
 
     tray_available = window.enable_tray(app.windowIcon(), cooldown_deadline)
     hotkey = SelectionHotkey(window)
-    if not isinstance(window, MainWindow):
-        shell = window
-        shell.dialog_changed.connect(lambda: hotkey.set_paused(shell.dialog_open))
-    popup: SelectionPopup | SelectionController | None = None
+    window.dialog_changed.connect(lambda: hotkey.set_paused(window.dialog_open))
+    popup: SelectionController | None = None
 
     def configure_hotkey() -> None:
         if app.platformName() == "windows" and not hotkey.configure(settings.selection_hotkey):
@@ -228,9 +208,9 @@ def _run_window(
 
     def translate_selection(text: str) -> None:
         nonlocal popup
-        if popup is not None or window.is_closed or QGuiApplication.modalWindow() is not None:
+        if popup is not None or window.is_closing or window.dialog_open:
             return
-        if not isinstance(window, MainWindow) and (window.is_closing or window.dialog_open):
+        if QGuiApplication.modalWindow() is not None:
             return
         languages = window.selected_languages
         history = partial(HistoryStore, history_path, settings.history_limit)
@@ -246,39 +226,22 @@ def _run_window(
             else None
         )
 
-        def popup_closed(open_in_ai: int) -> None:
+        def popup_closed(open_in_ai: bool) -> None:
             nonlocal popup
             popup = None
             if open_in_ai:
                 window.open_selection_in_ai(text)
 
-        if not isinstance(window, MainWindow):
-            popup = SelectionController(
-                worker,
-                dlx_status,
-                window,
-                cooldown_deadline=cooldown_deadline,
-                can_open_in_ai=cloud is not None,
-            )
-            window.show_selection(popup)
-            # The shell closes its window first.
-            popup.finished.connect(popup_closed, Qt.ConnectionType.QueuedConnection)
-            return
-        popup = SelectionPopup(
+        popup = SelectionController(
             worker,
             dlx_status,
             window,
             cooldown_deadline=cooldown_deadline,
             can_open_in_ai=cloud is not None,
         )
-        popup.set_main_window_busy(window.is_busy)
-        window.busy_changed.connect(popup.set_main_window_busy)
-        popup.finished.connect(popup_closed)
-        if screen := app.screenAt(QCursor.pos()):
-            popup.move(screen.availableGeometry().center() - popup.rect().center())
-        popup.show()
-        popup.raise_()
-        popup.activateWindow()
+        window.show_selection(popup)
+        # The shell closes its window first.
+        popup.finished.connect(popup_closed, Qt.ConnectionType.QueuedConnection)
 
     hotkey.selection_ready.connect(translate_selection)
     window.closed.connect(hotkey.stop)
@@ -522,38 +485,7 @@ def _run_window(
             parent=parent,
         )
 
-    def open_settings() -> None:
-        dialog = SettingsDialog(
-            settings,
-            api_key,
-            key_overridden=override_key is not None,
-            save=save_preferences,
-            check_key=_check_deepl_api_key,
-            cloud_token=cloud_token,
-            cloud_token_overridden=override_token is not None,
-            check_cloud_token=check_cloud_token if config.AI_AVAILABLE else None,
-            clear_cache=cache.clear,
-            autostart_registered=read_autostart(),
-            set_autostart=autostart.set_registered if autostart.is_supported() else None,
-            parent=window.widget,
-        )
-        if window.ai_mode and cloud is None:
-            if cloud_token is None:
-                dialog.cloud_token.setFocus()
-            else:
-                dialog.cloud_url.setFocus()
-        elif api_key is None:
-            dialog.api_key.setFocus()
-        try:
-            dialog.exec()
-        finally:
-            dialog.wait_for_operation()
-            dialog.deleteLater()
-
-    if isinstance(window, MainWindow):
-        window.settings_requested.connect(open_settings)
-    else:
-        window.set_settings_source(make_settings)
+    window.set_settings_source(make_settings)
 
     def start_dlx_if_needed() -> None:
         nonlocal dlx, dlx_connection, dlx_status, startup
@@ -660,9 +592,7 @@ def run(argv: list[str]) -> int:
             except (OSError, ValueError, SettingsError):
                 language = config.system_ui_language()
             with interface_language(app, language):
-                QMessageBox.critical(
-                    None,
-                    APP_NAME,
+                show_error(
                     QCoreApplication.translate(
                         "Startup",
                         "Could not open DLX Tray. Check whether it is already running.",
@@ -671,20 +601,16 @@ def run(argv: list[str]) -> int:
             return 1
         if server is None:
             return 0
-        return _run_primary(
-            app, stack, server, start_in_tray=start_in_tray, qml=QML_ARGUMENT in argv[1:]
-        )
+        return _run_primary(app, stack, server, start_in_tray=start_in_tray)
 
 
 def _run_primary(
-    app: QApplication, stack: ExitStack, server: QLocalServer, *, start_in_tray: bool, qml: bool
+    app: QApplication, stack: ExitStack, server: QLocalServer, *, start_in_tray: bool
 ) -> int:
     try:
         settings = Settings.load(migrate=True)
     except (OSError, ValueError, SettingsError):
-        QMessageBox.critical(
-            None,
-            APP_NAME,
+        show_error(
             QCoreApplication.translate(
                 "Startup",
                 "Could not load settings. Check settings.json and the DLX environment overrides.",
@@ -699,12 +625,10 @@ def _run_primary(
         log_opened = False
     stack.enter_context(interface_language(app, settings.ui_language))
     if not log_opened:
-        QMessageBox.warning(
-            None,
-            APP_NAME,
+        show_warning(
             QCoreApplication.translate("Startup", "Could not open the application log."),
         )
     log.info("Starting DLX Tray %s", __version__)
     if settings.migration_error is not None:
         log.warning("Could not persist settings migration (%s)", settings.migration_error)
-    return _run_window(app, settings, stack, server, start_in_tray=start_in_tray, qml=qml)
+    return _run_window(app, settings, stack, server, start_in_tray=start_in_tray)

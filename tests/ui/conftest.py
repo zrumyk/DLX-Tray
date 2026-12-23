@@ -1,14 +1,20 @@
-from collections.abc import Iterator
-from contextlib import nullcontext
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from pytestqt.qtbot import QtBot
 
-from dlx_tray import secrets
+from dlx_tray import app, config, secrets
+from dlx_tray.config import Settings
 from dlx_tray.core.models import Language
+from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.shell import Shell
+
+type RunShell = Callable[[Settings, Callable[[Shell], None]], None]
 
 
 @pytest.fixture
@@ -32,3 +38,57 @@ def vault(monkeypatch: pytest.MonkeyPatch) -> Mock:
     vault.get_password.return_value = None
     monkeypatch.setattr(secrets, "_credential_manager", lambda: nullcontext(vault))
     return vault
+
+
+@pytest.fixture
+def hotkey(monkeypatch: pytest.MonkeyPatch) -> SelectionHotkey:
+    hotkey = SelectionHotkey()
+    monkeypatch.setattr(app, "SelectionHotkey", lambda _window: hotkey)
+    return hotkey
+
+
+@pytest.fixture
+def run_shell(
+    qapp: QApplication, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, vault: Mock
+) -> RunShell:
+    """Run the whole app and check its window from its event loop."""
+    monkeypatch.setattr(config, "app_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: False)
+    for name in ("DLX_SOURCE_LANG", "DLX_TARGET_LANG", "DLX_WINDOW_GEOMETRY", "DLX_THEME"):
+        monkeypatch.delenv(name, raising=False)
+
+    def run(settings: Settings, check: Callable[[Shell], None]) -> None:
+        shells: list[Shell] = []
+        checked: list[bool] = []
+
+        class StartupShell(Shell):
+            def show(self) -> None:
+                shells.append(self)
+                super().show()
+
+        monkeypatch.setattr(app, "Shell", StartupShell)
+
+        def check_and_close() -> None:
+            shell = shells[0]
+            try:
+                check(shell)
+            except BaseException:
+                # An open question would keep the app running.
+                qapp.exit(2)
+                raise
+            checked.append(True)
+            shell.files.unsaved = False
+            shell.exit_application()
+
+        QTimer.singleShot(0, check_and_close)
+        # An app that never quits must fail instead of blocking the test run.
+        timeout = QTimer()
+        timeout.setSingleShot(True)
+        timeout.timeout.connect(lambda: qapp.exit(2))
+        timeout.start(30_000)
+        with ExitStack() as stack:
+            result = app._run_window(qapp, settings, stack)
+        timeout.stop()
+        assert checked and result == 0
+
+    return run
