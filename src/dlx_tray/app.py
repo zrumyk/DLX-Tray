@@ -414,6 +414,12 @@ def _run_window(
         settings.translate_while_typing = enabled
 
     window.automatic.switched.connect(save_typing_option)
+    if settings.is_overridden("translate_while_typing"):
+        window.automatic.lock(
+            QCoreApplication.translate(
+                "SettingsPage", "Set by the {name} environment override."
+            ).format(name="DLX_TRANSLATE_WHILE_TYPING")
+        )
 
     def save_preferences(updated: Settings, key: str | None) -> str | None:
         nonlocal settings, official, api_key, cloud, cloud_token

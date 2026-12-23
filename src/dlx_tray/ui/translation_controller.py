@@ -346,7 +346,6 @@ class TranslationController(QObject):
             self.detected_source = detected
             self.clear_status()
             self._show_provider(result.provider)
-            self.message_changed.emit("")
             self.state_changed.emit()
         else:
             self._detected[source_document] = self.languages, detected
@@ -574,7 +573,8 @@ class TranslationController(QObject):
         ):
             self.detected_source = detected
             self.state_changed.emit()
-        if not result.cancelled:
+        # A skipped part is still in the source language.
+        if not result.cancelled and None not in result.chunk_providers:
             self._mark_current()
         self.message_changed.emit(
             self.tr("Translation cancelled.")

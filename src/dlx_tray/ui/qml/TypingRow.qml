@@ -15,14 +15,14 @@ GridLayout {
     rowSpacing: 0
 
     HintArea {
-        hint: row.automatic.note
+        hint: row.automatic.locked || row.automatic.note
 
         ThemedCheck {
             id: option
             objectName: "translate_while_typing"
             readonly property string hint: qsTr("After each pause in typing, the text is sent to DLX without pressing Translate.")
 
-            enabled: row.automatic.available
+            enabled: row.automatic.available && !row.automatic.locked
             checked: row.automatic.enabled
             text: qsTr("Translate while typing")
             Accessible.description: hint
