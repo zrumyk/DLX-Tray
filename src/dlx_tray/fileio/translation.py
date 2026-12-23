@@ -17,8 +17,9 @@ from .pieces import Piece
 from .pptx_io import Presentation
 from .srt import parse_srt
 from .txt import check_input_file_size, read_txt, write_txt
+from .xlsx_io import Workbook
 
-FILE_SUFFIXES = (".txt", ".docx", ".pdf", ".srt", ".md", ".markdown", ".pptx")
+FILE_SUFFIXES = (".txt", ".docx", ".pdf", ".srt", ".md", ".markdown", ".pptx", ".xlsx")
 
 
 class EmptyFileError(ValueError):
@@ -38,7 +39,7 @@ class SourceFile:
     txt_separators: tuple[str, ...] | None = None
     # How the parts of a document with markup are written.
     pieces: tuple[Piece, ...] = ()
-    office: Presentation | None = None
+    office: Presentation | Workbook | None = None
 
     @property
     def output_suffixes(self) -> tuple[str, ...]:
@@ -72,12 +73,12 @@ class SourceFile:
                     txt_separators=tuple(pieces.kept[1:]),
                     pieces=tuple(pieces.items),
                 )
-            case ".pptx":
+            case ".pptx" | ".xlsx" as suffix:
                 check_input_file_size(path)
-                presentation = Presentation(path.read_bytes())
-                if not presentation.segments:
+                office = (Presentation if suffix == ".pptx" else Workbook)(path.read_bytes())
+                if not office.segments:
                     raise EmptyFileError
-                return cls(path, presentation.segments, office=presentation)
+                return cls(path, office.segments, office=office)
             case ".pdf":
                 return cls(path, tuple(read_pdf(path)))
             case ".docx":
@@ -96,6 +97,11 @@ class SourceFile:
                 return cls(path, tuple(segments), package)
             case _:
                 raise ValueError("Unsupported input file format.")
+
+    @property
+    def compares_words(self) -> bool:
+        """Whether formulas look for words, which the translation can change in the cells."""
+        return isinstance(self.office, Workbook) and self.office.compares_words
 
     def render(self, index: int, translation: str) -> str:
         """Write a part with the markup of its document. The original text stays as it was."""

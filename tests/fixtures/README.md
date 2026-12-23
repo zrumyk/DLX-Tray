@@ -19,6 +19,7 @@ fixtures in `tests/conftest.py`) **and** for manual checks: paste a file into th
 | `field_notes_edited.pdf` | The same five pages with only the second page's heading text changed |
 | `scanned_field_notes.pdf` | One raster-only page with visible text and no extractable text layer |
 | `harbor_plan.pptx` | Three slides made in PowerPoint: a link, a table, an image, a group, notes, a comment, a chart, an animation, a transition, a section and a footer |
+| `garden.xlsx` | Three sheets made in Excel: formulas, a name, a table, a pivot table, a chart, an image, a sparkline, notes, conditional formats, a list of choices and a cell in three styles |
 
 The Office files were saved by Office itself. Remove the name, the account and the paths of the author from such a file first.
 

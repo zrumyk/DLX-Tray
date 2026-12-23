@@ -482,6 +482,7 @@ class Shell(QObject):
         filters = {
             ".docx": self.tr("Word document (*.docx)"),
             ".pptx": self.tr("PowerPoint presentation (*.pptx)"),
+            ".xlsx": self.tr("Excel workbook (*.xlsx)"),
             ".txt": self.tr("Text file (*.txt)"),
             ".md": self.tr("Markdown document (*.md)"),
             ".markdown": self.tr("Markdown document (*.markdown)"),

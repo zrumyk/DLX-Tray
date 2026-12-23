@@ -64,6 +64,10 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   Presentations (`.pptx`) keep images, charts, animations, and links. Slides, tables, notes, and chart titles are
   translated, SmartArt and chart data are not. A paragraph takes the style of most of its letters, and a longer text can
   leave a small shape.
+  Workbooks (`.xlsx`) keep formulas, formats, charts, and names. Text cells are translated. Sheet names, text boxes,
+  comments, headers of Excel tables, pivot tables, and cells with a fixed list of choices are not. A cell that repeats
+  such a label, a sheet name, or an active filter value stays too, because formulas can look for it. Excel recalculates
+  the copy when it opens. A note warns if formulas contain words that they look for.
   Subtitles (`.srt`) keep their numbers, times, tags, and lines, and each subtitle is translated alone. Markdown
   (`.md`, `.markdown`) keeps code, addresses, HTML, and markup. A sentence is divided at bold text, links, and code,
   which can cost some grammar.
