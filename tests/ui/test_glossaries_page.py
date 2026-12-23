@@ -5,10 +5,10 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import QMetaObject, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
-from tests.ui.qml_view import choose_file, click, item
+from tests.ui.qml_view import choose_file, click, item, type_text
 
 from dlx_tray.core.models import GlossaryEntry, Language
 from dlx_tray.services.glossary import Glossary, GlossaryStore
@@ -32,12 +32,6 @@ def idle(shell: Shell, qtbot: QtBot) -> Callable[[], None]:
         qtbot.waitUntil(lambda: shell.glossaries.can_create)
 
     return wait
-
-
-def _type(shell: Shell, name: str, text: str) -> None:
-    field = item(shell, name)
-    field.setProperty("text", text)
-    QMetaObject.invokeMethod(field, "textEdited")
 
 
 def _text(shell: Shell, name: str) -> str:
@@ -141,7 +135,7 @@ def test_browse_edit_and_lock(
     item(shell, "glossary_list_view").forceActiveFocus()
     QTest.keyClick(shell.window, Qt.Key.Key_Return)
     qtbot.waitUntil(item(shell, "glossary_name").hasActiveFocus)
-    _type(shell, "glossary_name", "Renamed")
+    type_text(shell, "glossary_name", "Renamed")
     click(shell, "glossary_save")
     idle()
     renamed = next(glossary for glossary in store.list() if glossary.name == "Renamed")
@@ -203,7 +197,7 @@ def test_failed_save_keeps_the_edited_terms(
     idle()
     click(shell, "glossary_edit")
     idle()
-    _type(shell, "glossary_name", "Renamed")
+    type_text(shell, "glossary_name", "Renamed")
     with monkeypatch.context() as patch:
         patch.setattr(GlossaryStore, "save", Mock(side_effect=OSError))
         click(shell, "glossary_save")

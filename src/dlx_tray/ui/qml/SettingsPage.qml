@@ -358,9 +358,9 @@ Item {
             SettingsSection {
                 id: cloud
                 name: qsTr("Cloud AI")
-                title: page.shell.ai_available ? name : qsTr("Cloud AI · Coming soon")
+                title: page.shell.ai_tools.available ? name : qsTr("Cloud AI · Coming soon")
                 // Saving keeps the address and the token shown in the disabled fields.
-                enabled: page.shell.ai_available
+                enabled: page.shell.ai_tools.available
 
                 Line {
                     label: qsTr("Cloud AI server URL")

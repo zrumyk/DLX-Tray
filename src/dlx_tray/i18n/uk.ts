@@ -56,6 +56,53 @@
     </message>
 </context>
 <context>
+    <name>AiToolsPanel</name>
+    <message>
+        <source>Register</source>
+        <translation>Регістр</translation>
+    </message>
+    <message>
+        <source>Choose glossary…</source>
+        <translation>Вибрати глосарій…</translation>
+    </message>
+    <message>
+        <source>Extract terms…</source>
+        <translation>Виділити терміни…</translation>
+    </message>
+    <message>
+        <source>Inspector</source>
+        <translation>Інспектор</translation>
+    </message>
+    <message>
+        <source>Philological notes</source>
+        <translation>Філологічні нотатки</translation>
+    </message>
+    <message>
+        <source>Deep analysis</source>
+        <translation>Поглиблений аналіз</translation>
+    </message>
+    <message>
+        <source>Editorial check</source>
+        <translation>Редакторська перевірка</translation>
+    </message>
+    <message>
+        <source>Check for translation defects using extra AI quota.</source>
+        <translation>Перевірити переклад на помилки з додатковою витратою квоти ШІ.</translation>
+    </message>
+    <message>
+        <source>Context hint</source>
+        <translation>Контекстна підказка</translation>
+    </message>
+    <message>
+        <source>AI translation</source>
+        <translation>Переклад через AI</translation>
+    </message>
+    <message>
+        <source>Glossary: %1</source>
+        <translation>Глосарій: %1</translation>
+    </message>
+</context>
+<context>
     <name>Diagnostics</name>
     <message>
         <source>Could not copy diagnostics.</source>
@@ -416,14 +463,6 @@
     <message>
         <source>Description</source>
         <translation>Опис</translation>
-    </message>
-    <message>
-        <source>Add term</source>
-        <translation>Додати термін</translation>
-    </message>
-    <message>
-        <source>Remove selected terms</source>
-        <translation>Видалити вибрані терміни</translation>
     </message>
     <message>
         <source>Save</source>
@@ -922,6 +961,14 @@
         <source>About</source>
         <translation>Про програму</translation>
     </message>
+    <message>
+        <source>On</source>
+        <translation>Увімкнено</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Вимкнено</translation>
+    </message>
 </context>
 <context>
     <name>MainWindow</name>
@@ -1224,6 +1271,33 @@
 </context>
 <context>
     <name>QuestionDialog</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Скасувати</translation>
+    </message>
+</context>
+<context>
+    <name>SaveTermsDialog</name>
+    <message>
+        <source>Save reviewed terms</source>
+        <translation>Збереження перевірених термінів</translation>
+    </message>
+    <message>
+        <source>Save as new glossary…</source>
+        <translation>Зберегти як новий глосарій…</translation>
+    </message>
+    <message>
+        <source>Reviewed equivalents replace matching saved terms.</source>
+        <translation>Перевірені відповідники замінять відповідники тих самих термінів у глосарії.</translation>
+    </message>
+    <message>
+        <source>Saved glossaries</source>
+        <translation>Збережені глосарії</translation>
+    </message>
+    <message>
+        <source>Merge reviewed terms</source>
+        <translation>Об’єднати перевірені терміни</translation>
+    </message>
     <message>
         <source>Cancel</source>
         <translation>Скасувати</translation>
@@ -1919,6 +1993,17 @@
     </message>
 </context>
 <context>
+    <name>TermEditor</name>
+    <message>
+        <source>Add term</source>
+        <translation>Додати термін</translation>
+    </message>
+    <message>
+        <source>Remove selected terms</source>
+        <translation>Видалити вибрані терміни</translation>
+    </message>
+</context>
+<context>
     <name>TermList</name>
     <message>
         <source>Source term</source>
@@ -1947,6 +2032,52 @@
     <message>
         <source>Select %1</source>
         <translation>Вибрати %1</translation>
+    </message>
+    <message>
+        <source>Category</source>
+        <translation>Категорія</translation>
+    </message>
+    <message>
+        <source>Occurrences</source>
+        <translation>Кількість згадок</translation>
+    </message>
+</context>
+<context>
+    <name>TermReview</name>
+    <message>
+        <source>Enter unique source terms, nonempty equivalents, and integer priorities.</source>
+        <translation>Введіть унікальні терміни оригіналу, непорожні відповідники й цілі значення пріоритетів.</translation>
+    </message>
+    <message>
+        <source>The document brief can contain up to {count} characters.</source>
+        <translation>Опис контексту документа може містити до {count} символів.</translation>
+    </message>
+</context>
+<context>
+    <name>TermReviewDialog</name>
+    <message>
+        <source>Review document terms</source>
+        <translation>Перевірка термінів документа</translation>
+    </message>
+    <message>
+        <source>Document brief</source>
+        <translation>Контекст документа</translation>
+    </message>
+    <message>
+        <source>No document terms were found. You can add your own.</source>
+        <translation>Термінів у документі не знайдено. Можна додати власні.</translation>
+    </message>
+    <message>
+        <source>Save to glossary…</source>
+        <translation>Зберегти до глосарія…</translation>
+    </message>
+    <message>
+        <source>Translate</source>
+        <translation>Перекласти</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Скасувати</translation>
     </message>
 </context>
 <context>

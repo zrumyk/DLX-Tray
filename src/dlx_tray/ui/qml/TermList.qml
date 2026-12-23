@@ -8,15 +8,17 @@ Rectangle {
 
     required property var model
     property bool editable: false
+    // Extracted terms also show where they come from.
+    property bool candidates: false
     property string prefix
     // The controls before and after an edited table.
     property Item previous
     property Item next
     readonly property int count: model?.count ?? 0
-    readonly property int lastColumn: shares.length - 1
+    readonly property int lastColumn: Math.min(shares.length, 5) - 1
     // A narrow table shows only the terms and their equivalents, unless they are edited.
-    readonly property var shares: editable || width > 480 ? [0.23, 0.22, 0.21, 0.2, 0.14] : [0.5, 0.5]
-    readonly property var titles: [qsTr("Source term"), qsTr("Equivalent"), qsTr("Part of speech"), qsTr("Notes"), qsTr("Priority")]
+    readonly property var shares: candidates ? [0.18, 0.18, 0.15, 0.17, 0.11, 0.1, 0.11] : editable || width > 480 ? [0.23, 0.22, 0.21, 0.2, 0.14] : [0.5, 0.5]
+    readonly property var titles: [qsTr("Source term"), qsTr("Equivalent"), qsTr("Part of speech"), qsTr("Notes"), qsTr("Priority"), qsTr("Category"), qsTr("Occurrences")]
     readonly property int checkWidth: editable ? 36 : 0
     readonly property int rowHeight: editable ? 46 : 38
 
@@ -133,7 +135,9 @@ Rectangle {
         required property string notes
         required property string priority
         required property bool chosen
-        readonly property var values: [source_term, target_term, pos, notes, priority]
+        required property string category
+        required property string occurrences
+        readonly property var values: [source_term, target_term, pos, notes, priority, category, occurrences]
 
         function focusColumn(column: int): void {
             if (column < 0)
@@ -171,7 +175,7 @@ Rectangle {
 
                     width: table.cellWidth(index)
                     height: table.rowHeight
-                    editable: table.editable
+                    editable: table.editable && index <= table.lastColumn
                     label: table.titles[index]
                     value: term.values[index]
                     onEdited: text => table.model.edit(term.index, index, text)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
 
@@ -16,24 +16,27 @@ from PySide6.QtQuick import QQuickItem, QQuickTextDocument, QQuickWindow
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 from dlx_tray import __version__, config
+from dlx_tray.contracts.cloud_v1 import ExtractTermsResponse
 from dlx_tray.core import chunker
 from dlx_tray.core.diagnostics import DiagnosticProvider
 from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
     Formality,
+    GlossaryEntry,
     Language,
+    TranslationAnnotations,
     TranslationOptions,
 )
 from dlx_tray.core.pipeline import FailureAction, TranslationJob
 from dlx_tray.fileio.translation import FILE_SUFFIXES, SourceFile
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.services.history import HistoryEntry
+from dlx_tray.ui.ai_tools import AiTools
 from dlx_tray.ui.failure_text import describe_failure
 from dlx_tray.ui.file_controller import Confirmation, FileController
 from dlx_tray.ui.glossaries_page import GlossariesPage
-from dlx_tray.ui.glossary_controller import GlossaryController
+from dlx_tray.ui.glossary_controller import GlossaryController, TranslationSnapshot
 from dlx_tray.ui.history_page import HistoryPage
-from dlx_tray.ui.inspector_panel import describe_segment
 from dlx_tray.ui.languages import language_names
 from dlx_tray.ui.notes_controller import NotesController
 from dlx_tray.ui.operations import Operations
@@ -41,6 +44,7 @@ from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.selection_popup import SelectionPopup
 from dlx_tray.ui.settings_page import MakeController, SettingsPage
 from dlx_tray.ui.status_controller import StatusController
+from dlx_tray.ui.term_review import TermReview
 from dlx_tray.ui.text_loader import IMMEDIATE_CHARS, TextLoader
 from dlx_tray.ui.translation_controller import (
     ChunkFailure,
@@ -80,7 +84,7 @@ class Shell(QObject):
     question_changed = Signal()
     dialog_changed = Signal()
     file_changed = Signal()
-    notes_changed = Signal()
+    review_changed = Signal()
     page_requested = Signal(str)
     # A page that waited for an answer about the edited settings.
     settings_left = Signal(int)
@@ -97,7 +101,6 @@ class Shell(QObject):
         philology_options: TranslationOptions = DEFAULT_TRANSLATION_OPTIONS,
     ) -> None:
         super().__init__()
-        self._philology_options = philology_options
         self.operations = Operations(self)
         self._loader = TextLoader(self)
         self._source_text = QTextDocument(self)
@@ -152,12 +155,21 @@ class Shell(QObject):
         self.settings.clear_cache_requested.connect(self._ask_to_clear_cache)
         self.settings.stopped.connect(self._page_stopped)
         self.settings_requested.connect(self._open_settings)
+        self.tools = AiTools(
+            self.operations, self.translation, self.glossary, philology_options, self
+        )
+        self.tools.mode_changed.connect(self.mode_changed)
+        self.glossary.settings_requested.connect(self.settings_requested)
+        self.glossary.terms_extracted.connect(self._review_terms)
+        self._review: TermReview | None = None
+        self.review_changed.connect(self.dialog_changed)
         self.notes = NotesController(self)
-        self._notes_text = ""
-        self.notes.changed.connect(self._show_notes)
+        self._file_notes = NotesController(self)
+        self._noted_file: SourceFile | None = None
+        self.files.changed.connect(self._file_changed)
         self._source_text.contentsChanged.connect(self._source_changed)
-        self.translation.annotated.connect(self.notes.show)
-        self.translation.started.connect(self.notes.clear)
+        self.translation.annotated.connect(self._show_notes)
+        self.translation.started.connect(self._translation_started)
         self._source_languages = [
             {"code": language.value, "name": name}
             for language, name in names
@@ -231,10 +243,6 @@ class Shell(QObject):
     def icon_url(self) -> QUrl:
         return QUrl.fromLocalFile(str(_ICON))
 
-    @qt_property(bool)
-    def ai_available(self) -> bool:
-        return config.AI_AVAILABLE
-
     @qt_property("QVariantList")
     def source_languages(self) -> list[dict[str, str]]:
         return self._source_languages
@@ -293,10 +301,23 @@ class Shell(QObject):
             if text.strip():
                 self._translate(text)
 
-    def _translate(self, content: str | SourceFile) -> None:
+    def _translate(
+        self,
+        content: str | SourceFile,
+        document_terms: tuple[GlossaryEntry, ...] = (),
+        document_brief: str = "",
+    ) -> None:
         self._discard_confirmed = False
-        translation = self.translation
-        translation.translate(content, *translation.languages, DEFAULT_TRANSLATION_OPTIONS)
+        languages = self.translation.languages
+        options = DEFAULT_TRANSLATION_OPTIONS
+        if self.ai_mode:
+            options = replace(
+                self.tools.options,
+                glossary=self.glossary.terms(*languages),
+                document_glossary=document_terms,
+                document_brief=document_brief,
+            )
+        self.translation.translate(content, *languages, options)
 
     @Slot()
     def copy_result(self) -> None:
@@ -454,12 +475,74 @@ class Shell(QObject):
             answer,
         )
 
+    # AI
+
+    @qt_property(QObject)
+    def ai_tools(self) -> QObject:
+        return self.tools
+
+    @Slot(object, object)
+    def _review_terms(self, snapshot: TranslationSnapshot, response: ExtractTermsResponse) -> None:
+        if self._close_pending:
+            return
+        content, source, target = snapshot
+
+        def translate(terms: tuple[GlossaryEntry, ...], brief: str) -> None:
+            in_file = isinstance(content, SourceFile)
+            # The controller works on the texts of the open page.
+            self.page_requested.emit("files" if in_file else "text")
+            action = partial(self._translate, content, terms, brief)
+            if in_file:
+                self.files.when_discardable(action)
+            else:
+                action()
+
+        self._review = TermReview(response, source, target, self.glossaries, translate, self)
+        self._review.closed.connect(self._close_review)
+        self.review_changed.emit()
+        if not self.window.isVisible():
+            self.restore_from_tray()
+        self.window.alert(0)
+
+    @Slot()
+    def _close_review(self) -> None:
+        review, self._review = self._review, None
+        self.review_changed.emit()
+        if review is not None:
+            review.deleteLater()
+
+    @qt_property(QObject, notify=review_changed)
+    def term_review(self) -> QObject | None:
+        """The extracted terms that wait for the user, or nothing."""
+        return self._review
+
     # Notes
 
-    @qt_property(str, notify=notes_changed)
-    def notes_text(self) -> str:
-        """The notes for the segment at the cursor, or nothing for a text without them."""
-        return self._notes_text
+    @qt_property(QObject)
+    def text_notes(self) -> QObject:
+        return self.notes
+
+    @qt_property(QObject)
+    def file_notes(self) -> QObject:
+        return self._file_notes
+
+    def _current_notes(self) -> NotesController:
+        return self._file_notes if self.translation.in_file else self.notes
+
+    @Slot()
+    def _translation_started(self) -> None:
+        self._current_notes().clear()
+
+    @Slot(object, str, str, bool)
+    def _show_notes(
+        self, annotations: TranslationAnnotations, source: str, target: str, from_history: bool
+    ) -> None:
+        notes = self._current_notes()
+        notes.show(annotations, source, target, from_history)
+        if self.translation.in_file:
+            self._noted_file = self.files.file
+        if notes.has_notes:
+            self.tools.show_inspector(True)
 
     @Slot()
     def _source_changed(self) -> None:
@@ -468,21 +551,10 @@ class Shell(QObject):
             self.notes.clear()
 
     @Slot()
-    def _show_notes(self) -> None:
-        self.inspect(0, True)
-
-    @Slot(int, bool)
-    def inspect(self, position: int, in_source: bool) -> None:
-        """Show the notes for a cursor position in the source or in the result."""
-        annotations = self.notes.annotations
-        found = self.notes.segment_at(position, in_source=in_source)
-        text = ""
-        if annotations is not None and found is not None:
-            number, segment = found
-            text = describe_segment(number, annotations.register, segment)
-        if text != self._notes_text:
-            self._notes_text = text
-            self.notes_changed.emit()
+    def _file_changed(self) -> None:
+        if self.files.file is not self._noted_file:
+            self._noted_file = self.files.file
+            self._file_notes.clear()
 
     # Questions
 
@@ -498,7 +570,12 @@ class Shell(QObject):
     @property
     def _waits_for_answer(self) -> bool:
         """Whether something open in front of the window must be finished before it can close."""
-        return bool(self._question) or self._file_dialog_open or self.glossaries.editor is not None
+        return (
+            bool(self._question)
+            or self._file_dialog_open
+            or self.glossaries.editor is not None
+            or self._review is not None
+        )
 
     @Slot(bool)
     def set_file_dialog_open(self, is_open: bool) -> None:
@@ -676,7 +753,7 @@ class Shell(QObject):
 
     @property
     def philology_options(self) -> TranslationOptions:
-        return self._philology_options
+        return self.tools.options
 
     @property
     def diagnostic_provider(self) -> DiagnosticProvider | None:
@@ -724,7 +801,19 @@ class Shell(QObject):
         self._selection_status = status
 
     def open_selection_in_ai(self, text: str) -> None:
-        raise NotImplementedError("The popup offers this only while AI is available")
+        """Put a selected text on the Text page in AI mode, ready to be translated."""
+        if self._closed or self.is_busy:
+            return
+        self.restore_from_tray()
+        if self.dialog_open:
+            return
+        self.page_requested.emit("text")
+        self.tools.set_ai_mode(True)
+        self.tools.set_include_notes(True)
+        self.translation.replace_text(self._source_text, text)
+        self._result_text.clear()
+        self.translation.clear_status()
+        self.status.show_message("")
 
     def enable_tray(self, icon: QIcon, cooldown_deadline: Callable[[], float]) -> bool:
         if not QSystemTrayIcon.isSystemTrayAvailable() or icon.isNull():

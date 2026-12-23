@@ -56,6 +56,8 @@ ApplicationWindow {
                 text.takeFocus();
             } else if (name === "settings") {
                 root.page = Main.Settings;
+            } else if (name === "files") {
+                root.page = Main.Files;
             }
         }
         function onSettings_left(target: int): void {
@@ -63,6 +65,12 @@ ApplicationWindow {
         }
     }
     FailureDialog {
+        shell: root.shell
+    }
+    TermReviewDialog {
+        shell: root.shell
+    }
+    SaveTermsDialog {
         shell: root.shell
     }
     GlossaryDialog {
@@ -135,8 +143,13 @@ ApplicationWindow {
                     collapsed: root.narrow
                     glyph: "\uE945"
                     text: qsTr("AI")
-                    badge: qsTr("Coming soon")
-                    enabled: false
+                    badge: !tools.available ? qsTr("Coming soon") : tools.ai_mode ? qsTr("On") : qsTr("Off")
+                    enabled: tools.available && tools.can_change
+                    // It switches a mode and opens no page.
+                    Accessible.role: Accessible.Button
+                    onClicked: tools.set_ai_mode(!tools.ai_mode)
+
+                    readonly property var tools: root.shell.ai_tools
                 }
                 Item {
                     Layout.fillHeight: true
@@ -163,6 +176,12 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     visible: root.page === Main.Text || root.page === Main.Files
                     shell: root.shell
+                }
+                AiToolsPanel {
+                    Layout.fillWidth: true
+                    visible: tools.ai_mode && (root.page === Main.Text || root.page === Main.Files)
+                    tools: root.shell.ai_tools
+                    onGlossaryRequested: root.open(Main.Glossaries)
                 }
                 StackLayout {
                     currentIndex: root.page

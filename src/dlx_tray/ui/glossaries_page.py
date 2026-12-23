@@ -183,6 +183,7 @@ class GlossariesPage(QObject):
         self._loading = False
         self._editor: GlossaryEditor | None = None
         self._saving = False
+        self._saved: Callable[[], None] | None = None
         self.library.changed.connect(self._finish_saving)
         self.library.changed.connect(self.changed)
         self.library.listed.connect(self._show_glossaries)
@@ -313,6 +314,10 @@ class GlossariesPage(QObject):
             and glossary.supports(*self._translation.languages)
         )
 
+    @property
+    def active_id(self) -> int | None:
+        return self._glossary.active_id
+
     @qt_property(str, notify=changed)
     def active_name(self) -> str:
         """The glossary chosen for translation."""
@@ -341,12 +346,14 @@ class GlossariesPage(QObject):
         save: _Save,
         *,
         metadata_only: bool = False,
+        saved: Callable[[], None] | None = None,
     ) -> None:
         def save_when_idle(updated: Glossary, terms: tuple[GlossaryEntry, ...]) -> None:
             if self.can_create:
                 self._saving = True
                 save(updated, terms)
 
+        self._saved = saved
         self._editor = GlossaryEditor(
             glossary, entries, save_when_idle, self, metadata_only=metadata_only
         )
@@ -361,7 +368,10 @@ class GlossariesPage(QObject):
         if self.library.message and self._editor is not None:
             self._editor.show_error(self.library.message)
         else:
+            saved = self._saved
             self._close_editor()
+            if saved is not None:
+                saved()
 
     @Slot()
     def _cancel_editing(self) -> None:
@@ -378,6 +388,13 @@ class GlossariesPage(QObject):
     def create(self) -> None:
         if self.can_create:
             self._edit(Glossary("", *self._translation.languages), (), self.library.save)
+
+    def create_with(
+        self, glossary: Glossary, entries: tuple[GlossaryEntry, ...], saved: Callable[[], None]
+    ) -> None:
+        """Edit a new glossary that already has terms."""
+        if self.can_create:
+            self._edit(glossary, entries, self.library.save, saved=saved)
 
     @Slot()
     def edit(self) -> None:

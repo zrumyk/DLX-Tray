@@ -77,10 +77,11 @@ from dlx_tray.ui.file_controller import Confirmation, FileController
 from dlx_tray.ui.glossary_controller import GlossaryController, TranslationSnapshot
 from dlx_tray.ui.glossary_dialog import DocumentTermReview, GlossaryManager
 from dlx_tray.ui.history_dialog import HistoryDialog
-from dlx_tray.ui.inspector_panel import InspectorPanel, register_label
+from dlx_tray.ui.inspector_panel import InspectorPanel
 from dlx_tray.ui.languages import language_names
 from dlx_tray.ui.notes_controller import NotesController
 from dlx_tray.ui.operations import Operations
+from dlx_tray.ui.philology_text import register_label
 from dlx_tray.ui.selection_popup import SelectionPopup
 from dlx_tray.ui.translation_controller import (
     ChunkFailure,

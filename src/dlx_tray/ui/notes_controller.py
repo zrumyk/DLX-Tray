@@ -8,6 +8,8 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from dlx_tray.core import chunker
 from dlx_tray.core.models import SegmentAnnotation, TranslationAnnotations
+from dlx_tray.ui.philology_text import describe_segment
+from dlx_tray.ui.qt_property import qt_property
 
 
 def _qt_starts(text: str, starts: list[int]) -> list[int]:
@@ -23,6 +25,7 @@ def _qt_starts(text: str, starts: list[int]) -> list[int]:
 
 class NotesController(QObject):
     changed = Signal()
+    text_changed = Signal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -30,6 +33,34 @@ class NotesController(QObject):
         self.from_history = False
         self._source_starts: list[int] = []
         self._result_starts: list[int] = []
+        self._text = ""
+        self.changed.connect(self._show_first)
+
+    @qt_property(str, notify=text_changed)
+    def text(self) -> str:
+        """The notes for the segment at the cursor, or nothing for a text without them."""
+        return self._text
+
+    @qt_property(bool, notify=changed)
+    def is_saved(self) -> bool:
+        """Whether the notes come from an opened history entry."""
+        return self.from_history
+
+    @Slot()
+    def _show_first(self) -> None:
+        self.inspect(0, True)
+
+    @Slot(int, bool)
+    def inspect(self, position: int, in_source: bool) -> None:
+        """Show the notes for a cursor position in the source or in the result."""
+        found = self.segment_at(position, in_source=in_source)
+        text = ""
+        if self.annotations is not None and found is not None:
+            number, segment = found
+            text = describe_segment(number, self.annotations.register, segment)
+        if text != self._text:
+            self._text = text
+            self.text_changed.emit()
 
     @property
     def has_notes(self) -> bool:
