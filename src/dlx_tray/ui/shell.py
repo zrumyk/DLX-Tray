@@ -222,12 +222,18 @@ class Shell(QObject):
         self._loader.insert(cursor, text)
         return True
 
+    @Slot()
+    def finish_input(self) -> None:
+        QGuiApplication.inputMethod().commit()
+
     @Slot(int, int, result=bool)
     def paste_text(self, start: int, end: int) -> bool:
         return self.insert_text(start, end, QGuiApplication.clipboard().text())
 
     @Slot()
     def translate(self) -> None:
+        # Locking the editor would commit an unfinished input method text too late.
+        self.finish_input()
         translation = self.translation
         if translation.requires_settings:
             self.settings_requested.emit()
@@ -253,6 +259,7 @@ class Shell(QObject):
         # The question must not wait unseen in the tray.
         if not self.window.isVisible():
             self.restore_from_tray()
+        self.window.alert(0)
 
     @Slot(str)
     def answer_failure(self, action: str) -> None:
@@ -288,7 +295,9 @@ class Shell(QObject):
             and self._tray is not None
             and QSystemTrayIcon.isSystemTrayAvailable()
         ):
-            self.window.hide()
+            # A question that waits for an answer must stay in sight.
+            if not self._failure:
+                self.window.hide()
             return False
         if self.operations.is_busy:
             self._close_pending = True
@@ -448,7 +457,7 @@ class Shell(QObject):
 
     @Slot()
     def _hide_minimized(self) -> None:
-        if self.window.windowState() == Qt.WindowState.WindowMinimized:
+        if self.window.windowState() == Qt.WindowState.WindowMinimized and not self._failure:
             self.window.hide()
 
     # Placement

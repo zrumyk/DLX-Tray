@@ -4,10 +4,17 @@ from collections.abc import Callable
 from time import perf_counter
 
 import pytest
-from PySide6.QtCore import QMimeData, QPointF, Qt
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QGuiApplication
+from PySide6.QtCore import Q_ARG, QMetaObject, QMimeData, QPointF, Qt
+from PySide6.QtGui import (
+    QDragEnterEvent,
+    QDragLeaveEvent,
+    QDropEvent,
+    QGuiApplication,
+    QIcon,
+    QPixmap,
+)
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from pytestqt.qtbot import QtBot
 from tests.fakes.fake_dlx import FakeDLX, FakeDLXFactory
 from tests.ui.qml_view import click, item
@@ -75,6 +82,93 @@ def test_text_is_translated_and_copied(
     assert QGuiApplication.clipboard().text() == "5\u00a0km"
 
 
+def _drop(shell: Shell, text: str) -> bool:
+    data = QMimeData()
+    data.setText(text)
+    position = item(shell, "source_text").mapToScene(QPointF(30, 30))
+    action, button = Qt.DropAction.CopyAction, Qt.MouseButton.LeftButton
+    plain = Qt.KeyboardModifier.NoModifier
+    enter = QDragEnterEvent(position, action, data, button, plain)
+    QApplication.sendEvent(shell.window, enter)
+    if not enter.isAccepted():
+        QApplication.sendEvent(shell.window, QDragLeaveEvent())
+        return False
+    QApplication.sendEvent(shell.window, QDropEvent(position, action, data, button, plain))
+    return True
+
+
+def test_source_is_locked_during_a_translation(
+    shell: Shell, qtbot: QtBot, fake_dlx: FakeDLXFactory
+) -> None:
+    control = Qt.KeyboardModifier.ControlModifier
+    with fake_dlx([]) as server, DeeplxTranslator(server.url, server.token) as translator:
+        shell.set_dlx_connection("DLX ready", TranslationJob(translator=translator))
+        for letter in "ABCD":
+            _press(shell, Qt.Key(ord(letter)))
+        source = item(shell, "source_text")
+        QMetaObject.invokeMethod(source, "select", Q_ARG(int, 3), Q_ARG(int, 1))
+        QGuiApplication.clipboard().setText("pasted")
+        shell.translate()
+        assert shell.is_busy
+        _press(shell, Qt.Key.Key_X)
+        _press(shell, Qt.Key.Key_V, control)
+        _press(shell, Qt.Key.Key_Z, control)
+        assert not _drop(shell, "dropped")
+        assert _source(shell) == "abcd"
+        qtbot.waitUntil(lambda: not shell.is_busy)
+    assert source.property("selectedText") == "bc" and source.property("cursorPosition") == 1
+    assert _result(shell) == "[UK] abcd"
+    _press(shell, Qt.Key.Key_X)
+    assert _source(shell) == "axd"
+
+
+def test_long_texts_are_browsed_with_the_keyboard(shell: Shell) -> None:
+    translation = shell.translation
+    text = "\n".join(str(number) for number in range(200))
+    translation.replace_text(translation.source_document, text)
+    translation.replace_text(translation.result_document, text)
+    source, result = item(shell, "source_text"), item(shell, "result_text")
+    source_view, result_view = source.parentItem().parentItem(), result.parentItem().parentItem()
+    _press(shell, Qt.Key.Key_PageDown)
+    position = source.property("cursorPosition")
+    assert position > 0
+    _press(shell, Qt.Key.Key_PageDown, Qt.KeyboardModifier.ShiftModifier)
+    assert source.property("selectionStart") == position < source.property("selectionEnd")
+    assert source_view.property("contentY") > 0
+    _press(shell, Qt.Key.Key_PageUp)
+    _press(shell, Qt.Key.Key_PageUp)
+    assert source.property("cursorPosition") == source_view.property("contentY") == 0
+
+    assert not item(shell, "result_text_focus").isVisible()
+    result.forceActiveFocus()
+    assert item(shell, "result_text_focus").isVisible()
+    offsets = []
+    for key in (Qt.Key.Key_Down, Qt.Key.Key_PageDown, Qt.Key.Key_PageUp, Qt.Key.Key_Up):
+        _press(shell, key)
+        offsets.append(result_view.property("contentY"))
+    assert 0 < offsets[0] == offsets[2] < offsets[1] and offsets[3] == 0
+    _press(shell, Qt.Key.Key_End, Qt.KeyboardModifier.ControlModifier)
+    assert (
+        result_view.property("contentY")
+        == result_view.property("contentHeight") - result_view.height()
+    )
+    # New parts of the result must not move the view, even with the cursor at their end.
+    translation.replace_text(translation.result_document, "")
+    result.setProperty("cursorPosition", 0)
+    for _ in range(3):
+        translation._append_result(text)
+    assert result.property("cursorPosition") > 0 and result_view.property("contentY") == 0
+
+
+def test_language_detected_during_loading_is_kept(shell: Shell, qtbot: QtBot) -> None:
+    translation = shell.translation
+    translation.replace_text(translation.source_document, LONG)
+    translation._show_finished(JobResult("", Language.EN))
+    assert translation.is_loading
+    qtbot.waitUntil(lambda: _loaded(shell))
+    assert translation.detected_source == Language.EN
+
+
 def test_translate_opens_settings_when_the_connection_needs_them(
     shell: Shell, qtbot: QtBot
 ) -> None:
@@ -134,15 +228,7 @@ def test_long_paste_is_one_undo_step(shell: Shell, qtbot: QtBot) -> None:
 
 def test_text_drop_menu_and_tab_order(shell: Shell, qtbot: QtBot) -> None:
     source = item(shell, "source_text")
-    data = QMimeData()
-    data.setText("dropped")
-    position = source.mapToScene(QPointF(30, 30))
-    action, button = Qt.DropAction.CopyAction, Qt.MouseButton.LeftButton
-    plain = Qt.KeyboardModifier.NoModifier
-    enter = QDragEnterEvent(position, action, data, button, plain)
-    QApplication.sendEvent(shell.window, enter)
-    drop = QDropEvent(position, action, data, button, plain)
-    QApplication.sendEvent(shell.window, drop)
+    assert _drop(shell, "dropped")
     assert _source(shell) == "dropped"
 
     click(shell, "source_text", Qt.MouseButton.RightButton)
@@ -280,6 +366,34 @@ def test_failed_group_asks_once_and_restores_a_hidden_window(
         shell.answer_failure("continue")
         qtbot.waitUntil(lambda: not shell.is_busy)
     assert _result(shell) == f"[UK] {long}\n\n[UK] eno\n\n[UK] owt\n\n[UK] xis"
+
+
+def test_question_is_never_hidden_in_the_tray(
+    shell: Shell,
+    fake_dlx: FakeDLXFactory,
+    failing: Callable[[DeeplxTranslator, str, int | None], None],
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
+    icon = QPixmap(16, 16)
+    icon.fill(Qt.GlobalColor.blue)
+    assert shell.enable_tray(QIcon(icon), lambda: 0.0)
+    with (
+        fake_dlx(["503"]) as server,
+        DeeplxTranslator(server.url, server.token) as translator,
+    ):
+        failing(translator, "text", None)
+        shell.window.close()
+        assert shell.window.isVisible() and shell.failure
+        shell.window.showMinimized()
+        QApplication.processEvents()
+        assert shell.window.isVisible() and shell.failure
+        shell.answer_failure("cancel")
+        qtbot.waitUntil(lambda: not shell.is_busy)
+    shell.window.showNormal()
+    shell.window.close()
+    assert not shell.window.isVisible() and not shell.is_closed
 
 
 def test_typing_performance_in_a_long_text(shell: Shell, qtbot: QtBot) -> None:

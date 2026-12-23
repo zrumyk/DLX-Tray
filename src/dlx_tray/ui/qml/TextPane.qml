@@ -19,6 +19,8 @@ Item {
     // The shell inserts long texts itself and returns whether it did.
     property var insert: (start, end, text) => false
     property var paste: (start, end) => false
+    // Commits an unfinished input method text before another change.
+    property var finishInput: () => {}
 
     function showStart(): void {
         area.cursorPosition = 0;
@@ -41,11 +43,35 @@ Item {
             Accessible.name: pane.label
         }
 
+        readonly property real pageStep: Math.max(height - 2 * Theme.gapLarge, Theme.gapHuge)
+
+        // A read-only text shows no cursor, so the keys scroll it.
+        function scroll(key: int, modifiers: int): bool {
+            const control = modifiers & Qt.ControlModifier;
+            const bottom = Math.max(0, contentHeight - height);
+            let target = contentY;
+            if (key === Qt.Key_Down && !control)
+                target += Theme.gapHuge;
+            else if (key === Qt.Key_Up && !control)
+                target -= Theme.gapHuge;
+            else if (key === Qt.Key_PageDown)
+                target += pageStep;
+            else if (key === Qt.Key_PageUp)
+                target -= pageStep;
+            else if (key === Qt.Key_End && control)
+                target = bottom;
+            else if (key === Qt.Key_Home && control)
+                target = 0;
+            else
+                return false;
+            contentY = Math.max(0, Math.min(bottom, target));
+            return true;
+        }
         function reveal(cursor: rect): void {
             const top = cursor.y - area.topPadding;
             const bottom = cursor.y + cursor.height + area.bottomPadding;
             if (contentY > top)
-                contentY = Math.max(0, top);
+                contentY = top < area.topPadding ? 0 : top;
             else if (contentY + height < bottom)
                 contentY = bottom - height;
         }
@@ -67,8 +93,14 @@ Item {
             // TextEdit moves the cursor to the end when it becomes editable again.
             onBlockedChanged: {
                 const position = cursorPosition;
+                const [start, end] = [selectionStart, selectionEnd];
                 readOnly = blocked;
-                cursorPosition = position;
+                if (start === end)
+                    cursorPosition = position;
+                else if (position === start)
+                    select(end, start);
+                else
+                    select(start, end);
             }
             Component.onCompleted: readOnly = blocked
             wrapMode: TextEdit.Wrap
@@ -86,7 +118,7 @@ Item {
             Accessible.multiLine: true
             Accessible.readOnly: readOnly
             // The result keeps its place while a translation adds text to it.
-            onCursorRectangleChanged: if (activeFocus) flick.reveal(cursorRectangle)
+            onCursorRectangleChanged: if (activeFocus && (!pane.readOnly || press.active)) flick.reveal(cursorRectangle)
 
             Keys.priority: Keys.BeforeItem
             Keys.onTabPressed: nextItemInFocusChain().forceActiveFocus(Qt.TabFocusReason)
@@ -98,14 +130,32 @@ Item {
                 } else if (event.key === Qt.Key_Menu) {
                     menu.popup(area, cursorRectangle.x, cursorRectangle.y + cursorRectangle.height);
                     event.accepted = true;
+                } else if (pane.readOnly ? flick.scroll(event.key, event.modifiers) : movePage(event.key, event.modifiers)) {
+                    event.accepted = true;
                 }
             }
 
+            function movePage(key: int, modifiers: int): bool {
+                if ((key !== Qt.Key_PageDown && key !== Qt.Key_PageUp) || modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier))
+                    return false;
+                const step = key === Qt.Key_PageDown ? flick.pageStep : -flick.pageStep;
+                const target = positionAt(cursorRectangle.x, cursorRectangle.y + cursorRectangle.height / 2 + step);
+                if (modifiers & Qt.ShiftModifier)
+                    moveCursorSelection(target);
+                else
+                    cursorPosition = target;
+                return true;
+            }
             function pasteText(): void {
+                pane.finishInput();
                 if (!readOnly && !pane.paste(selectionStart, selectionEnd))
                     paste();
             }
 
+            PointHandler {
+                id: press
+                acceptedButtons: Qt.LeftButton
+            }
             TapHandler {
                 acceptedButtons: Qt.RightButton
                 onTapped: point => {
@@ -130,8 +180,14 @@ Item {
         keys: ["text/plain"]
         // Files belong to the window.
         onEntered: drag => drag.accepted = drag.hasText && !drag.hasUrls
-        onPositionChanged: drag => area.cursorPosition = positionAt(drag.x, drag.y)
+        onPositionChanged: drag => {
+            const place = area.positionToRectangle(positionAt(drag.x, drag.y));
+            dropMark.x = place.x;
+            dropMark.y = place.y - flick.contentY;
+            dropMark.height = place.height;
+        }
         onDropped: drop => {
+            pane.finishInput();
             const position = positionAt(drop.x, drop.y);
             area.forceActiveFocus();
             area.cursorPosition = position;
@@ -143,6 +199,24 @@ Item {
         function positionAt(x: real, y: real): int {
             return area.positionAt(x, y + flick.contentY);
         }
+
+        // Shows where the text will go. Moving the real cursor would clear the selection.
+        Rectangle {
+            id: dropMark
+            visible: parent.containsDrag
+            width: 2
+            color: Theme.accent
+        }
+    }
+    Rectangle {
+        objectName: pane.editorName + "_focus"
+        visible: pane.readOnly && area.activeFocus
+        anchors.fill: parent
+        anchors.margins: 2
+        radius: Theme.radius
+        color: "transparent"
+        border.width: Theme.focusWidth
+        border.color: Theme.ink
     }
     ThemedMenu {
         id: menu

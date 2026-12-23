@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
 ColumnLayout {
@@ -37,8 +36,10 @@ ColumnLayout {
                 editorName: "source_text"
                 label: qsTr("Source text")
                 placeholder: qsTr("Enter text to translate")
-                locked: page.translation.is_loading
+                // Nothing may change while a translation or a file operation runs.
+                locked: page.translation.is_loading || !page.translation.can_choose_languages
                 insert: (start, end, text) => page.shell.insert_text(start, end, text)
+                finishInput: () => page.shell.finish_input()
                 paste: (start, end) => page.shell.paste_text(start, end)
             }
             Rectangle {

@@ -150,7 +150,9 @@ class TranslationController(QObject):
 
     @Slot()
     def _source_edited(self) -> None:
-        self.detected_source = None
+        # The language can be detected before the loader has put in the rest of a long text.
+        if not self.is_loading:
+            self.detected_source = None
         # Count a short text at once and a long one after a pause in editing.
         if self.source_document.characterCount() <= _IMMEDIATE_COUNT_CHARS:
             self.update_counter()
