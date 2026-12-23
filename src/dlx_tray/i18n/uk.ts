@@ -326,10 +326,6 @@
         <translation>Відкрити файл</translation>
     </message>
     <message>
-        <source>Supported files (*.txt *.docx *.pdf)</source>
-        <translation>Підтримувані файли (*.txt *.docx *.pdf)</translation>
-    </message>
-    <message>
         <source>Save translation</source>
         <translation>Зберегти переклад</translation>
     </message>
@@ -342,8 +338,12 @@
         <translation>Перетягніть файл сюди</translation>
     </message>
     <message>
-        <source>DOCX and TXT keep their format. PDF is saved as DOCX or TXT.</source>
-        <translation>DOCX і TXT зберігаються у своєму форматі, PDF — як DOCX або TXT.</translation>
+        <source>Supported files (*.docx *.pdf *.txt *.md *.markdown *.srt)</source>
+        <translation>Підтримувані файли (*.docx *.pdf *.txt *.md *.markdown *.srt)</translation>
+    </message>
+    <message>
+        <source>DOCX, Markdown, SRT and TXT keep their format. PDF is saved as DOCX or TXT.</source>
+        <translation>DOCX, Markdown, SRT і TXT зберігають свій формат. PDF зберігається як DOCX або TXT.</translation>
     </message>
     <message>
         <source>Open file…</source>
@@ -1654,6 +1654,18 @@
     <message>
         <source>Text file (*.txt)</source>
         <translation>Текстовий файл (*.txt)</translation>
+    </message>
+    <message>
+        <source>Markdown document (*.md)</source>
+        <translation>Документ Markdown (*.md)</translation>
+    </message>
+    <message>
+        <source>Markdown document (*.markdown)</source>
+        <translation>Документ Markdown (*.markdown)</translation>
+    </message>
+    <message>
+        <source>Subtitles (*.srt)</source>
+        <translation>Субтитри (*.srt)</translation>
     </message>
     <message>
         <source>Discard your corrections?</source>

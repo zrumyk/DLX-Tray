@@ -12,6 +12,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the view at any moment. The appearance follows your theme and the animation setting of Windows.
 - An uncertain recognition gets an amber frame and marks under the text. Text that does not fit is shortened and appears
   in full under the pointer.
+- **SRT** subtitles and **Markdown** documents on the **Files** page. Numbers, times, tags, code, links, HTML, and markup
+  stay as they were.
 
 ### Changed
 - After `Ctrl+Shift+Y` the recognised text goes to DLX at once, without a review. The image still never leaves your

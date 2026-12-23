@@ -330,8 +330,8 @@ class TranslationWorker(QObject):
                 separator = (
                     len(source.txt_separators[index]) if source.txt_separators is not None else 2
                 )
-                source_offset += len(visible_sources[index]) + separator
-                target_offset += len(visible_results[index]) + separator
+                source_offset += len(source.render(index, visible_sources[index])) + separator
+                target_offset += len(source.render(index, visible_results[index])) + separator
             annotations = replace(annotations, segments=tuple(adjusted))
         preview = replace(preview, text=preview_text, annotations=annotations)
         return FileJobResult(
