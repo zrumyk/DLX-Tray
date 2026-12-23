@@ -70,6 +70,8 @@ class ScreenCapture(QObject):
         if self._component is None:
             self._component = QQmlComponent(self._engine, str(_WINDOW))
         self._revision += 1
+        # A right click reports its press only after it has closed the last capture.
+        self._dragging = False
         self._screens = screens
         try:
             self._cover(screens, pictures)

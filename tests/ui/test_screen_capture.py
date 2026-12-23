@@ -2,6 +2,7 @@
 
 import sys
 from collections.abc import Callable
+from time import monotonic
 from unittest.mock import Mock
 
 import pytest
@@ -338,3 +339,37 @@ def test_a_failed_window_or_a_changed_monitor_ends_the_capture(
     monitor = shell.capture.windows[0].screen()
     monitor.geometryChanged.emit(monitor.geometry())
     assert not shell.capture.is_active
+
+
+def test_enter_works_after_a_right_click_ended_the_last_capture(
+    shell: Shell, qtbot: QtBot, screen: Callable[[float], list[tuple[int, int]]]
+) -> None:
+    sizes = screen(1.0)
+    start(shell, qtbot)
+    QTest.mouseClick(shell.capture.windows[0], Qt.MouseButton.RightButton, pos=QPoint(50, 50))
+    start(shell, qtbot)
+
+    QTest.keyClick(shell.capture.windows[0], Qt.Key.Key_Return)
+
+    qtbot.waitUntil(lambda: len(sizes) == 1)
+
+
+def test_a_repeated_capture_waits_the_whole_delay(
+    shell: Shell, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    times: list[float] = []
+
+    def grab(screen: QScreen) -> QImage:
+        times.append(monotonic())
+        return QImage()
+
+    monkeypatch.setattr(screen_capture, "grab", grab)
+    shell.capture_screen()
+    QTest.qWait(100)
+    shell.cancel_capture()
+    begun = monotonic()
+    shell.capture_screen()
+    qtbot.waitUntil(lambda: bool(times))
+    QTest.qWait(200)
+
+    assert len(times) == 1 and times[0] - begun > 0.13

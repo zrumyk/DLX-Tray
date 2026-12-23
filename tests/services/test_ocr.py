@@ -2,6 +2,7 @@
 
 import logging
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
 
@@ -174,4 +175,22 @@ def test_models_open_in_a_folder_with_any_letters(tmp_path: Path, name: str) -> 
     result = recognize(draw(SENTENCE), Language.EN, cancel=Event(), models=folder)
 
     assert result.text == SENTENCE
+    assert Path.cwd() == before
+
+
+@needs("eng")
+def test_two_engines_start_in_a_folder_outside_the_code_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ocr, "_CODE_PAGE", "ascii")
+    folder = tmp_path / "日本"
+    folder.mkdir()
+    shutil.copy(ocr.resolve_models() / "eng.traineddata", folder)
+    before = Path.cwd()
+
+    def read(_index: int) -> str:
+        return recognize(draw(SENTENCE), Language.EN, cancel=Event(), models=folder).text
+
+    with ThreadPoolExecutor(4) as pool:
+        assert set(pool.map(read, range(8))) == {SENTENCE}
     assert Path.cwd() == before

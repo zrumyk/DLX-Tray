@@ -103,6 +103,8 @@ class _Recognition(QThread):
     def run(self) -> None:
         try:
             image = self._load()
+            if self.cancel.is_set():
+                raise ocr.OcrCancelledError
             if image.width() * image.height() > MAX_PIXELS:
                 raise ImageTooLargeError
             preview = image
@@ -392,6 +394,8 @@ class ImagesPage(QObject):
             # An older image beside the message would look like the failed one.
             self._clear()
         else:
+            if not self._has_picture:
+                self._load = None
             self._show("nothing" if self._has_picture else "empty")
         if error is ImageTooLargeError:
             title = self.tr("The image is too large")

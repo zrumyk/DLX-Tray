@@ -313,6 +313,10 @@ class Shell(QObject):
         self._attach(self.history.target_document, "history_target")
         self._attach(self.saved_entries.source_document, "saved_source")
         self._attach(self.saved_entries.target_document, "saved_target")
+        self._capture_timer = QTimer(self)
+        self._capture_timer.setSingleShot(True)
+        self._capture_timer.setInterval(_CAPTURE_DELAY_MS)
+        self._capture_timer.timeout.connect(self._start_hidden_capture)
         self._normal = self.window.geometry()
         self._placement_timer = QTimer(self)
         self._placement_timer.setSingleShot(True)
@@ -547,7 +551,7 @@ class Shell(QObject):
         self.dialog_changed.emit()
         # Hiding the window would play an animation and lose its place in front.
         self.window.setOpacity(0)
-        QTimer.singleShot(_CAPTURE_DELAY_MS, self, self._start_hidden_capture)
+        self._capture_timer.start()
 
     @qt_property(bool, notify=dialog_changed)
     def capture_waits(self) -> bool:
@@ -558,14 +562,13 @@ class Shell(QObject):
     def cancel_capture(self) -> None:
         if self._capture_waits:
             self._capture_waits = False
+            self._capture_timer.stop()
             self.window.setOpacity(1)
             self.dialog_changed.emit()
         self.capture.cancel()
 
     @Slot()
     def _start_hidden_capture(self) -> None:
-        if not self._capture_waits:
-            return
         self._capture_waits = False
         try:
             self.capture.start()

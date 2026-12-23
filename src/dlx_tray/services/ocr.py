@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
 from statistics import mean, median
-from threading import Event
+from threading import Event, Lock
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -38,6 +38,8 @@ _LEAST_CONFIDENCE = 35
 _DOUBTFUL_CONFIDENCE = 80
 _DOUBTFUL_SHARE = 0.25
 
+_FOLDER_LOCK = Lock()
+_CODE_PAGE = "mbcs" if sys.platform == "win32" else "utf-8"
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 # English comes along because names, addresses and commands appear in every language.
@@ -214,9 +216,10 @@ def _engine_path(folder: Path) -> Iterator[Any]:
     """
     folder = folder.resolve()
     try:
-        path = str(folder).encode("mbcs" if sys.platform == "win32" else "utf-8", "strict")
+        path = str(folder).encode(_CODE_PAGE, "strict")
     except UnicodeEncodeError:
-        with contextlib.chdir(folder):
+        # The folder belongs to the whole process, and a left recognition can still be starting.
+        with _FOLDER_LOCK, contextlib.chdir(folder):
             yield "."
     else:
         yield path

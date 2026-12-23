@@ -295,6 +295,9 @@ def test_unusable_files_are_explained(
     shell.images.open_image(picture())
     finish(shell, qtbot)
     assert item(shell, "image_notice").property("title") == "The image is too large"
+    # There is nothing left to read in another language.
+    shell.images.choose_language("PL")
+    assert not shell.images.is_reading
     assert not engine.languages
 
 
