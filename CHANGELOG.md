@@ -17,6 +17,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 - The history database has a new format. DLX Tray 4.0.0 and earlier cannot open it after the update.
 
+### Fixed
+- Typing in a very long text is about twice as fast.
+
 ## [4.0.0] - 2026-12-23
 
 ### Added

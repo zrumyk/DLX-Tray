@@ -6,6 +6,8 @@ RowLayout {
 
     required property var shell
     readonly property var translation: shell.translation_controller
+    // A search in the property of the shell would convert the whole list for every item.
+    readonly property var sourceLanguages: shell.source_languages
 
     spacing: Theme.gap
 
@@ -17,7 +19,7 @@ RowLayout {
         OptionPicker {
             objectName: "source_languages"
             label: qsTr("Source language")
-            model: bar.shell.source_languages
+            model: bar.sourceLanguages
             code: bar.translation.source_code
             enabled: bar.translation.can_choose_languages
             onChosen: code => bar.translation.choose_source(code)
@@ -28,7 +30,7 @@ RowLayout {
             Layout.fillWidth: true
             Layout.preferredWidth: 1
             // An unknown code finds nothing.
-            readonly property var language: bar.shell.source_languages.find(item => item.code === bar.translation.detected_code)
+            readonly property var language: bar.sourceLanguages.find(item => item.code === bar.translation.detected_code)
             readonly property string sentence: language ? qsTr("Detected: %1").arg(language.name) : ""
             text: metrics.advanceWidth <= width ? sentence : language.name
             hint: truncated || text !== sentence ? sentence : ""
