@@ -23,15 +23,16 @@ from dlx_tray.core.pipeline import FailureAction, JobResult
 from dlx_tray.core.retry import whole_seconds
 from dlx_tray.services import ocr
 from dlx_tray.services.ocr import Recognition
-from dlx_tray.services.placement import Place, find_places
 from dlx_tray.ui.images_page import PictureProvider, ScaledPicture
-from dlx_tray.ui.overlay_text import DrawnText, FontMetrics, Label, draw_translations, to_rgb
 from dlx_tray.ui.overlay_window import OverlayWindow
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.workers import TranslationWorker
 
 if TYPE_CHECKING:
     from PIL.Image import Image
+
+    from dlx_tray.services.placement import Place
+    from dlx_tray.ui.overlay_text import DrawnText
 
 log = logging.getLogger(__name__)
 
@@ -310,6 +311,10 @@ class ScreenTranslation(QObject):
         cancel = self._cancel = Event()
 
         def read() -> tuple[Image, list[Place]]:
+            # Loaded with the first region, because the start of the app does not need them.
+            from dlx_tray.services.placement import find_places
+            from dlx_tray.ui.overlay_text import FontMetrics, to_rgb
+
             fragments = ocr.read_fragments(ScaledPicture(picture), source, cancel=cancel)
             if cancel.is_set():
                 raise ocr.OcrCancelledError
@@ -475,6 +480,8 @@ class ScreenTranslation(QObject):
             self._stage = "same"
             self._change(announce=True)
             return
+        from dlx_tray.ui.overlay_text import Label, draw_translations
+
         assert pixels is not None
         colours = Label(*self._views.label_colours)
         scale = self._views.scale

@@ -1,9 +1,12 @@
 """Load a file snapshot and export its translated text segments."""
 
+from __future__ import annotations
+
 from collections.abc import Sequence
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from docx import Document
 
@@ -11,13 +14,13 @@ from dlx_tray.core.chunker import paragraphs
 from dlx_tray.core.models import PhilologicalNote
 
 from .docx_io import _save_docx, _translate_document, validate_docx_package
-from .markdown import parse_markdown
 from .pdf_io import read_pdf, write_pdf_translation
-from .pieces import Piece
-from .pptx_io import Presentation
-from .srt import parse_srt
 from .txt import check_input_file_size, read_txt, write_txt
-from .xlsx_io import Workbook
+
+if TYPE_CHECKING:
+    from .pieces import Piece
+    from .pptx_io import Presentation
+    from .xlsx_io import Workbook
 
 FILE_SUFFIXES = (".txt", ".docx", ".pdf", ".srt", ".md", ".markdown", ".pptx", ".xlsx")
 
@@ -47,7 +50,7 @@ class SourceFile:
         return (".docx", ".txt") if suffix == ".pdf" else (suffix,)
 
     @classmethod
-    def read(cls, path: Path) -> "SourceFile":
+    def read(cls, path: Path) -> SourceFile:
         match path.suffix.lower():
             case ".txt":
                 content = read_txt(path)
@@ -63,6 +66,10 @@ class SourceFile:
                     txt_separators=(*(piece.separator for piece in pieces[:-1]), body[len(text) :]),
                 )
             case ".srt" | ".md" | ".markdown" as suffix:
+                # These readers would only make the start of the app longer.
+                from .markdown import parse_markdown
+                from .srt import parse_srt
+
                 pieces = (parse_srt if suffix == ".srt" else parse_markdown)(read_txt(path))
                 if not pieces.items:
                     raise EmptyFileError
@@ -75,6 +82,9 @@ class SourceFile:
                 )
             case ".pptx" | ".xlsx" as suffix:
                 check_input_file_size(path)
+                from .pptx_io import Presentation
+                from .xlsx_io import Workbook
+
                 office = (Presentation if suffix == ".pptx" else Workbook)(path.read_bytes())
                 if not office.segments:
                     raise EmptyFileError
@@ -101,7 +111,7 @@ class SourceFile:
     @property
     def compares_words(self) -> bool:
         """Whether formulas look for words, which the translation can change in the cells."""
-        return isinstance(self.office, Workbook) and self.office.compares_words
+        return self.office is not None and self.office.compares_words
 
     def render(self, index: int, translation: str) -> str:
         """Write a part with the markup of its document. The original text stays as it was."""

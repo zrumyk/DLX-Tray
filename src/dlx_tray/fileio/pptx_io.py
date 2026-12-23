@@ -13,6 +13,9 @@ from .office import OfficePackage, has_letters, relation_id, tag
 
 
 class Presentation:
+    # Only a workbook has formulas.
+    compares_words = False
+
     def __init__(self, data: bytes) -> None:
         self._package = OfficePackage(data)
         self._parts = tuple(self._text_parts())
