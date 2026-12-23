@@ -436,6 +436,13 @@ def test_border_between_the_texts_can_be_dragged(shell: Shell) -> None:
     # Both texts keep room for their buttons, and the part survives a resize.
     drag(shell, "divider", 600)
     assert result.width() == 260
+    # A drag past the limit is not remembered for a wider window.
+    window_width = shell.window.width()
+    shell.window.resize(window_width + 400, shell.window.height())
+    QTest.qWait(50)
+    assert result.width() > 300
+    shell.window.resize(window_width, shell.window.height())
+    QTest.qWait(50)
     drag(shell, "divider", -100)
     share = source.width() / total
     shell.window.resize(shell.window.width() + 200, shell.window.height())

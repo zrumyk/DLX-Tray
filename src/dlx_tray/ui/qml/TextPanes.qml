@@ -17,10 +17,12 @@ Rectangle {
     property string prefix
     // The part of the width that the source takes. The user can drag the border.
     property real share: 0.5
-    readonly property real sourceWidth: {
-        // Both panes keep room for their buttons.
+    readonly property real sourceWidth: allowedWidth((width - 1) * share)
+
+    // Both panes keep room for their buttons.
+    function allowedWidth(wanted: real): real {
         const least = Math.min(260, (width - 1) / 2);
-        return Math.round(Math.max(least, Math.min(width - 1 - least, (width - 1) * share)));
+        return Math.round(Math.max(least, Math.min(width - 1 - least, wanted)));
     }
 
     signal copyRequested
@@ -155,7 +157,7 @@ Rectangle {
         x: panes.sourceWidth
         width: Theme.gap
         height: parent.height
-        onMoved: distance => panes.share = (panes.sourceWidth + distance) / (panes.width - 1)
+        onMoved: distance => panes.share = panes.allowedWidth(panes.sourceWidth + distance) / (panes.width - 1)
     }
 
     // Read-only texts have no placeholder that would name them.

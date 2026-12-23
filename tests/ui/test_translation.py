@@ -101,7 +101,7 @@ def test_auto_detect_swap_uses_only_the_current_translation(
         translate(shell, qtbot)
         assert shell.selected_languages == (Language.AUTO, Language.PT_BR)
         assert detected.property("text") and swap.isEnabled()
-        assert detected.property("hint") == "Detected: English"
+        assert detected.property("sentence") == "Detected: English"
 
         if action == "swap":
             click(shell, "swap")

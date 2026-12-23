@@ -40,7 +40,8 @@ ColumnLayout {
             Layout.fillHeight: page.width >= 800
             beside: page.width >= 800
             // The texts keep room for their buttons.
-            Layout.preferredWidth: Math.min(chosenWidth, Math.max(260, page.width - 540))
+            largestWidth: Math.max(260, page.width - 540)
+            Layout.preferredWidth: Math.min(chosenWidth, largestWidth)
             Layout.preferredHeight: 150
             controller: page.shell.text_notes
             tools: page.shell.ai_tools

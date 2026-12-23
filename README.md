@@ -17,8 +17,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 ## Features
 
 ### Desktop integration and workflow
-- Move between **Text**, **Files**, **History**, **Glossaries**, **Settings**, and **About** in one window.
-  Pages stay readable while a translation runs.
+- Move between **Text**, **Files**, **History**, **Glossaries**, **Settings**, and **About** in one
+  window. Pages stay readable while a translation runs.
 - Keep translations running in the Windows notification area when you minimize or close the window.
 - Translate selected text from any Windows application in a popup using a configurable global
   shortcut (`Ctrl+C` twice by default, or `Ctrl+Shift+<letter>`).
@@ -32,9 +32,9 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   localized language pickers and detected-language labels.
 
 ### Translation engine, caching, and providers
-- Translate in side-by-side editors with a movable border using **Translate** or **Ctrl+Enter**, stream chunks in order as
-  they complete, swap languages/texts (including after **Auto-detect**), and cancel at any point
-  while keeping completed work.
+- Translate in side-by-side editors with a movable border using **Translate** or **Ctrl+Enter**,
+  stream chunks in order as they complete, swap languages/texts (including after **Auto-detect**),
+  and cancel at any point while keeping completed work.
 - Start and stop the bundled DLX server automatically on a free localhost port, with live startup
   and active-provider status in the status bar.
 - In Settings, choose **DLX with DeepL API fallback**, **DLX only**, or **Official DeepL API
@@ -51,9 +51,9 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   formality in Settings; store your DeepL API key in **Windows Credential Manager**.
 
 ### Documents, history, and diagnostics
-- On the **Files** page, open or drag-and-drop `.txt` (encoding auto-detected, saved as UTF-8), `.docx` (preserving
-  headings, lists, tables, headers, and footers), and text-layer `.pdf` files (reconstructing
-  paragraphs across page breaks and exporting to `.docx` or `.txt`).
+- On the **Files** page, open or drag-and-drop `.txt` (encoding auto-detected, saved as UTF-8),
+  `.docx` (preserving headings, lists, tables, headers, and footers), and text-layer `.pdf` files
+  (reconstructing paragraphs across page breaks and exporting to `.docx` or `.txt`).
 - Search saved text and file translations case-insensitively in SQLite history, reopen entries in
   the editors, delete individual items, clear history, or configure retention limits.
 - Open **About** for version and license notices, or copy a privacy-filtered

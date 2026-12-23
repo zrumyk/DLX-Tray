@@ -86,7 +86,7 @@ def _check_language_lists(shell: Shell, ukrainian: bool) -> None:
             assert czech < indonesian < korean
 
     shell.translation._show_finished(JobResult("Translated", Language.EN))
-    assert item(shell, "detected_language").property("hint") == (
+    assert item(shell, "detected_language").property("sentence") == (
         "Визначено мову: Англійська" if ukrainian else "Detected: English"
     )
 
