@@ -3,38 +3,40 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from html import unescape
 
 from .pieces import Pieces
 
 # An opening line with a backtick after the fence is inline code.
-_FENCE = re.compile(r"[ ]{0,3}(`{3,}(?=[^`]*$)|~{3,})")
-_MATH = re.compile(r"[ ]{0,3}\$\$")
+_FENCE = re.compile(r"(`{3,}(?=[^`]*$)|~{3,})")
+_MATH = re.compile(r"\$\$")
 # Block elements, or any tag that has the line for itself.
 _HTML = re.compile(
-    r"[ ]{0,3}<(?:[!?]|/?(?:address|article|aside|blockquote|body|br|center|dd|details|dialog|div"
+    r"<(?:[!?]|/?(?:address|article|aside|blockquote|body|br|center|dd|details|dialog|div"
     r"|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|head|header|hr|html|iframe|img|li|link"
     r"|main|menu|nav|ol|p|section|source|summary|table|tbody|td|tfoot|th|thead|tr|ul|video)"
     r"(?:[\s/>]|$)|/?[A-Za-z][^<>]*>\s*$)",
     re.IGNORECASE,
 )
-_RAW_HTML = re.compile(r"[ ]{0,3}<(script|style|pre|textarea)\b", re.IGNORECASE)
-_DEFINITION = re.compile(r"[ ]{0,3}\[(?!\^)([^\]\n]+)\]:[ \t]*(\S*)")
+_RAW_HTML = re.compile(r"<(script|style|pre|textarea)\b", re.IGNORECASE)
+_DEFINITION = re.compile(r"\[(?!\^)([^\]\n]+)\]:[ \t]*(\S*)")
 _DEFINITION_TITLE = re.compile(r"[ \t]+(?:\"[^\"]*\"|'[^']*'|\([^()]*\))\s*$")
-_NOTE = re.compile(r"[ ]{0,3}\[\^[^\]\n]+\]:[ \t]*")
-_RULE = re.compile(r"[ ]{0,3}(?:([-*_])[ \t]*(?:\1[ \t]*){2,}|=+[ \t]*|-+[ \t]*)$")
-_HEADING = re.compile(r"[ ]{0,3}\#{1,6}(?:[ \t]+|$)")
-_HEADING_END = re.compile(r"[ \t]+#+[ \t]*(?=\r?\n?$)")
-_QUOTE = re.compile(r"[ ]{0,3}>[ \t]?")
-_ITEM = re.compile(r"([ ]{0,3}(?:[-*+]|\d{1,9}[.)]))([ \t]+(?=\S)|(?=[ \t]*\r?\n?$))")
+_NOTE = re.compile(r"\[\^[^\]\n]+\]:[ \t]*")
+_RULE = re.compile(r"(?:([-*_])[ \t]*(?:\1[ \t]*){2,}|=+[ \t]*|-+[ \t]*)$")
+_HEADING = re.compile(r"\#{1,6}(?:[ \t]+|$)")
+_HEADING_END = re.compile(r"[ \t]+#+[ \t]*(?=[\r\n]*$)")
+_QUOTE = re.compile(r">")
+_ITEM = re.compile(r"((?:[-*+]|\d{1,9}[.)]))([ \t]+(?=\S)|(?=[ \t]*[\r\n]*$))")
 _CHECK_BOX = re.compile(r"\[[ xX]\][ \t]+")
 # The kind of a GitHub alert, and the containers of common site generators.
-_ALERT = re.compile(r"[ ]{0,3}\[![A-Za-z]+\][+-]?[ \t]*\r?\n?$")
-_CONTAINER = re.compile(r"[ ]{0,3}:{3,}")
-_ADMONITION = re.compile(r"[ ]{0,3}(?:!!!|\?\?\?\+?)[ \t]")
+_ALERT = re.compile(r"(?:\[![A-Za-z]+\][+-]?|\[TOC\]|\[\[_TOC_\]\])[ \t]*$", re.IGNORECASE)
+_CONTAINER = re.compile(r":{3,}")
+_ADMONITION = re.compile(r"(?:(?:!!!|\?\?\?\+?)[ \t]|===[ \t]+\")")
+_TERM = re.compile(r":[ \t]+(?=\S)")
 _DELIMITER_ROW = re.compile(r"[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$")
 _CELL_END = re.compile(r"(?<!\\)\|")
 
@@ -47,7 +49,7 @@ _INLINE = re.compile(
     rf"""
     (?P<code>(?<!`)(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`))
     | (?P<math>\$\$.+?\$\$|\$(?=\S)[^$\n]*[^\s$\\]\$(?!\d))
-    | (?P<break>(?:[ ]{{2,}}|\\)\r?\n)
+    | (?P<break>(?:[ ]{{2,}}|\\)(?:\r?\n|\r))
     | (?P<escape>\\[!-/:-@\[-`{{-~])
     | (?P<note>\[\^[^\]\n]+\])
     | (?P<end>\](?:{_ADDRESS}|\[[^\]\n]*\]))
@@ -77,6 +79,10 @@ class _Line:
     # The marks of the quotes and lists around the text.
     prefix: str
     text: str
+    # Where the text begins, because the width of a tab depends on it.
+    column: int = 0
+    # Columns of a leading tab that already belong to the marks.
+    used: int = 0
 
     @property
     def raw(self) -> str:
@@ -91,26 +97,43 @@ class _Line:
         return self.text.rstrip("\r\n")
 
     @property
+    def _space(self) -> str:
+        return self.text[: len(self.text) - len(self.text.lstrip(" \t"))]
+
+    def _end(self, length: int) -> int:
+        """The column after the first characters."""
+        column = self.column
+        for char in self.text[:length]:
+            column += 4 - column % 4 if char == "\t" else 1
+        return column
+
+    @property
     def indent(self) -> int:
-        spaces = self.text[: len(self.text) - len(self.text.lstrip(" \t"))]
-        return len(spaces.expandtabs(4))
+        return self._end(len(self._space)) - self.column - self.used
+
+    @property
+    def flat(self) -> _Line:
+        """The line with its indentation among the marks."""
+        return self.inside(len(self._space))
 
     def inside(self, length: int) -> _Line:
         """Move the first characters to the marks."""
-        return _Line(self.prefix + self.text[:length], self.text[length:])
+        return _Line(self.prefix + self.text[:length], self.text[length:], self._end(length))
 
     def dedent(self, columns: int) -> _Line:
+        target = self.column + self.used + columns
+        spaces = len(self._space)
         length = 0
-        while length < len(self.text) and self.text[length] in " \t":
-            if len(self.text[: length + 1].expandtabs(4)) > columns:
-                break
+        while length < spaces and self._end(length + 1) <= target:
             length += 1
-        return self.inside(length)
+        line = self.inside(length)
+        # The rest of a tab stays a part of the indentation.
+        return replace(line, used=max(0, target - line.column) if length < spaces else 0)
 
 
 def parse_markdown(content: str) -> Pieces:
     # Only real line ends count, and not the other separators of Unicode.
-    lines = [_Line("", text) for text in re.findall(r"[^\n]*\n|[^\n]+$", content)]
+    lines = [_Line("", text) for text in re.findall(r"[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$", content)]
     pieces = Pieces()
     first = _front_matter(lines)
     pieces.keep("".join(line.raw for line in lines[:first]))
@@ -166,18 +189,23 @@ class _Blocks:
             nested._keep(0, len(lines))
 
     def _block(self, index: int) -> int:
-        line = self._lines[index]
-        text = line.text
         # A paragraph takes its indented lines itself, so any other one is code.
-        if line.blank or line.indent >= 4 or _RULE.match(line.bare):
+        if self._lines[index].blank or self._lines[index].indent >= 4:
+            return self._keep(index, index + 1)
+        line = self._lines[index].flat
+        text = line.text
+        if _RULE.match(line.bare):
             return self._keep(index, index + 1)
         if fence := _FENCE.match(line.bare):
             mark = fence[1]
-            closing = re.compile(rf"^[ ]{{0,3}}{re.escape(mark[0])}{{{len(mark)},}}[ \t]*$")
-            return self._keep(index, self._until(index + 1, closing))
-        if _MATH.match(text) and (text.count("$$") == 1 or text.rstrip().endswith("$$")):
-            closed = text.count("$$") > 1
-            end = index + 1 if closed else self._until(index + 1, re.compile(r"\$\$"))
+            closing = re.compile(rf"{re.escape(mark[0])}{{{len(mark)},}}[ \t]*$")
+            end = index + 1
+            while end < len(self._lines) and not (
+                self._lines[end].indent < 4 and closing.match(self._lines[end].flat.bare)
+            ):
+                end += 1
+            return self._keep(index, min(end + 1, len(self._lines)))
+        if _MATH.match(text) and (end := self._formula_end(index)):
             return self._keep(index, end)
         if raw := _RAW_HTML.match(text):
             closing = re.compile(rf"</{raw[1]}\s*>", re.IGNORECASE)
@@ -186,14 +214,14 @@ class _Blocks:
             return self._keep(index, self._until(index, re.compile("-->")))
         if _HTML.match(line.bare):
             return self._keep(index, self._next_blank(index))
-        if _ALERT.match(text) or _CONTAINER.match(text):
+        if _ALERT.match(line.bare) or _CONTAINER.match(text):
             return self._keep(index, index + 1)
         if _ADMONITION.match(text):
             self._keep(index, index + 1)
             return self._indented(index + 1, 4, [])
         if definition := _DEFINITION.match(text):
             return self._definition(index, bool(definition[2]))
-        if note := _NOTE.match(text):
+        if note := _NOTE.match(text) or _TERM.match(text):
             return self._indented(index + 1, 4, [line.inside(note.end())])
         if heading := _HEADING.match(text):
             self._heading(line.inside(heading.end()))
@@ -205,6 +233,16 @@ class _Blocks:
         if self._is_table(index):
             return self._table(index)
         return self._paragraph(index)
+
+    def _formula_end(self, index: int) -> int:
+        """Return the line after a formula, or nothing if it is only a text with two dollars."""
+        text = self._lines[index].text.strip()
+        if text.count("$$") > 1:
+            return index + 1 if text.endswith("$$") else 0
+        for last in range(index + 1, len(self._lines)):
+            if "$$" in self._lines[last].text:
+                return last + 1
+        return 0
 
     def _next_blank(self, index: int) -> int:
         while index < len(self._lines) and not self._lines[index].blank:
@@ -230,8 +268,8 @@ class _Blocks:
         lines: list[_Line] = []
         while index < len(self._lines):
             line = self._lines[index]
-            if mark := _QUOTE.match(line.text):
-                lines.append(line.inside(mark.end()))
+            if line.indent < 4 and (mark := _QUOTE.match(line.flat.text)):
+                lines.append(line.flat.inside(mark.end()).dedent(1))
             elif not self._goes_on(index, lines):
                 break
             else:
@@ -244,22 +282,24 @@ class _Blocks:
         """Whether a line without the marks still belongs to the last paragraph of a container."""
         if not lines or lines[-1].blank or self._starts_block(index):
             return False
-        last = lines[-1]
-        return last.indent < 4 and not (
+        last = lines[-1].flat
+        return lines[-1].indent < 4 and not (
             _FENCE.match(last.bare) or _HEADING.match(last.text) or _RULE.match(last.bare)
         )
 
     def _item(self, index: int, item: re.Match[str]) -> int:
-        line = self._lines[index]
-        width = len(item.group().expandtabs(4))
-        first = line.inside(item.end())
-        if width - len(item[1]) > 4 or not item[2]:
+        indent, line = self._lines[index].indent, self._lines[index].flat
+        after = line.inside(len(item[1]))
+        if item[2] and after.indent <= 4:
+            width = len(item[1]) + after.indent
+            first = after.flat
+        else:
             # Code, or an entry that begins on the next line.
             width = len(item[1]) + 1
-            first = line.inside(len(item[1])).dedent(1)
+            first = after.dedent(1)
         if box := _CHECK_BOX.match(first.text):
             first = first.inside(box.end())
-        return self._indented(index + 1, width, [first])
+        return self._indented(index + 1, indent + width, [first])
 
     def _indented(self, index: int, columns: int, lines: list[_Line]) -> int:
         """Take the lines that belong to a list entry or a note."""
@@ -288,7 +328,9 @@ class _Blocks:
     def _table(self, index: int) -> int:
         self._row(self._lines[index])
         index = self._keep(index + 1, index + 2)
-        while index < len(self._lines) and "|" in self._lines[index].text:
+        while index < len(self._lines) and not (
+            self._lines[index].indent >= 4 or self._starts_block(index)
+        ):
             self._row(self._lines[index])
             index += 1
         return index
@@ -302,32 +344,35 @@ class _Blocks:
             start = bar.end()
         self._inline([_Line("", line.text[start:])], in_table=True)
 
-    def _starts_block(self, index: int) -> bool:
-        """Whether a line ends the paragraph before it."""
+    def _starts_block(self, index: int, *, in_text: bool = False) -> bool:
+        """Whether a line ends the block before it."""
         line = self._lines[index]
         if line.blank:
             return True
         if line.indent >= 4:
             return False
+        line = line.flat
         item = _ITEM.match(line.text)
         return bool(
             _RULE.match(line.bare)
             or _FENCE.match(line.bare)
-            or _MATH.match(line.text)
+            or (_MATH.match(line.text) and self._formula_end(index))
             or _HTML.match(line.bare)
             or _HEADING.match(line.text)
             or _QUOTE.match(line.text)
             or _NOTE.match(line.text)
+            or _TERM.match(line.text)
             or _CONTAINER.match(line.text)
             or _ADMONITION.match(line.text)
-            or (item and item[2])
+            # In a text only the number one begins a list.
+            or (item and item[2] and not (in_text and item[1][:-1] not in ("", "1")))
             or self._is_table(index)
         )
 
     def _paragraph(self, index: int) -> int:
         lines = [self._lines[index]]
         index += 1
-        while index < len(self._lines) and not self._starts_block(index):
+        while index < len(self._lines) and not self._starts_block(index, in_text=True):
             lines.append(self._lines[index])
             index += 1
         self._inline(lines, at_start=True)
@@ -344,7 +389,7 @@ class _Blocks:
             self._text(source, start, first, at_start, in_table)
             self._pieces.keep(source.raw(first, last))
             # A forced line break starts a line, any other mark stands inside one.
-            at_start = "\n" in text[first:last]
+            at_start = text[last - 1 : last] in ("\n", "\r")
             start = last
         self._text(source, start, len(text), at_start, in_table)
 
@@ -367,14 +412,15 @@ class _Source:
     def __init__(self, text: str, prefixes: list[str]) -> None:
         self.text = text
         self._prefixes = prefixes
-        self._ends = [match.end() for match in re.finditer("\n", text)] if any(prefixes) else []
+        ends = re.finditer(r"\r\n|\n|\r", text) if any(prefixes) else ()
+        self._ends = [match.end() for match in ends]
 
     def raw(self, first: int, last: int) -> str:
         parts: list[str] = []
-        for end, prefix in zip(self._ends, self._prefixes, strict=False):
-            if first < end <= last:
-                parts += self.text[first:end], prefix
-                first = end
+        for index in range(bisect_right(self._ends, first), bisect_right(self._ends, last)):
+            if index < len(self._prefixes):
+                parts += self.text[first : self._ends[index]], self._prefixes[index]
+                first = self._ends[index]
         return "".join([*parts, self.text[first:last]])
 
 

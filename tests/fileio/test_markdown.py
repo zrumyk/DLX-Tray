@@ -91,6 +91,17 @@ def translate(content: str) -> str:
         (":::warning\nText\n:::\n", ":::warning\nxxxx\n:::\n"),
         ("!!! note\n    Text\n\nEnd\n", "!!! note\n    xxxx\n\nxxx\n"),
         ("[^1]: One\n\n    Two\n", "[^1]: xxx\n\n    xxx\n"),
+        ("- a\n\t- b\n\t- c\n\t\t- d\n", "- x\n\t- x\n\t- x\n\t\t- x\n"),
+        ("1. a\n\n\tpara\n\n\t\tcode\n", "1. x\n\n\txxxx\n\n\t\tcode\n"),
+        ("- a\n\t> q\n\n\t```\n\tcode\n\t```\n", "- x\n\t> x\n\n\t```\n\tcode\n\t```\n"),
+        # A tab after a quote mark, the end of a table and a number inside a text.
+        (">\tcode\n>\n> * a\n>\n>\tb\n", ">\txxxx\n>\n> * x\n>\n>\tx\n"),
+        ("| a |\n|---|\n| b |\nc\n    code\n", "| x |\n|---|\n| x |\nx\n    code\n"),
+        ("Born in\n1986. It was\n1. One\n", "xxxx xx 1986. xx xxx\n1. xxx\n"),
+        ("$$5 and text\n\nText\n", "\\$\\$5 xxx xxxx\n\nxxxx\n"),
+        ("Term\n:   Words\n", "xxxx\n:   xxxxx\n"),
+        ('=== "Tab"\n\n    Text\n', '=== "Tab"\n\n    xxxx\n'),
+        ("[TOC]\n", "[TOC]\n"),
         ("1. One\n   two\n2. - Three\n", "1. xxx xxx\n2. - xxxxx\n"),
         ("-\n  Text\n-\tTab\n\n\tMore\n", "-\n  xxxx\n-\txxx\n\n\txxxx\n"),
     ],
@@ -139,11 +150,16 @@ def test_any_document_survives_a_round_trip(content: str) -> None:
     assert write(pieces, [piece.text for piece in pieces.items]) == content
 
 
+def test_old_line_ends_are_kept() -> None:
+    assert translate("# Head\r> a\r> b\r") == "# xxxx\r> x x\r"
+
+
 def test_a_long_document_is_read_quickly() -> None:
     content = "Some *words* with `code`, [a link](x) and an e-mail a@b.cd here.\n\n" * 5000
 
     assert len(texts(content)) > 20_000
     assert texts("> " * 5000 + "a\n") == []
+    assert len(texts("> a **b**\n" * 4000)) == 8000
     # Many links to definitions in one paragraph.
     linked = "".join(f"[r{n}]: /{n}\n" for n in range(4000))
     assert len(texts(linked + "\n" + "word [r1] " * 4000 + "\n")) == 4000
