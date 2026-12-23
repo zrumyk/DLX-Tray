@@ -22,6 +22,15 @@ from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.settings_controller import Credentials, SettingsController
 from dlx_tray.ui.shell import Shell
 
+
+@pytest.fixture(autouse=True)
+def screen_reader() -> Iterator[None]:
+    """Qt changes some names only while a screen reader runs."""
+    QAccessible.setActive(True)
+    yield
+    QAccessible.setActive(False)
+
+
 PAGES = ("text", "files", "history", "saved", "glossaries", "settings", "about")
 
 
@@ -98,7 +107,10 @@ def test_pages_have_names_fit_and_follow_the_keyboard(
             stops = {item for item in items if item.activeFocusOnTab() and item.isEnabled()}
             for item in stops:
                 interface = QAccessible.queryAccessibleInterface(item)
-                assert interface.text(QAccessible.Text.Name), (page, _label(item))
+                text = QAccessible.Text
+                # Qt gives no name of a password field.
+                kind = text.Description if interface.state().passwordEdit else text.Name
+                assert interface.text(kind), (page, _label(item))
             missed = stops - _tab_through(filled)
             assert not missed, (page, [_label(item) for item in missed])
     filled.files.unsaved = False

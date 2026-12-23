@@ -167,7 +167,7 @@ Item {
                     Field {
                         id: hotkey
                         field: "selection_hotkey"
-                        Accessible.name: qsTr("Selection hotkey")
+                        label: qsTr("Selection hotkey")
                     }
                 }
                 Check {
@@ -220,7 +220,7 @@ Item {
                         echoMode: TextInput.Password
                         maximumLength: 32767
                         placeholderText: readOnly ? qsTr("Provided by DLX_DEEPL_API_KEY") : ""
-                        Accessible.name: qsTr("DeepL API key")
+                        label: qsTr("DeepL API key")
                     }
                     ActionButton {
                         objectName: "check_key"
@@ -370,7 +370,7 @@ Item {
                         id: cloudUrl
                         field: "cloud_url"
                         enabled: !page.settings.is_busy && page.editable(field)
-                        Accessible.name: qsTr("Cloud AI server URL")
+                        label: qsTr("Cloud AI server URL")
                     }
                 }
                 Line {
@@ -383,7 +383,7 @@ Item {
                         readOnly: page.settings.token_overridden
                         echoMode: TextInput.Password
                         placeholderText: readOnly ? qsTr("Provided by DLX_CLOUD_API_TOKEN") : ""
-                        Accessible.name: qsTr("Cloud AI token")
+                        label: qsTr("Cloud AI token")
                     }
                     ActionButton {
                         objectName: "check_cloud"
@@ -462,6 +462,7 @@ Item {
     }
     component Field: InputField {
         required property string field
+        required property string label
 
         objectName: field
         Layout.fillWidth: true
@@ -469,6 +470,9 @@ Item {
         text: page.values[field]
         onTextEdited: page.settings.edit(field, text)
         onAccepted: page.settings.save()
+        // Qt hides the name of a password field from screen readers, but not its description.
+        Accessible.name: label
+        Accessible.description: echoMode === TextInput.Password ? label : ""
     }
     component Choice: OptionPicker {
         required property string field
