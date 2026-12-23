@@ -61,6 +61,9 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 - On the **Files** page, open or drag-and-drop `.txt` (encoding auto-detected, saved as UTF-8),
   `.docx` (preserving headings, lists, tables, headers, and footers), and text-layer `.pdf` files
   (reconstructing paragraphs across page breaks and exporting to `.docx` or `.txt`).
+  Presentations (`.pptx`) keep images, charts, animations, and links. Slides, tables, notes, and chart titles are
+  translated, SmartArt and chart data are not. A paragraph takes the style of most of its letters, and a longer text can
+  leave a small shape.
   Subtitles (`.srt`) keep their numbers, times, tags, and lines, and each subtitle is translated alone. Markdown
   (`.md`, `.markdown`) keeps code, addresses, HTML, and markup. A sentence is divided at bold text, links, and code,
   which can cost some grammar.

@@ -18,6 +18,9 @@ fixtures in `tests/conftest.py`) **and** for manual checks: paste a file into th
 | `page_continuations.pdf` | Seven text pages with running headers, page numbers, split sentences, lists, headings, and terminal-punctuation boundaries |
 | `field_notes_edited.pdf` | The same five pages with only the second page's heading text changed |
 | `scanned_field_notes.pdf` | One raster-only page with visible text and no extractable text layer |
+| `harbor_plan.pptx` | Three slides made in PowerPoint: a link, a table, an image, a group, notes, a comment, a chart, an animation, a transition, a section and a footer |
+
+The Office files were saved by Office itself. Remove the name, the account and the paths of the author from such a file first.
 
 When adding a fixture: keep it original, describe it here, and check that it is picked up by
 `tests/core/test_fixtures.py` (all `*.txt` files are tested automatically).
