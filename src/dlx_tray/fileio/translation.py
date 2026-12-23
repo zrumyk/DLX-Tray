@@ -14,10 +14,11 @@ from .docx_io import _save_docx, _translate_document, validate_docx_package
 from .markdown import parse_markdown
 from .pdf_io import read_pdf, write_pdf_translation
 from .pieces import Piece
+from .pptx_io import Presentation
 from .srt import parse_srt
 from .txt import check_input_file_size, read_txt, write_txt
 
-FILE_SUFFIXES = (".txt", ".docx", ".pdf", ".srt", ".md", ".markdown")
+FILE_SUFFIXES = (".txt", ".docx", ".pdf", ".srt", ".md", ".markdown", ".pptx")
 
 
 class EmptyFileError(ValueError):
@@ -37,6 +38,7 @@ class SourceFile:
     txt_separators: tuple[str, ...] | None = None
     # How the parts of a document with markup are written.
     pieces: tuple[Piece, ...] = ()
+    office: Presentation | None = None
 
     @property
     def output_suffixes(self) -> tuple[str, ...]:
@@ -70,6 +72,12 @@ class SourceFile:
                     txt_separators=tuple(pieces.kept[1:]),
                     pieces=tuple(pieces.items),
                 )
+            case ".pptx":
+                check_input_file_size(path)
+                presentation = Presentation(path.read_bytes())
+                if not presentation.segments:
+                    raise EmptyFileError
+                return cls(path, presentation.segments, office=presentation)
             case ".pdf":
                 return cls(path, tuple(read_pdf(path)))
             case ".docx":
@@ -150,7 +158,9 @@ class SourceFile:
         if same_file or destination.resolve() == self.path.resolve():
             raise SourceOverwriteError
 
-        if self.docx_package is not None:
+        if self.office is not None:
+            self.office.save(destination, translations)
+        elif self.docx_package is not None:
             document = Document(BytesIO(self.docx_package))
             replacements = iter(translations)
 

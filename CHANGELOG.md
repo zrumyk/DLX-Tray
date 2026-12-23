@@ -14,6 +14,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in full under the pointer.
 - **SRT** subtitles and **Markdown** documents on the **Files** page. Numbers, times, tags, code, links, HTML, and markup
   stay as they were.
+- **PPTX** presentations: slides, tables, notes, and chart titles are translated. Images, charts, animations, and links stay.
 
 ### Changed
 - After `Ctrl+Shift+Y` the recognised text goes to DLX at once, without a review. The image still never leaves your

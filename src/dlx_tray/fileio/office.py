@@ -1,0 +1,92 @@
+"""Change single parts of an Office package and copy every other part as it is (ADR-080)."""
+
+from __future__ import annotations
+
+import posixpath
+from collections.abc import Mapping
+from io import BytesIO
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from zipfile import ZIP_DEFLATED, ZipFile
+
+import lxml.etree as etree
+
+from .docx_io import validate_docx_package
+
+
+class OfficePackage:
+    """The parts of a package. The bytes are a snapshot of the file."""
+
+    def __init__(self, data: bytes) -> None:
+        # The limits for the size of an archive are the same for every Office format.
+        validate_docx_package(data)
+        self._data = data
+        with ZipFile(BytesIO(data)) as archive:
+            self._names = frozenset(archive.namelist())
+
+    def __contains__(self, name: str) -> bool:
+        return name in self._names
+
+    def xml(self, name: str) -> etree._Element:
+        with ZipFile(BytesIO(self._data)) as archive:
+            data = archive.read(name)
+        parser = etree.XMLParser(resolve_entities=False, no_network=True)
+        return etree.fromstring(data, parser)
+
+    def related(self, name: str) -> dict[str, tuple[str, str]]:
+        """Return the last word of the type and the name of each related part, by its ID."""
+        folder, file = posixpath.split(name)
+        relations = f"{folder}/_rels/{file}.rels" if folder else f"_rels/{file}.rels"
+        if relations not in self:
+            return {}
+        return {
+            item.get("Id", ""): (
+                item.get("Type", "").rpartition("/")[2],
+                posixpath.normpath(posixpath.join("/", folder, item.get("Target", "")))[1:],
+            )
+            for item in self.xml(relations).iterfind("{*}Relationship")
+            if item.get("TargetMode") != "External"
+        }
+
+    def main_part(self) -> str:
+        for kind, target in self.related("").values():
+            if kind == "officeDocument" and target in self:
+                return target
+        raise ValueError("The Office package has no document.")
+
+    def write(self, destination: Path, changed: Mapping[str, etree._Element]) -> None:
+        """Atomically save a copy with these parts replaced."""
+        temporary: Path | None = None
+        try:
+            with NamedTemporaryFile(dir=destination.parent, delete=False) as stream:
+                temporary = Path(stream.name)
+                with (
+                    ZipFile(BytesIO(self._data)) as source,
+                    ZipFile(stream, "w", ZIP_DEFLATED) as copy,
+                ):
+                    for info in source.infolist():
+                        root = changed.get(info.filename)
+                        copy.writestr(
+                            info,
+                            source.read(info)
+                            if root is None
+                            else etree.tostring(
+                                root, xml_declaration=True, encoding="UTF-8", standalone=True
+                            ),
+                        )
+            temporary.replace(destination)
+            temporary = None
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
+
+def relation_id(element: etree._Element) -> str:
+    """Return the `r:id` of an element, in the usual and in the strict format."""
+    return next(
+        (str(value) for name, value in element.attrib.items() if str(name).endswith("}id")), ""
+    )
+
+
+def has_letters(text: str) -> bool:
+    return any(map(str.isalpha, text))
