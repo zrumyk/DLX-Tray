@@ -150,6 +150,7 @@ class Settings(BaseSettings):
     analysis_tier: AnalysisTier = AnalysisTier.STANDARD
     style_context: str = ""
     include_notes: bool = False
+    translate_while_typing: bool = False
     history_enabled: bool = True
     history_limit: int = Field(default=500, ge=1)
     cache_enabled: bool = True

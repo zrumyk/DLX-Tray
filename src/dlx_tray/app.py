@@ -28,6 +28,7 @@ from dlx_tray.core.models import (
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RetryPolicy, event_sleep
 from dlx_tray.core.single_flight import SingleFlight
+from dlx_tray.core.single_request import SingleRequest
 from dlx_tray.logging_setup import file_logging
 from dlx_tray.providers.base import BlockTranslator, Translator
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
@@ -130,6 +131,7 @@ def _run_window(
             style_context=settings.style_context,
             include_notes=settings.include_notes,
         ),
+        translate_while_typing=settings.translate_while_typing,
     )
     history_path = data_dir / "history.sqlite3"
     cache = TranslationCache(history_path.with_name("cache.db"))
@@ -374,10 +376,50 @@ def _run_window(
             ),
             select_job=select_job,
         )
+        unavailable = ""
+        if window.ai_mode:
+            unavailable = QCoreApplication.translate("Startup", "Not available in AI mode.")
+        elif settings.dlx_mode == "official_only":
+            unavailable = QCoreApplication.translate(
+                "Startup", "Works only through DLX. The official DeepL API is selected now."
+            )
+        # Never a fallback provider, which could spend the quota of the user's key.
+        window.automatic.set_connection(
+            SingleRequest(
+                dlx,
+                settings.chunk_size,
+                settings.request_delay,
+                cache if settings.cache_enabled else None,
+                diagnostics,
+            )
+            if dlx is not None and not unavailable
+            else None,
+            unavailable=unavailable,
+            cooldown_deadline=cooldown_deadline,
+            formality=settings.formality,
+        )
         window.set_glossary_provider(cloud, settings.term_extraction_budget)
         window.set_selection_status(dlx_status if settings.selection_hotkey else "")
 
     window.mode_changed.connect(refresh_job)
+
+    def save_typing_option(enabled: bool) -> None:
+        # Turning it off must last even if Windows ends the app.
+        updated = settings.model_copy(update={"translate_while_typing": enabled})
+        try:
+            updated.save(changes_from=settings)
+        except (OSError, ValueError) as exc:
+            log.warning("Could not save the typing option (%s)", type(exc).__name__)
+            window.show_message(QCoreApplication.translate("Startup", "Could not save settings."))
+        settings.translate_while_typing = enabled
+
+    window.automatic.switched.connect(save_typing_option)
+    if settings.is_overridden("translate_while_typing"):
+        window.automatic.lock(
+            QCoreApplication.translate(
+                "SettingsPage", "Set by the {name} environment override."
+            ).format(name="DLX_TRANSLATE_WHILE_TYPING")
+        )
 
     def save_preferences(updated: Settings, key: str | None) -> str | None:
         nonlocal settings, official, api_key, cloud, cloud_token

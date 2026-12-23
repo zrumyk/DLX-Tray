@@ -13,7 +13,7 @@ ColumnLayout {
         panes.focusTranslate();
     }
 
-    readonly property real neededHeight: panes.Layout.minimumHeight + (notes.visible && width < 800 ? notes.Layout.preferredHeight + spacing : 0)
+    readonly property real neededHeight: panes.Layout.minimumHeight + (notes.visible && width < 800 ? notes.Layout.preferredHeight + spacing : 0) + Theme.controlHeight + (typing.narrow ? Theme.gapHuge : 0) + spacing
 
     spacing: Theme.gapMedium
     Component.onCompleted: takeFocus()
@@ -31,6 +31,7 @@ ColumnLayout {
             Layout.fillHeight: true
             shell: page.shell
             active: !translation.in_file
+            outdated: page.shell.automatic_translation.outdated
             onCopyRequested: page.shell.copy_result()
             onInspected: (position, inSource) => page.shell.text_notes.inspect(position, inSource)
         }
@@ -47,7 +48,15 @@ ColumnLayout {
             tools: page.shell.ai_tools
         }
     }
+    TypingRow {
+        id: typing
+        Layout.fillWidth: true
+        visible: !progress.visible
+        narrow: page.width < 660
+        automatic: page.shell.automatic_translation
+    }
     ProgressRow {
+        id: progress
         Layout.fillWidth: true
         operations: page.shell.operations_controller
     }
