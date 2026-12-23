@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-23
+
 ### Added
 - A new interface with a sidebar for **Text**, **Files**, **History**, **Glossaries**, **Settings**, and
   **About**. You can look through the pages while a translation runs.
@@ -17,7 +19,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The menu bar is gone. **Copy diagnostics** and **Exit DLX Tray** are on the **About** page, and
   **Exit** stays in the notification area menu.
 - History, glossaries, and settings open in the main window instead of separate dialogs.
-- Open and save dialogs are the ones of Windows in both interface languages.
+- Settings asks before unsaved changes are dropped when you leave the page or exit.
+- Open and save dialogs are now always the Windows ones, so their buttons follow the language of
+  Windows.
 - Selected text can no longer be dragged out of the editors with the mouse, and the single-letter
   **Alt** shortcuts of the old menus and dialogs are gone. Use copy and paste and **Tab** instead.
 - The **Glossaries** page explains that glossaries work only in AI mode.
@@ -343,7 +347,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/zrumyk/DLX-Tray/compare/v3.2.0...v4.0.0
 [3.2.0]: https://github.com/zrumyk/DLX-Tray/compare/v3.1.1...v3.2.0
 [3.1.1]: https://github.com/zrumyk/DLX-Tray/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/zrumyk/DLX-Tray/compare/v3.0.0...v3.1.0

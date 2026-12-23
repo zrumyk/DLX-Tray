@@ -179,6 +179,8 @@ def test_options_reach_the_request_and_notes_follow_the_cursor(
     result.setProperty("cursorPosition", 1)
     assert "First alternative" in panel.property("text")
     assert "Second idiom" not in panel.property("text")
+    # The panel has no width before its first frame.
+    qtbot.waitUntil(lambda: panel.width() > 0)
     width = panel.width()
     drag(shell, "notes_divider", -60)
     assert abs(panel.width() - width - 60) <= 1
