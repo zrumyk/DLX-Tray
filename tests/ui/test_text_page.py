@@ -427,6 +427,9 @@ def test_border_between_the_texts_can_be_dragged(shell: Shell) -> None:
     QTest.qWait(50)
     before, total = source.width(), source.width() + result.width()
     assert abs(before - result.width()) <= 1
+    divider = item(shell, "divider")
+    # The scroll bar of the source stays free.
+    assert divider.mapToItem(source, 0.0, 0.0).x() >= before
     drag(shell, "divider", 120)
     assert abs(source.width() - before - 120) <= 1
     assert source.width() + result.width() == total

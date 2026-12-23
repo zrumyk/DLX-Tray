@@ -151,8 +151,9 @@ Rectangle {
 
     PaneDivider {
         objectName: panes.prefix + "divider"
-        x: panes.sourceWidth - Theme.gapSmall
-        width: 2 * Theme.gapSmall + 1
+        // The scroll bar of the source ends at the border, so only the margin of the result is free.
+        x: panes.sourceWidth
+        width: Theme.gap
         height: parent.height
         onMoved: distance => panes.share = (panes.sourceWidth + distance) / (panes.width - 1)
     }
