@@ -54,12 +54,12 @@ RowLayout {
     }
     RowLayout {
         // The detected language needs the free half of a narrow window.
-        Layout.fillWidth: bar.width > 620
+        Layout.fillWidth: bar.width > 700
         Layout.preferredWidth: Layout.fillWidth ? 1 : implicitWidth
 
         LanguagePicker {
             objectName: "target_languages"
-            Layout.preferredWidth: bar.width > 620 ? implicitWidth : 160
+            Layout.preferredWidth: bar.width > 700 ? implicitWidth : 160
             label: qsTr("Target language")
             model: bar.shell.target_languages
             code: bar.translation.target_code
