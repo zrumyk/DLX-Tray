@@ -81,6 +81,11 @@ class OfficePackage:
                 temporary.unlink(missing_ok=True)
 
 
+def tag(element: etree._Element) -> str:
+    """Return the name without its namespace, or nothing for a comment."""
+    return etree.QName(element).localname if isinstance(element.tag, str) else ""
+
+
 def relation_id(element: etree._Element) -> str:
     """Return the `r:id` of an element, in the usual and in the strict format."""
     return next(

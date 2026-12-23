@@ -102,6 +102,14 @@ def runs(*texts: str) -> str:
             ("One", "Two"),
             "<a:r><a:t>x</a:t></a:r><a:br/><a:r><a:t>x</a:t></a:r>",
         ),
+        (
+            runs('<a:rPr><a:hlinkMouseOver r:id="x"/></a:rPr><a:t>One</a:t>')
+            + "<!-- a -->"
+            + runs("<a:t> and more</a:t>"),
+            ("One", " and more"),
+            '<a:r><a:rPr><a:hlinkMouseOver r:id="x"/></a:rPr><a:t>x</a:t></a:r><!-- a -->'
+            "<a:r><a:t>x</a:t></a:r>",
+        ),
         (runs("<a:t>12:30</a:t>"), (), "<a:r><a:t>12:30</a:t></a:r>"),
     ],
 )
@@ -112,7 +120,10 @@ def test_runs_are_joined_between_breaks(
     first = root.find(".//{*}txBody/{*}p")
     assert first is not None
     old = etree.tostring(first, encoding="unicode")
-    namespace = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+    namespace = (
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+    )
     inner = old[old.index(">") + 1 : old.rindex("</a:p>")]
     path = edited(tmp_path, "ppt/slides/slide1.xml", inner, content)
 

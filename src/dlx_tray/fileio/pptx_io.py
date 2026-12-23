@@ -9,7 +9,7 @@ from pathlib import Path
 import lxml.etree as etree
 
 from .docx_io import sanitize_xml_text
-from .office import OfficePackage, has_letters, relation_id
+from .office import OfficePackage, has_letters, relation_id, tag
 
 
 class Presentation:
@@ -73,7 +73,7 @@ def _translate_paragraph(paragraph: etree._Element, translate: Callable[[str], s
     group: list[etree._Element] = []
     link: bytes | None = None
     for child in [*paragraph, None]:
-        is_run = child is not None and etree.QName(child).localname == "r"
+        is_run = child is not None and tag(child) == "r"
         target = _link(child) if child is not None and is_run else None
         if group and (not is_run or target != link):
             changed = _translate_runs(paragraph, group, translate) or changed
@@ -85,8 +85,8 @@ def _translate_paragraph(paragraph: etree._Element, translate: Callable[[str], s
 
 
 def _link(run: etree._Element) -> bytes | None:
-    found = run.find("{*}rPr/{*}hlinkClick")
-    return None if found is None else etree.tostring(found, method="c14n", exclusive=True)
+    links = [*run.iterfind("{*}rPr/{*}hlinkClick"), *run.iterfind("{*}rPr/{*}hlinkMouseOver")]
+    return b"".join(etree.tostring(link, method="c14n", exclusive=True) for link in links) or None
 
 
 def _text(run: etree._Element) -> str:
