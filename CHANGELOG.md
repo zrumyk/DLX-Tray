@@ -6,7 +6,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [4.4.0] - 2026-12-23
+## [4.4.0] - 2026-12-24
 
 ### Added
 - **Translation over the screen**: press `Ctrl+Shift+Y` in any app and select an area. The translation appears in the same
@@ -17,8 +17,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **SRT** subtitles and **Markdown** documents on the **Files** page. Numbers, times, tags, code, links, HTML, and markup
   stay as they were.
 - **PPTX** presentations: slides, tables, notes, and chart titles are translated. Images, charts, animations, and links stay.
-- **XLSX** workbooks: text cells are translated. Formulas, formats, charts, and names stay, and a note warns if formulas look
-  for words that the translation changes.
+- **XLSX** workbooks: text cells are translated. Formulas, formats, charts, and names stay, and a note warns if formulas
+  contain words that they look for in the cells.
 
 ### Changed
 - After `Ctrl+Shift+Y` the recognised text goes to DLX at once, without a review. The image still never leaves your
