@@ -8,7 +8,7 @@ Window {
 
     width: controller.offers_ai ? 580 : 480
     height: 280
-    minimumWidth: 400
+    minimumWidth: 480
     minimumHeight: 220
     title: qsTr("Selection translation")
     color: Theme.surface

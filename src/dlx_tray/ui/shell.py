@@ -715,6 +715,12 @@ class Shell(QObject):
             self.operations.cancel()
             return False
         self._close_pending = False
+        if self._selection is not None:
+            # The app would keep running without any window.
+            popup = self._selection.controller
+            popup.finished.connect(self._close_again, Qt.ConnectionType.QueuedConnection)
+            popup.close()
+            return False
         if self.files.unsaved and not self._discard_confirmed:
             self.files.when_discardable(self._discard_and_close)
             return False
@@ -760,6 +766,10 @@ class Shell(QObject):
     @property
     def is_closed(self) -> bool:
         return self._closed
+
+    @property
+    def is_closing(self) -> bool:
+        return self._closed or self._close_pending or self._exit_requested
 
     @property
     def selected_languages(self) -> tuple[Language, Language]:

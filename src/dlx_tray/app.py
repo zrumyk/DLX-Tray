@@ -230,7 +230,7 @@ def _run_window(
         nonlocal popup
         if popup is not None or window.is_closed or QGuiApplication.modalWindow() is not None:
             return
-        if not isinstance(window, MainWindow) and window.dialog_open:
+        if not isinstance(window, MainWindow) and (window.is_closing or window.dialog_open):
             return
         languages = window.selected_languages
         history = partial(HistoryStore, history_path, settings.history_limit)

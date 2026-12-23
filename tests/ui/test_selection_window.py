@@ -107,8 +107,14 @@ def run_shell(
                 shell.exit_application()
 
         QTimer.singleShot(0, check_and_close)
+        # An app that never quits must fail instead of blocking the test run.
+        timeout = QTimer()
+        timeout.setSingleShot(True)
+        timeout.timeout.connect(lambda: qapp.exit(2))
+        timeout.start(30_000)
         with ExitStack() as stack:
             assert app._run_window(qapp, settings, stack, qml=True) == 0
+        timeout.stop()
         assert checked
 
     return run
@@ -485,3 +491,88 @@ def test_open_questions_pause_the_shortcut(
         hotkey._hook = None
 
     run_shell(Settings(dlx_mode="official_only", selection_hotkey=""), check)
+
+
+def test_no_popup_opens_while_the_app_closes(
+    run_shell: RunShell, hotkey: SelectionHotkey, fake_dlx: FakeDLXFactory, qtbot: QtBot
+) -> None:
+    started, release = Event(), Event()
+
+    def answer(_texts: list[str], step: str) -> str:
+        started.set()
+        assert release.wait(5)
+        return step
+
+    def check(shell: Shell) -> None:
+        shell.translation.replace_text(shell.translation.source_document, "Text")
+        click(shell, "translate")
+        try:
+            qtbot.waitUntil(started.is_set)
+            assert not shell.window.close()
+            hotkey.selection_ready.emit("Selection")
+            assert shell._selection is None
+        finally:
+            release.set()
+        qtbot.waitUntil(lambda: shell.is_closed)
+
+    with fake_dlx(["ok"]) as server:
+        server.on_request = answer
+        run_shell(
+            Settings.model_validate({"deeplx_url": server.url, "deeplx_token": server.token}),
+            check,
+        )
+
+
+@pytest.mark.parametrize("visible", [True, False])
+def test_a_delayed_close_finishes_the_popup_first(
+    qapp: QApplication,
+    shell: Shell,
+    show: Callable[..., SelectionController],
+    visible: bool,
+) -> None:
+    release = Event()
+
+    def answer() -> str:
+        release.wait(5)
+        return "Late"
+
+    popup = show(_Scripted(answer))
+    shell.window.setVisible(visible)
+    order: list[str] = []
+    popup.finished.connect(lambda: order.append("popup"))
+    shell.closed.connect(lambda: order.append("window"))
+    shell._exit_requested = True
+    # The end of a cancelled translation closes the window like this.
+    QTimer.singleShot(0, shell._close_again)
+    QTimer.singleShot(50, release.set)
+    timeout = QTimer()
+    timeout.setSingleShot(True)
+    timeout.timeout.connect(lambda: qapp.exit(2))
+    timeout.start(4000)
+    try:
+        assert qapp.exec() == 0
+    finally:
+        release.set()
+        timeout.stop()
+    assert order == ["popup", "window"] and shell.is_closed
+
+
+@pytest.mark.usefixtures("ai_available")
+def test_open_in_ai_asks_about_edited_settings_and_keeps_the_file(shell: Shell) -> None:
+    shell.translation.replace_text(shell.translation.source_document, "Draft")
+    shell.files.unsaved = True
+    click(shell, "nav_settings")
+    shell.settings.edit("retries", 1)
+    shell.open_selection_in_ai("Selected source")
+    assert shell.question["title"] == "Discard changes?"
+    shell.answer_question(False, False)
+    assert not shell.ai_mode and shell.settings.dirty
+    assert item(shell, "source_text").property("text") == "Draft"
+
+    shell.open_selection_in_ai("Selected source")
+    shell.answer_question(True, False)
+    assert shell.ai_mode and not shell.settings.dirty
+    assert item(shell, "source_text").property("text") == "Selected source"
+    # The file has its own page, so nothing has to be discarded.
+    assert shell.files.unsaved and not shell.question
+    shell.files.unsaved = False
