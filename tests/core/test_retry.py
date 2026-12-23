@@ -16,9 +16,16 @@ from dlx_tray.core.models import (
     TranslationCancelledError,
     TranslationError,
 )
-from dlx_tray.core.retry import RetryPolicy, call_with_retry, event_sleep
+from dlx_tray.core.retry import RetryPolicy, call_with_retry, event_sleep, whole_seconds
 
 NO_JITTER = RetryPolicy(jitter=0.0)
+
+
+@pytest.mark.parametrize(
+    ("seconds", "expected"), [(15.0, 15), (14.2, 15), (0.4, 1), (15.000000000000057, 15)]
+)
+def test_countdown_rounds_up_without_clock_noise(seconds: float, expected: int) -> None:
+    assert whole_seconds(seconds) == expected
 
 
 class FakeClock:

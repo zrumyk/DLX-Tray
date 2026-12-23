@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import partial
-from math import ceil
 from pathlib import Path
 from time import monotonic
 
@@ -23,6 +22,7 @@ from dlx_tray.core.models import (
     TranslationOptions,
 )
 from dlx_tray.core.pipeline import FailureAction, JobResult, TranslationJob
+from dlx_tray.core.retry import whole_seconds
 from dlx_tray.fileio.translation import SourceFile
 from dlx_tray.providers.deepl_official import PROVIDER_NAME as DEEPL_NAME
 from dlx_tray.providers.deeplx import PROVIDER_NAME as DLX_NAME
@@ -427,7 +427,7 @@ class TranslationController(QObject):
                 warning = self.tr("Rate limited. Retrying in {seconds} s.")
             else:
                 warning = self.tr("Retrying in {seconds} s.")
-            self.retry_text = warning.format(seconds=ceil(deadline - now))
+            self.retry_text = warning.format(seconds=whole_seconds(deadline - now))
             if not self._retry_timer.isActive():
                 self._retry_timer.start()
         else:

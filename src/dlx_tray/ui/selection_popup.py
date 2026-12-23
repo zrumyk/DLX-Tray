@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from math import ceil
 from time import monotonic
 
 from PySide6.QtCore import Qt, QThread, QTimer, Slot
@@ -19,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from dlx_tray.core.models import ProviderUnavailableError, RateLimitedError, TranslationError
 from dlx_tray.core.pipeline import FailureAction, JobResult
+from dlx_tray.core.retry import whole_seconds
 from dlx_tray.ui.workers import TranslationWorker
 
 
@@ -113,7 +113,7 @@ class SelectionPopup(QDialog):
     def _show_cooldown(self) -> None:
         if self._close_result is not None:
             return
-        seconds = ceil(self._cooldown_deadline() - monotonic())
+        seconds = whole_seconds(self._cooldown_deadline() - monotonic())
         if seconds > 0:
             if not self._cooldown_timer.isActive():
                 self._cooldown_timer.start()

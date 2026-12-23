@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 import threading
 from collections.abc import Callable
@@ -30,6 +31,12 @@ class Sleeper(Protocol):
 def event_sleep(seconds: float, cancel: threading.Event) -> bool:
     """The real sleeper: an interruptible wait on the cancel event."""
     return not cancel.wait(seconds)
+
+
+def whole_seconds(seconds: float) -> int:
+    """Round a wait up for a countdown."""
+    # The difference of two clock readings can be a tiny fraction above a whole second.
+    return math.ceil(round(seconds, 3))
 
 
 @dataclass(frozen=True, slots=True)

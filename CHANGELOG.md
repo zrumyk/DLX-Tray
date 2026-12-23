@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- The DLX cooldown countdown no longer starts one second too high on rare occasions.
+
 ## [3.2.0] - 2026-12-22
 
 ### Added

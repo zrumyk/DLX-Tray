@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from math import ceil
 from time import monotonic
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
@@ -11,6 +10,7 @@ from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 from dlx_tray import APP_NAME
+from dlx_tray.core.retry import whole_seconds
 from dlx_tray.ui.translation_controller import TranslationController
 
 
@@ -57,7 +57,7 @@ class TrayIcon(QSystemTrayIcon):
     def update_tooltip(self) -> None:
         cooldown = self._cooldown_deadline() - monotonic()
         wait = (
-            self.tr("DLX cooldown: {seconds} s").format(seconds=ceil(cooldown))
+            self.tr("DLX cooldown: {seconds} s").format(seconds=whole_seconds(cooldown))
             if cooldown > 0
             else self._translation.retry_text
         )
