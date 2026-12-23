@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-23
+
 ### Added
 - **Updates from the app.** When a newer version is on GitHub, a button with its number appears above **Settings**. It
   tells what is new and can update DLX Tray: it downloads the installer, checks its SHA-256, closes the app, installs
@@ -377,7 +379,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.1.0...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.2.0...HEAD
+[4.2.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/zrumyk/DLX-Tray/compare/v3.2.0...v4.0.0
 [3.2.0]: https://github.com/zrumyk/DLX-Tray/compare/v3.1.1...v3.2.0
