@@ -28,6 +28,9 @@ GridLayout {
         Accessible.ignored: true
     }
     ColumnLayout {
+        Layout.fillWidth: true
+        // A long note wraps instead of widening the row.
+        Layout.preferredWidth: slot.implicitWidth
         spacing: Theme.gapSmall
 
         RowLayout {

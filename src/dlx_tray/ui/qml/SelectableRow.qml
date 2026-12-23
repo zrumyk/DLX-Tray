@@ -13,6 +13,8 @@ Rectangle {
     width: ListView.view?.width ?? 0
     height: owner.rowHeight
     color: current ? Theme.accentSoft : pointer.hovered ? Theme.hover : "transparent"
+    border.width: current ? Theme.currentFrame : 0
+    border.color: Theme.ink
     Accessible.role: Accessible.ListItem
     Accessible.name: label
     Accessible.selectable: true

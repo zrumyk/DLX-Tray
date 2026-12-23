@@ -192,6 +192,8 @@ class Shell(QObject):
         self._selection_status = ""
         self._close_pending = False
         self._exit_requested = False
+        # A closing window waits for the work of a page.
+        self._page_pending = False
         # Continues a close or an exit once the popup is gone.
         self._after_selection: Callable[[], None] | None = None
         self._closed = False
@@ -733,6 +735,7 @@ class Shell(QObject):
             self._ask_to_discard_settings(self._close_again)
             return False
         if not self.settings.stop() or not self.history.stop():
+            self._page_pending = True
             return False
         self._remember_placement()
         self._closed = True
@@ -746,6 +749,10 @@ class Shell(QObject):
     @Slot()
     def _page_stopped(self) -> None:
         # The work of a page was all that kept the window open.
+        if self._page_pending and self._waits_for_answer:
+            # A question opened in the meantime, so the user has to exit again.
+            self._exit_requested = False
+        self._page_pending = False
         self._close_again()
 
     def _close_again(self) -> None:
