@@ -222,7 +222,10 @@ def test_the_hook_keeps_only_its_own_keys(monkeypatch: pytest.MonkeyPatch) -> No
 
     # A translation over the screen leaves Enter to other apps, and the shortcut starts anew.
     hook.showing = True
+    assert not key(escape)
+    held.clear()
     assert key(escape) and key(escape, native._KEY_UP) and not key(enter)
+    held.update({native._CTRL, native._SHIFT})
     assert key(ord("Y")) and key(ord("Y"), native._KEY_UP)
     assert [call.args[0] for call in report.call_args_list][3:] == ["cancel", "capture"]
     hook.showing = False

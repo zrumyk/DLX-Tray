@@ -264,6 +264,7 @@ def _run_window(
                 ),
                 lambda: dlx_status,
                 cooldown_deadline,
+                lambda: window.operations.is_busy,
             )
             if settings.dlx_mode != "official_only"
             else None

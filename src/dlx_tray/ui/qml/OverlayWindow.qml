@@ -236,6 +236,7 @@ Window {
 
                     ActionButton {
                         objectName: "overlay_retry"
+                        showsHint: false
                         visible: root.view.stage === "failed"
                         primary: true
                         glyph: "\uE72C"
@@ -245,6 +246,7 @@ Window {
                     }
                     ActionButton {
                         objectName: "overlay_original"
+                        showsHint: false
                         visible: root.finished
                         quiet: true
                         glyph: "\uE7B3"
@@ -254,6 +256,7 @@ Window {
                     }
                     ActionButton {
                         objectName: "overlay_copy"
+                        showsHint: false
                         visible: root.view.can_copy
                         quiet: true
                         glyph: "\uE8C8"
@@ -263,6 +266,7 @@ Window {
                     }
                     ActionButton {
                         objectName: "overlay_edit"
+                        showsHint: false
                         visible: root.view.can_edit
                         quiet: true
                         glyph: root.view.stage === "empty" ? "\uE8A7" : "\uE70F"
@@ -272,6 +276,7 @@ Window {
                     }
                     ActionButton {
                         objectName: "overlay_close"
+                        showsHint: false
                         quiet: true
                         glyph: "\uE711"
                         hint: qsTr("Close (Esc)")

@@ -48,6 +48,8 @@ class ScreenTranslator:
     make_worker: Callable[[str, Language], TranslationWorker | None]
     status: Callable[[], str]
     cooldown_deadline: Callable[[], float]
+    # Another translation runs, and a second one would reach the rate limit sooner.
+    is_busy: Callable[[], bool]
 
 
 class _Step[T](QThread):
@@ -309,6 +311,8 @@ class ScreenTranslation(QObject):
 
         def read() -> tuple[Image, list[Place]]:
             fragments = ocr.read_fragments(ScaledPicture(picture), source, cancel=cancel)
+            if cancel.is_set():
+                raise ocr.OcrCancelledError
             pixels = to_rgb(picture)
             return pixels, find_places(pixels, fragments, FontMetrics())
 
@@ -388,6 +392,9 @@ class ScreenTranslation(QObject):
 
     def _translate(self) -> None:
         assert self.translator is not None
+        if self.translator.is_busy():
+            self._fail(self.tr("Another translation is running"))
+            return
         self._problem = ""
         text = _PARAGRAPH.join(place.text for place in self._places)
         worker = self.translator.make_worker(text, self._target)

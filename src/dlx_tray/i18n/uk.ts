@@ -1238,6 +1238,10 @@
         <translation>Тексту не знайдено</translation>
     </message>
     <message>
+        <source>Another translation is running</source>
+        <translation>Триває інший переклад</translation>
+    </message>
+    <message>
         <source>DLX limit, trying again in {seconds} s</source>
         <translation>Ліміт DLX, повторю за {seconds} с</translation>
     </message>

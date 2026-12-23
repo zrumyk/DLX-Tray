@@ -20,8 +20,6 @@ from threading import Event, Lock
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Protocol
 
-from PIL import Image, ImageChops, ImageFilter
-
 from dlx_tray.core.models import Language
 
 if TYPE_CHECKING:
@@ -446,6 +444,9 @@ def read_fragments(
 
 def _without_background(pixels: Pixels) -> Pixels:
     """Keep only the difference to the surroundings, so a coloured button looks like paper."""
+    # Loaded with the first picture, because the start of the app does not need it.
+    from PIL import Image, ImageChops, ImageFilter
+
     size = pixels.width, pixels.height
     image = Image.frombuffer("L", size, pixels.data, "raw", "L", pixels.stride, 1)
     small = image.reduce(_BACKGROUND_REDUCTION).filter(ImageFilter.MedianFilter(7))

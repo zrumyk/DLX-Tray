@@ -53,6 +53,32 @@ def test_list_items_headings_and_columns_stand_apart() -> None:
     assert len(texts(line("left side", 20, 20), line("right side", 300, 40))) == 2
 
 
+@pytest.mark.parametrize(
+    "items",
+    [
+        ("1. Open the door", "2. Close the window", "3. Call the office"),
+        ("- Milk and bread", "- Fresh apples", "- Orange juice"),
+        ("Settings", "Downloads", "Bookmarks", "History"),
+        ("\u6e2f\u306e\u5730\u56f3", "\u8239\u306e\u6642\u9593"),
+        (
+            "- The harbour office opens at half past eight in the morning",
+            "- The boats leave from the northern pier at nine in the week",
+        ),
+    ],
+)
+def test_items_of_similar_width_stand_apart(items: tuple[str, ...]) -> None:
+    lines = [line(text, 20, 20 + 24 * index) for index, text in enumerate(items)]
+
+    assert texts(*lines) == [[text] for text in items]
+
+
+def test_a_wrapped_sentence_with_a_capital_stays_together() -> None:
+    wrapped = "The small harbour office of the town of", "Seagull Bay opens at nine"
+    assert len(texts(*(line(text, 20, 20 + 24 * i) for i, text in enumerate(wrapped)))) == 1
+    narrow = "Bring your ticket", "and your coat"
+    assert len(texts(*(line(text, 20, 20 + 24 * i) for i, text in enumerate(narrow)))) == 1
+
+
 def test_centred_and_right_to_left_lines_are_joined() -> None:
     assert len(texts(line("The office opens at", 20, 20), line("nine sharp", 56, 40))) == 1
     right = [

@@ -259,7 +259,9 @@ class CaptureHook(_HookThread):
         if self.capturing:
             action = _CAPTURE_ACTIONS.get(event.vk)
         elif self.showing and event.vk == _ESCAPE:
-            action = "cancel"
+            # Ctrl+Shift+Esc and the like belong to Windows.
+            held = (_CTRL, _SHIFT, _ALT, _LEFT_WIN, _RIGHT_WIN)
+            action = None if any(map(_down, held)) else "cancel"
         else:
             action = "capture" if event.vk == self._key and self._is_shortcut() else None
         if action is None:

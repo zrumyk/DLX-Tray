@@ -80,9 +80,12 @@ class Desk:
         self.provider = Dictionary()
         self.deadline = 0.0
         self.ready = True
+        self.busy = False
         self.history = history
         shell.set_screen_translator(
-            ScreenTranslator(self._worker, lambda: "Starting DLX…", lambda: self.deadline)
+            ScreenTranslator(
+                self._worker, lambda: "Starting DLX…", lambda: self.deadline, lambda: self.busy
+            )
         )
 
     def _worker(self, text: str, target: Language) -> TranslationWorker | None:
@@ -293,6 +296,17 @@ def test_dlx_that_still_starts_is_named(desk: Desk) -> None:
     assert desk.shell.screen_translation.message == "Starting DLX…"
 
     desk.ready = True
+    desk.press("overlay_retry")
+    desk.wait_for("done")
+
+
+def test_another_translation_is_waited_for(desk: Desk) -> None:
+    desk.busy = True
+    desk.capture("failed")
+    assert desk.shell.screen_translation.message == "Another translation is running"
+    assert not desk.provider.requests
+
+    desk.busy = False
     desk.press("overlay_retry")
     desk.wait_for("done")
 

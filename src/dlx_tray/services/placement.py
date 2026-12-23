@@ -5,16 +5,18 @@ The picture and the text stay in memory. Neither may reach the log.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from itertools import takewhile
 from statistics import median
-from typing import Protocol
-
-from PIL import Image, ImageChops
+from typing import TYPE_CHECKING, Protocol
 
 from dlx_tray.services.ocr import Fragment, space_between
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 type Colour = tuple[int, int, int]
 
@@ -23,6 +25,9 @@ _SAME_COLOUR = 10
 # Letters cover less than this share of a plain background.
 _PLAIN_SHARE = 0.45
 _LONGEST_PITCH = 1.75
+# Narrower than a usual column of text, in heights of its letters.
+_SHORT_LINE = 14
+_ITEM = re.compile(r"(?:[-\u2013\u2014\u2022\u00b7\u25aa\u25e6*+\u203a]|\(?(?:\d{1,3}|\w)[.)])\s")
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +141,11 @@ def _continues(group: list[Fragment], line: Fragment, last_size: float, size: fl
         return False
     if not 0.78 < size / last_size < 1.28:
         return False
+    # Entries of a list, and short entries of a menu that all begin anew.
+    if _ITEM.match(line.text) or (
+        max(last.width, line.width) < _SHORT_LINE * last_size and _begins_anew(last.text, line.text)
+    ):
+        return False
     left = min(item.left for item in group)
     right = max(item.right for item in group)
     offsets = (
@@ -148,6 +158,12 @@ def _continues(group: list[Fragment], line: Fragment, last_size: float, size: fl
     # The next word would have fitted, so the line ended on purpose.
     widest = max(right, line.right) - min(left, line.left)
     return widest - last.width <= line.first_word + last_size
+
+
+def _begins_anew(last: str, text: str) -> bool:
+    """Whether a line does not look like the rest of a sentence. Some scripts have no capitals."""
+    first = next(filter(str.isalnum, text), "")
+    return first == first.upper() and last[-1:] not in {",", "-", "\u2013", "\u2014", "\u3001"}
 
 
 def _distance(one: Colour, other: Colour) -> int:
@@ -217,6 +233,8 @@ def _is_bold(
     image: Image.Image, lines: tuple[Fragment, ...], background: Colour, metrics: Metrics
 ) -> bool:
     """Bold letters cover more of their line than regular ones."""
+    from PIL import Image, ImageChops
+
     line = max(lines, key=lambda item: item.width)
     box = _box((line,))
     crop = image.crop((box.left, box.top, box.right, box.bottom))
@@ -237,6 +255,8 @@ class FreeSpace:
     """Measures how far the background of a paragraph goes before something else begins."""
 
     def __init__(self, image: Image.Image) -> None:
+        from PIL import Image
+
         self._image = image
         self._taken = Image.new("L", image.size, 0)
 
@@ -271,6 +291,8 @@ class FreeSpace:
         self, area: tuple[int, int, int, int], place: Place, *, columns: bool, back: bool = False
     ) -> int:
         """Count the free columns or rows from the start of an area, or from its end."""
+        from PIL import Image, ImageChops
+
         if area[2] <= area[0] or area[3] <= area[1]:
             return 0
         crop = self._image.crop(area)

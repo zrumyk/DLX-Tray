@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt
@@ -42,14 +41,19 @@ def text_font(size: float, bold: bool) -> QFont:
 class FontMetrics:
     """Measures the font of the translation for the search of the places."""
 
+    def __init__(self) -> None:
+        # The texts are forgotten together with this object.
+        self._extents: dict[str, Extent] = {}
+
     @staticmethod
-    @lru_cache(1024)
-    def _extent(text: str) -> Extent:
+    def _measure(text: str) -> Extent:
         rect = QFontMetricsF(text_font(_MEASURED_SIZE, False)).tightBoundingRect(text)
         return Extent(*(v / _MEASURED_SIZE for v in (rect.width(), rect.height(), rect.top())))
 
     def extent(self, text: str) -> Extent:
-        return self._extent(text)
+        if text not in self._extents:
+            self._extents[text] = self._measure(text)
+        return self._extents[text]
 
     def coverage(self, text: str, width: int, height: int, bold: bool) -> float:
         image = QImage(width, height, QImage.Format.Format_Grayscale8)
