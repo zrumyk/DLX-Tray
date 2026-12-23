@@ -25,6 +25,37 @@
     </message>
 </context>
 <context>
+    <name>AboutPage</name>
+    <message>
+        <source>Version %1</source>
+        <translation>Версія %1</translation>
+    </message>
+    <message>
+        <source>DLX Tray: MIT License</source>
+        <translation>DLX Tray: ліцензія MIT</translation>
+    </message>
+    <message>
+        <source>Bundled DLX: MIT License</source>
+        <translation>Комплектний DLX: ліцензія MIT</translation>
+    </message>
+    <message>
+        <source>Qt and PySide6: GNU Lesser General Public License, version 3 (LGPLv3).</source>
+        <translation>Qt і PySide6: Мала загальна публічна ліцензія GNU, версія 3 (LGPLv3).</translation>
+    </message>
+    <message>
+        <source>Diagnostics contain versions, service states and recent log entries, without your texts or keys.</source>
+        <translation>Діагностика містить версії, стан сервісів і останні записи журналу без ваших текстів і ключів.</translation>
+    </message>
+    <message>
+        <source>Copy diagnostics</source>
+        <translation>Копіювати діагностику</translation>
+    </message>
+    <message>
+        <source>Exit DLX Tray</source>
+        <translation>Вийти з DLX Tray</translation>
+    </message>
+</context>
+<context>
     <name>Diagnostics</name>
     <message>
         <source>Could not copy diagnostics.</source>
@@ -423,18 +454,219 @@
     </message>
 </context>
 <context>
+    <name>LanguageBar</name>
+    <message>
+        <source>Source language</source>
+        <translation>Мова оригіналу</translation>
+    </message>
+    <message>
+        <source>Detected: %1</source>
+        <translation>Визначено мову: %1</translation>
+    </message>
+    <message>
+        <source>Swap languages and texts</source>
+        <translation>Поміняти місцями мови й тексти</translation>
+    </message>
+    <message>
+        <source>Target language</source>
+        <translation>Мова перекладу</translation>
+    </message>
+</context>
+<context>
+    <name>Languages</name>
+    <message>
+        <source>Arabic</source>
+        <translation>Арабська</translation>
+    </message>
+    <message>
+        <source>Bulgarian</source>
+        <translation>Болгарська</translation>
+    </message>
+    <message>
+        <source>Czech</source>
+        <translation>Чеська</translation>
+    </message>
+    <message>
+        <source>Danish</source>
+        <translation>Данська</translation>
+    </message>
+    <message>
+        <source>German</source>
+        <translation>Німецька</translation>
+    </message>
+    <message>
+        <source>Greek</source>
+        <translation>Грецька</translation>
+    </message>
+    <message>
+        <source>English</source>
+        <translation>Англійська</translation>
+    </message>
+    <message>
+        <source>English (British)</source>
+        <translation>Англійська (британська)</translation>
+    </message>
+    <message>
+        <source>English (American)</source>
+        <translation>Англійська (американська)</translation>
+    </message>
+    <message>
+        <source>Spanish</source>
+        <translation>Іспанська</translation>
+    </message>
+    <message>
+        <source>Estonian</source>
+        <translation>Естонська</translation>
+    </message>
+    <message>
+        <source>Finnish</source>
+        <translation>Фінська</translation>
+    </message>
+    <message>
+        <source>French</source>
+        <translation>Французька</translation>
+    </message>
+    <message>
+        <source>Hungarian</source>
+        <translation>Угорська</translation>
+    </message>
+    <message>
+        <source>Indonesian</source>
+        <translation>Індонезійська</translation>
+    </message>
+    <message>
+        <source>Italian</source>
+        <translation>Італійська</translation>
+    </message>
+    <message>
+        <source>Japanese</source>
+        <translation>Японська</translation>
+    </message>
+    <message>
+        <source>Korean</source>
+        <translation>Корейська</translation>
+    </message>
+    <message>
+        <source>Lithuanian</source>
+        <translation>Литовська</translation>
+    </message>
+    <message>
+        <source>Latvian</source>
+        <translation>Латиська</translation>
+    </message>
+    <message>
+        <source>Norwegian Bokmål</source>
+        <translation>Норвезька (букмол)</translation>
+    </message>
+    <message>
+        <source>Dutch</source>
+        <translation>Нідерландська</translation>
+    </message>
+    <message>
+        <source>Polish</source>
+        <translation>Польська</translation>
+    </message>
+    <message>
+        <source>Portuguese</source>
+        <translation>Португальська</translation>
+    </message>
+    <message>
+        <source>Portuguese (Brazilian)</source>
+        <translation>Португальська (бразильська)</translation>
+    </message>
+    <message>
+        <source>Portuguese (European)</source>
+        <translation>Португальська (європейська)</translation>
+    </message>
+    <message>
+        <source>Romanian</source>
+        <translation>Румунська</translation>
+    </message>
+    <message>
+        <source>Russian</source>
+        <translation>Російська</translation>
+    </message>
+    <message>
+        <source>Slovak</source>
+        <translation>Словацька</translation>
+    </message>
+    <message>
+        <source>Slovenian</source>
+        <translation>Словенська</translation>
+    </message>
+    <message>
+        <source>Swedish</source>
+        <translation>Шведська</translation>
+    </message>
+    <message>
+        <source>Turkish</source>
+        <translation>Турецька</translation>
+    </message>
+    <message>
+        <source>Ukrainian</source>
+        <translation>Українська</translation>
+    </message>
+    <message>
+        <source>Chinese</source>
+        <translation>Китайська</translation>
+    </message>
+    <message>
+        <source>Chinese (Simplified)</source>
+        <translation>Китайська (спрощена)</translation>
+    </message>
+    <message>
+        <source>Chinese (Traditional)</source>
+        <translation>Китайська (традиційна)</translation>
+    </message>
+    <message>
+        <source>Auto-detect</source>
+        <translation>Визначити автоматично</translation>
+    </message>
+</context>
+<context>
+    <name>Main</name>
+    <message>
+        <source>Pages</source>
+        <translation>Сторінки</translation>
+    </message>
+    <message>
+        <source>Text</source>
+        <translation>Текст</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Файли</translation>
+    </message>
+    <message>
+        <source>History</source>
+        <translation>Історія</translation>
+    </message>
+    <message>
+        <source>Glossaries</source>
+        <translation>Глосарії</translation>
+    </message>
+    <message>
+        <source>AI</source>
+        <translation>AI</translation>
+    </message>
+    <message>
+        <source>Coming soon</source>
+        <translation>Скоро</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Налаштування</translation>
+    </message>
+    <message>
+        <source>About</source>
+        <translation>Про програму</translation>
+    </message>
+</context>
+<context>
     <name>MainWindow</name>
     <message>
         <source>E&amp;xit</source>
         <translation>Ви&amp;йти</translation>
-    </message>
-    <message>
-        <source>Show DLX Tray</source>
-        <translation>Показати DLX Tray</translation>
-    </message>
-    <message>
-        <source>DLX cooldown: {seconds} s</source>
-        <translation>Пауза DLX: {seconds} с</translation>
     </message>
     <message>
         <source>&amp;File</source>
@@ -585,10 +817,6 @@
         <translation>Скасувати</translation>
     </message>
     <message>
-        <source>Selection hotkey: {status}</source>
-        <translation>Гаряча клавіша перекладу виділення: {status}</translation>
-    </message>
-    <message>
         <source>Open file</source>
         <translation>Відкрити файл</translation>
     </message>
@@ -643,154 +871,6 @@
     <message>
         <source>Choose glossary…</source>
         <translation>Вибрати глосарій…</translation>
-    </message>
-    <message>
-        <source>Arabic</source>
-        <translation>Арабська</translation>
-    </message>
-    <message>
-        <source>Bulgarian</source>
-        <translation>Болгарська</translation>
-    </message>
-    <message>
-        <source>Czech</source>
-        <translation>Чеська</translation>
-    </message>
-    <message>
-        <source>Danish</source>
-        <translation>Данська</translation>
-    </message>
-    <message>
-        <source>German</source>
-        <translation>Німецька</translation>
-    </message>
-    <message>
-        <source>Greek</source>
-        <translation>Грецька</translation>
-    </message>
-    <message>
-        <source>English</source>
-        <translation>Англійська</translation>
-    </message>
-    <message>
-        <source>English (British)</source>
-        <translation>Англійська (британська)</translation>
-    </message>
-    <message>
-        <source>English (American)</source>
-        <translation>Англійська (американська)</translation>
-    </message>
-    <message>
-        <source>Spanish</source>
-        <translation>Іспанська</translation>
-    </message>
-    <message>
-        <source>Estonian</source>
-        <translation>Естонська</translation>
-    </message>
-    <message>
-        <source>Finnish</source>
-        <translation>Фінська</translation>
-    </message>
-    <message>
-        <source>French</source>
-        <translation>Французька</translation>
-    </message>
-    <message>
-        <source>Hungarian</source>
-        <translation>Угорська</translation>
-    </message>
-    <message>
-        <source>Indonesian</source>
-        <translation>Індонезійська</translation>
-    </message>
-    <message>
-        <source>Italian</source>
-        <translation>Італійська</translation>
-    </message>
-    <message>
-        <source>Japanese</source>
-        <translation>Японська</translation>
-    </message>
-    <message>
-        <source>Korean</source>
-        <translation>Корейська</translation>
-    </message>
-    <message>
-        <source>Lithuanian</source>
-        <translation>Литовська</translation>
-    </message>
-    <message>
-        <source>Latvian</source>
-        <translation>Латиська</translation>
-    </message>
-    <message>
-        <source>Norwegian Bokmål</source>
-        <translation>Норвезька (букмол)</translation>
-    </message>
-    <message>
-        <source>Dutch</source>
-        <translation>Нідерландська</translation>
-    </message>
-    <message>
-        <source>Polish</source>
-        <translation>Польська</translation>
-    </message>
-    <message>
-        <source>Portuguese</source>
-        <translation>Португальська</translation>
-    </message>
-    <message>
-        <source>Portuguese (Brazilian)</source>
-        <translation>Португальська (бразильська)</translation>
-    </message>
-    <message>
-        <source>Portuguese (European)</source>
-        <translation>Португальська (європейська)</translation>
-    </message>
-    <message>
-        <source>Romanian</source>
-        <translation>Румунська</translation>
-    </message>
-    <message>
-        <source>Russian</source>
-        <translation>Російська</translation>
-    </message>
-    <message>
-        <source>Slovak</source>
-        <translation>Словацька</translation>
-    </message>
-    <message>
-        <source>Slovenian</source>
-        <translation>Словенська</translation>
-    </message>
-    <message>
-        <source>Swedish</source>
-        <translation>Шведська</translation>
-    </message>
-    <message>
-        <source>Turkish</source>
-        <translation>Турецька</translation>
-    </message>
-    <message>
-        <source>Ukrainian</source>
-        <translation>Українська</translation>
-    </message>
-    <message>
-        <source>Chinese</source>
-        <translation>Китайська</translation>
-    </message>
-    <message>
-        <source>Chinese (Simplified)</source>
-        <translation>Китайська (спрощена)</translation>
-    </message>
-    <message>
-        <source>Chinese (Traditional)</source>
-        <translation>Китайська (традиційна)</translation>
-    </message>
-    <message>
-        <source>Auto-detect</source>
-        <translation>Визначити автоматично</translation>
     </message>
     <message>
         <source>Characters are counted in UTF-16 code units.</source>
@@ -1185,6 +1265,13 @@
     </message>
 </context>
 <context>
+    <name>Shell</name>
+    <message>
+        <source>E&amp;xit</source>
+        <translation>Ви&amp;йти</translation>
+    </message>
+</context>
+<context>
     <name>Startup</name>
     <message>
         <source>Could not open DLX Tray. Check whether it is already running.</source>
@@ -1233,6 +1320,13 @@
     <message>
         <source>Using Cloud AI</source>
         <translation>Використовується Cloud AI</translation>
+    </message>
+</context>
+<context>
+    <name>StatusLine</name>
+    <message>
+        <source>Add DeepL API key…</source>
+        <translation>Додати ключ DeepL API…</translation>
     </message>
 </context>
 <context>
@@ -1320,6 +1414,21 @@
     <message>
         <source>Opened translation from history.</source>
         <translation>Відкрито переклад з історії.</translation>
+    </message>
+</context>
+<context>
+    <name>TrayIcon</name>
+    <message>
+        <source>Show DLX Tray</source>
+        <translation>Показати DLX Tray</translation>
+    </message>
+    <message>
+        <source>DLX cooldown: {seconds} s</source>
+        <translation>Пауза DLX: {seconds} с</translation>
+    </message>
+    <message>
+        <source>Selection hotkey: {status}</source>
+        <translation>Гаряча клавіша перекладу виділення: {status}</translation>
     </message>
 </context>
 <context>

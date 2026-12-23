@@ -1,0 +1,56 @@
+"""Combine connection, provider and action messages into one status line."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QObject, Signal, Slot
+
+from dlx_tray.ui.qt_property import qt_property
+from dlx_tray.ui.translation_controller import TranslationController
+
+
+class StatusController(QObject):
+    changed = Signal()
+
+    def __init__(self, translation: TranslationController, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._translation = translation
+        self._message = ""
+        translation.status_changed.connect(self.changed)
+        translation.state_changed.connect(self.changed)
+        translation.message_changed.connect(self.show_message)
+
+    @Slot(str)
+    def show_message(self, message: str) -> None:
+        self._message = message
+        self.changed.emit()
+
+    @qt_property(str, notify=changed)
+    def message(self) -> str:
+        """The outcome of the last action."""
+        return self._message
+
+    @qt_property(str, notify=changed)
+    def text(self) -> str:
+        translation = self._translation
+        return translation.retry_text or self._message or translation.connection_status
+
+    @qt_property(str, notify=changed)
+    def details(self) -> str:
+        """What `text` leaves out: the connection and the provider that answered."""
+        translation = self._translation
+        status = translation.connection_status
+        parts = status if status != self.text else "", translation.provider_text
+        return " · ".join(filter(None, parts))
+
+    @qt_property(str, notify=changed)
+    def tone(self) -> str:
+        translation = self._translation
+        if translation.retry_text:
+            return "wait"
+        if self._message:
+            return "message"
+        return "ready" if translation.unavailable_reason is None else "wait"
+
+    @qt_property(bool, notify=changed)
+    def key_offered(self) -> bool:
+        return self._translation.key_offered

@@ -7,6 +7,7 @@ from collections.abc import Callable
 from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from keyring.errors import KeyringError
 from pydantic_settings import SettingsError
@@ -56,13 +57,28 @@ from dlx_tray.ui.single_instance import single_instance
 from dlx_tray.ui.theme import apply_theme
 from dlx_tray.ui.workers import TranslationWorker
 
+if TYPE_CHECKING:
+    from dlx_tray.ui.shell import Shell
+
 log = logging.getLogger(__name__)
+
+# Opens the unfinished QML interface until its pages replace the current one.
+QML_ARGUMENT = "--qml"
 
 # Qt's geometry format v3 has used at least 66 bytes since Qt 5.12.
 _MIN_WINDOW_GEOMETRY_BYTES = 66
 
 
-def _window_placement(window: MainWindow) -> tuple[QRect, bool, bool]:
+def _window_class(qml: bool) -> type[MainWindow | Shell]:
+    if qml:
+        # Loading Qt Quick takes time that the current interface does not need.
+        from dlx_tray.ui.shell import Shell
+
+        return Shell
+    return MainWindow
+
+
+def _window_placement(window: MainWindow | Shell) -> tuple[QRect, bool, bool]:
     return window.normalGeometry(), window.isMaximized(), window.isFullScreen()
 
 
@@ -113,10 +129,11 @@ def _run_window(
     server: QLocalServer | None = None,
     *,
     start_in_tray: bool = False,
+    qml: bool = False,
 ) -> int:
     apply_theme(app, settings.theme)
     data_dir = config.app_data_dir()
-    window = MainWindow(
+    window = _window_class(qml)(
         source=settings.source_lang,
         target=settings.target_lang,
         chunk_size=settings.chunk_size,
@@ -200,7 +217,7 @@ def _run_window(
 
     def configure_hotkey() -> None:
         if app.platformName() == "windows" and not hotkey.configure(settings.selection_hotkey):
-            window.statusBar().showMessage(
+            window.show_message(
                 QCoreApplication.translate("Startup", "Could not enable the selection hotkey.")
             )
 
@@ -224,7 +241,7 @@ def _run_window(
         popup = SelectionPopup(
             worker,
             dlx_status,
-            window,
+            window.widget,
             cooldown_deadline=cooldown_deadline,
             can_open_in_ai=cloud is not None,
         )
@@ -480,8 +497,10 @@ def _run_window(
             clear_cache=cache.clear,
             autostart_registered=registered,
             set_autostart=autostart.set_registered if autostart_supported else None,
-            parent=window,
+            parent=window.widget,
         )
+        # Without a parent widget it would count as the last window of a hidden shell.
+        dialog.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
         if window.ai_mode and cloud is None:
             if cloud_token is None:
                 dialog.cloud_token.setFocus()
@@ -578,6 +597,7 @@ def _run_window(
             updated.save(changes_from=settings)
         except (OSError, ValueError) as exc:
             log.warning("Could not save window preferences (%s)", type(exc).__name__)
+    window.release()
     return result
 
 
@@ -612,11 +632,13 @@ def run(argv: list[str]) -> int:
             return 1
         if server is None:
             return 0
-        return _run_primary(app, stack, server, start_in_tray=start_in_tray)
+        return _run_primary(
+            app, stack, server, start_in_tray=start_in_tray, qml=QML_ARGUMENT in argv[1:]
+        )
 
 
 def _run_primary(
-    app: QApplication, stack: ExitStack, server: QLocalServer, *, start_in_tray: bool
+    app: QApplication, stack: ExitStack, server: QLocalServer, *, start_in_tray: bool, qml: bool
 ) -> int:
     try:
         settings = Settings.load(migrate=True)
@@ -646,4 +668,4 @@ def _run_primary(
     log.info("Starting DLX Tray %s", __version__)
     if settings.migration_error is not None:
         log.warning("Could not persist settings migration (%s)", settings.migration_error)
-    return _run_window(app, settings, stack, server, start_in_tray=start_in_tray)
+    return _run_window(app, settings, stack, server, start_in_tray=start_in_tray, qml=qml)

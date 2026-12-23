@@ -11,9 +11,10 @@ from pytestqt.qtbot import QtBot
 
 from dlx_tray import app, config
 from dlx_tray.config import Settings
-from dlx_tray.ui import main_window
+from dlx_tray.ui import tray as tray_module
 from dlx_tray.ui.main_window import MainWindow
 from dlx_tray.ui.single_instance import single_instance
+from dlx_tray.ui.tray import TrayIcon
 
 
 def test_launch_with_same_profile_contacts_primary(qtbot: QtBot, tmp_path: Path) -> None:
@@ -178,16 +179,16 @@ def test_tooltip_reuses_provider_state_until_cooldown_expires(
     window.translation._show_provider("deepl")
     window.close()
     now = 100.0
-    monkeypatch.setattr(main_window, "monotonic", lambda: now)
-    window._tray_timer.timeout.emit()
-    tray = window.findChild(QSystemTrayIcon)
+    monkeypatch.setattr(tray_module, "monotonic", lambda: now)
+    tray = window.findChild(TrayIcon)
     assert tray is not None
+    tray.update_tooltip()
     assert "Provider: DeepL API" in tray.toolTip()
     assert "Using Cloud AI" in tray.toolTip()
     assert "Selection hotkey: Using external DLX server" in tray.toolTip()
     assert "DLX cooldown: 10 s" in tray.toolTip()
     now = 111.0
-    window._tray_timer.timeout.emit()
+    tray.update_tooltip()
     assert "DLX cooldown" not in tray.toolTip()
 
 

@@ -1,0 +1,409 @@
+"""Show the QML window and connect it to the controllers."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from pathlib import Path
+
+import shiboken6
+from PySide6.QtCore import QByteArray, QObject, QRect, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QAction, QIcon, QTextDocument, QWindow
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuick import QQuickWindow
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
+
+from dlx_tray import __version__, config
+from dlx_tray.core import chunker
+from dlx_tray.core.diagnostics import DiagnosticProvider
+from dlx_tray.core.models import (
+    DEFAULT_TRANSLATION_OPTIONS,
+    Formality,
+    Language,
+    TranslationOptions,
+)
+from dlx_tray.core.pipeline import TranslationJob
+from dlx_tray.providers.cloud_ai import CloudAiTranslator
+from dlx_tray.ui.file_controller import FileController
+from dlx_tray.ui.glossary_controller import GlossaryController
+from dlx_tray.ui.languages import language_names
+from dlx_tray.ui.operations import Operations
+from dlx_tray.ui.qt_property import qt_property
+from dlx_tray.ui.selection_popup import SelectionPopup
+from dlx_tray.ui.status_controller import StatusController
+from dlx_tray.ui.translation_controller import JobSelector, TranslationController
+from dlx_tray.ui.tray import TrayIcon
+from dlx_tray.ui.window_placement import (
+    Placement,
+    fit_to_screen,
+    read_placement,
+    write_placement,
+)
+
+log = logging.getLogger(__name__)
+
+_MAIN = Path(__file__).with_name("qml") / "Main.qml"
+_ICON = Path(__file__).parents[1] / "resources" / "dlx-tray.ico"
+_PLACEMENT_DELAY_MS = 100
+
+
+class Shell(QObject):
+    """The QML counterpart of `MainWindow`, with the same interface for `app.py`."""
+
+    # The views that app.py still opens as dialogs have no widget to belong to.
+    widget = None
+
+    mode_changed = Signal()
+    busy_changed = Signal(bool)
+    settings_requested = Signal()
+    diagnostics_requested = Signal()
+    diagnostics_finished = Signal(str)
+    closed = Signal()
+    diagnostics_changed = Signal()
+
+    def __init__(
+        self,
+        *,
+        source: Language = Language.AUTO,
+        target: Language = Language.UK,
+        chunk_size: int = chunker.DEFAULT_MAX_UNITS,
+        formality: Formality = Formality.DEFAULT,
+        ui_language: config.UiLanguage = "en",
+        glossary_path: Path | None = None,
+        philology_options: TranslationOptions = DEFAULT_TRANSLATION_OPTIONS,
+    ) -> None:
+        super().__init__()
+        self._philology_options = philology_options
+        self.operations = Operations(self)
+        self.translation = TranslationController(
+            self.operations,
+            QTextDocument(self),
+            QTextDocument(self),
+            self,
+            source=source,
+            target=target,
+            chunk_size=chunk_size,
+            formality=formality,
+        )
+        self.files = FileController(
+            self.operations, self.translation, lambda: QTextDocument(self), self
+        )
+        self.glossary = GlossaryController(self.operations, glossary_path, self)
+        self.status = StatusController(self.translation, self)
+        self.files.message_changed.connect(self.status.show_message)
+        self.glossary.message_changed.connect(self.status.show_message)
+        self.operations.busy_changed.connect(self.busy_changed)
+        self.operations.stopped.connect(self._worker_stopped)
+        self.translation.settings_requested.connect(self.settings_requested)
+        self.diagnostics_finished.connect(self._show_diagnostics_message)
+        self._diagnostics_message = ""
+        names = language_names(ui_language)
+        self._source_languages = [
+            {"code": language.value, "name": name}
+            for language, name in names
+            if language.can_be_source
+        ]
+        self._target_languages = [
+            {"code": language.value, "name": name}
+            for language, name in names
+            if language.can_be_target
+        ]
+        self.exit_action = QAction(self.tr("E&xit"), self)
+        self.exit_action.triggered.connect(self.exit_application)
+        self._tray: TrayIcon | None = None
+        self._selection_status = ""
+        self._close_pending = False
+        self._exit_requested = False
+        self._closed = False
+
+        self._engine = QQmlApplicationEngine()
+        self._engine.setInitialProperties({"shell": self})
+        self._engine.load(QUrl.fromLocalFile(str(_MAIN)))
+        roots = self._engine.rootObjects()
+        if not roots or not isinstance(roots[0], QQuickWindow):
+            raise RuntimeError("Could not load the QML interface")
+        self.window = roots[0]
+        self._normal = self.window.geometry()
+        self._placement_timer = QTimer(self)
+        self._placement_timer.setSingleShot(True)
+        self._placement_timer.setInterval(_PLACEMENT_DELAY_MS)
+        self._placement_timer.timeout.connect(self._remember_placement)
+        for moved in (
+            self.window.xChanged,
+            self.window.yChanged,
+            self.window.widthChanged,
+            self.window.heightChanged,
+        ):
+            moved.connect(self._placement_changed)
+        self.window.windowStateChanged.connect(self._state_changed)
+
+    # Values and actions for QML
+
+    @qt_property(str)
+    def version(self) -> str:
+        return __version__
+
+    @qt_property(QUrl)
+    def icon_url(self) -> QUrl:
+        return QUrl.fromLocalFile(str(_ICON))
+
+    @qt_property(bool)
+    def ai_available(self) -> bool:
+        return config.AI_AVAILABLE
+
+    @qt_property("QVariantList")
+    def source_languages(self) -> list[dict[str, str]]:
+        return self._source_languages
+
+    @qt_property("QVariantList")
+    def target_languages(self) -> list[dict[str, str]]:
+        return self._target_languages
+
+    @qt_property(QObject)
+    def translation_controller(self) -> QObject:
+        return self.translation
+
+    @qt_property(QObject)
+    def status_controller(self) -> QObject:
+        return self.status
+
+    @qt_property(str, notify=diagnostics_changed)
+    def diagnostics_message(self) -> str:
+        return self._diagnostics_message
+
+    @Slot(str)
+    def _show_diagnostics_message(self, message: str) -> None:
+        self._diagnostics_message = message
+        self.diagnostics_changed.emit()
+
+    @Slot()
+    def copy_diagnostics(self) -> None:
+        self._show_diagnostics_message("")
+        self.diagnostics_requested.emit()
+
+    @Slot(result=bool)
+    def close_requested(self) -> bool:
+        """Decide whether the window may close now."""
+        if self._closed:
+            return True
+        if (
+            not self._exit_requested
+            and self._tray is not None
+            and QSystemTrayIcon.isSystemTrayAvailable()
+        ):
+            self.window.hide()
+            return False
+        if self.operations.is_busy:
+            self._close_pending = True
+            self.operations.cancel()
+            return False
+        self._close_pending = False
+        self._remember_placement()
+        self._closed = True
+        self.closed.emit()
+        if self._exit_requested:
+            self.hide_tray()
+            if not self.window.isVisible():
+                QApplication.quit()
+        return True
+
+    # Interface for app.py
+
+    @property
+    def ai_mode(self) -> bool:
+        return self.translation.ai_mode
+
+    @property
+    def is_busy(self) -> bool:
+        return self.operations.is_busy
+
+    @property
+    def is_closed(self) -> bool:
+        return self._closed
+
+    @property
+    def selected_languages(self) -> tuple[Language, Language]:
+        return self.translation.languages
+
+    @property
+    def philology_options(self) -> TranslationOptions:
+        return self._philology_options
+
+    @property
+    def diagnostic_provider(self) -> DiagnosticProvider | None:
+        return self.translation.diagnostic_provider
+
+    @property
+    def diagnostic_rate_limited(self) -> bool:
+        return self.translation.rate_limited
+
+    def show_message(self, message: str) -> None:
+        self.status.show_message(message)
+
+    def set_history(self, path: Path, *, enabled: bool, limit: int) -> None:
+        self.translation.set_history(path, enabled=enabled, limit=limit)
+
+    def set_dlx_connection(
+        self,
+        status: str,
+        job: TranslationJob | None = None,
+        *,
+        chunk_size: int | None = None,
+        formality: Formality | None = None,
+        requires_settings: bool = False,
+        can_add_api_key: bool = False,
+        select_job: JobSelector | None = None,
+    ) -> None:
+        self.translation.set_connection(
+            status,
+            job,
+            chunk_size=chunk_size,
+            formality=formality,
+            requires_settings=requires_settings,
+            can_add_api_key=can_add_api_key,
+            select_job=select_job,
+        )
+
+    def set_glossary_provider(self, cloud: CloudAiTranslator | None, budget: int) -> None:
+        self.glossary.set_provider(cloud, budget)
+
+    def set_selection_status(self, status: str) -> None:
+        self._selection_status = status
+
+    def open_selection_in_ai(self, text: str) -> None:
+        raise NotImplementedError("The popup offers this only while AI is available")
+
+    def enable_tray(self, icon: QIcon, cooldown_deadline: Callable[[], float]) -> bool:
+        if not QSystemTrayIcon.isSystemTrayAvailable() or icon.isNull():
+            return False
+        self._tray = TrayIcon(
+            icon,
+            self.translation,
+            self.exit_action,
+            cooldown_deadline,
+            lambda: self._selection_status,
+            self,
+        )
+        self._tray.restore_requested.connect(self.restore_from_tray)
+        self._tray.update_tooltip()
+        self._tray.show()
+        return True
+
+    def hide_tray(self) -> None:
+        if self._tray is not None:
+            self._tray.stop()
+
+    def show(self) -> None:
+        # QWindow.show() would drop a restored maximized or full-screen state.
+        self.window.setVisible(True)
+
+    @Slot()
+    def restore_from_tray(self) -> None:
+        if self._closed:
+            return
+        window = self.window
+        window.setWindowStates(window.windowStates() & ~Qt.WindowState.WindowMinimized)
+        window.setVisible(True)
+        modal = QApplication.activeModalWidget()
+        if modal is not None:
+            modal.raise_()
+            modal.activateWindow()
+        else:
+            window.raise_()
+            window.requestActivate()
+
+    @Slot()
+    def exit_application(self) -> None:
+        modal = QApplication.activeModalWidget()
+        if isinstance(modal, SelectionPopup):
+            if not self._exit_requested:
+                self._exit_requested = True
+                modal.finished.connect(self.exit_application, Qt.ConnectionType.QueuedConnection)
+                modal.reject()
+            return
+        if modal is not None:
+            self.restore_from_tray()
+            return
+        self._exit_requested = True
+        # A hidden window gets no close event.
+        if self.window.isVisible():
+            self.window.close()
+        else:
+            self.close_requested()
+
+    @Slot()
+    def _worker_stopped(self) -> None:
+        if self._close_pending:
+            if self.window.isVisible():
+                self.window.close()
+            else:
+                self.close_requested()
+
+    @Slot(Qt.WindowState)
+    def _state_changed(self, state: Qt.WindowState) -> None:
+        if (
+            state == Qt.WindowState.WindowMinimized
+            and self._tray is not None
+            and QSystemTrayIcon.isSystemTrayAvailable()
+        ):
+            # Windows can finish minimizing after this signal.
+            QTimer.singleShot(0, self, self._hide_minimized)
+
+    @Slot()
+    def _hide_minimized(self) -> None:
+        if self.window.windowState() == Qt.WindowState.WindowMinimized:
+            self.window.hide()
+
+    # Placement
+
+    @Slot()
+    def _placement_changed(self) -> None:
+        # Windows can report the maximized size before the maximized state.
+        self._placement_timer.start()
+
+    @Slot()
+    def _remember_placement(self) -> None:
+        self._placement_timer.stop()
+        if self.window.windowStates() == Qt.WindowState.WindowNoState:
+            self._normal = self.window.geometry()
+
+    def normalGeometry(self) -> QRect:
+        self._remember_placement()
+        return self._normal
+
+    def isMaximized(self) -> bool:
+        return bool(self.window.windowStates() & Qt.WindowState.WindowMaximized)
+
+    def isFullScreen(self) -> bool:
+        return bool(self.window.windowStates() & Qt.WindowState.WindowFullScreen)
+
+    def restoreGeometry(self, geometry: QByteArray) -> bool:
+        placement = read_placement(bytes(geometry.data()))
+        if placement is None:
+            return False
+        window: QWindow = self.window
+        # Frame margins are unknown before the window exists, so reserve a title bar.
+        self._normal = fit_to_screen(placement.normal, title_height=32)
+        window.setGeometry(self._normal)
+        states = Qt.WindowState.WindowNoState
+        if placement.maximized:
+            states |= Qt.WindowState.WindowMaximized
+        if placement.full_screen:
+            states |= Qt.WindowState.WindowFullScreen
+        window.setWindowStates(states)
+        return True
+
+    def saveGeometry(self) -> QByteArray:
+        window = self.window
+        placement = Placement(self.normalGeometry(), self.isMaximized(), self.isFullScreen())
+        return QByteArray(
+            write_placement(placement, window.frameGeometry(), window.geometry(), window.screen())
+        )
+
+    def stop_translation(self) -> None:
+        self.operations.shut_down()
+
+    def release(self) -> None:
+        """Destroy the QML objects before the controllers they read."""
+        self._placement_timer.stop()
+        shiboken6.delete(self._engine)

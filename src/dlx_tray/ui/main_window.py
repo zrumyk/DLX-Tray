@@ -5,15 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
-from math import ceil
 from pathlib import Path
-from time import monotonic
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import (
-    QCollator,
     QEvent,
-    QLocale,
     QRegularExpression,
     Qt,
     QTimer,
@@ -44,7 +40,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
-    QMenu,
     QMessageBox,
     QPlainTextDocumentLayout,
     QPlainTextEdit,
@@ -83,6 +78,7 @@ from dlx_tray.ui.glossary_controller import GlossaryController, TranslationSnaps
 from dlx_tray.ui.glossary_dialog import DocumentTermReview, GlossaryManager
 from dlx_tray.ui.history_dialog import HistoryDialog
 from dlx_tray.ui.inspector_panel import InspectorPanel, register_label
+from dlx_tray.ui.languages import language_names
 from dlx_tray.ui.notes_controller import NotesController
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.selection_popup import SelectionPopup
@@ -92,6 +88,7 @@ from dlx_tray.ui.translation_controller import (
     TranslationController,
     document_text,
 )
+from dlx_tray.ui.tray import TrayIcon
 
 if TYPE_CHECKING:
     from dlx_tray.config import UiLanguage
@@ -174,9 +171,8 @@ class MainWindow(QMainWindow):
         self._close_pending = False
         self._exit_requested = False
         self._closed = False
-        self._tray: QSystemTrayIcon | None = None
+        self._tray: TrayIcon | None = None
         self._selection_status = ""
-        self._tray_timer = QTimer(self)
         self.setWindowTitle(f"{APP_NAME} {__version__}")
         self.setAcceptDrops(True)
         self.resize(1100, 700)
@@ -485,6 +481,13 @@ class MainWindow(QMainWindow):
             number, segment = found
             self.inspector.show_segment(number, annotations.register, segment)
 
+    @property
+    def widget(self) -> QWidget:
+        return self
+
+    def show_message(self, message: str) -> None:
+        self.statusBar().showMessage(message)
+
     def set_history(self, path: Path, *, enabled: bool, limit: int) -> None:
         self._history_path = path
         self._history_limit = limit
@@ -516,51 +519,22 @@ class MainWindow(QMainWindow):
     def enable_tray(self, icon: QIcon, cooldown_deadline: Callable[[], float]) -> bool:
         if not QSystemTrayIcon.isSystemTrayAvailable() or icon.isNull():
             return False
-        tray = QSystemTrayIcon(icon, self)
-        menu = QMenu(self)
-        menu.addAction(self.tr("Show DLX Tray"), self.restore_from_tray)
-        menu.addSeparator()
-        menu.addAction(self.exit_action)
-        tray.setContextMenu(menu)
-        tray.activated.connect(self._tray_activated)
-        self._tray = tray
-
-        def update_tooltip() -> None:
-            cooldown = cooldown_deadline() - monotonic()
-            wait = (
-                self.tr("DLX cooldown: {seconds} s").format(seconds=ceil(cooldown))
-                if cooldown > 0
-                else self.translation.retry_text
-            )
-            provider = self.translation.provider_text
-            status = self.translation.connection_status
-            selection = (
-                self.tr("Selection hotkey: {status}").format(status=self._selection_status)
-                if self._selection_status and self._selection_status != status
-                else ""
-            )
-            tooltip = "\n".join(filter(None, (APP_NAME, wait, provider, status, selection)))
-            if tray.toolTip() != tooltip:
-                tray.setToolTip(tooltip)
-
-        self._tray_timer.timeout.connect(update_tooltip)
-        self._tray_timer.start(1000)
-        update_tooltip()
-        tray.show()
+        self._tray = TrayIcon(
+            icon,
+            self.translation,
+            self.exit_action,
+            cooldown_deadline,
+            lambda: self._selection_status,
+            self,
+        )
+        self._tray.restore_requested.connect(self.restore_from_tray)
+        self._tray.update_tooltip()
+        self._tray.show()
         return True
 
     def hide_tray(self) -> None:
-        self._tray_timer.stop()
         if self._tray is not None:
-            self._tray.hide()
-
-    @Slot(QSystemTrayIcon.ActivationReason)
-    def _tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
-        if reason in (
-            QSystemTrayIcon.ActivationReason.Trigger,
-            QSystemTrayIcon.ActivationReason.DoubleClick,
-        ):
-            self.restore_from_tray()
+            self._tray.stop()
 
     @Slot()
     def restore_from_tray(self) -> None:
@@ -861,50 +835,11 @@ class MainWindow(QMainWindow):
     def _populate_languages(
         self, source: Language, target: Language, ui_language: UiLanguage
     ) -> None:
-        names = {
-            Language.AR: self.tr("Arabic"),
-            Language.BG: self.tr("Bulgarian"),
-            Language.CS: self.tr("Czech"),
-            Language.DA: self.tr("Danish"),
-            Language.DE: self.tr("German"),
-            Language.EL: self.tr("Greek"),
-            Language.EN: self.tr("English"),
-            Language.EN_GB: self.tr("English (British)"),
-            Language.EN_US: self.tr("English (American)"),
-            Language.ES: self.tr("Spanish"),
-            Language.ET: self.tr("Estonian"),
-            Language.FI: self.tr("Finnish"),
-            Language.FR: self.tr("French"),
-            Language.HU: self.tr("Hungarian"),
-            Language.ID: self.tr("Indonesian"),
-            Language.IT: self.tr("Italian"),
-            Language.JA: self.tr("Japanese"),
-            Language.KO: self.tr("Korean"),
-            Language.LT: self.tr("Lithuanian"),
-            Language.LV: self.tr("Latvian"),
-            Language.NB: self.tr("Norwegian Bokmål"),
-            Language.NL: self.tr("Dutch"),
-            Language.PL: self.tr("Polish"),
-            Language.PT: self.tr("Portuguese"),
-            Language.PT_BR: self.tr("Portuguese (Brazilian)"),
-            Language.PT_PT: self.tr("Portuguese (European)"),
-            Language.RO: self.tr("Romanian"),
-            Language.RU: self.tr("Russian"),
-            Language.SK: self.tr("Slovak"),
-            Language.SL: self.tr("Slovenian"),
-            Language.SV: self.tr("Swedish"),
-            Language.TR: self.tr("Turkish"),
-            Language.UK: self.tr("Ukrainian"),
-            Language.ZH: self.tr("Chinese"),
-            Language.ZH_HANS: self.tr("Chinese (Simplified)"),
-            Language.ZH_HANT: self.tr("Chinese (Traditional)"),
-        }
-        collator = QCollator(QLocale(ui_language))
-        self.source_languages.addItem(self.tr("Auto-detect"), Language.AUTO.value)
-        for language, name in sorted(names.items(), key=lambda item: collator.sortKey(item[1])):
+        for language, name in language_names(ui_language):
             if language.can_be_source:
                 self.source_languages.addItem(name, language.value)
-            self.target_languages.addItem(name, language.value)
+            if language.can_be_target:
+                self.target_languages.addItem(name, language.value)
         self.source_languages.setCurrentIndex(self.source_languages.findData(source.value))
         self.target_languages.setCurrentIndex(self.target_languages.findData(target.value))
 
@@ -1109,6 +1044,9 @@ class MainWindow(QMainWindow):
             self.hide_tray()
             if not self.isVisible():
                 QApplication.quit()
+
+    def release(self) -> None:
+        """Python destroys the widgets with the window."""
 
     def stop_translation(self) -> None:
         """Join an active translation or file worker after the event loop exits."""
