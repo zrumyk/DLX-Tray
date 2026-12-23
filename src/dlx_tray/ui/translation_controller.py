@@ -29,6 +29,7 @@ from dlx_tray.providers.deeplx import PROVIDER_NAME as DLX_NAME
 from dlx_tray.services.history import HistoryEntry, HistoryStore
 from dlx_tray.ui.operations import Operations, Worker
 from dlx_tray.ui.qt_property import qt_property
+from dlx_tray.ui.text_loader import TextLoader
 from dlx_tray.ui.workers import FileJobResult, TranslationWorker
 
 type JobSelector = Callable[[TranslationOptions], TranslationJob | None]
@@ -84,8 +85,13 @@ class TranslationController(QObject):
         job: TranslationJob | None = None,
         formality: Formality = Formality.DEFAULT,
         unavailable_reason: str | None = None,
+        loader: TextLoader | None = None,
     ) -> None:
         super().__init__(parent)
+        # Without a loader the view must be able to lay out a long text at once.
+        self._loader = loader
+        if loader is not None:
+            loader.changed.connect(self.state_changed)
         self.operations = operations
         self.source_document = source_document
         self.result_document = result_document
@@ -104,7 +110,7 @@ class TranslationController(QObject):
         self._can_add_api_key = False
         self.key_offered = False
         self._open_history: Callable[[], HistoryStore] | None = None
-        self.counter_text = ""
+        self._counter_text = ""
         self._pieces = 0
         self._count_timer = QTimer(self)
         self._count_timer.setSingleShot(True)
@@ -157,11 +163,21 @@ class TranslationController(QObject):
         # A long text waiting to be counted is treated as translatable until then.
         return self.source_file is not None or self._pieces > 0 or self._count_timer.isActive()
 
-    @property
+    @qt_property(bool, notify=state_changed)
+    def is_loading(self) -> bool:
+        """Whether a long text is still being put into a document."""
+        return self._loader is not None and self._loader.is_active
+
+    @qt_property(str, notify=state_changed)
+    def unavailable_text(self) -> str:
+        return self.unavailable_reason or ""
+
+    @qt_property(bool, notify=state_changed)
     def can_translate(self) -> bool:
         return (
             (self.unavailable_reason is None or self.requires_settings)
             and not self.operations.is_busy
+            and not self.is_loading
             and self.has_source
         )
 
@@ -169,11 +185,15 @@ class TranslationController(QObject):
     def update_counter(self) -> None:
         self._count_timer.stop()
         if self.source_file is not None:
-            self.counter_text = self.tr("File translation")
+            self._counter_text = self.tr("File translation")
         else:
             self._count_text(document_text(self.source_document))
         self.counter_changed.emit()
         self.state_changed.emit()
+
+    @qt_property(str, notify=counter_changed)
+    def counter_text(self) -> str:
+        return self._counter_text
 
     def _count_text(self, text: str) -> None:
         chars = chunker.utf16_len(text)
@@ -182,10 +202,10 @@ class TranslationController(QObject):
             self._pieces = sum(bool(segment.text.strip()) for segment in chunker.paragraphs(text))
             if official:
                 label = self.tr("{chars} characters · Segments: {segments}")
-                self.counter_text = label.format(chars=chars, segments=self._pieces)
+                self._counter_text = label.format(chars=chars, segments=self._pieces)
             else:
                 label = self.tr("{chars} characters · Paragraphs: {paragraphs}")
-                self.counter_text = label.format(chars=chars, paragraphs=self._pieces)
+                self._counter_text = label.format(chars=chars, paragraphs=self._pieces)
         else:
             self._pieces = sum(
                 chunk.translatable
@@ -193,7 +213,7 @@ class TranslationController(QObject):
                 for chunk in chunker.split_segment(paragraph.text, self._chunk_size)
             )
             label = self.tr("{chars} characters · {chunks} chunks")
-            self.counter_text = label.format(chars=chars, chunks=self._pieces)
+            self._counter_text = label.format(chars=chars, chunks=self._pieces)
 
     # Languages
 
@@ -237,14 +257,17 @@ class TranslationController(QObject):
             self.target_language = language
             self._clear_detected()
 
-    @property
+    @qt_property(bool, notify=state_changed)
     def knows_source_language(self) -> bool:
         return self.source_language != Language.AUTO or self.detected_source is not None
 
     @qt_property(bool, notify=state_changed)
     def can_swap(self) -> bool:
         return (
-            self.knows_source_language and not self.operations.is_busy and self.source_file is None
+            self.knows_source_language
+            and not self.operations.is_busy
+            and not self.is_loading
+            and self.source_file is None
         )
 
     def _clear_detected(self) -> None:
@@ -269,7 +292,10 @@ class TranslationController(QObject):
             self.replace_text(self.result_document, source_text)
 
     def replace_text(self, document: QTextDocument, text: str) -> None:
-        document.setPlainText(text)
+        if self._loader is None:
+            document.setPlainText(text)
+        else:
+            self._loader.replace(document, text)
         self.text_replaced.emit(document)
 
     def show_entry(self, entry: HistoryEntry) -> None:
@@ -412,7 +438,7 @@ class TranslationController(QObject):
         target: Language,
         options: TranslationOptions,
     ) -> None:
-        if self.operations.is_busy:
+        if self.operations.is_busy or self.is_loading:
             return
         if self._count_timer.isActive():
             self.update_counter()

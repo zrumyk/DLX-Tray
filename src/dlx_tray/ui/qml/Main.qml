@@ -36,6 +36,9 @@ ApplicationWindow {
         onClicked: root.page = target
     }
 
+    FailureDialog {
+        shell: root.shell
+    }
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -113,8 +116,10 @@ ApplicationWindow {
                 StackLayout {
                     currentIndex: root.page
 
+                    TextPage {
+                        shell: root.shell
+                    }
                     // The pages replace these items one by one.
-                    Item {}
                     Item {}
                     Item {}
                     Item {}

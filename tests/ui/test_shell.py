@@ -3,17 +3,16 @@
 import os
 import subprocess
 import sysconfig
-from collections.abc import Iterator
 from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QByteArray, QObject, QPoint, QPointF, QRect, Qt, QTimer
+from PySide6.QtCore import QByteArray, QObject, QPoint, QRect, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPixmap
-from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QSystemTrayIcon, QWidget
 from pytestqt.qtbot import QtBot
+from tests.ui.qml_view import click, item
 
 from dlx_tray import __version__, app, config
 from dlx_tray.config import Settings
@@ -25,33 +24,6 @@ from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.window_placement import Placement, fit_to_screen, read_placement, write_placement
 
 QML = Path(shell_module.__file__).with_name("qml")
-
-
-@pytest.fixture
-def shell(qtbot: QtBot, qtlog: pytest.LogCaptureFixture) -> Iterator[Shell]:
-    shell = Shell(source=Language.AUTO, target=Language.UK)
-    shell.show()
-    qtbot.waitUntil(shell.window.isExposed)
-    yield shell
-    shell.hide_tray()
-    shell.stop_translation()
-    shell.release()
-    # A binding error or an unknown name only prints a warning.
-    assert not [record.message for record in qtlog.records if ".qml" in record.message]
-
-
-def _item(shell: Shell, name: str) -> QQuickItem:
-    item = shell.window.findChild(QQuickItem, name)
-    assert item is not None, name
-    return item
-
-
-def _click(shell: Shell, name: str) -> None:
-    item = _item(shell, name)
-    center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
-    QTest.mouseClick(
-        shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, center
-    )
 
 
 def test_qml_files_pass_qmllint() -> None:
@@ -101,35 +73,35 @@ def test_theme_colours_have_enough_contrast(shell: Shell) -> None:
 
 def test_rail_opens_pages_with_mouse_and_keyboard(shell: Shell, qtbot: QtBot) -> None:
     window = shell.window
-    assert not _item(shell, "nav_ai").isEnabled()
-    assert _item(shell, "source_languages").isVisible()
-    _click(shell, "nav_about")
-    assert _item(shell, "nav_about").property("checked")
-    assert __version__ in _item(shell, "version").property("text")
-    assert not _item(shell, "source_languages").isVisible()
-    _item(shell, "nav_text").forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    assert not item(shell, "nav_ai").isEnabled()
+    assert item(shell, "source_languages").isVisible()
+    click(shell, "nav_about")
+    assert item(shell, "nav_about").property("checked")
+    assert __version__ in item(shell, "version").property("text")
+    assert not item(shell, "source_languages").isVisible()
+    item(shell, "nav_text").forceActiveFocus(Qt.FocusReason.TabFocusReason)
     QTest.keyClick(window, Qt.Key.Key_Tab)
-    assert _item(shell, "nav_files").hasActiveFocus()
+    assert item(shell, "nav_files").hasActiveFocus()
     QTest.keyClick(window, Qt.Key.Key_Return)
-    assert _item(shell, "nav_files").property("checked")
+    assert item(shell, "nav_files").property("checked")
     # The disabled AI entry is skipped.
     for _ in range(3):
         QTest.keyClick(window, Qt.Key.Key_Tab)
-    assert _item(shell, "nav_settings").hasActiveFocus()
-    wide = _item(shell, "nav_text").width()
+    assert item(shell, "nav_settings").hasActiveFocus()
+    wide = item(shell, "nav_text").width()
     window.setWidth(700)
-    qtbot.waitUntil(lambda: _item(shell, "nav_text").width() < wide / 2)
+    qtbot.waitUntil(lambda: item(shell, "nav_text").width() < wide / 2)
 
 
 def test_language_bar_follows_the_controller(shell: Shell) -> None:
-    source, target = _item(shell, "source_languages"), _item(shell, "target_languages")
-    swap, detected = _item(shell, "swap"), _item(shell, "detected_language")
+    source, target = item(shell, "source_languages"), item(shell, "target_languages")
+    swap, detected = item(shell, "swap"), item(shell, "detected_language")
     assert source.property("displayText") == "Auto-detect"
     assert target.property("displayText") == "Ukrainian"
     assert not swap.isEnabled()
     shell.translation._show_finished(JobResult("Text", Language.EN))
     assert detected.property("sentence") == "Detected: English" and swap.isEnabled()
-    _click(shell, "swap")
+    click(shell, "swap")
     assert source.property("displayText") == "Ukrainian"
     assert target.property("displayText") == "English"
     assert not detected.property("sentence")
@@ -143,7 +115,7 @@ def test_language_bar_follows_the_controller(shell: Shell) -> None:
 
 
 def test_status_line_shows_outcomes_and_connection(shell: Shell, qtbot: QtBot) -> None:
-    text, details = _item(shell, "status_text"), _item(shell, "status_details")
+    text, details = item(shell, "status_text"), item(shell, "status_details")
     shell.set_dlx_connection("Starting DLX…")
     assert text.property("text") == "Starting DLX…" and not details.property("text")
     assert shell.status.tone == "wait"
@@ -155,23 +127,23 @@ def test_status_line_shows_outcomes_and_connection(shell: Shell, qtbot: QtBot) -
     shell.show_message("Translation complete.")
     assert text.property("text") == "Translation complete."
     assert details.property("text") == "DLX ready · Provider: DLX"
-    assert not _item(shell, "add_api_key").isVisible()
+    assert not item(shell, "add_api_key").isVisible()
     shell.translation.key_offered = True
     shell.translation.status_changed.emit()
     with qtbot.waitSignal(shell.settings_requested):
-        _click(shell, "add_api_key")
-    assert not _item(shell, "add_api_key").isVisible()
+        click(shell, "add_api_key")
+    assert not item(shell, "add_api_key").isVisible()
 
 
 def test_about_page_copies_diagnostics_and_exits(shell: Shell, qtbot: QtBot) -> None:
-    _click(shell, "nav_about")
+    click(shell, "nav_about")
     with qtbot.waitSignal(shell.diagnostics_requested):
-        _click(shell, "copy_diagnostics")
+        click(shell, "copy_diagnostics")
     shell.diagnostics_finished.emit("Diagnostics copied.")
-    message = _item(shell, "diagnostics_message")
+    message = item(shell, "diagnostics_message")
     assert message.isVisible() and message.property("text") == "Diagnostics copied."
     with qtbot.waitSignal(shell.closed):
-        _click(shell, "exit")
+        click(shell, "exit")
     assert shell.is_closed and not shell.window.isVisible()
 
 
@@ -248,8 +220,8 @@ def test_status_and_detected_language_fit_a_narrow_window(shell: Shell, qtbot: Q
     shell.show_message("Translation complete. Could not save to history.")
     shell.translation.detected_source = Language.PT
     shell.translation.state_changed.emit()
-    text, details = _item(shell, "status_text"), _item(shell, "status_details")
-    detected = _item(shell, "detected_language")
+    text, details = item(shell, "status_text"), item(shell, "status_details")
+    detected = item(shell, "detected_language")
     qtbot.waitUntil(lambda: detected.property("text") == "Portuguese")
     assert detected.property("hint") == "Detected: Portuguese"
     # The offscreen platform has only wide placeholder glyphs, so check the shares.

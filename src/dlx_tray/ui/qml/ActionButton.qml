@@ -21,7 +21,10 @@ Button {
     Keys.onEnterPressed: event => press(event)
 
     function press(event: var): void {
-        if (!event.isAutoRepeat)
+        // Ctrl+Enter translates, so it must not press the focused button.
+        if (event.modifiers & ~Qt.KeypadModifier)
+            event.accepted = false;
+        else if (!event.isAutoRepeat)
             click();
     }
 

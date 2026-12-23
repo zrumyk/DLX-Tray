@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 
+from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.workers import FileIOWorker, TermExtractionWorker, TranslationWorker
 
 type Worker = TranslationWorker | FileIOWorker | TermExtractionWorker
@@ -19,13 +20,33 @@ class Operations(QObject):
         super().__init__(parent)
         self._thread: QThread | None = None
         self._worker: Worker | None = None
-        self.text = ""
-        self.value = 0
-        self.maximum = 0
-        self.cancellable = False
-        self.can_cancel = False
+        self._text = ""
+        self._value = 0
+        self._maximum = 0
+        self._cancellable = False
+        self._can_cancel = False
 
-    @property
+    @qt_property(str, notify=progress_changed)
+    def text(self) -> str:
+        return self._text
+
+    @qt_property(int, notify=progress_changed)
+    def value(self) -> int:
+        return self._value
+
+    @qt_property(int, notify=progress_changed)
+    def maximum(self) -> int:
+        return self._maximum
+
+    @qt_property(bool, notify=progress_changed)
+    def cancellable(self) -> bool:
+        return self._cancellable
+
+    @qt_property(bool, notify=progress_changed)
+    def can_cancel(self) -> bool:
+        return self._can_cancel
+
+    @qt_property(bool, notify=busy_changed)
     def is_busy(self) -> bool:
         return self._thread is not None
 
@@ -38,10 +59,10 @@ class Operations(QObject):
         thread = QThread(self)
         self._thread = thread
         self._worker = worker
-        self.text = text
-        self.value = 0
-        self.maximum = maximum
-        self.cancellable = self.can_cancel = cancellable
+        self._text = text
+        self._value = 0
+        self._maximum = maximum
+        self._cancellable = self._can_cancel = cancellable
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
         worker.finished.connect(thread.quit)
@@ -53,16 +74,16 @@ class Operations(QObject):
         thread.start()
 
     def report(self, value: int, maximum: int, text: str) -> None:
-        self.value = value
-        self.maximum = maximum
+        self._value = value
+        self._maximum = maximum
         if self.can_cancel:
-            self.text = text
+            self._text = text
         self.progress_changed.emit()
 
     def finalize(self, text: str) -> None:
         """Show the last step, which can no longer be cancelled."""
-        self.can_cancel = False
-        self.text = text
+        self._can_cancel = False
+        self._text = text
         self.progress_changed.emit()
 
     @Slot()
