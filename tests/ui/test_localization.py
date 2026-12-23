@@ -11,17 +11,17 @@ from unittest.mock import Mock
 from xml.etree import ElementTree
 
 import pytest
-from PySide6.QtCore import QCoreApplication, Qt
-from PySide6.QtWidgets import QApplication, QDialogButtonBox, QFileDialog, QLabel
-from pytestqt.qtbot import QtBot
+from PySide6.QtCore import QCoreApplication, QObject
+from PySide6.QtWidgets import QApplication
+from tests.ui.qml_view import item
 
 from dlx_tray import app, config
 from dlx_tray.config import Settings
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import JobResult
 from dlx_tray.ui import localization
-from dlx_tray.ui.main_window import MainWindow
-from dlx_tray.ui.settings_dialog import SettingsDialog
+from dlx_tray.ui.settings_controller import Credentials, SettingsController
+from dlx_tray.ui.shell import Shell
 
 SOURCE = Path(__file__).resolve().parents[2] / "src" / "dlx_tray"
 CATALOG = SOURCE / "i18n" / "uk.ts"
@@ -66,38 +66,33 @@ def test_ukrainian_catalog_covers_extracted_strings(tmp_path: Path) -> None:
         ), (context, source)
 
 
-def _check_language_lists(window: MainWindow, ukrainian: bool) -> None:
-    source, target = window.source_languages, window.target_languages
-    assert source.itemData(0) == source.currentData() == Language.AUTO
-    assert target.currentData() == Language.PT_BR
-    assert {source.itemData(i) for i in range(source.count())} == {
-        language.value for language in Language if language.can_be_source
-    }
-    assert {target.itemData(i) for i in range(target.count())} == {
-        language.value for language in Language if language.can_be_target
-    }
-    assert source.itemText(0) == ("Визначити автоматично" if ukrainian else "Auto-detect")
-    assert target.currentText() == (
-        "Португальська (бразильська)" if ukrainian else "Portuguese (Brazilian)"
-    )
-    for combo in (source, target):
-        czech = combo.findData(Language.CS)
-        indonesian = combo.findData(Language.ID)
-        korean = combo.findData(Language.KO)
-        assert combo.itemText(czech) == ("Чеська" if ukrainian else "Czech")
+def _check_language_lists(shell: Shell, ukrainian: bool) -> None:
+    source = {choice["code"]: choice["name"] for choice in shell.source_languages}
+    target = {choice["code"]: choice["name"] for choice in shell.target_languages}
+    assert next(iter(source)) == Language.AUTO
+    assert source[Language.AUTO] == ("Визначити автоматично" if ukrainian else "Auto-detect")
+    portuguese = "Португальська (бразильська)" if ukrainian else "Portuguese (Brazilian)"
+    assert target[Language.PT_BR] == portuguese
+    assert item(shell, "target_languages").property("displayText") == portuguese
+    for names in (source, target):
+        codes = list(names)
+        czech, indonesian, korean = (
+            codes.index(language) for language in (Language.CS, Language.ID, Language.KO)
+        )
+        assert names[Language.CS] == ("Чеська" if ukrainian else "Czech")
         if ukrainian:
             assert indonesian < korean < czech
         else:
             assert czech < indonesian < korean
 
-    window.translation._show_finished(JobResult("Translated", Language.EN))
-    assert window.detected_language.text() == (
+    shell.translation._show_finished(JobResult("Translated", Language.EN))
+    assert item(shell, "detected_language").property("hint") == (
         "Визначено мову: Англійська" if ukrainian else "Detected: English"
     )
 
 
 def test_saved_interface_language_applies_on_next_start(
-    qapp: QApplication, qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    qapp: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     profile = tmp_path / "profile"
     monkeypatch.chdir(tmp_path)
@@ -106,7 +101,6 @@ def test_saved_interface_language_applies_on_next_start(
     monkeypatch.setattr(app, "QApplication", lambda _: qapp)
     compiled = tmp_path / "uk.qm"
     shutil.copyfile(CATALOG, compiled.with_suffix(".ts"))
-    shutil.copyfile(CATALOG.with_name("qt_uk.ts"), tmp_path / "qt_uk.ts")
     monkeypatch.setattr(localization, "_CATALOG", compiled)
     Settings(ui_language="en", target_lang=Language.PT_BR).save()
 
@@ -117,46 +111,45 @@ def test_saved_interface_language_applies_on_next_start(
         _server: object,
         *,
         start_in_tray: bool,
-        qml: bool,
     ) -> int:
-        assert not start_in_tray and not qml
-        window = MainWindow(target=settings.target_lang, ui_language=settings.ui_language)
-        qtbot.addWidget(window)
-        change_to = "uk" if settings.ui_language == "en" else "en"
-        button_text = "Translate" if change_to == "uk" else "Перекласти"
-        assert window.translate_button.text() == button_text
-        _check_language_lists(window, ukrainian=settings.ui_language == "uk")
-        if settings.ui_language == "uk":
+        assert not start_in_tray
+        shell = Shell(
+            target=settings.target_lang,
+            ui_language=settings.ui_language,
+            glossary_path=tmp_path / "glossaries.sqlite3",
+        )
+        shell.show()
+        ukrainian = settings.ui_language == "uk"
+        button = item(shell, "translate")
+        button_text = "Перекласти" if ukrainian else "Translate"
+        assert button.property("text") == button_text
+        _check_language_lists(shell, ukrainian=ukrainian)
+        if ukrainian:
             assert QCoreApplication.translate("Startup", "DLX ready") == "DLX готовий"
-            assert window.inspector_toggle.text() == "Інспектор"
-            assert window.register_picker.currentText() == "Нейтральний"
-            assert window.notes_toggle.text() == "Філологічні примітки"
-            assert qapp.testAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs)
-            picker = QFileDialog(window)
-            labels = {label.objectName(): label.text() for label in picker.findChildren(QLabel)}
-            assert labels["fileNameLabel"] == "&Ім'я файлу:"
-            assert labels["lookInLabel"] == "&Тека:"
-            assert labels["fileTypeLabel"] == "Тип &файлів:"
-            assert QCoreApplication.translate("QFileDialog", "Show ") == "Показати "
+            assert item(shell, "nav_settings").property("text") == "Налаштування"
+            assert shell.tools.registers[0]["name"] == "Нейтральний"
+            assert QCoreApplication.translate("QPlatformTheme", "Cancel") == "Скасувати"
 
         def save(updated: Settings, _api_key: str | None) -> str | None:
             updated.save(changes_from=settings)
             return None
 
-        dialog = SettingsDialog(settings, None, key_overridden=False, save=save, check_key=Mock())
-        qtbot.addWidget(dialog)
-        dialog.ui_language.setCurrentIndex(dialog.ui_language.findData(change_to))
-        save_button = dialog.buttons.button(QDialogButtonBox.StandardButton.Save)
-        if settings.ui_language == "uk":
-            assert save_button.text().replace("&", "") == "Зберегти"
-        save_button.click()
-        assert window.translate_button.text() == button_text
-        assert QCoreApplication.translate("MainWindow", "Translate") == button_text
+        def make(parent: QObject) -> SettingsController:
+            return SettingsController(
+                settings, Credentials(), save=save, check_key=Mock(), parent=parent
+            )
+
+        shell.set_settings_source(make)
+        shell.settings.edit("ui_language", "en" if ukrainian else "uk")
+        shell.settings.save()
+        # The open window keeps its language until the next start.
+        assert button.property("text") == button_text
+        shell.release()
         return 0
 
     monkeypatch.setattr(app, "_run_window", check_window)
     for expected in ("uk", "en"):
         assert app.run([]) == 0
         assert Settings.load().ui_language == expected
-        assert QCoreApplication.translate("MainWindow", "Translate") == "Translate"
+        assert QCoreApplication.translate("Startup", "DLX ready") == "DLX ready"
     assert not compiled.exists()

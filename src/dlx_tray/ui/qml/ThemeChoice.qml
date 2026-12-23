@@ -8,7 +8,7 @@ RadioButton {
     property color sample
     property color secondSample: sample
 
-    implicitWidth: 110
+    implicitWidth: 120
     implicitHeight: 84
     padding: 0
     indicator: null

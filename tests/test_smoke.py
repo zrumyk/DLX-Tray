@@ -1,12 +1,14 @@
+from pathlib import Path
+
 from pytestqt.qtbot import QtBot
 
 from dlx_tray import APP_NAME
-from dlx_tray.ui.main_window import MainWindow
+from dlx_tray.ui.shell import Shell
 
 
-def test_main_window_opens(qtbot: QtBot) -> None:
-    window = MainWindow()
-    qtbot.addWidget(window)
-    window.show()
-    assert window.isVisible()
-    assert window.windowTitle().startswith(APP_NAME)
+def test_main_window_opens(qtbot: QtBot, tmp_path: Path) -> None:
+    shell = Shell(glossary_path=tmp_path / "glossaries.sqlite3")
+    shell.show()
+    assert shell.window.isVisible()
+    assert shell.window.title().startswith(APP_NAME)
+    shell.release()

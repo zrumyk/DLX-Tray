@@ -6,7 +6,7 @@ import sys
 from dataclasses import replace
 from time import monotonic
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
 if sys.platform == "win32":
@@ -17,8 +17,8 @@ class SelectionHotkey(QObject):
     selection_ready = Signal(str)
     _activated = Signal(object, object)
 
-    def __init__(self, window: QObject | None = None) -> None:
-        super().__init__(window)
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
         self._hook: native.KeyboardHook | None = None
         self._generation = object()
         self._capture: native.Capture | None = None
@@ -33,8 +33,6 @@ class SelectionHotkey(QObject):
         clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
             clipboard.dataChanged.connect(self._data_changed)
-        if window is not None:
-            window.installEventFilter(self)
 
     def configure(self, shortcut: str) -> bool:
         self.stop()
@@ -48,11 +46,6 @@ class SelectionHotkey(QObject):
         )
         self._hook.set_paused(self._paused)
         return self._hook.start()
-
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        if event.type() in (QEvent.Type.WindowBlocked, QEvent.Type.WindowUnblocked):
-            self.set_paused(event.type() == QEvent.Type.WindowBlocked)
-        return super().eventFilter(watched, event)
 
     def set_paused(self, paused: bool) -> None:
         """Leave the shortcut to other apps while a dialog waits for an answer."""

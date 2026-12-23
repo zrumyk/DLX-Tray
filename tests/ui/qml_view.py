@@ -1,12 +1,16 @@
 """Find and use the objects of the QML interface."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QUrl
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
+from pytestqt.qtbot import QtBot
 
+from dlx_tray.ui.settings_page import SettingsPage
 from dlx_tray.ui.shell import Shell
+from dlx_tray.ui.translation_controller import document_text
 
 
 def item(shell: Shell, name: str) -> QQuickItem:
@@ -42,3 +46,38 @@ def press_keys(shell: Shell, text: str) -> None:
     """Type lowercase ASCII letters and spaces into the focused field."""
     for character in text:
         QTest.keyClick(shell.window, Qt.Key(ord(character.upper())))
+
+
+def open_page(shell: Shell, name: str) -> None:
+    click(shell, f"nav_{name}")
+    # The new page needs a frame to put its parts in place.
+    QTest.qWait(50)
+
+
+def write(shell: Shell, text: str) -> None:
+    """Replace the text to translate."""
+    shell.translation.source_document.setPlainText(text)
+
+
+def result(shell: Shell) -> str:
+    """The translation on the open page."""
+    return document_text(shell.translation.result_document)
+
+
+def translate(shell: Shell, qtbot: QtBot, name: str = "translate", *, timeout: int = 5000) -> None:
+    click(shell, name)
+    assert shell.is_busy
+    qtbot.waitUntil(lambda: not shell.is_busy, timeout=timeout)
+
+
+def edit_settings(shell: Shell, edit: Callable[[SettingsPage], None], *, save: bool = True) -> None:
+    """Change values on the settings page, then return to the text."""
+    open_page(shell, "settings")
+    page = shell.settings
+    edit(page)
+    if save:
+        click(shell, "settings_save")
+        assert not page.dirty, page.message
+    else:
+        page.discard()
+    open_page(shell, "text")

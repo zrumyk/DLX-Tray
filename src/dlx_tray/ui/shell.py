@@ -70,10 +70,7 @@ _PLACEMENT_DELAY_MS = 100
 
 
 class Shell(QObject):
-    """The QML counterpart of `MainWindow`, with the same interface for `app.py`."""
-
-    # The views that app.py still opens as dialogs have no widget to belong to.
-    widget = None
+    """The main window with its state for QML and its interface for `app.py`."""
 
     mode_changed = Signal()
     busy_changed = Signal(bool)
@@ -910,12 +907,8 @@ class Shell(QObject):
         window = self.window
         window.setWindowStates(window.windowStates() & ~Qt.WindowState.WindowMinimized)
         window.setVisible(True)
-        modal = QApplication.activeModalWidget()
         if self._selection is not None:
             self._selection.activate()
-        elif modal is not None:
-            modal.raise_()
-            modal.activateWindow()
         else:
             window.raise_()
             window.requestActivate()
@@ -928,7 +921,7 @@ class Shell(QObject):
                 self._after_selection = self._exit_again
                 self._selection.controller.close()
             return
-        if QApplication.activeModalWidget() is not None or self._waits_for_answer:
+        if self._waits_for_answer:
             self.restore_from_tray()
             return
         self._exit_requested = True

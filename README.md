@@ -17,6 +17,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 ## Features
 
 ### Desktop integration and workflow
+- Move between **Text**, **Files**, **History**, **Glossaries**, **Settings**, and **About** in one window.
+  Pages stay readable while a translation runs.
 - Keep translations running in the Windows notification area when you minimize or close the window.
 - Translate selected text from any Windows application in a popup using a configurable global
   shortcut (`Ctrl+C` twice by default, or `Ctrl+Shift+<letter>`).
@@ -49,12 +51,12 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   formality in Settings; store your DeepL API key in **Windows Credential Manager**.
 
 ### Documents, history, and diagnostics
-- Open or drag-and-drop `.txt` (encoding auto-detected, saved as UTF-8), `.docx` (preserving
+- On the **Files** page, open or drag-and-drop `.txt` (encoding auto-detected, saved as UTF-8), `.docx` (preserving
   headings, lists, tables, headers, and footers), and text-layer `.pdf` files (reconstructing
   paragraphs across page breaks and exporting to `.docx` or `.txt`).
 - Search saved text and file translations case-insensitively in SQLite history, reopen entries in
   the editors, delete individual items, clear history, or configure retention limits.
-- Open **Help → About DLX Tray** for version and license notices, or copy a privacy-filtered
+- Open **About** for version and license notices, or copy a privacy-filtered
   Markdown diagnostics report (timings, worker limit, request counts, local cache hits/misses,
   retry waits, and redacted log tail—never user text or credentials).
 
@@ -76,13 +78,13 @@ preserves your settings, credentials, and translation history.
 
 Minimize or close the window to keep DLX Tray running in the Windows notification area. Click the
 icon or launch the app again to reopen the window. The icon's tooltip shows provider status and any
-known DLX cooldown. Choose **Exit** from the icon's menu or **File → Exit** to quit.
+known DLX cooldown. Choose **Exit** from the icon's menu or **About → Exit DLX Tray** to quit.
 
 Select text in another Windows app and press **Ctrl+C** twice quickly to translate it in a popup.
 The shortcut copies the selection to the clipboard and translates it through DLX using the
 languages selected in the main window.
-In **Settings → Selection hotkey**, choose `Ctrl+Shift` plus a Latin letter (for example,
-`Ctrl+Shift+Y`) or clear the field to disable it.
+In **Settings → General**, set **Selection hotkey** to `Ctrl+Shift` plus a Latin letter (for example,
+`Ctrl+Shift+Y`), or clear the field to disable it.
 
 In the installed app, turn on **Start DLX Tray when I sign in to Windows** in Settings and save.
 Clear the checkbox and save to remove the startup entry. Windows can also disable the entry under
@@ -102,7 +104,7 @@ check your remaining quota with **Test Cloud AI token**. Teams can deploy their 
 the [Cloud AI service guide](cloud/README.md). Update your proxy to v3.1.0 before using document
 briefs, AI Word hyperlink handling, or **Editorial check**.
 
-- **AI mode.** Select **AI** in the main window to use Cloud AI for text or documents and show
+- **AI mode.** Select **AI** in the sidebar to use Cloud AI for text or documents and show
   the register, glossary, notes, and analysis controls.
 - **Context blocks.** The standard tier uses blocks of up to 12,000 UTF-16 units across up to
   three workers. Deep analysis uses up to 10,000 units across two workers, with an 8,000-unit
@@ -114,7 +116,7 @@ briefs, AI Word hyperlink handling, or **Editorial check**.
 
 ### Glossaries and notes
 
-- **Document terminology.** Open **Glossaries → Manage glossaries** to create or exchange
+- **Document terminology.** Open the **Glossaries** page to create or exchange
   local glossaries. CSV and TSV files use UTF-8 and the headers `source_term` and `target_term`.
   Optional headers are `pos`, `notes`, and `priority`. Choose **Use for translation** to apply
   a glossary that supports the selected languages. A glossary with automatic source detection
@@ -127,7 +129,7 @@ briefs, AI Word hyperlink handling, or **Editorial check**.
 - **Editorial check.** Enable this option in AI mode to review the translated draft and repair
   segments with identified defects. The review uses additional Hydrogen quota.
 - **Philological notes.** Inspect alternative phrasings, idiom explanations, and grammar notes
-  in the main window’s **Inspector**. Reopen an annotated translation from **History** to
+  in the notes beside the translation. Reopen an annotated translation from **History** to
   inspect it again or attach notes as **Word comments** when exporting a document.
 
 ## FAQ
@@ -146,7 +148,7 @@ Verify that the download came from the official DLX Tray Releases page before op
 
 ### Where do I enter my DeepL API key?
 
-A DeepL API Free or Pro key is optional. Open **Settings…**, enter it in **DeepL API key**, choose
+A DeepL API Free or Pro key is optional. Open **Settings → Translation service**, enter it in **DeepL API key**, choose
 **Test key**, then **Save**. The test checks the key without sending translation text. Tray saves
 the key in Windows Credential Manager. To remove it, clear the field and save again.
 
@@ -154,7 +156,7 @@ Choose **Official DeepL API only** under **DLX mode backend** to use your key fo
 text and file translations in **DLX** mode. Choose **DLX with DeepL API fallback** to use
 the key when DLX is rate-limited or unavailable.
 
-![Settings dialog with the DeepL API key field and Test key button](.github/screenshots/settings.png)
+![Settings page with the DeepL API key field and Test key button](.github/screenshots/settings.png)
 
 ---
 

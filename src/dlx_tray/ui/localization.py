@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QLibraryInfo, Qt, QTranslator
+from PySide6.QtCore import QLibraryInfo, QTranslator
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -37,7 +37,6 @@ def _ukrainian_catalog() -> bytes:
                 compiler,
                 "-silent",
                 _CATALOG.with_suffix(".ts"),
-                _CATALOG.with_name("qt_uk.ts"),
                 "-qm",
                 output,
             ],
@@ -75,14 +74,9 @@ def interface_language(app: QApplication, language: UiLanguage) -> Iterator[None
     else:
         log.warning("Could not load the Ukrainian Qt catalog")
 
-    # Native Windows file dialog labels follow Windows' language.
-    attribute = Qt.ApplicationAttribute.AA_DontUseNativeDialogs
-    used_qt_dialogs = app.testAttribute(attribute)
-    app.setAttribute(attribute)
     app.installTranslator(app_translator)
     try:
         yield
     finally:
         app.removeTranslator(app_translator)
         app.removeTranslator(qt_translator)
-        app.setAttribute(attribute, used_qt_dialogs)

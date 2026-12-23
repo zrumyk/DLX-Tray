@@ -56,7 +56,7 @@ try {
     Invoke-BuildTool python scripts/fetch_deeplx.py
 
     $catalog = Join-Path $workDir 'uk.qm'
-    Invoke-BuildTool pyside6-lrelease src/dlx_tray/i18n/uk.ts src/dlx_tray/i18n/qt_uk.ts -qm $catalog
+    Invoke-BuildTool pyside6-lrelease src/dlx_tray/i18n/uk.ts -qm $catalog
 
     $appName = 'DLX Tray'
     $appIcon = (Get-Item -LiteralPath 'src/dlx_tray/resources/dlx-tray.ico').FullName

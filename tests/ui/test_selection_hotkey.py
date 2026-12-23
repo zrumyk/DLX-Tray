@@ -4,8 +4,7 @@ import sys
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QDialog, QWidget
+from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
 from dlx_tray.config import DEFAULT_SELECTION_HOTKEY
@@ -124,27 +123,20 @@ def test_delayed_rendering_reads_text_after_update(
     hotkey._clear()
 
 
-@pytest.mark.parametrize("visible", [True, False])
-def test_modal_dialog_pauses_custom_shortcut(
-    visible: bool, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+def test_open_dialog_pauses_custom_shortcut(
+    qapp: QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    main = QWidget()
-    qtbot.addWidget(main)
-    main.show()
-    main.setVisible(visible)
-    hotkey = SelectionHotkey(main)
+    hotkey = SelectionHotkey()
     activate = Mock()
     hook = native.KeyboardHook("Ctrl+Shift+Y", activate, lambda: 0)
     hotkey._hook = hook
     monkeypatch.setattr(native, "foreground", lambda: 10)
     monkeypatch.setattr(native, "_down", lambda key: key in (native._CTRL, native._SHIFT))
-    dialog = QDialog(main)
-    dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
-    dialog.show()
+    hotkey.set_paused(True)
 
     assert not hook._on_key(native._KeyboardEvent(ord("Y"), 0, 0, 1000, 0))
     assert not hook._on_key(native._KeyboardEvent(ord("Y"), 0, native._KEY_UP, 1010, 0))
     activate.assert_not_called()
 
-    dialog.close()
+    hotkey.set_paused(False)
     assert hook._on_key(native._KeyboardEvent(ord("Y"), 0, 0, 1020, 0))

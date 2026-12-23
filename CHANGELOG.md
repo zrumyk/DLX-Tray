@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- A new interface with a sidebar for **Text**, **Files**, **History**, **Glossaries**, **Settings**, and
+  **About**. You can look through the pages while a translation runs.
+- Text and a file each have their own page, so opening a file no longer replaces the text you typed.
+- Every page works with the keyboard, gives screen readers a name for each control, and follows the
+  Windows contrast themes.
+
+### Changed
+- The menu bar is gone. **Copy diagnostics** and **Exit DLX Tray** are on the **About** page, and
+  **Exit** stays in the notification area menu.
+- History, glossaries, and settings open in the main window instead of separate dialogs.
+- Open and save dialogs are the ones of Windows in both interface languages.
+- The **Glossaries** page explains that glossaries work only in AI mode.
+
 ### Fixed
 - The DLX cooldown countdown no longer starts one second too high on rare occasions.
 

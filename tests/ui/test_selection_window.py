@@ -4,7 +4,6 @@ import json
 import re
 import sys
 from collections.abc import Callable, Sequence
-from contextlib import ExitStack
 from pathlib import Path
 from threading import Event
 from time import monotonic
@@ -17,12 +16,13 @@ from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 from tests.conftest import FakeDLXFactory
+from tests.ui.conftest import RunShell
 from tests.ui.qml_view import click, item
 
-from dlx_tray import app, config
+from dlx_tray import app
 from dlx_tray.config import Settings, UiLanguage
 from dlx_tray.core.models import (
     Formality,
@@ -38,7 +38,6 @@ from dlx_tray.providers.base import Translator
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services.deeplx_process import DLXProcess
 from dlx_tray.services.history import HistoryStore
-from dlx_tray.ui import shell as shell_module
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
@@ -47,8 +46,6 @@ from dlx_tray.ui.workers import TranslationWorker
 
 if sys.platform == "win32":
     from dlx_tray.ui import _win32_hotkey as native
-
-RunShell = Callable[[Settings, Callable[[Shell], None]], None]
 
 
 def _popup(shell: Shell) -> QQuickWindow:
@@ -70,55 +67,6 @@ def _press(shell: Shell, name: str) -> None:
     QTest.mouseClick(
         _popup(shell), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, center
     )
-
-
-@pytest.fixture
-def hotkey(monkeypatch: pytest.MonkeyPatch) -> SelectionHotkey:
-    hotkey = SelectionHotkey()
-    monkeypatch.setattr(app, "SelectionHotkey", lambda _window: hotkey)
-    return hotkey
-
-
-@pytest.fixture
-def run_shell(
-    qapp: QApplication, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, vault: Mock
-) -> RunShell:
-    """Run the whole app with the QML window and check it from its event loop."""
-    monkeypatch.setattr(config, "app_data_dir", lambda: tmp_path)
-    monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: False)
-
-    def run(settings: Settings, check: Callable[[Shell], None]) -> None:
-        windows: list[Shell] = []
-        checked: list[bool] = []
-
-        class StartupShell(Shell):
-            def show(self) -> None:
-                windows.append(self)
-                super().show()
-
-        monkeypatch.setattr(shell_module, "Shell", StartupShell)
-
-        def check_and_close() -> None:
-            shell = windows[0]
-            try:
-                check(shell)
-                checked.append(True)
-            finally:
-                shell.files.unsaved = False
-                shell.exit_application()
-
-        QTimer.singleShot(0, check_and_close)
-        # An app that never quits must fail instead of blocking the test run.
-        timeout = QTimer()
-        timeout.setSingleShot(True)
-        timeout.timeout.connect(lambda: qapp.exit(2))
-        timeout.start(30_000)
-        with ExitStack() as stack:
-            assert app._run_window(qapp, settings, stack, qml=True) == 0
-        timeout.stop()
-        assert checked
-
-    return run
 
 
 @pytest.fixture
