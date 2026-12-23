@@ -5,7 +5,11 @@ import QtQuick.Controls.Basic
 Rectangle {
     id: panel
 
-    property alias text: notes.text
+    required property var controller
+    required property var tools
+    property string prefix
+
+    visible: controller.text && (tools.ai_mode ? tools.inspector : controller.is_saved)
 
     radius: Theme.panelRadius
     color: Theme.surface
@@ -19,7 +23,8 @@ Rectangle {
 
         TextArea {
             id: notes
-            objectName: "notes_text"
+            objectName: panel.prefix + "notes_text"
+            text: panel.controller.text
             readOnly: true
             padding: Theme.gapLarge
             wrapMode: TextEdit.Wrap

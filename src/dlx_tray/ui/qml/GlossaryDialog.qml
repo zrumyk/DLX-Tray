@@ -82,51 +82,22 @@ ModalDialog {
             Keys.onTabPressed: event => {
                 event.accepted = terms.visible;
                 if (terms.visible)
-                    terms.focusCell(0, -1);
+                    terms.takeFocus();
             }
         }
     }
-    TermList {
+    TermEditor {
         id: terms
         Layout.fillWidth: true
         Layout.fillHeight: true
         visible: dialog.editor?.has_terms ?? false
-        prefix: "edit_"
         previous: description
-        next: addButton
-        editable: true
         model: dialog.editor?.terms ?? null
     }
-    RowLayout {
-        visible: terms.visible
-        spacing: Theme.gap
-
-        ActionButton {
-            id: addButton
-            objectName: "add_term"
-            glyph: "\uE710"
-            text: qsTr("Add term")
-            onClicked: terms.add()
-            Keys.onBacktabPressed: terms.focusCell(terms.count - 1, terms.lastColumn)
-        }
-        ActionButton {
-            objectName: "remove_terms"
-            dangerous: true
-            enabled: terms.model?.has_chosen ?? false
-            text: qsTr("Remove selected terms")
-            onClicked: terms.model.remove_chosen()
-        }
-    }
-    ThemedText {
+    ErrorText {
         objectName: "glossary_error"
         Layout.fillWidth: true
-        visible: text
         text: dialog.editor?.error ?? ""
-        color: Theme.danger
-        wrapMode: Text.Wrap
-        Accessible.role: Accessible.AlertMessage
-        Accessible.name: text
-        onVisibleChanged: if (visible) Accessible.announce(text, Accessible.Assertive)
     }
     RowLayout {
         spacing: Theme.gap

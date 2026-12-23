@@ -26,8 +26,8 @@ from PySide6.QtGui import QTextDocument
 from dlx_tray.core.models import Language
 from dlx_tray.services.history import HistoryEntry, HistoryStore
 from dlx_tray.ui.history_controller import HistoryController
-from dlx_tray.ui.inspector_panel import PROVIDER_NAMES
 from dlx_tray.ui.operations import Operations
+from dlx_tray.ui.philology_text import PROVIDER_NAMES
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.text_loader import TextLoader
 

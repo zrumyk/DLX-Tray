@@ -29,3 +29,16 @@ def choose_file(shell: Shell, dialog: str, path: Path) -> None:
     assert found is not None
     found.setProperty("selectedFile", QUrl.fromLocalFile(str(path)))
     QMetaObject.invokeMethod(found, "accepted")
+
+
+def type_text(shell: Shell, name: str, text: str) -> None:
+    """Replace the text of a field like a user would."""
+    field = item(shell, name)
+    field.setProperty("text", text)
+    QMetaObject.invokeMethod(field, "textEdited")
+
+
+def press_keys(shell: Shell, text: str) -> None:
+    """Type lowercase ASCII letters and spaces into the focused field."""
+    for character in text:
+        QTest.keyClick(shell.window, Qt.Key(ord(character.upper())))

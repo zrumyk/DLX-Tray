@@ -9,6 +9,13 @@ Item {
     readonly property var translation: shell.translation_controller
     readonly property var file: shell.file_controller
 
+    readonly property real neededHeight: {
+        if (!file.file_name)
+            return 180;
+        const shown = notes.visible && width < 800 ? notes.Layout.preferredHeight + Theme.gapMedium : 0;
+        return header.implicitHeight + Theme.gapMedium + panes.Layout.minimumHeight + shown;
+    }
+
     signal opening
 
     Connections {
@@ -109,6 +116,7 @@ Item {
         spacing: Theme.gapMedium
 
         Rectangle {
+            id: header
             Layout.fillWidth: true
             implicitHeight: 64
             radius: Theme.panelRadius
@@ -178,15 +186,35 @@ Item {
                 }
             }
         }
-        TextPanes {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            shell: page.shell
-            active: page.translation.in_file
-            prefix: "file_"
-            editable: false
-            translateFirst: page.file.progress === "new"
-            onCopyRequested: page.shell.copy_file_result()
+        GridLayout {
+            // A narrow window has no room for a third column.
+            columns: page.width < 800 ? 1 : 2
+            columnSpacing: Theme.gapMedium
+            rowSpacing: Theme.gapMedium
+
+            TextPanes {
+                id: panes
+                Layout.minimumHeight: 180
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                shell: page.shell
+                active: page.translation.in_file
+                prefix: "file_"
+                editable: false
+                translateFirst: page.file.progress === "new"
+                onCopyRequested: page.shell.copy_file_result()
+                onInspected: (position, inSource) => page.shell.file_notes.inspect(position, inSource)
+            }
+            NotesPanel {
+                id: notes
+                Layout.fillWidth: page.width < 800
+                Layout.fillHeight: page.width >= 800
+                Layout.preferredWidth: 260
+                Layout.preferredHeight: 150
+                prefix: "file_"
+                controller: page.shell.file_notes
+                tools: page.shell.ai_tools
+            }
         }
         ProgressRow {
             Layout.fillWidth: true

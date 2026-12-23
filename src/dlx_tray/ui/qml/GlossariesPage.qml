@@ -31,7 +31,7 @@ ColumnLayout {
     Rectangle {
         Layout.fillWidth: true
         implicitHeight: note.implicitHeight + 2 * Theme.gapMedium
-        visible: !page.shell.ai_available
+        visible: !page.shell.ai_tools.available
         radius: Theme.panelRadius
         color: Theme.warnSoft
 

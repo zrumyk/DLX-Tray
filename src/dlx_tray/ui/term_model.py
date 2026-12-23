@@ -16,6 +16,7 @@ from PySide6.QtCore import (
     Slot,
 )
 
+from dlx_tray.contracts.cloud_v1 import ExtractedTerm
 from dlx_tray.core.models import GlossaryEntry
 from dlx_tray.services.glossary import validate_entries
 from dlx_tray.ui.qt_property import qt_property
@@ -28,9 +29,25 @@ class _Role(IntEnum):
     NOTES = Qt.ItemDataRole.UserRole + 3
     PRIORITY = Qt.ItemDataRole.UserRole + 4
     CHOSEN = Qt.ItemDataRole.UserRole + 5
+    CATEGORY = Qt.ItemDataRole.UserRole + 6
+    OCCURRENCES = Qt.ItemDataRole.UserRole + 7
 
 
+# The user cannot edit the columns after this one.
 _CHOSEN = _Role.CHOSEN - _Role.SOURCE_TERM
+
+
+def _row(entry: GlossaryEntry, category: str = "", occurrences: str = "") -> list[str | bool]:
+    return [
+        entry.source_term,
+        entry.target_term,
+        entry.pos or "",
+        entry.notes or "",
+        str(entry.priority),
+        False,
+        category,
+        occurrences,
+    ]
 
 
 class TermModel(QAbstractListModel):
@@ -42,18 +59,25 @@ class TermModel(QAbstractListModel):
         self.replace(entries)
 
     def replace(self, entries: Iterable[GlossaryEntry]) -> None:
-        self.beginResetModel()
-        self._rows = [
+        self._replace([_row(entry) for entry in entries])
+
+    def show_candidates(self, terms: Iterable[ExtractedTerm]) -> None:
+        self._replace(
             [
-                entry.source_term,
-                entry.target_term,
-                entry.pos or "",
-                entry.notes or "",
-                str(entry.priority),
-                False,
+                _row(
+                    GlossaryEntry(
+                        term.source_term, term.target_term, pos=term.pos, notes=term.note
+                    ),
+                    term.category,
+                    str(term.count),
+                )
+                for term in terms
             ]
-            for entry in entries
-        ]
+        )
+
+    def _replace(self, rows: list[list[str | bool]]) -> None:
+        self.beginResetModel()
+        self._rows = rows
         self.endResetModel()
         self.changed.emit()
 
@@ -66,7 +90,7 @@ class TermModel(QAbstractListModel):
     def data(
         self, index: QModelIndex | QPersistentModelIndex, role: int = Qt.ItemDataRole.DisplayRole
     ) -> str | bool | None:
-        if not index.isValid() or not _Role.SOURCE_TERM <= role <= _Role.CHOSEN:
+        if not index.isValid() or not _Role.SOURCE_TERM <= role <= _Role.OCCURRENCES:
             return None
         return self._rows[index.row()][role - _Role.SOURCE_TERM]
 
@@ -86,7 +110,8 @@ class TermModel(QAbstractListModel):
 
     @Slot(int, int, str)
     def edit(self, row: int, column: int, text: str) -> None:
-        self._set(row, column, text)
+        if column < _CHOSEN:
+            self._set(row, column, text)
 
     @Slot(int, bool)
     def choose(self, row: int, chosen: bool) -> None:
@@ -97,7 +122,7 @@ class TermModel(QAbstractListModel):
     def add(self) -> None:
         row = len(self._rows)
         self.beginInsertRows(QModelIndex(), row, row)
-        self._rows.append(["", "", "", "", "0", False])
+        self._rows.append(_row(GlossaryEntry("", "")))
         self.endInsertRows()
         self.changed.emit()
 
@@ -113,7 +138,7 @@ class TermModel(QAbstractListModel):
     def entries(self) -> tuple[GlossaryEntry, ...]:
         """Return the terms or raise ValueError if they cannot be saved."""
         result = []
-        for source, target, pos, notes, priority, _chosen in self._rows:
+        for source, target, pos, notes, priority, *_ in self._rows:
             result.append(
                 GlossaryEntry(
                     str(source),
