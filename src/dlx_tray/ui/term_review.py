@@ -104,7 +104,7 @@ class TermReview(QObject):
             return
         entries = self._entries()
         if entries is not None:
-            self.closed.emit()
+            # The owner closes the review when the translation can start.
             self._translate(entries, document_brief)
 
     @Slot()

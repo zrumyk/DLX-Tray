@@ -162,6 +162,7 @@ class Shell(QObject):
         self.glossary.settings_requested.connect(self.settings_requested)
         self.glossary.terms_extracted.connect(self._review_terms)
         self._review: TermReview | None = None
+        self._waiting_review: Callable[[], None] | None = None
         self.review_changed.connect(self.dialog_changed)
         self.notes = NotesController(self)
         self._file_notes = NotesController(self)
@@ -485,17 +486,25 @@ class Shell(QObject):
     def _review_terms(self, snapshot: TranslationSnapshot, response: ExtractTermsResponse) -> None:
         if self._close_pending:
             return
+        if self._question:
+            # Two dialogs at once would hide the question.
+            self._waiting_review = partial(self._review_terms, snapshot, response)
+            return
         content, source, target = snapshot
 
         def translate(terms: tuple[GlossaryEntry, ...], brief: str) -> None:
             in_file = isinstance(content, SourceFile)
-            # The controller works on the texts of the open page.
-            self.page_requested.emit("files" if in_file else "text")
-            action = partial(self._translate, content, terms, brief)
+
+            def start() -> None:
+                self._close_review()
+                # The controller works on the texts of the open page.
+                self.page_requested.emit("files" if in_file else "text")
+                self._translate(content, terms, brief)
+
             if in_file:
-                self.files.when_discardable(action)
+                self.files.when_discardable(start)
             else:
-                action()
+                start()
 
         self._review = TermReview(response, source, target, self.glossaries, translate, self)
         self._review.closed.connect(self._close_review)
@@ -609,6 +618,9 @@ class Shell(QObject):
         self.question_changed.emit()
         if answer is not None:
             answer(accepted, option)
+        review, self._waiting_review = self._waiting_review, None
+        if review is not None and not self._closed:
+            review()
 
     @Slot(object, str)
     def _ask_about_file(self, question: Confirmation, name: str) -> None:

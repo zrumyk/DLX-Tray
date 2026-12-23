@@ -10,6 +10,8 @@ ColumnLayout {
         panes.takeFocus();
     }
 
+    readonly property real neededHeight: panes.Layout.minimumHeight + (notes.visible && width < 800 ? notes.Layout.preferredHeight + spacing : 0)
+
     spacing: Theme.gapMedium
     Component.onCompleted: takeFocus()
 
@@ -21,6 +23,7 @@ ColumnLayout {
 
         TextPanes {
             id: panes
+            Layout.minimumHeight: 180
             Layout.fillWidth: true
             Layout.fillHeight: true
             shell: page.shell
@@ -29,6 +32,7 @@ ColumnLayout {
             onInspected: (position, inSource) => page.shell.text_notes.inspect(position, inSource)
         }
         NotesPanel {
+            id: notes
             Layout.fillWidth: page.width < 800
             Layout.fillHeight: page.width >= 800
             Layout.preferredWidth: 260

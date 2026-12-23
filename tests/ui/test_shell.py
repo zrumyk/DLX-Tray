@@ -74,6 +74,7 @@ def test_theme_colours_have_enough_contrast(shell: Shell) -> None:
 def test_rail_opens_pages_with_mouse_and_keyboard(shell: Shell, qtbot: QtBot) -> None:
     window = shell.window
     assert not item(shell, "nav_ai").isEnabled()
+    assert not item(shell, "ai_register").isVisible()
     assert item(shell, "source_languages").isVisible()
     click(shell, "nav_about")
     assert item(shell, "nav_about").property("checked")

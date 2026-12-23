@@ -969,6 +969,10 @@
         <source>Off</source>
         <translation>Вимкнено</translation>
     </message>
+    <message>
+        <source>Page</source>
+        <translation>Сторінка</translation>
+    </message>
 </context>
 <context>
     <name>MainWindow</name>

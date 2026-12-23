@@ -64,6 +64,8 @@ ApplicationWindow {
             root.page = target;
         }
     }
+    onActiveFocusItemChanged: if (activeFocusItem) view.reveal(activeFocusItem)
+
     FailureDialog {
         shell: root.shell
     }
@@ -167,45 +169,91 @@ ApplicationWindow {
                     text: qsTr("About")
                 }
             }
-            ColumnLayout {
+            // The AI tools and the notes can need more height than a small window has.
+            Flickable {
+                id: view
+                objectName: "page_view"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: Theme.gapMedium
-
-                LanguageBar {
-                    Layout.fillWidth: true
-                    visible: root.page === Main.Text || root.page === Main.Files
-                    shell: root.shell
+                clip: contentHeight > height
+                interactive: contentHeight > height
+                boundsBehavior: Flickable.StopAtBounds
+                contentHeight: sheet.height
+                ScrollBar.vertical: ScrollBar {
+                    Accessible.name: qsTr("Page")
                 }
-                AiToolsPanel {
-                    Layout.fillWidth: true
-                    visible: tools.ai_mode && (root.page === Main.Text || root.page === Main.Files)
-                    tools: root.shell.ai_tools
-                    onGlossaryRequested: root.open(Main.Glossaries)
-                }
-                StackLayout {
-                    currentIndex: root.page
 
-                    TextPage {
-                        id: text
+                function reveal(item: Item): void {
+                    let target = null;
+                    for (let parent = item; parent; parent = parent.parent) {
+                        if (parent === sheet)
+                            break;
+                        // A text scrolls inside its own view.
+                        if (!target || parent instanceof Flickable)
+                            target = parent;
+                        if (!parent.parent)
+                            return;
+                    }
+                    if (!target || contentHeight <= height)
+                        return;
+                    const top = target.mapToItem(sheet, 0, 0).y;
+                    if (top < contentY)
+                        contentY = top;
+                    else if (top + target.height > contentY + height)
+                        contentY = Math.min(top, top + target.height - height);
+                }
+
+                ColumnLayout {
+                    id: sheet
+                    width: view.width
+                    height: Math.max(view.height, needed)
+                    spacing: Theme.gapMedium
+
+                    readonly property real needed: {
+                        if (!languages.visible)
+                            return 0;
+                        const tools = aiTools.visible ? aiTools.implicitHeight + spacing : 0;
+                        const page = root.page === Main.Text ? text.neededHeight : files.neededHeight;
+                        return languages.implicitHeight + spacing + tools + page;
+                    }
+
+                    LanguageBar {
+                        id: languages
+                        Layout.fillWidth: true
+                        visible: root.page === Main.Text || root.page === Main.Files
                         shell: root.shell
                     }
-                    FilesPage {
-                        id: files
-                        shell: root.shell
-                        onOpening: root.page = Main.Files
+                    AiToolsPanel {
+                        id: aiTools
+                        Layout.fillWidth: true
+                        visible: tools.ai_mode && (root.page === Main.Text || root.page === Main.Files)
+                        tools: root.shell.ai_tools
+                        onGlossaryRequested: root.open(Main.Glossaries)
                     }
-                    HistoryPage {
-                        shell: root.shell
-                    }
-                    GlossariesPage {
-                        shell: root.shell
-                    }
-                    SettingsPage {
-                        shell: root.shell
-                    }
-                    AboutPage {
-                        shell: root.shell
+                    StackLayout {
+                        currentIndex: root.page
+
+                        TextPage {
+                            id: text
+                            shell: root.shell
+                        }
+                        FilesPage {
+                            id: files
+                            shell: root.shell
+                            onOpening: root.page = Main.Files
+                        }
+                        HistoryPage {
+                            shell: root.shell
+                        }
+                        GlossariesPage {
+                            shell: root.shell
+                        }
+                        SettingsPage {
+                            shell: root.shell
+                        }
+                        AboutPage {
+                            shell: root.shell
+                        }
                     }
                 }
             }

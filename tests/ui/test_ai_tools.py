@@ -12,12 +12,13 @@ import respx
 from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.conftest import FIXTURES_DIR, FakeDLXFactory
 from tests.ui.qml_view import choose_file, click, item, press_keys, type_text
 
+from dlx_tray.contracts.cloud_v1 import ExtractedTerm, ExtractTermsResponse
 from dlx_tray.core.models import (
     GlossaryEntry,
     Language,
@@ -522,6 +523,9 @@ def test_docx_links_and_the_editorial_check(
         qtbot.waitUntil(lambda: shell.files.can_save and shell.files.unsaved)
     assert sent == ["See", "the appendix", "for details.", "Second paragraph."]
     assert "<hl" not in _file_result(shell) and polish.call_count == 1
+    _save(shell, idle, tmp_path / "dlx.docx")
+    translated = Document(str(tmp_path / "dlx.docx")).paragraphs[0]
+    assert [link.fragment for link in translated.hyperlinks] == ["appendix"]
 
 
 @pytest.mark.parametrize("source_suffix", [".docx", ".pdf"])
@@ -631,3 +635,109 @@ def test_unconfigured_ai_opens_the_cloud_settings(shell: Shell, action: str) -> 
     QTest.qWait(50)
     click(shell, action)
     assert item(shell, "cloud_token").hasActiveFocus() and shell.ai_mode
+
+
+def _notes() -> TranslationAnnotations:
+    note = PhilologicalNote(NoteKind.IDIOM, "A long explanation. " * 20)
+    segment = SegmentAnnotation(0, 0, ("cloud_ai",), (), (note,))
+    return TranslationAnnotations(StylisticRegister.NEUTRAL, (segment,))
+
+
+def test_texts_stay_usable_in_the_smallest_window(
+    shell: Shell, cloud: CloudAiTranslator, idle: Callable[[], None], tmp_path: Path, qtbot: QtBot
+) -> None:
+    window = shell.window
+    window.resize(window.minimumWidth(), window.minimumHeight())
+    path = tmp_path / "file.txt"
+    path.write_text("One", encoding="utf-8")
+    view = item(shell, "page_view")
+    for prefix in ("", "file_"):
+        if prefix:
+            _open(shell, idle, path)
+            preview = JobResult("Uno", None, annotations=_notes())
+            shell.translation._show_finished(FileJobResult(preview, ("Uno",)))
+            shell.files.unsaved = False
+        else:
+            shell.translation.replace_text(shell.translation.source_document, "One")
+            shell.translation._show_finished(JobResult("Uno", None, annotations=_notes()))
+        QTest.qWait(100)
+        assert item(shell, prefix + "notes_text").isVisible()
+        assert item(shell, prefix + "source_pane").height() >= 100
+        # The keyboard brings every part into view.
+        for name in ("translate", "source_text", "notes_text"):
+            view.setProperty("contentY", 0)
+            target = item(shell, prefix + name)
+            window.requestActivate()
+            item(shell, "nav_text").forceActiveFocus()
+            target.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+            top = target.mapToItem(view, QPointF(0, 0)).y()
+            assert -1 <= top < view.height() - 20, name
+    click(shell, "nav_history")
+    assert view.property("contentY") == 0
+    assert view.property("contentHeight") == view.height()
+
+
+def _review(shell: Shell) -> None:
+    response = ExtractTermsResponse(
+        document_brief="Brief.",
+        terms=[ExtractedTerm(source_term="tide", target_term="приплив", category="term", count=1)],
+    )
+    content = shell.files.file or "Tide"
+    shell.glossary.terms_extracted.emit((content, Language.EN, Language.UK), response)
+    QTest.qWait(50)
+
+
+def test_reviewed_terms_survive_a_declined_question(
+    shell: Shell, cloud: CloudAiTranslator, idle: Callable[[], None], tmp_path: Path, qtbot: QtBot
+) -> None:
+    path = tmp_path / "file.txt"
+    path.write_text("Tide", encoding="utf-8")
+    _open(shell, idle, path)
+    preview = JobResult("Приплив", None)
+    shell.translation._show_finished(FileJobResult(preview, ("Приплив",)))
+    assert shell.files.unsaved
+    _review(shell)
+    item(shell, "review_brief").setProperty("text", "Edited brief.")
+    click(shell, "review_translate")
+    QTest.qWait(50)
+    click(shell, "question_cancel")
+    QTest.qWait(50)
+    assert shell.term_review is not None and item(shell, "review_translate").isVisible()
+    assert item(shell, "review_brief").property("text") == "Edited brief."
+    assert item(shell, "edit_terms").property("count") == 1
+    with respx.mock:
+        route = respx.post(f"{_CLOUD_URL}/v1/translate").mock(side_effect=_translate)
+        click(shell, "review_translate")
+        QTest.qWait(50)
+        click(shell, "question_accept")
+        assert shell.term_review is None
+        qtbot.waitUntil(lambda: shell.files.can_save, timeout=5000)
+    assert json.loads(route.calls.last.request.content)["document_brief"] == "Edited brief."
+
+
+def test_a_review_waits_for_an_open_question(shell: Shell, cloud: CloudAiTranslator) -> None:
+    answers: list[bool] = []
+    shell._ask("Discard changes?", "Discard them?", "Discard", lambda yes, _: answers.append(yes))
+    _review(shell)
+    assert shell.term_review is None
+    click(shell, "question_cancel")
+    assert answers == [False] and shell.term_review is not None
+
+
+@respx.mock
+def test_closing_during_an_extraction_shows_no_review(
+    shell: Shell, qtbot: QtBot, cloud: CloudAiTranslator
+) -> None:
+    release = Event()
+
+    def respond(_request: httpx.Request) -> httpx.Response:
+        release.wait(5)
+        return httpx.Response(200, json={"document_brief": "Brief.", "terms": []})
+
+    respx.post(f"{_CLOUD_URL}/v1/extract-terms").mock(side_effect=respond)
+    shell.translation.replace_text(shell.translation.source_document, "Tide")
+    click(shell, "ai_extract")
+    with qtbot.waitSignal(shell.closed):
+        shell.window.close()
+        release.set()
+    assert shell.term_review is None
