@@ -177,7 +177,7 @@ class TranslationController(QObject):
 
     @property
     def savable(self) -> Translation | None:
-        """The shown translation of a text, unless every part of it was skipped."""
+        """The shown translation of a text, unless the text had nothing to translate."""
         shown = None if self.in_file else self._current(self.source_document)
         return shown if shown is not None and shown.provider else None
 
@@ -377,7 +377,6 @@ class TranslationController(QObject):
             self.detected_source = detected
             self.clear_status()
             self._show_provider(result.provider)
-            self.message_changed.emit("")
             self.state_changed.emit()
         else:
             self._detected[source_document] = self.languages, detected
@@ -609,7 +608,8 @@ class TranslationController(QObject):
         ):
             self.detected_source = detected
             self.state_changed.emit()
-        if not result.cancelled:
+        # A skipped part is still in the source language.
+        if not result.cancelled and None not in result.chunk_providers:
             providers = dict.fromkeys(filter(None, result.chunk_providers))
             self._mark_current(source_text, result.text, ", ".join(providers), result.annotations)
         self.message_changed.emit(

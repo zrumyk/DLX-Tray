@@ -98,7 +98,7 @@ def _wait(qtbot: QtBot, typing: Typing, state: str = "current") -> None:
     qtbot.waitUntil(lambda: typing.state == state, timeout=5000)
 
 
-def test_option_is_off_and_sends_nothing(shell: Shell, connect: Connect) -> None:
+def test_option_is_off_and_sends_nothing(shell: Shell, connect: Connect, qtbot: QtBot) -> None:
     option = item(shell, "translate_while_typing")
     assert not option.property("checked") and option.isEnabled()
     typing = connect()
@@ -106,7 +106,7 @@ def test_option_is_off_and_sends_nothing(shell: Shell, connect: Connect) -> None
     click(shell, "translate_while_typing")
     assert not shell.automatic.enabled and not option.property("checked")
     write(shell, "hello")
-    QTest.qWait(200)
+    qtbot.wait(200)
     assert typing.requests == [] and shell.automatic.note == ""
 
 
@@ -146,9 +146,9 @@ def test_answer_to_an_earlier_text_never_appears(
     # The text stays editable, and a second request waits for the first.
     assert not source.property("readOnly") and not shell.is_busy
     press_keys(shell, " two")
-    QTest.qWait(200)
+    qtbot.wait(200)
     press_keys(shell, " x")
-    QTest.qWait(200)
+    qtbot.wait(200)
     assert len(typing.requests) == 1
     typing.held.set()
     _wait(qtbot, typing)
@@ -216,7 +216,7 @@ def test_other_actions_drop_the_running_answer(
     typing.held.set()
     qtbot.waitUntil(lambda: shell.automatic.stop() if action == "off" else not shell.is_busy)
     qtbot.waitUntil(lambda: shell.automatic._request is None)
-    QTest.qWait(200)
+    qtbot.wait(200)
     qtbot.waitUntil(lambda: result(shell) == expected)
     assert len(typing.requests) == (3 if action in ("swap", "button") else 2)
     if action == "entry":
@@ -264,14 +264,14 @@ def test_cooldown_pauses_then_stops_after_a_second_limit(
     # Typing during the cooldown sends nothing and keeps the countdown in sight.
     press_keys(shell, "x")
     assert typing.state == "paused"
-    QTest.qWait(150)
+    qtbot.wait(150)
     assert len(typing.requests) == 1 and typing.state == "paused"
     # An edited text is tried once more after its own limit.
     _wait(qtbot, typing, "stopped")
     assert typing.requests == [["one"], [_source(shell)], [_source(shell)]]
     assert shell.status.text == "DLX ready"
     typing.dlx._blocked_until = 0.0
-    QTest.qWait(400)
+    qtbot.wait(400)
     assert len(typing.requests) == 3 and typing.state == "stopped"
     press_keys(shell, "x")
     _wait(qtbot, typing)
@@ -304,6 +304,50 @@ def test_cooldown_of_another_request_is_no_second_limit(
     assert typing.requests[2:] == [["new"], ["new"]]
 
 
+def test_problem_is_announced_once(shell: Shell, connect: Connect, qtbot: QtBot) -> None:
+    typing = connect()
+    said: list[str] = []
+    shell.automatic.announced.connect(said.append)
+    for number in range(3):
+        write(shell, f"{number} " + "word " * 301)
+        qtbot.wait(150)
+        assert typing.state == "too_long"
+    assert len(said) == 1
+    write(shell, "one")
+    _wait(qtbot, typing)
+    write(shell, "word " * 301)
+    _wait(qtbot, typing, "too_long")
+    assert len(said) == 2
+
+
+@pytest.mark.parametrize("action", ["cancel", "skip"])
+def test_unfinished_manual_translation_does_not_match(
+    shell: Shell, connect: Connect, qtbot: QtBot, action: str
+) -> None:
+    typing = connect("503", pause=2000)
+    write(shell, "one")
+    shell.translate()
+    qtbot.waitUntil(lambda: bool(shell.failure))
+    shell.answer_failure(action)
+    qtbot.waitUntil(lambda: not shell.is_busy)
+    assert typing.state == "outdated"
+    assert item(shell, "typing_note").property("text") == "Change the text or press Translate."
+
+
+def test_override_locks_the_option(
+    run_shell: RunShell, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("DLX_TRANSLATE_WHILE_TYPING", "true")
+
+    def check(shell: Shell) -> None:
+        option = item(shell, "translate_while_typing")
+        assert option.property("checked") and not option.isEnabled()
+        assert "DLX_TRANSLATE_WHILE_TYPING" in shell.automatic.locked
+
+    monkeypatch.setenv("DLX_DEEPLX_URL", "http://127.0.0.1:9")
+    run_shell(Settings.load(tmp_path / "settings.json", env_file=None), check)
+
+
 def test_failure_opens_no_dialog(shell: Shell, connect: Connect, qtbot: QtBot) -> None:
     typing = connect("503")
     write(shell, "one")
@@ -331,7 +375,7 @@ def test_answer_reaches_the_text_page_behind_a_file(
     assert result(shell) == ""
     # A language chosen on this page concerns the text once it is in sight.
     shell.translation.choose_target("DE")
-    QTest.qWait(200)
+    qtbot.wait(200)
     assert len(typing.requests) == 1
     open_page(shell, "text")
     _wait(qtbot, typing)
@@ -344,7 +388,7 @@ def test_text_waits_for_the_connection(shell: Shell, connect: Connect, qtbot: Qt
     request = shell.automatic._make_request
     shell.automatic.set_connection(None)
     write(shell, "one")
-    QTest.qWait(200)
+    qtbot.wait(200)
     assert typing.requests == [] and shell.automatic.available
     shell.automatic.set_connection(request)
     _wait(qtbot, typing)
@@ -356,10 +400,14 @@ def test_closing_waits_for_the_request(shell: Shell, connect: Connect, qtbot: Qt
     write(shell, "one")
     qtbot.waitUntil(lambda: len(typing.requests) == 1)
     shell.window.close()
-    assert not shell.is_closed
+    assert not shell.is_closed and shell.status.text == "Waiting for DLX before closing…"
+    # A text typed while the window waits is not sent any more.
+    write(shell, "two")
+    qtbot.wait(150)
     typing.held.set()
     qtbot.waitUntil(lambda: shell.is_closed)
-    assert result(shell) == ""
+    qtbot.wait(150)
+    assert result(shell) == "" and typing.requests == [["one"]]
 
 
 def test_typing_performance_with_the_option_on(
@@ -412,9 +460,12 @@ def test_app_uses_only_dlx_and_remembers_the_option(
             assert not option.isEnabled() and not option.property("checked")
             assert "official DeepL API" in item(shell, "typing_note").property("text")
             write(shell, "two")
-            QTest.qWait(1000)
+            qtbot.wait(1000)
+            assert result(shell) == "[UK] again"
             edit_settings(shell, lambda page: page.edit("dlx_mode", "dlx_only"))
             assert option.property("checked")
+            # The text typed meanwhile is translated once the mode is back.
+            qtbot.waitUntil(lambda: result(shell) == "[UK] two")
 
         run_shell(Settings.load(path, env_file=None), check)
     official.assert_not_called()

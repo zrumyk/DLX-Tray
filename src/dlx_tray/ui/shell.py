@@ -809,8 +809,12 @@ class Shell(QObject):
         if self.settings.dirty and not self.settings.is_busy:
             self._ask_to_discard_settings(self._close_again)
             return False
+        if not self.automatic.stop():
+            self.status.show_message(self.tr("Waiting for DLX before closing…"))
+            self._page_pending = True
+            return False
         pages = self.settings, self.history, self.saved_entries
-        if not self.automatic.stop() or not self.saved.stop() or not all(p.stop() for p in pages):
+        if not self.saved.stop() or not all(page.stop() for page in pages):
             self._page_pending = True
             return False
         self._remember_placement()

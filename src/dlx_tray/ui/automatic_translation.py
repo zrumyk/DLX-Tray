@@ -87,6 +87,7 @@ class AutomaticTranslation(QObject):
         self._formality = formality
         self._make_request: SingleRequest | None = None
         self._unavailable = ""
+        self._locked = ""
         self._cooldown_deadline: Callable[[], float] = lambda: 0.0
         self._state: _State = ""
         self._request: _Request | None = None
@@ -95,6 +96,8 @@ class AutomaticTranslation(QObject):
         # The current text already got a 429 once.
         self._limited = False
         self._deadline = 0.0
+        # A problem is announced once and not after every pause.
+        self._announced: _State = ""
         # Undoing an edit brings this back without a request.
         self._last: tuple[_Input, TranslationResult] | None = None
         self._typing = QTimer(self)
@@ -133,7 +136,18 @@ class AutomaticTranslation(QObject):
             return ""
         if self._translation.is_current:
             return "current"
-        return self._state
+        return self._state or ("outdated" if self._is_idle else "")
+
+    @property
+    def _is_idle(self) -> bool:
+        """Whether a text without its translation waits for the user."""
+        return not (
+            self._source.isEmpty()
+            or self._waiting
+            or self._typing.isActive()
+            or self._request is not None
+            or self._translation.operations.is_busy
+        )
 
     @qt_property(str, notify=changed)
     def note(self) -> str:
@@ -153,7 +167,18 @@ class AutomaticTranslation(QObject):
             return self.tr("The text is too long to translate automatically. Press Translate.")
         if state == "failed":
             return self.tr("Could not translate automatically. Press Translate.")
+        if state == "outdated":
+            return self.tr("Change the text or press Translate.")
         return ""
+
+    @qt_property(str, notify=changed)
+    def locked(self) -> str:
+        """Why the option cannot be changed although it works."""
+        return self._locked
+
+    def lock(self, reason: str) -> None:
+        self._locked = reason
+        self.changed.emit()
 
     @Slot(bool)
     def set_enabled(self, enabled: bool) -> None:
@@ -161,7 +186,6 @@ class AutomaticTranslation(QObject):
             self._enabled = enabled
             self.switched.emit(enabled)
             self._input_changed()
-            self.changed.emit()
 
     # Connection
 
@@ -180,7 +204,8 @@ class AutomaticTranslation(QObject):
             self._formality = formality
         if unavailable != self._unavailable:
             self._unavailable = unavailable
-            self._drop()
+            # The text can have changed while the option was unavailable.
+            self._input_changed()
         self._state_changed()
 
     # Workflow
@@ -203,9 +228,10 @@ class AutomaticTranslation(QObject):
         elif length > _MAX_CHARS:
             self._drop("too_long")
         else:
-            # A countdown stays in sight while the user types.
-            self._drop("paused" if self._state == "paused" else "")
+            # These notes stay in sight while the user types.
+            self._drop(self._state if self._state in ("paused", "too_long") else "")
             self._typing.start()
+        self.changed.emit()
 
     @Slot()
     def _other_started(self) -> None:
@@ -266,6 +292,7 @@ class AutomaticTranslation(QObject):
 
     def _show(self, content: _Input, result: TranslationResult) -> None:
         self._last = content, result
+        self._announced = ""
         self._limited = False
         self._translation.show_automatic(self._source, self._result, result)
         self._set_state("")
@@ -285,9 +312,10 @@ class AutomaticTranslation(QObject):
             else:
                 assert request.error is not None
                 self._set_state("failed")
-        elif self._waiting:
-            self._translate()
+        # Closing the window forgets the waiting text.
         self.stopped.emit()
+        if self._waiting and self._can_start:
+            self._translate()
 
     def _rate_limited(self, error: RateLimitedError) -> None:
         # A cooldown that Tray itself keeps has sent nothing.
@@ -331,12 +359,10 @@ class AutomaticTranslation(QObject):
             self.pause_changed.emit("")
             self.changed.emit()
         # A long text from history is not marked as translated before it is loaded.
-        if state in ("paused", "stopped", "too_long", "failed") and not self._loading:
+        problem = state in ("paused", "stopped", "too_long", "failed")
+        if problem and state != self._announced and not self._translation.is_loading:
+            self._announced = state
             self.announced.emit(self.note)
-
-    @property
-    def _loading(self) -> bool:
-        return self._translation.is_loading
 
     # Closing
 

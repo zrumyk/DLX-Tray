@@ -242,7 +242,7 @@ def test_buttons_fit_the_smallest_window(shell: Shell, qtbot: QtBot, path: Path)
     window = shell.window
     window.resize(window.minimumWidth(), window.minimumHeight())
     shell.translation.show_entry(SavedStore(path).search("")[0])
-    QTest.qWait(50)
+    qtbot.wait(50)
     # The border can leave the result its smallest width.
     pane = item(shell, "result_pane")
     for name in ("star", "copy_result"):

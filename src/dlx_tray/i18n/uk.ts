@@ -106,6 +106,10 @@
         <translation>Не вдалося перекласти автоматично. Натисніть «Перекласти».</translation>
     </message>
     <message>
+        <source>Change the text or press Translate.</source>
+        <translation>Змініть текст або натисніть «Перекласти».</translation>
+    </message>
+    <message>
         <source>DLX cooldown: {seconds} s</source>
         <translation>Пауза DLX: {seconds} с</translation>
     </message>
@@ -1350,6 +1354,10 @@
     <message>
         <source>Attach philological notes as Word comments</source>
         <translation>Додати філологічні примітки як коментарі Word</translation>
+    </message>
+    <message>
+        <source>Waiting for DLX before closing…</source>
+        <translation>Чекаю на DLX, щоб закрити програму…</translation>
     </message>
     <message>
         <source>Replace the existing file {name}?</source>
