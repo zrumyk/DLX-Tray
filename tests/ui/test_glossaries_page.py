@@ -1,0 +1,273 @@
+"""Manage glossaries on the QML page with a real SQLite file."""
+
+from collections.abc import Callable
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+from PySide6.QtCore import QMetaObject, Qt
+from PySide6.QtTest import QTest
+from pytestqt.qtbot import QtBot
+from tests.ui.qml_view import choose_file, click, item
+
+from dlx_tray.core.models import GlossaryEntry, Language
+from dlx_tray.services.glossary import Glossary, GlossaryStore
+from dlx_tray.ui.glossaries_page import GlossaryEditor
+from dlx_tray.ui.shell import Shell
+from dlx_tray.ui.term_model import TermModel
+
+
+@pytest.fixture
+def store(shell: Shell, tmp_path: Path) -> GlossaryStore:
+    return GlossaryStore(tmp_path / "glossaries.sqlite3")
+
+
+@pytest.fixture
+def idle(shell: Shell, qtbot: QtBot) -> Callable[[], None]:
+    def wait() -> None:
+        # A finished operation can start the next one from the event loop.
+        QTest.qWait(1)
+        qtbot.waitUntil(lambda: shell.glossaries.can_create)
+        QTest.qWait(1)
+        qtbot.waitUntil(lambda: shell.glossaries.can_create)
+
+    return wait
+
+
+def _type(shell: Shell, name: str, text: str) -> None:
+    field = item(shell, name)
+    field.setProperty("text", text)
+    QMetaObject.invokeMethod(field, "textEdited")
+
+
+def _text(shell: Shell, name: str) -> str:
+    return item(shell, name).property("text")
+
+
+def test_create_export_import_and_delete(
+    shell: Shell,
+    qtbot: QtBot,
+    store: GlossaryStore,
+    idle: Callable[[], None],
+    tmp_path: Path,
+) -> None:
+    click(shell, "nav_glossaries")
+    idle()
+    assert _text(shell, "glossary_message") == "No glossaries yet."
+    assert item(shell, "glossaries_note").isVisible()
+    click(shell, "glossary_create")
+    name = item(shell, "glossary_name")
+    qtbot.waitUntil(name.hasActiveFocus)
+    # The dialog blocks the window until it gets an answer.
+    assert not shell.window.close() and shell.dialog_open
+    QTest.keyClick(shell.window, Qt.Key.Key_Return)
+    assert _text(shell, "glossary_error") == "Enter a glossary name."
+    name.setProperty("text", " Created glossary ")
+    click(shell, "add_term")
+    for letter in "TIDE":
+        QTest.keyClick(shell.window, Qt.Key(ord(letter)))
+    click(shell, "glossary_save")
+    assert "Enter unique source terms" in _text(shell, "glossary_error")
+    editor = shell.glossaries.editor
+    assert isinstance(editor, GlossaryEditor)
+    terms = editor.terms
+    assert isinstance(terms, TermModel)
+    for column, text in ((1, "flow"), (3, "reviewed in class"), (4, "11")):
+        terms.edit(0, column, text)
+    click(shell, "add_term")
+    terms.choose(1, True)
+    click(shell, "remove_terms")
+    assert terms.count == 1
+    click(shell, "glossary_save")
+    idle()
+    assert not shell.dialog_open
+    assert _text(shell, "glossary_title") == "Created glossary"
+    assert _text(shell, "glossary_details") == "Auto-detect → Ukrainian · Terms: 1"
+
+    path = tmp_path / "Imported"
+    choose_file(shell, "export_dialog", path)
+    idle()
+    assert _text(shell, "glossary_message") == "Glossary exported."
+    choose_file(shell, "import_dialog", path.with_suffix(".csv"))
+    assert not item(shell, "add_term").isVisible()
+    assert _text(shell, "glossary_name") == "Imported"
+    editor = shell.glossaries.editor
+    assert isinstance(editor, GlossaryEditor)
+    editor.save("Imported", "From a file", "EN", "DE")
+    idle()
+    created, imported = store.list()
+    assert created.id is not None and imported.id is not None
+    expected = (GlossaryEntry("tide", "flow", 11, notes="reviewed in class"),)
+    assert store.entries(created.id) == store.entries(imported.id) == expected
+    assert (imported.source, imported.target) == (Language.EN, Language.DE)
+    assert _text(shell, "glossary_title") == "Imported"
+
+    click(shell, "glossary_delete")
+    qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
+    assert _text(shell, "question_text") == "Delete glossary “Imported”?"
+    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    assert len(store.list()) == 2
+    click(shell, "glossary_delete")
+    qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
+    click(shell, "question_accept")
+    idle()
+    assert [glossary.name for glossary in store.list()] == ["Created glossary"]
+    assert _text(shell, "glossary_title") == "Created glossary"
+
+
+def test_browse_edit_and_lock(
+    shell: Shell, qtbot: QtBot, store: GlossaryStore, idle: Callable[[], None]
+) -> None:
+    for name, count in (("First", 1), ("Second", 300), ("Third", 2)):
+        store.save(
+            Glossary(name, Language.EN, Language.UK),
+            [GlossaryEntry(f"{name} {number}", "x") for number in range(count)],
+        )
+    click(shell, "nav_glossaries")
+    idle()
+    item(shell, "glossary_list_view").forceActiveFocus()
+    # Terms follow the selection even when it moves faster than they load.
+    QTest.keyClick(shell.window, Qt.Key.Key_Down)
+    QTest.keyClick(shell.window, Qt.Key.Key_Down)
+    QTest.keyClick(shell.window, Qt.Key.Key_Up)
+    idle()
+    assert _text(shell, "glossary_title") == "Second"
+    assert _text(shell, "glossary_details").endswith("Terms: 300")
+    terms = item(shell, "shown_terms")
+    terms.forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_End)
+    assert terms.property("contentY") > 0
+
+    item(shell, "glossary_list_view").forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Return)
+    qtbot.waitUntil(item(shell, "glossary_name").hasActiveFocus)
+    _type(shell, "glossary_name", "Renamed")
+    click(shell, "glossary_save")
+    idle()
+    renamed = next(glossary for glossary in store.list() if glossary.name == "Renamed")
+    assert renamed.id is not None and len(store.entries(renamed.id)) == 300
+    assert _text(shell, "glossary_title") == "Renamed"
+
+    # Without AI mode a glossary cannot be chosen.
+    assert not item(shell, "glossary_use").isEnabled()
+    shell.translation.set_ai_mode(True)
+    assert not shell.glossaries.can_use
+    shell.translation.source_language = Language.EN
+    shell.translation.languages_changed.emit()
+    click(shell, "glossary_use")
+    assert shell.glossary.active is not None and len(shell.glossary.active[1]) == 300
+    QTest.qWait(50)
+    click(shell, "glossary_clear")
+    assert shell.glossary.active is None and not item(shell, "glossary_clear").isVisible()
+
+
+def test_unreadable_database_is_reported(
+    qtbot: QtBot, shell: Shell, tmp_path: Path, idle: Callable[[], None]
+) -> None:
+    (tmp_path / "glossaries.sqlite3").mkdir()
+    click(shell, "nav_glossaries")
+    idle()
+    assert _text(shell, "glossary_message") == "Could not complete the glossary operation."
+
+
+def test_failed_load_cannot_empty_a_glossary(
+    shell: Shell,
+    store: GlossaryStore,
+    idle: Callable[[], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store.save(Glossary("First", Language.EN, Language.UK), [GlossaryEntry("tide", "x")])
+
+    def fail(*_args: object) -> None:
+        raise OSError
+
+    monkeypatch.setattr(GlossaryStore, "entries", fail)
+    shell.translation.set_ai_mode(True)
+    shell.translation.source_language = Language.EN
+    click(shell, "nav_glossaries")
+    idle()
+    # The page shows no number of terms, and an empty glossary can be neither used nor saved.
+    assert _text(shell, "glossary_details") == "English → Ukrainian"
+    assert _text(shell, "glossary_message") == "Could not complete the glossary operation."
+    assert not item(shell, "glossary_use").isEnabled()
+    click(shell, "glossary_edit")
+    idle()
+    assert shell.glossaries.editor is None
+
+
+def test_failed_save_keeps_the_edited_terms(
+    shell: Shell, store: GlossaryStore, idle: Callable[[], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.save(Glossary("First", Language.EN, Language.UK), [GlossaryEntry("tide", "x")])
+    click(shell, "nav_glossaries")
+    idle()
+    click(shell, "glossary_edit")
+    idle()
+    _type(shell, "glossary_name", "Renamed")
+    with monkeypatch.context() as patch:
+        patch.setattr(GlossaryStore, "save", Mock(side_effect=OSError))
+        click(shell, "glossary_save")
+        # Nothing can close the editor while it is being saved.
+        assert not item(shell, "glossary_save").isEnabled()
+        QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+        idle()
+    assert _text(shell, "glossary_error") == "Could not complete the glossary operation."
+    assert _text(shell, "glossary_name") == "Renamed"
+    click(shell, "glossary_save")
+    idle()
+    assert shell.glossaries.editor is None
+    assert [glossary.name for glossary in store.list()] == ["Renamed"]
+
+
+def test_editor_does_not_open_after_the_user_moved_on(
+    shell: Shell, store: GlossaryStore, idle: Callable[[], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("First", "Second"):
+        store.save(Glossary(name, Language.EN, Language.UK), [GlossaryEntry("tide", name)])
+    click(shell, "nav_glossaries")
+    idle()
+    click(shell, "glossary_edit")
+    click(shell, "nav_text")
+    idle()
+    assert shell.glossaries.editor is None
+    click(shell, "nav_glossaries")
+    idle()
+    click(shell, "glossary_edit")
+    shell.glossaries.select(1)
+    idle()
+    assert shell.glossaries.editor is None
+    assert _text(shell, "glossary_title") == "Second"
+
+
+def test_keyboard_reaches_every_term(
+    shell: Shell, qtbot: QtBot, store: GlossaryStore, idle: Callable[[], None]
+) -> None:
+    store.save(
+        Glossary("Long", Language.EN, Language.UK),
+        [GlossaryEntry(f"t{number:02}", "x") for number in range(60)],
+    )
+    click(shell, "nav_glossaries")
+    idle()
+    click(shell, "glossary_edit")
+    idle()
+    qtbot.waitUntil(item(shell, "glossary_name").hasActiveFocus)
+    item(shell, "glossary_description").forceActiveFocus()
+    terms = item(shell, "edit_terms")
+
+    def press(key: Qt.Key, times: int = 1) -> None:
+        for _ in range(times):
+            QTest.keyClick(shell.window, key)
+            field = shell.window.activeFocusItem()
+            top = field.mapToItem(terms, 0, 0).y()
+            assert not terms.isAncestorOf(field) or 0 <= top <= terms.height() - field.height()
+
+    # Every row has a check box and five fields.
+    press(Qt.Key.Key_Tab, 6 * 59 + 2)
+    assert shell.window.activeFocusItem().property("text") == "t59"
+    press(Qt.Key.Key_Tab, 5)
+    assert item(shell, "add_term").hasActiveFocus()
+    press(Qt.Key.Key_Backtab, 5)
+    press(Qt.Key.Key_Up, 59)
+    assert shell.window.activeFocusItem().property("text") == "t00"
+    press(Qt.Key.Key_Backtab, 2)
+    assert item(shell, "glossary_description").hasActiveFocus()

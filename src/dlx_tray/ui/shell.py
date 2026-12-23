@@ -30,6 +30,7 @@ from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.services.history import HistoryEntry
 from dlx_tray.ui.failure_text import describe_failure
 from dlx_tray.ui.file_controller import Confirmation, FileController
+from dlx_tray.ui.glossaries_page import GlossariesPage
 from dlx_tray.ui.glossary_controller import GlossaryController
 from dlx_tray.ui.history_page import HistoryPage
 from dlx_tray.ui.inspector_panel import describe_segment
@@ -89,7 +90,7 @@ class Shell(QObject):
         chunk_size: int = chunker.DEFAULT_MAX_UNITS,
         formality: Formality = Formality.DEFAULT,
         ui_language: config.UiLanguage = "en",
-        glossary_path: Path | None = None,
+        glossary_path: Path,
         philology_options: TranslationOptions = DEFAULT_TRANSLATION_OPTIONS,
     ) -> None:
         super().__init__()
@@ -139,6 +140,11 @@ class Shell(QObject):
         self.history.opened.connect(self._open_history_entry)
         self.history.clear_requested.connect(self._ask_to_clear_history)
         self.history.stopped.connect(self._history_stopped)
+        self.glossaries = GlossariesPage(
+            glossary_path, dict(names), self.operations, self.translation, self.glossary, self
+        )
+        self.glossaries.delete_requested.connect(self._ask_to_delete_glossary)
+        self.glossaries.editor_changed.connect(self.dialog_changed)
         self.notes = NotesController(self)
         self._notes_text = ""
         self.notes.changed.connect(self._show_notes)
@@ -361,6 +367,25 @@ class Shell(QObject):
             answer,
         )
 
+    # Glossaries
+
+    @qt_property(QObject)
+    def glossaries_page(self) -> QObject:
+        return self.glossaries
+
+    @Slot(str)
+    def _ask_to_delete_glossary(self, name: str) -> None:
+        def answer(accepted: bool, _option: bool) -> None:
+            if accepted:
+                self.glossaries.delete()
+
+        self._ask(
+            self.tr("Delete glossary?"),
+            self.tr("Delete glossary “{name}”?").format(name=name),
+            self.tr("Delete"),
+            answer,
+        )
+
     # Notes
 
     @qt_property(str, notify=notes_changed)
@@ -400,7 +425,12 @@ class Shell(QObject):
 
     @qt_property(bool, notify=dialog_changed)
     def dialog_open(self) -> bool:
-        return bool(self._question or self._failure) or self._file_dialog_open
+        return bool(self._failure) or self._waits_for_answer
+
+    @property
+    def _waits_for_answer(self) -> bool:
+        """Whether something open in front of the window must be finished before it can close."""
+        return bool(self._question) or self._file_dialog_open or self.glossaries.editor is not None
 
     @Slot(bool)
     def set_file_dialog_open(self, is_open: bool) -> None:
@@ -509,7 +539,8 @@ class Shell(QObject):
         """Decide whether the window may close now."""
         if self._closed:
             return True
-        if self._question or self._file_dialog_open:
+        if self._waits_for_answer:
+            self.history.resume()
             return False
         if (
             not self._exit_requested
@@ -666,7 +697,7 @@ class Shell(QObject):
                 modal.finished.connect(self.exit_application, Qt.ConnectionType.QueuedConnection)
                 modal.reject()
             return
-        if modal is not None or self._question or self._file_dialog_open:
+        if modal is not None or self._waits_for_answer:
             self.restore_from_tray()
             return
         self._exit_requested = True
@@ -752,4 +783,5 @@ class Shell(QObject):
         """Destroy the QML objects before the controllers they read."""
         self._placement_timer.stop()
         self.history.wait()
+        self.glossaries.library.wait()
         shiboken6.delete(self._engine)

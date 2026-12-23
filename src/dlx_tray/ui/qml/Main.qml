@@ -30,6 +30,7 @@ ApplicationWindow {
         if (page === Main.Text || page === Main.Files)
             shell.show_file(page === Main.Files);
         shell.history_page.show(page === Main.History);
+        shell.glossaries_page.show(page === Main.Glossaries);
     }
     onClosing: close => close.accepted = shell.close_requested()
 
@@ -51,6 +52,9 @@ ApplicationWindow {
         }
     }
     FailureDialog {
+        shell: root.shell
+    }
+    GlossaryDialog {
         shell: root.shell
     }
     QuestionDialog {
@@ -164,8 +168,10 @@ ApplicationWindow {
                     HistoryPage {
                         shell: root.shell
                     }
-                    // The pages replace these items one by one.
-                    Item {}
+                    GlossariesPage {
+                        shell: root.shell
+                    }
+                    // The page replaces this item.
                     Item {}
                     AboutPage {
                         shell: root.shell

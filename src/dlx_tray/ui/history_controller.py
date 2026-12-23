@@ -85,7 +85,7 @@ class HistoryController(QObject):
 
     @Slot()
     def load(self) -> None:
-        if self._worker is None:
+        if self._worker is None and not self._stopping:
             self._start()
 
     def delete(self, row: int) -> None:
@@ -145,6 +145,13 @@ class HistoryController(QObject):
         self._stopping = True
         self.changed.emit()
         return False
+
+    def resume(self) -> None:
+        """Search again after the view stayed open."""
+        if self._stopping:
+            self._stopping = False
+            self.changed.emit()
+            self.load()
 
     def wait(self) -> None:
         if self._worker is not None:

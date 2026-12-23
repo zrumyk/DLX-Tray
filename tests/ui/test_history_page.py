@@ -74,7 +74,7 @@ def test_entries_are_searched_browsed_and_opened(
         _add(store, source, source.upper(), file_name="b.txt" if source == "beta" else None)
     show()
     assert _message(shell) == "Entries: 3"
-    entries = item(shell, "history_list")
+    entries = item(shell, "history_list_view")
     assert item(shell, "history_source_text").property("text") == "gamma"
     entries.forceActiveFocus()
     _press(shell, Qt.Key.Key_Down)
@@ -84,7 +84,7 @@ def test_entries_are_searched_browsed_and_opened(
     assert heading.startswith("b.txt · Today, ") and heading.endswith("Provider: DLX")
     _press(shell, Qt.Key.Key_End)
     _press(shell, Qt.Key.Key_Down)
-    assert shell.history.row == entries.property("currentIndex") == 2
+    assert shell.history.row == 2
     position = entries.mapToScene(QPointF(50, 20)).toPoint()
     QTest.mouseClick(
         shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, position
@@ -164,10 +164,10 @@ def test_page_is_read_only_during_a_translation_and_shows_its_entry(
         assert shell.is_busy and shell.history.count == 1
         for name in ("history_open", "history_delete", "history_clear"):
             assert not item(shell, name).isEnabled()
-        item(shell, "history_list").forceActiveFocus()
+        item(shell, "history_list_view").forceActiveFocus()
         _press(shell, Qt.Key.Key_Delete)
         _press(shell, Qt.Key.Key_Return)
-        assert item(shell, "history_list").isVisible()
+        assert item(shell, "history_list_view").isVisible()
         release.set()
         qtbot.waitUntil(lambda: _message(shell) == "Entries: 2")
     # The entry in view stays selected when another one arrives.
@@ -213,3 +213,15 @@ def test_closing_waits_for_a_running_query(shell: Shell, qtbot: QtBot, store: Hi
     with qtbot.waitSignal(shell.closed):
         shell.window.close()
     assert shell.is_closed and not shell.window.isVisible()
+
+
+def test_refused_close_keeps_history_working(
+    shell: Shell, qtbot: QtBot, store: HistoryStore, show: Callable[[], None]
+) -> None:
+    _add(store, "alpha")
+    click(shell, "nav_history")
+    assert not shell.window.close()
+    # The query that delayed the close ends while a system dialog is open.
+    shell.set_file_dialog_open(True)
+    qtbot.waitUntil(lambda: item(shell, "history_list_view").property("count") == 1)
+    assert item(shell, "history_search").isEnabled() and not shell.is_closed

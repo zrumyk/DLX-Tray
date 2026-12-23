@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from pytestqt.qtbot import QtBot
@@ -8,8 +9,10 @@ from dlx_tray.ui.shell import Shell
 
 
 @pytest.fixture
-def shell(qtbot: QtBot, qtlog: pytest.LogCaptureFixture) -> Iterator[Shell]:
-    shell = Shell(source=Language.AUTO, target=Language.UK)
+def shell(qtbot: QtBot, qtlog: pytest.LogCaptureFixture, tmp_path: Path) -> Iterator[Shell]:
+    shell = Shell(
+        source=Language.AUTO, target=Language.UK, glossary_path=tmp_path / "glossaries.sqlite3"
+    )
     shell.show()
     qtbot.waitUntil(shell.window.isExposed)
     yield shell

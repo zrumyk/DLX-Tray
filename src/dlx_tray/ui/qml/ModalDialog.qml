@@ -8,6 +8,8 @@ Popup {
 
     property string title
     property string message
+    property string glyph: "\uE7BA"
+    property real maximumWidth: 580
     // The control that gets the focus.
     property Item safeControl
     default property alias body: content.data
@@ -15,7 +17,7 @@ Popup {
     signal escaped
 
     anchors.centerIn: parent
-    width: Math.min(580, parent.width - 2 * Theme.gapHuge)
+    width: Math.min(maximumWidth, parent.width - 2 * Theme.gapHuge)
     padding: Theme.gapHuge
     modal: true
     focus: true
@@ -27,7 +29,7 @@ Popup {
         if (!visible)
             return;
         safeControl.forceActiveFocus(Qt.TabFocusReason);
-        safeControl.Accessible.announce(title + ". " + message, Accessible.Assertive);
+        safeControl.Accessible.announce([title, message].filter(text => text).join(". "), Accessible.Assertive);
     }
 
     Overlay.modal: Rectangle {
@@ -50,7 +52,8 @@ Popup {
             spacing: Theme.gap
 
             Icon {
-                text: "\uE7BA"
+                visible: dialog.glyph
+                text: dialog.glyph
                 size: 20
                 color: Theme.warn
             }

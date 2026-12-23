@@ -111,7 +111,7 @@ Rectangle {
             Layout.fillHeight: true
             editorName: panes.prefix + "result_text"
             label: qsTr("Translation result")
-            placeholder: qsTr("Translation")
+            placeholder: panes.editable ? qsTr("Translation") : ""
             onCursorMoved: position => panes.inspected(position, false)
             readOnly: true
         }
