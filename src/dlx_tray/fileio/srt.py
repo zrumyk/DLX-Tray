@@ -27,12 +27,20 @@ def parse_srt(content: str) -> Pieces:
             continue
         found = True
         first = index
-        while index < len(lines) and lines[index].strip():
+        while index < len(lines) and lines[index].strip() and not _begins(lines, index):
             index += 1
         _add_subtitle(pieces, "".join(lines[first:index]))
     if not found:
         raise ValueError("The file has no subtitles.")
     return pieces
+
+
+def _begins(lines: list[str], index: int) -> bool:
+    """Whether the next subtitle begins here, also without a blank line before it."""
+    if _TIMING.match(lines[index]):
+        return True
+    following = lines[index + 1] if index + 1 < len(lines) else ""
+    return lines[index].strip().isdecimal() and _TIMING.match(following) is not None
 
 
 def _add_subtitle(pieces: Pieces, text: str) -> None:

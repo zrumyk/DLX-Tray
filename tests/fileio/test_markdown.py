@@ -71,6 +71,28 @@ def translate(content: str) -> str:
         ("snake_case and 2 * 3 * 4\n", None),
         ("[[Page name]] {#anchor} {{ value }}\n", "[[Page name]] {#anchor} {{ value }}\n"),
         ("***\n* * *\n1986\n", "***\n* * *\n1986\n"),
+        # Tables after a text, in a list and in a quote.
+        ("Text\n| a | b |\n|---|---|\n| c | d |\n", "xxxx\n| x | x |\n|---|---|\n| x | x |\n"),
+        ("- Do:\n  | a |\n  |---|\n  | b |\n", "- xx:\n  | x |\n  |---|\n  | x |\n"),
+        ("> Do\n>\n> | a |\n> |---|\n> | b |\n", "> xx\n>\n> | x |\n> |---|\n> | x |\n"),
+        # Inline code at the start of a line opens no block of code.
+        ("```echo hi``` runs\n\nText\n", "```echo hi``` xxxx\n\nxxxx\n"),
+        ("> text\n>\n>     code here\n", "> xxxx\n>\n>     code here\n"),
+        ("# H\n    code here\n", "# x\n    code here\n"),
+        ("* * *\n    code\n- ---\n\n      code\n", "* * *\n    code\n- ---\n\n      code\n"),
+        ("* > ```\n  > code\n  > ```\n  > text\n", "* > ```\n  > code\n  > ```\n  > xxxx\n"),
+        ("> [!NOTE]\n> Body\n> text\n", "> [!NOTE]\n> xxxx xxxx\n"),
+        ("> One\ntwo\n\nThree\n", "> xxx xxx\n\nxxxxx\n"),
+        ('[a b](/url\n"title") and [c](a(b(c)d)e)\n', '[x x](/url\n"title") xxx [x](a(b(c)d)e)\n'),
+        ("[r]\n\n[r]:\n  /url\n  'Title'\nText\n", "[r]\n\n[r]:\n  /url\n  'Title'\nxxxx\n"),
+        ("At ftp://a.b/c or file:///d/e\n", "xx ftp://a.b/c xx file:///d/e\n"),
+        ("So $$x + word$$ is\n", "xx $$x + word$$ xx\n"),
+        ("---\ntitle: A\n...\nText\n", "---\ntitle: A\n...\nxxxx\n"),
+        (":::warning\nText\n:::\n", ":::warning\nxxxx\n:::\n"),
+        ("!!! note\n    Text\n\nEnd\n", "!!! note\n    xxxx\n\nxxx\n"),
+        ("[^1]: One\n\n    Two\n", "[^1]: xxx\n\n    xxx\n"),
+        ("1. One\n   two\n2. - Three\n", "1. xxx xxx\n2. - xxxxx\n"),
+        ("-\n  Text\n-\tTab\n\n\tMore\n", "-\n  xxxx\n-\txxx\n\n\txxxx\n"),
     ],
 )
 def test_only_words_change(content: str, expected: str | None) -> None:
@@ -121,6 +143,10 @@ def test_a_long_document_is_read_quickly() -> None:
     content = "Some *words* with `code`, [a link](x) and an e-mail a@b.cd here.\n\n" * 5000
 
     assert len(texts(content)) > 20_000
+    assert texts("> " * 5000 + "a\n") == []
+    # Many links to definitions in one paragraph.
+    linked = "".join(f"[r{n}]: /{n}\n" for n in range(4000))
+    assert len(texts(linked + "\n" + "word [r1] " * 4000 + "\n")) == 4000
     assert len(texts("[" * 20_000 + "`" * 20_000 + "a" * 20_000 + "\n")) == 1
 
 

@@ -64,6 +64,16 @@ def test_lines_are_divided_evenly(text: str, count: int, expected: str) -> None:
     assert wrap_lines(text, count, "\n") == expected
 
 
+def test_subtitles_without_a_blank_line_between_them_stay_apart(tmp_path: Path) -> None:
+    time = "00:00:01,000 --> 00:00:02,000\n"
+    content = f"1\n{time}Hello there\n2\n{time}In 1999\n1999\n{time}Third\n"
+
+    file = source(tmp_path, content)
+
+    assert file.segments == ("Hello there", "In 1999", "Third")
+    assert file.assemble(file.segments) == content
+
+
 def test_a_file_without_subtitles_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="no subtitles"):
         source(tmp_path, "Just a letter.\n")
