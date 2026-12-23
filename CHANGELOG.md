@@ -6,11 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-23
+
 ### Added
 - **Images** page: translate text from the screen or from an image. Press **Capture the screen** or `Ctrl+Shift+Y` in any
   app and select an area, or open, drop, or paste a PNG, JPG, or BMP image. You see the recognised text beside the
   image, correct it, and press **Translate**. Nothing is sent before that. Escape cancels at any step.
-- The text is recognised on your computer. The image is not saved, not sent, and not mentioned in logs or diagnostics.
+- The text is recognised on your computer. The image is neither saved nor sent. Logs and diagnostics get technical
+  details, such as its size, the number of lines, the confidence, the time, and the type of an error, never the text or a
+  file name.
 - Recognition works for every source language of DLX. **Automatic** reads Ukrainian, English, and German. Choose other
   languages above the image. An uncertain result shows a warning. Photos and small Arabic, Chinese, and Japanese text
   can contain more errors, and handwriting is not supported.
@@ -396,7 +400,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.2.0...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.3.0...HEAD
+[4.3.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/zrumyk/DLX-Tray/compare/v3.2.0...v4.0.0
