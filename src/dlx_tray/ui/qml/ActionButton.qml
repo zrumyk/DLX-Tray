@@ -17,8 +17,13 @@ Button {
     opacity: enabled ? 1 : Theme.disabledOpacity
     Accessible.name: text || hint
     Accessible.description: text ? hint : ""
-    Keys.onReturnPressed: click()
-    Keys.onEnterPressed: click()
+    Keys.onReturnPressed: event => press(event)
+    Keys.onEnterPressed: event => press(event)
+
+    function press(event: var): void {
+        if (!event.isAutoRepeat)
+            click();
+    }
 
     ToolTip.visible: hint && (hovered || visualFocus)
     ToolTip.delay: 600

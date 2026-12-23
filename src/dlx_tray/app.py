@@ -499,6 +499,8 @@ def _run_window(
             set_autostart=autostart.set_registered if autostart_supported else None,
             parent=window.widget,
         )
+        # Without a parent widget it would count as the last window of a hidden shell.
+        dialog.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
         if window.ai_mode and cloud is None:
             if cloud_token is None:
                 dialog.cloud_token.setFocus()

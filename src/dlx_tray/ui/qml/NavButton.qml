@@ -13,8 +13,13 @@ AbstractButton {
     Accessible.role: Accessible.PageTab
     Accessible.name: badge ? text + ", " + badge : text
     Accessible.selected: checked
-    Keys.onReturnPressed: click()
-    Keys.onEnterPressed: click()
+    Keys.onReturnPressed: event => press(event)
+    Keys.onEnterPressed: event => press(event)
+
+    function press(event: var): void {
+        if (!event.isAutoRepeat)
+            click();
+    }
 
     ToolTip.visible: collapsed && (hovered || visualFocus)
     ToolTip.delay: 600

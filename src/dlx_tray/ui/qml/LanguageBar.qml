@@ -22,15 +22,26 @@ RowLayout {
             enabled: bar.translation.can_choose_languages
             onChosen: code => bar.translation.choose_source(code)
         }
-        ThemedText {
+        ElidedText {
+            id: detected
             objectName: "detected_language"
             Layout.fillWidth: true
+            Layout.preferredWidth: 1
             // An unknown code finds nothing.
             readonly property var language: bar.shell.source_languages.find(item => item.code === bar.translation.detected_code)
-            text: language ? qsTr("Detected: %1").arg(language.name) : ""
+            readonly property string sentence: language ? qsTr("Detected: %1").arg(language.name) : ""
+            text: metrics.advanceWidth <= width ? sentence : language.name
+            hint: truncated || text !== sentence ? sentence : ""
+            Accessible.role: Accessible.StaticText
+            Accessible.name: sentence
             color: Theme.muted
             font.pixelSize: Theme.noteText
-            elide: Text.ElideRight
+
+            TextMetrics {
+                id: metrics
+                font: detected.font
+                text: detected.sentence
+            }
         }
     }
     ActionButton {
@@ -42,11 +53,13 @@ RowLayout {
         onClicked: bar.translation.swap()
     }
     RowLayout {
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
+        // The detected language needs the free half of a narrow window.
+        Layout.fillWidth: bar.width > 620
+        Layout.preferredWidth: Layout.fillWidth ? 1 : implicitWidth
 
         LanguagePicker {
             objectName: "target_languages"
+            Layout.preferredWidth: bar.width > 620 ? implicitWidth : 160
             label: qsTr("Target language")
             model: bar.shell.target_languages
             code: bar.translation.target_code

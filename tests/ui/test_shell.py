@@ -8,11 +8,11 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QObject, QPoint, QPointF, QRect, Qt, QTimer
+from PySide6.QtCore import QByteArray, QObject, QPoint, QPointF, QRect, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPixmap
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QSystemTrayIcon, QWidget
 from pytestqt.qtbot import QtBot
 
 from dlx_tray import __version__, app, config
@@ -20,6 +20,7 @@ from dlx_tray.config import Settings
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import JobResult
 from dlx_tray.ui import shell as shell_module
+from dlx_tray.ui.selection_popup import SelectionPopup
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.window_placement import Placement, fit_to_screen, read_placement, write_placement
 
@@ -127,11 +128,11 @@ def test_language_bar_follows_the_controller(shell: Shell) -> None:
     assert target.property("displayText") == "Ukrainian"
     assert not swap.isEnabled()
     shell.translation._show_finished(JobResult("Text", Language.EN))
-    assert detected.property("text") == "Detected: English" and swap.isEnabled()
+    assert detected.property("sentence") == "Detected: English" and swap.isEnabled()
     _click(shell, "swap")
     assert source.property("displayText") == "Ukrainian"
     assert target.property("displayText") == "English"
-    assert not detected.property("text")
+    assert not detected.property("sentence")
     source.forceActiveFocus()
     before = shell.selected_languages
     QTest.keyClick(shell.window, Qt.Key.Key_Up)
@@ -203,6 +204,59 @@ def test_tray_hides_restores_and_exits(
     finally:
         timeout.stop()
     assert shell.is_closed and not tray.isVisible()
+
+
+def test_exit_closes_the_popup_and_shows_other_dialogs(
+    shell: Shell, qapp: QApplication, qtbot: QtBot
+) -> None:
+    dialog = QDialog()
+    qtbot.addWidget(dialog)
+    dialog.setModal(True)
+    dialog.show()
+    shell.window.hide()
+    shell.exit_application()
+    assert shell.window.isVisible() and not shell.is_closed
+    assert QApplication.activeModalWidget() is dialog
+    dialog.close()
+
+    popup = SelectionPopup(
+        None, "No text", None, cooldown_deadline=lambda: 0.0, can_open_in_ai=False
+    )
+    popup.show()
+    assert qapp.activeModalWidget() is popup
+    with qtbot.waitSignal(shell.closed):
+        shell.exit_application()
+
+
+def test_maximized_state_survives_the_first_show(qtbot: QtBot) -> None:
+    shell = Shell()
+    placement = Placement(QRect(40, 50, 700, 500), maximized=True)
+    window = shell.window
+    saved = write_placement(placement, window.frameGeometry(), window.geometry(), window.screen())
+    assert shell.restoreGeometry(QByteArray(saved))
+    shell.show()
+    assert shell.isMaximized()
+    assert shell.normalGeometry() == placement.normal
+    shell.release()
+
+
+def test_status_and_detected_language_fit_a_narrow_window(shell: Shell, qtbot: QtBot) -> None:
+    shell.window.setWidth(640)
+    shell.set_dlx_connection("Using an external DLX server at 127.0.0.1")
+    shell.translation._show_provider("dlx")
+    shell.translation.key_offered = True
+    shell.show_message("Translation complete. Could not save to history.")
+    shell.translation.detected_source = Language.PT
+    shell.translation.state_changed.emit()
+    text, details = _item(shell, "status_text"), _item(shell, "status_details")
+    detected = _item(shell, "detected_language")
+    qtbot.waitUntil(lambda: detected.property("text") == "Portuguese")
+    assert detected.property("hint") == "Detected: Portuguese"
+    # The offscreen platform has only wide placeholder glyphs, so check the shares.
+    qtbot.waitUntil(lambda: 0 < details.width() <= 0.35 * 640)
+    assert text.width() >= 150
+    shell.window.setWidth(1800)
+    qtbot.waitUntil(lambda: detected.property("text") == "Detected: Portuguese")
 
 
 def test_placement_is_compatible_with_widgets(qtbot: QtBot, shell: Shell) -> None:

@@ -29,6 +29,7 @@ from dlx_tray.ui.glossary_controller import GlossaryController
 from dlx_tray.ui.languages import language_names
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
+from dlx_tray.ui.selection_popup import SelectionPopup
 from dlx_tray.ui.status_controller import StatusController
 from dlx_tray.ui.translation_controller import JobSelector, TranslationController
 from dlx_tray.ui.tray import TrayIcon
@@ -293,7 +294,8 @@ class Shell(QObject):
             self._tray.stop()
 
     def show(self) -> None:
-        self.window.show()
+        # QWindow.show() would drop a restored maximized or full-screen state.
+        self.window.setVisible(True)
 
     @Slot()
     def restore_from_tray(self) -> None:
@@ -302,12 +304,25 @@ class Shell(QObject):
         window = self.window
         window.setWindowStates(window.windowStates() & ~Qt.WindowState.WindowMinimized)
         window.setVisible(True)
-        window.raise_()
-        window.requestActivate()
+        modal = QApplication.activeModalWidget()
+        if modal is not None:
+            modal.raise_()
+            modal.activateWindow()
+        else:
+            window.raise_()
+            window.requestActivate()
 
     @Slot()
     def exit_application(self) -> None:
-        if QApplication.activeModalWidget() is not None:
+        modal = QApplication.activeModalWidget()
+        if isinstance(modal, SelectionPopup):
+            if not self._exit_requested:
+                self._exit_requested = True
+                modal.finished.connect(self.exit_application, Qt.ConnectionType.QueuedConnection)
+                modal.reject()
+            return
+        if modal is not None:
+            self.restore_from_tray()
             return
         self._exit_requested = True
         # A hidden window gets no close event.
@@ -316,7 +331,7 @@ class Shell(QObject):
         else:
             self.close_requested()
 
-    @Slot(object)
+    @Slot()
     def _worker_stopped(self) -> None:
         if self._close_pending:
             if self.window.isVisible():
@@ -370,10 +385,12 @@ class Shell(QObject):
         # Frame margins are unknown before the window exists, so reserve a title bar.
         self._normal = fit_to_screen(placement.normal, title_height=32)
         window.setGeometry(self._normal)
+        states = Qt.WindowState.WindowNoState
+        if placement.maximized:
+            states |= Qt.WindowState.WindowMaximized
         if placement.full_screen:
-            window.setWindowStates(Qt.WindowState.WindowFullScreen)
-        elif placement.maximized:
-            window.setWindowStates(Qt.WindowState.WindowMaximized)
+            states |= Qt.WindowState.WindowFullScreen
+        window.setWindowStates(states)
         return True
 
     def saveGeometry(self) -> QByteArray:

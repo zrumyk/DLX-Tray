@@ -95,6 +95,8 @@ ScrollView {
             ThemedText {
                 id: feedback
                 objectName: "diagnostics_message"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
                 visible: text
                 text: page.shell.diagnostics_message
                 Accessible.role: Accessible.AlertMessage

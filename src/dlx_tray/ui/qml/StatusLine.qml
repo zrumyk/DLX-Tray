@@ -26,12 +26,12 @@ Rectangle {
             text: line.status.tone === "ready" ? "\uE73E" : line.status.tone === "wait" ? "\uE916" : "\uE946"
             color: line.status.tone === "ready" ? Theme.accent : line.status.tone === "wait" ? Theme.warn : Theme.muted
         }
-        ThemedText {
+        ElidedText {
             objectName: "status_text"
             Layout.fillWidth: true
+            Layout.minimumWidth: 150
             text: line.status.text
             font.pixelSize: Theme.noteText
-            elide: Text.ElideRight
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
         }
@@ -43,8 +43,9 @@ Rectangle {
             text: qsTr("Add DeepL API key…")
             onClicked: line.translation.open_key_settings()
         }
-        ThemedText {
+        ElidedText {
             objectName: "status_details"
+            Layout.maximumWidth: line.width * 0.35
             text: line.status.details
             color: Theme.muted
             font.pixelSize: Theme.noteText

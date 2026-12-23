@@ -1,7 +1,7 @@
 pragma Singleton
 import QtQuick
 
-// Design tokens. No other file contains raw colours, sizes or radii.
+// Design tokens. Other files contain no raw colours, and only sizes that a single component uses.
 QtObject {
     property bool dark: Application.styleHints.colorScheme === Qt.Dark
 

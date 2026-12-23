@@ -10,7 +10,7 @@ ComboBox {
 
     signal chosen(string code)
 
-    implicitWidth: 236
+    implicitWidth: 220
     implicitHeight: Theme.controlHeight
     textRole: "name"
     valueRole: "code"
@@ -22,7 +22,7 @@ ComboBox {
 
     contentItem: ThemedText {
         leftPadding: Theme.gapMedium
-        rightPadding: 32
+        rightPadding: 28
         text: picker.displayText
         elide: Text.ElideRight
         Accessible.ignored: true

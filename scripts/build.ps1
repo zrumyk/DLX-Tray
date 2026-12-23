@@ -23,6 +23,10 @@ function Remove-UnusedQtQuick([string]$pySide) {
             Remove-Item -LiteralPath $file.FullName
         }
     }
+    Get-ChildItem -LiteralPath $qmlRoot -Recurse -Directory |
+        Sort-Object { $_.FullName.Length } -Descending |
+        Where-Object { -not (Get-ChildItem -LiteralPath $_.FullName -Force) } |
+        Remove-Item
     $libraries = @(
         'Qt6Labs*', 'Qt6QmlLocalStorage.dll', 'Qt6QuickControls2FluentWinUI3*', 'Qt6QuickControls2Fusion*'
         'Qt6QuickControls2Imagine*', 'Qt6QuickControls2Material*', 'Qt6QuickControls2Universal*', 'Qt6QuickDialogs2*'
