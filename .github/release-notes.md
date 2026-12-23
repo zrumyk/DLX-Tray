@@ -1,12 +1,16 @@
-<!-- v4.2.0 -->
+<!-- v4.3.0 -->
 ## English
 
-- DLX Tray can update itself. When a newer version is out, a button appears above **Settings**. Nothing is downloaded before you press **Update**.
-- **Check for updates** is on the **About** page, and **Settings** can turn off the daily check.
-- A click no longer draws a frame around a control. The frame appears when you use **Tab**.
+- Translate text from the screen: press **Ctrl+Shift+Y** in any app, select an area, check the recognised text, and press **Translate**.
+- The new **Images** page also opens, pastes, and accepts dropped PNG, JPG, and BMP images.
+- Recognition works on your computer. The image is neither sent nor saved, and the text goes out only after **Translate**.
+- All source languages are supported. **Automatic** reads Ukrainian, English, and German. Choose others above the image.
+- The installer is larger, because it contains the text recognition.
 
 ## Українська
 
-- DLX Tray може оновлюватися з програми. Коли вийде новіша версія, над **«Налаштуваннями»** з'явиться кнопка. Без натискання **«Оновити»** нічого не завантажується.
-- На сторінці **«Про програму»** є **«Перевірити оновлення»**, а в **«Налаштуваннях»** можна вимкнути щоденну перевірку.
-- Після натискання навколо елемента більше немає рамки. Вона з'являється, коли ви користуєтеся клавішею **Tab**.
+- Переклад тексту з екрана: натисніть **Ctrl+Shift+Y** у будь-якій програмі, виділіть ділянку, перевірте розпізнаний текст і натисніть **«Перекласти»**.
+- На новій сторінці **«Зображення»** можна також відкрити, вставити або перетягнути зображення PNG, JPG чи BMP.
+- Розпізнавання працює на вашому комп'ютері. Зображення не надсилається і не зберігається, а текст надсилається лише після **«Перекласти»**.
+- Підтримуються всі мови оригіналу. **«Автоматично»** читає українську, англійську й німецьку, інші виберіть над зображенням.
+- Інсталятор став більшим, бо містить розпізнавання тексту.
