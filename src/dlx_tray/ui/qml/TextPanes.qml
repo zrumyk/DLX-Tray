@@ -1,0 +1,146 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+
+// The source and the result side by side, for a text or a file.
+Rectangle {
+    id: panes
+
+    required property var shell
+    readonly property var translation: shell.translation_controller
+    // Whether the controller works on these texts and not on those of the other page.
+    property bool active: true
+    property bool editable: true
+    // False once another action is the obvious next step.
+    property bool translateFirst: true
+    // Distinguishes the object names of the two pages.
+    property string prefix
+
+    signal copyRequested
+
+    function takeFocus(): void {
+        source.takeFocus();
+    }
+
+    radius: Theme.panelRadius
+    color: Theme.surface
+    border.color: Theme.line
+
+    ColumnLayout {
+        width: (parent.width - 1) / 2
+        height: parent.height
+        spacing: 0
+
+        PaneTitle {
+            text: source.label
+        }
+        TextPane {
+            id: source
+            objectName: panes.prefix + "source_pane"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            editorName: panes.prefix + "source_text"
+            label: qsTr("Source text")
+            placeholder: panes.editable ? qsTr("Enter text to translate") : ""
+            readOnly: !panes.editable
+            // Nothing may change while a translation or a file operation runs.
+            locked: panes.translation.is_loading || !panes.translation.can_choose_languages
+            insert: (start, end, text) => panes.shell.insert_text(start, end, text)
+            finishInput: () => panes.shell.finish_input()
+            paste: (start, end) => panes.shell.paste_text(start, end)
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 1
+            color: Theme.line
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.margins: 10
+            Layout.leftMargin: Theme.gapLarge
+            spacing: Theme.gap
+
+            ElidedText {
+                objectName: panes.prefix + "counter"
+                Layout.fillWidth: true
+                // The controller counts only the text that it currently works on.
+                text: panes.active ? panes.translation.counter_text : ""
+                color: Theme.muted
+                font.pixelSize: Theme.noteText
+                hint: !panes.editable ? "" : qsTr("Characters are counted in UTF-16 code units.")
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+                Accessible.description: hint
+            }
+            HintArea {
+                hint: panes.translation.unavailable_text
+
+                ActionButton {
+                    objectName: panes.prefix + "translate"
+                    primary: panes.translateFirst
+                    enabled: panes.active && panes.translation.can_translate
+                    text: qsTr("Translate")
+                    hint: panes.translation.unavailable_text || qsTr("Translate (Ctrl+Enter)")
+                    onClicked: panes.shell.translate()
+                }
+            }
+        }
+    }
+    Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: 1
+        height: parent.height
+        color: Theme.line
+    }
+    ColumnLayout {
+        anchors.right: parent.right
+        width: (parent.width - 1) / 2
+        height: parent.height
+        spacing: 0
+
+        PaneTitle {
+            text: result.label
+        }
+        TextPane {
+            id: result
+            objectName: panes.prefix + "result_pane"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            editorName: panes.prefix + "result_text"
+            label: qsTr("Translation result")
+            placeholder: qsTr("Translation")
+            readOnly: true
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 1
+            color: Theme.line
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.margins: 10
+            layoutDirection: Qt.RightToLeft
+
+            ActionButton {
+                objectName: panes.prefix + "copy_result"
+                enabled: result.length > 0 && !panes.translation.is_loading
+                glyph: "\uE8C8"
+                text: qsTr("Copy result")
+                onClicked: panes.copyRequested()
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+        }
+    }
+
+    // Read-only texts have no placeholder that would name them.
+    component PaneTitle: ThemedText {
+        Layout.leftMargin: Theme.gapLarge + Theme.gapSmall
+        Layout.topMargin: Theme.gapMedium
+        visible: !panes.editable
+        color: Theme.muted
+        font.pixelSize: Theme.noteText
+        Accessible.ignored: true
+    }
+}

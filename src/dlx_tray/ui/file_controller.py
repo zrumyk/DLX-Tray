@@ -14,6 +14,7 @@ from dlx_tray.core.models import PhilologicalNote
 from dlx_tray.fileio.pdf_io import NoTextLayerError
 from dlx_tray.fileio.translation import EmptyFileError, SourceFile, SourceOverwriteError
 from dlx_tray.ui.operations import Operations
+from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.translation_controller import TranslationController
 from dlx_tray.ui.workers import FileIOWorker, FileJobResult
 
@@ -26,6 +27,8 @@ class Confirmation(StrEnum):
 class FileController(QObject):
     # The open file, its translation or its saved state changed.
     changed = Signal()
+    # The file changed, or a running operation blocks its actions.
+    state_changed = Signal()
     # The translation controller now works on other documents.
     documents_changed = Signal()
     message_changed = Signal(str)
@@ -44,7 +47,11 @@ class FileController(QObject):
         self._operations = operations
         self._translation = translation
         self._make_document = make_document
-        self._text_documents: tuple[QTextDocument, QTextDocument] | None = None
+        # The text draft keeps its contents and undo history while a file is open.
+        self._text_documents = translation.source_document, translation.result_document
+        self._previews: tuple[QTextDocument, QTextDocument] | None = None
+        # Views with one editor pair show the file whenever there is one.
+        self._shown: bool | None = None
         self.file: SourceFile | None = None
         self.unsaved = False
         self._translations: tuple[str, ...] | None = None
@@ -52,16 +59,56 @@ class FileController(QObject):
         self._notes: tuple[tuple[PhilologicalNote, ...], ...] = ()
         self._confirmed: Callable[[], None] | None = None
         self._destination: Path | None = None
-        translation.started.connect(self._forget_translation)
+        translation.started.connect(self._replace_translation)
+        operations.stopped.connect(self._select_documents)
         translation.file_finished.connect(self._keep_translation)
+        self.changed.connect(self.state_changed)
+        operations.busy_changed.connect(self.state_changed)
 
-    @property
+    @qt_property(bool, notify=state_changed)
     def can_save(self) -> bool:
         return self._translations is not None and not self._operations.is_busy
 
-    @property
+    @qt_property(bool, notify=state_changed)
     def can_close(self) -> bool:
         return self.file is not None and not self._operations.is_busy
+
+    @qt_property(str, notify=changed)
+    def file_name(self) -> str:
+        return self.file.path.name if self.file is not None else ""
+
+    @qt_property(str, notify=changed)
+    def progress(self) -> str:
+        """How far the open file got: new, unsaved or saved."""
+        if self._translations is None:
+            return "new"
+        return "unsaved" if self.unsaved else "saved"
+
+    # Documents
+
+    @property
+    def previews(self) -> tuple[QTextDocument, QTextDocument]:
+        if self._previews is None:
+            self._previews = self._make_document(), self._make_document()
+        return self._previews
+
+    def show_file(self, shown: bool) -> None:
+        """Choose between the file and the text draft in views that show them separately."""
+        self._shown = shown
+        if not self._operations.is_busy:
+            self._select_documents()
+
+    @Slot()
+    def _select_documents(self) -> None:
+        """Let the translation controller work on what the user sees."""
+        translation = self._translation
+        file = None if self._shown is False else self.file
+        # Without a file its page works on empty documents, never on the hidden draft.
+        documents = self.previews if file is not None or self._shown else self._text_documents
+        if translation.source_file is file and translation.source_document is documents[0]:
+            return
+        translation.show_file(file, *documents)
+        self.documents_changed.emit()
 
     # Questions
 
@@ -102,16 +149,10 @@ class FileController(QObject):
         translation = self._translation
         self.file = source
         self._forget_translation()
-        if self._text_documents is None:
-            # The text draft keeps its contents and undo history while a file is open.
-            self._text_documents = translation.source_document, translation.result_document
-            documents = self._make_document(), self._make_document()
-        else:
-            documents = translation.source_document, translation.result_document
-        translation.show_file(source, *documents)
-        self.documents_changed.emit()
+        documents = self.previews
+        self._select_documents()
         translation.replace_text(documents[0], source.assemble(source.segments))
-        documents[1].clear()
+        translation.replace_text(documents[1], "")
         translation.clear_status()
         self.message_changed.emit("")
 
@@ -143,21 +184,22 @@ class FileController(QObject):
 
     def _show_text(self) -> None:
         translation = self._translation
-        assert self._text_documents is not None
-        previews = translation.source_document, translation.result_document
         self.file = None
         self._forget_translation()
-        translation.show_file(None, *self._text_documents)
-        self._text_documents = None
-        self.documents_changed.emit()
-        for preview in previews:
-            preview.deleteLater()
+        self._select_documents()
+        for preview in self.previews:
+            translation.replace_text(preview, "")
         translation.clear_status()
         self.message_changed.emit("")
 
     # Translation
 
     @Slot()
+    def _replace_translation(self) -> None:
+        # A translation of the text draft leaves the file alone.
+        if self._translation.source_file is not None:
+            self._forget_translation()
+
     def _forget_translation(self) -> None:
         self._destination = None
         self._translations = None

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 
 import shiboken6
@@ -24,9 +25,10 @@ from dlx_tray.core.models import (
     TranslationOptions,
 )
 from dlx_tray.core.pipeline import FailureAction, TranslationJob
+from dlx_tray.fileio.translation import FILE_SUFFIXES, SourceFile
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.ui.failure_text import describe_failure
-from dlx_tray.ui.file_controller import FileController
+from dlx_tray.ui.file_controller import Confirmation, FileController
 from dlx_tray.ui.glossary_controller import GlossaryController
 from dlx_tray.ui.languages import language_names
 from dlx_tray.ui.operations import Operations
@@ -69,6 +71,9 @@ class Shell(QObject):
     closed = Signal()
     diagnostics_changed = Signal()
     failure_changed = Signal()
+    question_changed = Signal()
+    dialog_changed = Signal()
+    file_changed = Signal()
 
     def __init__(
         self,
@@ -113,6 +118,15 @@ class Shell(QObject):
         self.translation.failure_raised.connect(self._show_failure)
         self.translation.failure_withdrawn.connect(self._withdraw_failure)
         self._failure: dict[str, str] = {}
+        self.files.confirmation_requested.connect(self._ask_about_file)
+        self.files.export_options_requested.connect(self._ask_export_options)
+        self._question: dict[str, str] = {}
+        self.failure_changed.connect(self.dialog_changed)
+        self.question_changed.connect(self.dialog_changed)
+        self.files.changed.connect(self.file_changed)
+        self._answer: Callable[[bool, bool], None] | None = None
+        self._file_dialog_open = False
+        self._discard_confirmed = False
         self._diagnostics_message = ""
         names = language_names(ui_language)
         self._source_languages = [
@@ -144,6 +158,10 @@ class Shell(QObject):
         self._panes: dict[QTextDocument, QQuickItem] = {}
         self._attach(self._source_text, "source")
         self._attach(self._result_text, "result")
+        previews = self.files.previews
+        self._attach(previews[0], "file_source")
+        self._attach(previews[1], "file_result")
+        self.files.show_file(False)
         self._normal = self.window.geometry()
         self._placement_timer = QTimer(self)
         self._placement_timer.setSingleShot(True)
@@ -237,14 +255,143 @@ class Shell(QObject):
         translation = self.translation
         if translation.requires_settings:
             self.settings_requested.emit()
-            return
-        text = document_text(self._source_text)
-        if text.strip():
-            translation.translate(text, *translation.languages, DEFAULT_TRANSLATION_OPTIONS)
+        elif translation.source_file is not None:
+            self.files.when_discardable(partial(self._translate, translation.source_file))
+        else:
+            text = document_text(self._source_text)
+            if text.strip():
+                self._translate(text)
+
+    def _translate(self, content: str | SourceFile) -> None:
+        translation = self.translation
+        translation.translate(content, *translation.languages, DEFAULT_TRANSLATION_OPTIONS)
 
     @Slot()
     def copy_result(self) -> None:
         QGuiApplication.clipboard().setText(document_text(self._result_text))
+
+    @Slot()
+    def copy_file_result(self) -> None:
+        QGuiApplication.clipboard().setText(document_text(self.files.previews[1]))
+
+    # Files
+
+    @qt_property(QObject)
+    def file_controller(self) -> QObject:
+        return self.files
+
+    @Slot(bool)
+    def show_file(self, shown: bool) -> None:
+        self.files.show_file(shown)
+
+    @Slot("QVariantList", result=bool)
+    def can_drop(self, urls: list[QUrl]) -> bool:
+        return (
+            len(urls) == 1
+            and urls[0].isLocalFile()
+            and Path(urls[0].toLocalFile()).suffix.lower() in FILE_SUFFIXES
+            and not self.operations.is_busy
+            and not self.dialog_open
+        )
+
+    @Slot(QUrl)
+    def open_file(self, url: QUrl) -> None:
+        self.files.open(Path(url.toLocalFile()))
+
+    @qt_property("QStringList", notify=file_changed)
+    def save_filters(self) -> list[str]:
+        filters = {".docx": self.tr("Word document (*.docx)"), ".txt": self.tr("Text file (*.txt)")}
+        return [filters[suffix] for suffix in self.files.output_suffixes]
+
+    @Slot(result=QUrl)
+    def suggested_url(self) -> QUrl:
+        return QUrl.fromLocalFile(str(self.files.suggested_destination))
+
+    @Slot(QUrl, int)
+    def save_file(self, url: QUrl, selected_filter: int) -> None:
+        suffixes = self.files.output_suffixes
+        if not suffixes:
+            return
+        index = selected_filter if 0 <= selected_filter < len(suffixes) else 0
+        self.files.save(Path(url.toLocalFile()), suffixes[index])
+
+    @Slot()
+    def close_file(self) -> None:
+        self.files.close()
+
+    # Questions
+
+    @qt_property("QVariantMap", notify=question_changed)
+    def question(self) -> dict[str, str]:
+        """The question that waits for an answer, or nothing."""
+        return self._question
+
+    @qt_property(bool, notify=dialog_changed)
+    def dialog_open(self) -> bool:
+        return bool(self._question or self._failure) or self._file_dialog_open
+
+    @Slot(bool)
+    def set_file_dialog_open(self, is_open: bool) -> None:
+        """Keep the window and the app open while a system file dialog belongs to them."""
+        self._file_dialog_open = is_open
+        self.dialog_changed.emit()
+
+    def _ask(
+        self,
+        title: str,
+        text: str,
+        accept: str,
+        answer: Callable[[bool, bool], None],
+        *,
+        option: str = "",
+    ) -> None:
+        if self._question:
+            # The new question replaces the one that an exit was waiting for.
+            self._exit_requested = False
+        self._question = {"title": title, "text": text, "accept": accept, "option": option}
+        self._answer = answer
+        self.question_changed.emit()
+        if not self.window.isVisible():
+            self.restore_from_tray()
+        self.window.alert(0)
+
+    @Slot(bool, bool)
+    def answer_question(self, accepted: bool, option: bool) -> None:
+        answer, self._answer = self._answer, None
+        self._question = {}
+        self.question_changed.emit()
+        if answer is not None:
+            answer(accepted, option)
+
+    @Slot(object, str)
+    def _ask_about_file(self, question: Confirmation, name: str) -> None:
+        def answer(accepted: bool, _option: bool) -> None:
+            if not accepted:
+                self._exit_requested = False
+            self.files.answer(accepted)
+
+        if question is Confirmation.REPLACE:
+            title = self.tr("Replace file?")
+            text = self.tr("Replace the existing file {name}?").format(name=name)
+            self._ask(title, text, self.tr("Replace"), answer)
+        else:
+            title = self.tr("Discard file translation?")
+            text = self.tr("The file translation has not been saved. Discard it?")
+            self._ask(title, text, self.tr("Discard"), answer)
+
+    @Slot()
+    def _ask_export_options(self) -> None:
+        def answer(accepted: bool, with_notes: bool) -> None:
+            if accepted:
+                self.files.export(with_notes=with_notes)
+
+        self._ask(
+            self.tr("Word export options"),
+            self.tr("Save the Word translation?"),
+            self.tr("Save"),
+            answer,
+            option=self.tr("Attach philological notes as Word comments"),
+        )
 
     @qt_property("QVariantMap", notify=failure_changed)
     def failure(self) -> dict[str, str]:
@@ -290,6 +437,8 @@ class Shell(QObject):
         """Decide whether the window may close now."""
         if self._closed:
             return True
+        if self._question or self._file_dialog_open:
+            return False
         if (
             not self._exit_requested
             and self._tray is not None
@@ -304,6 +453,9 @@ class Shell(QObject):
             self.operations.cancel()
             return False
         self._close_pending = False
+        if self.files.unsaved and not self._discard_confirmed:
+            self.files.when_discardable(self._discard_and_close)
+            return False
         self._remember_placement()
         self._closed = True
         self.closed.emit()
@@ -312,6 +464,10 @@ class Shell(QObject):
             if not self.window.isVisible():
                 QApplication.quit()
         return True
+
+    def _discard_and_close(self) -> None:
+        self._discard_confirmed = True
+        self.window.close()
 
     # Interface for app.py
 
@@ -427,7 +583,7 @@ class Shell(QObject):
                 modal.finished.connect(self.exit_application, Qt.ConnectionType.QueuedConnection)
                 modal.reject()
             return
-        if modal is not None:
+        if modal is not None or self._question or self._file_dialog_open:
             self.restore_from_tray()
             return
         self._exit_requested = True
@@ -457,7 +613,7 @@ class Shell(QObject):
 
     @Slot()
     def _hide_minimized(self) -> None:
-        if self.window.windowState() == Qt.WindowState.WindowMinimized and not self._failure:
+        if self.window.windowState() == Qt.WindowState.WindowMinimized and not self.dialog_open:
             self.window.hide()
 
     # Placement
