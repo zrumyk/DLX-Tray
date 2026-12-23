@@ -9,8 +9,27 @@ from functools import partial
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QByteArray, QMetaObject, QObject, QRect, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QAction, QGuiApplication, QIcon, QTextCursor, QTextDocument, QWindow
+from PySide6.QtCore import (
+    QByteArray,
+    QEvent,
+    QMetaObject,
+    QObject,
+    QRect,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+    Slot,
+)
+from PySide6.QtGui import (
+    QAction,
+    QGuiApplication,
+    QIcon,
+    QKeyEvent,
+    QTextCursor,
+    QTextDocument,
+    QWindow,
+)
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem, QQuickTextDocument, QQuickWindow
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
@@ -69,6 +88,24 @@ log = logging.getLogger(__name__)
 _MAIN = Path(__file__).with_name("qml") / "Main.qml"
 _ICON = Path(__file__).parents[1] / "resources" / "dlx-tray.ico"
 _PLACEMENT_DELAY_MS = 100
+
+
+class _FocusFrames(QObject):
+    """Show the frame of the focused control after Tab, and hide it after a click."""
+
+    def __init__(self, theme: QObject, parent: QObject) -> None:
+        super().__init__(parent)
+        self._theme = theme
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        kind = event.type()
+        if kind in (QEvent.Type.MouseButtonPress, QEvent.Type.TouchBegin):
+            self._theme.setProperty("showsFocus", False)
+        elif kind == QEvent.Type.KeyPress:
+            assert isinstance(event, QKeyEvent)
+            if event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+                self._theme.setProperty("showsFocus", True)
+        return False
 
 
 class Shell(QObject):
@@ -225,6 +262,8 @@ class Shell(QObject):
         if not roots or not isinstance(roots[0], QQuickWindow):
             raise RuntimeError("Could not load the QML interface")
         self.window = roots[0]
+        self._focus_frames = _FocusFrames(self.window.property("theme"), self)
+        self.window.installEventFilter(self._focus_frames)
         self._quick_documents: list[QQuickTextDocument] = []
         self._panes: dict[QTextDocument, QQuickItem] = {}
         self._attach(self._source_text, "source")
@@ -928,6 +967,7 @@ class Shell(QObject):
     def show_selection(self, controller: SelectionController) -> None:
         """Show the translation of a selected text until it is finished."""
         self._selection = SelectionWindow(self._engine, controller)
+        self._selection.window.installEventFilter(self._focus_frames)
         # The signal can come from a handler of the window that is to be deleted.
         controller.finished.connect(self._close_selection, Qt.ConnectionType.QueuedConnection)
         self._selection.show()

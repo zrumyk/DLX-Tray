@@ -60,7 +60,7 @@ Button {
         border.color: Theme.control
 
         Rectangle {
-            visible: button.visualFocus
+            visible: button.activeFocus && Theme.showsFocus
             anchors.fill: parent
             anchors.margins: -3
             radius: Theme.radius + 3

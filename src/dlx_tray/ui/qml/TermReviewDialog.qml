@@ -40,19 +40,14 @@ ModalDialog {
             font.family: Theme.textFont
             font.pixelSize: Theme.bodyText
             Accessible.name: qsTr("Document brief")
-            onPressed: focusReason = Qt.MouseFocusReason
-            readonly property ClickFocus click: ClickFocus {
-                active: brief.activeFocus
-                reason: brief.focusReason
-            }
             Keys.onTabPressed: terms.takeFocus()
             Keys.onBacktabPressed: cancel.forceActiveFocus(Qt.BacktabFocusReason)
         }
         background: Rectangle {
             radius: Theme.radius
             color: Theme.surface
-            border.width: brief.click.framed ? Theme.focusWidth : 1
-            border.color: brief.click.framed ? Theme.accent : Theme.control
+            border.width: brief.activeFocus && Theme.showsFocus ? Theme.focusWidth : 1
+            border.color: brief.activeFocus && Theme.showsFocus ? Theme.accent : Theme.control
         }
     }
     ThemedText {
