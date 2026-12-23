@@ -9,6 +9,7 @@ Popup {
     property string title
     property string message
     property string glyph: "\uE7BA"
+    property color glyphColor: Theme.warn
     property real maximumWidth: 580
     // The control that gets the focus.
     property Item safeControl
@@ -55,7 +56,7 @@ Popup {
                 visible: dialog.glyph
                 text: dialog.glyph
                 size: 20
-                color: Theme.warn
+                color: dialog.glyphColor
             }
             ThemedText {
                 Layout.fillWidth: true

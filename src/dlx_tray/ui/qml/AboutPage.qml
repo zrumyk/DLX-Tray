@@ -6,6 +6,7 @@ ScrollView {
     id: page
 
     required property var shell
+    readonly property var updates: shell.update_controller
 
     contentWidth: availableWidth
 
@@ -49,6 +50,50 @@ ScrollView {
                         color: Theme.muted
                     }
                 }
+            }
+            RowLayout {
+                spacing: Theme.gapMedium
+
+                ActionButton {
+                    objectName: "check_updates_now"
+                    glyph: "\uE72C"
+                    text: qsTr("Check for updates")
+                    enabled: page.updates.can_check
+                    onClicked: page.updates.check()
+                }
+                Icon {
+                    visible: outcome.text
+                    size: 13
+                    text: ({
+                            checking: "\uE895",
+                            current: "\uE73E",
+                            available: "\uE896"
+                        })[page.updates.status_kind] ?? "\uE7BA"
+                    color: page.updates.status_kind === "problem" ? Theme.warn : page.updates.status_kind === "checking" ? Theme.muted : Theme.accent
+                }
+                ThemedText {
+                    id: outcome
+                    objectName: "update_status"
+                    Layout.fillWidth: true
+                    text: page.updates.status
+                    font.pixelSize: Theme.noteText
+                    wrapMode: Text.Wrap
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                    Accessible.ignored: !text
+                }
+                Connections {
+                    target: page.updates
+
+                    function onAnnounced(message: string): void {
+                        page.Accessible.announce(message);
+                    }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: Theme.line
             }
             ColumnLayout {
                 spacing: Theme.gapSmall

@@ -48,6 +48,7 @@ from dlx_tray.services.cache import TranslationCache
 from dlx_tray.services.deeplx_process import DLXProcess, resolve_binary, resolve_lock_file
 from dlx_tray.services.diagnostics import markdown_report
 from dlx_tray.services.history import HistoryStore
+from dlx_tray.services.updates import Updates
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
@@ -485,6 +486,7 @@ def _run_window(
                     if key is not None
                     else None
                 )
+        window.updates.set_automatic(settings.check_updates)
         start_dlx_if_needed()
         refresh_job()
         return error
@@ -528,6 +530,14 @@ def _run_window(
         )
 
     window.set_settings_source(make_settings)
+    window.updates.set_source(
+        Updates(
+            data_dir / "updates.json",
+            address=str(settings.update_url) if settings.update_url is not None else None,
+        ),
+        language=settings.ui_language,
+        automatic=settings.check_updates,
+    )
 
     def start_dlx_if_needed() -> None:
         nonlocal dlx, dlx_connection, dlx_status, startup

@@ -28,6 +28,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 - Optionally start DLX Tray in the notification area when you sign in to Windows.
 - Install for the current Windows user without administrator rights, with a Start menu shortcut
   and an optional desktop shortcut.
+- See when a newer version is out and install it with **Update**. DLX Tray asks GitHub once a day, which
+  Settings can turn off, and sends no texts, settings, or identifiers. Nothing is downloaded without a click.
 - Choose **Light**, **Dark**, or **Follow Windows** (theme changes apply immediately), and restore
   window size, position, maximized state, and last selected languages on startup.
 - Choose **English** or **Ukrainian** for the interface in Settings (applies on restart), with

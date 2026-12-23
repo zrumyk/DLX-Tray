@@ -12,6 +12,7 @@ from PySide6.QtCore import QCoreApplication, QEvent
 
 from dlx_tray import config
 from tests.fakes.fake_dlx import FakeDLXFactory, running_fake_dlx
+from tests.fakes.fake_github import FakeGitHub, running_fake_github
 
 # Headless Qt by default (CI, the pre-push hook); set QT_QPA_PLATFORM=windows to watch tests.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -67,3 +68,10 @@ def fixture_text() -> Callable[[str], str]:
 def fake_dlx() -> FakeDLXFactory:
     """Open a scripted DLX server on a fresh loopback port."""
     return running_fake_dlx
+
+
+@pytest.fixture
+def fake_github() -> Iterator[FakeGitHub]:
+    """Serve one newer release on a fresh loopback port."""
+    with running_fake_github() as server:
+        yield server

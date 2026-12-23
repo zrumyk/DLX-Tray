@@ -51,7 +51,13 @@ _SAFE_MESSAGES = re.compile(
     r"|Could not stop the selection hotkey thread"
     r"|Selection hotkey message loop failed"
     r"|Invalid saved window geometry encoding"
-    r"|Qt could not restore the saved window geometry",
+    r"|Qt could not restore the saved window geometry"
+    r"|Update (?:check|download) failed \((?:offline|rate_limited|unexpected|not_installable"
+    r"|mismatch|disk)\)"
+    r"|Could not read the downloaded installer"
+    r"|The downloaded installer has changed"
+    r"|Could not start the installer \(system error (?:\d+|None)\)"
+    r"|The installer did not start its work",
     re.ASCII,
 )
 # These messages name an exception type. A type outside _ERROR_NAMES is redacted on its own.
@@ -62,10 +68,11 @@ _ERROR_MESSAGES = re.compile(
     r"|Translation failed for chunk \d+"
     r"|Unexpected translation worker failure"
     r"|(?:Term extraction|File operation|Glossary operation|Settings operation"
-    r"|DeepL key check) failed"
+    r"|DeepL key check|Update) failed"
     r"|Could not (?:read|write) translation cache"
     r"|Could not (?:access|save) translation history"
     r"|Could not save (?:settings|window preferences|Cloud AI cache epoch)"
+    r"|Could not (?:read|save) the update state"
     r"|Could not persist settings migration"
     r"|Could not (?:read|update) Windows startup settings"
     r"|Could not compile or read the Ukrainian UI catalog"
@@ -94,6 +101,8 @@ _ERROR_NAMES = frozenset(
         "DlxAuthError",
         "DlxForbiddenError",
         "TranslationCancelledError",
+        "UpdateError",
+        "UpdateCancelledError",
         "NoTextLayerError",
         "EmptyFileError",
         "SourceOverwriteError",
