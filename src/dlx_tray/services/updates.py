@@ -324,7 +324,8 @@ class Updates:
         try:
             process = _start_detached(command, _clean_environment(folder))
         except OSError as exc:
-            log.warning("Could not start the installer (%s)", type(exc).__name__)
+            code = getattr(exc, "winerror", None) or exc.errno
+            log.warning("Could not start the installer (system error %s)", code)
             self.remove_leftovers()
             raise UpdateError(Problem.BLOCKED) from None
         deadline = time.monotonic() + _SETUP_TIMEOUT
