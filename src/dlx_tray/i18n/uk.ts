@@ -1308,6 +1308,45 @@
     </message>
 </context>
 <context>
+    <name>SelectionController</name>
+    <message>
+        <source>Translating with DLX…</source>
+        <translation>Переклад через DLX…</translation>
+    </message>
+    <message>
+        <source>DLX is unavailable. Check the connection and try again.</source>
+        <translation>DLX недоступний. Перевірте підключення й повторіть спробу.</translation>
+    </message>
+    <message>
+        <source>DLX translation failed. Check Settings and try again.</source>
+        <translation>Не вдалося перекласти через DLX. Перевірте налаштування й повторіть спробу.</translation>
+    </message>
+    <message>
+        <source>DLX is rate-limited. Try again in {seconds} s.</source>
+        <translation>DLX обмежив частоту запитів. Повторіть спробу через {seconds} с.</translation>
+    </message>
+    <message>
+        <source>Translation failed unexpectedly. Report it from About → Copy diagnostics.</source>
+        <translation>Неочікувана помилка перекладу. Повідомити: Про програму → Копіювати діагностику.</translation>
+    </message>
+    <message>
+        <source>Translation complete. Could not save to history.</source>
+        <translation>Переклад завершено. Не вдалося зберегти його в історії.</translation>
+    </message>
+    <message>
+        <source>Cancelling…</source>
+        <translation>Скасування…</translation>
+    </message>
+    <message>
+        <source>Translation complete.</source>
+        <translation>Переклад завершено.</translation>
+    </message>
+    <message>
+        <source>DLX was rate-limited. Try again.</source>
+        <translation>Обмеження частоти запитів DLX минуло. Повторіть спробу.</translation>
+    </message>
+</context>
+<context>
     <name>SelectionPopup</name>
     <message>
         <source>Selection translation</source>
@@ -1360,6 +1399,29 @@
     <message>
         <source>Cancelling…</source>
         <translation>Скасування…</translation>
+    </message>
+</context>
+<context>
+    <name>SelectionWindow</name>
+    <message>
+        <source>Selection translation</source>
+        <translation>Переклад виділеного тексту</translation>
+    </message>
+    <message>
+        <source>Translation</source>
+        <translation>Переклад</translation>
+    </message>
+    <message>
+        <source>Open in AI</source>
+        <translation>Відкрити в AI</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрити</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Копіювати</translation>
     </message>
 </context>
 <context>

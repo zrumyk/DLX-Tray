@@ -41,11 +41,13 @@ from dlx_tray.ui.languages import language_names
 from dlx_tray.ui.notes_controller import NotesController
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
-from dlx_tray.ui.selection_popup import SelectionPopup
+from dlx_tray.ui.selection_controller import SelectionController
+from dlx_tray.ui.selection_window import SelectionWindow
 from dlx_tray.ui.settings_page import MakeController, SettingsPage
 from dlx_tray.ui.status_controller import StatusController
 from dlx_tray.ui.term_review import TermReview
 from dlx_tray.ui.text_loader import IMMEDIATE_CHARS, TextLoader
+from dlx_tray.ui.text_panes import attach_document
 from dlx_tray.ui.translation_controller import (
     ChunkFailure,
     JobSelector,
@@ -163,7 +165,10 @@ class Shell(QObject):
         self.glossary.terms_extracted.connect(self._review_terms)
         self._review: TermReview | None = None
         self._waiting_review: Callable[[], None] | None = None
+        self._selection: SelectionWindow | None = None
         self.review_changed.connect(self.dialog_changed)
+        self.dialog_changed.connect(self._update_selection)
+        self.busy_changed.connect(self._update_selection)
         self.notes = NotesController(self)
         self._file_notes = NotesController(self)
         self._noted_file: SourceFile | None = None
@@ -187,6 +192,8 @@ class Shell(QObject):
         self._selection_status = ""
         self._close_pending = False
         self._exit_requested = False
+        # Continues a close or an exit once the popup is gone.
+        self._after_selection: Callable[[], None] | None = None
         self._closed = False
 
         self._engine = QQmlApplicationEngine()
@@ -222,16 +229,9 @@ class Shell(QObject):
 
     def _attach(self, document: QTextDocument, name: str) -> None:
         """Show a document in a text pane."""
-        area = self.window.findChild(QQuickItem, f"{name}_text")
         pane = self.window.findChild(QQuickItem, f"{name}_pane")
-        assert area is not None and pane is not None
-        # Qt Quick skips paragraphs outside the view only for texts set through QML.
-        area.setFlag(QQuickItem.Flag.ItemObservesViewport, True)
-        quick_document = area.property("textDocument")
-        document.setDefaultFont(area.property("font"))
-        quick_document.setTextDocument(document)
-        # The Python wrapper of a document dies with the wrapper of its QQuickTextDocument.
-        self._quick_documents.append(quick_document)
+        assert pane is not None
+        self._quick_documents.append(attach_document(self.window, document, name))
         self._panes[document] = pane
 
     # Values and actions for QML
@@ -574,6 +574,10 @@ class Shell(QObject):
 
     @qt_property(bool, notify=dialog_changed)
     def dialog_open(self) -> bool:
+        return self._has_question or self._selection is not None
+
+    @property
+    def _has_question(self) -> bool:
         return bool(self._failure) or self._waits_for_answer
 
     @property
@@ -698,6 +702,9 @@ class Shell(QObject):
             return True
         if self._waits_for_answer:
             self.history.resume()
+            if self._close_pending:
+                # A question opened during the cancellation, so the user has to close again.
+                self._close_pending = self._exit_requested = False
             return False
         if (
             not self._exit_requested
@@ -713,6 +720,12 @@ class Shell(QObject):
             self.operations.cancel()
             return False
         self._close_pending = False
+        if self._selection is not None:
+            # The app would keep running without any window.
+            if self._after_selection is None:
+                self._after_selection = self._close_again
+            self._selection.controller.close()
+            return False
         if self.files.unsaved and not self._discard_confirmed:
             self.files.when_discardable(self._discard_and_close)
             return False
@@ -758,6 +771,10 @@ class Shell(QObject):
     @property
     def is_closed(self) -> bool:
         return self._closed
+
+    @property
+    def is_closing(self) -> bool:
+        return self._closed or self._close_pending or self._exit_requested
 
     @property
     def selected_languages(self) -> tuple[Language, Language]:
@@ -812,6 +829,31 @@ class Shell(QObject):
     def set_selection_status(self, status: str) -> None:
         self._selection_status = status
 
+    def show_selection(self, controller: SelectionController) -> None:
+        """Show the translation of a selected text until it is finished."""
+        self._selection = SelectionWindow(self._engine, controller)
+        # The signal can come from a handler of the window that is to be deleted.
+        controller.finished.connect(self._close_selection, Qt.ConnectionType.QueuedConnection)
+        self._selection.show()
+        self.dialog_changed.emit()
+
+    @Slot()
+    def _update_selection(self) -> None:
+        if self._selection is not None:
+            # A text sent to the AI mode now would have no place to go.
+            self._selection.controller.set_can_continue(not self.is_busy and not self._has_question)
+
+    @Slot()
+    def _close_selection(self) -> None:
+        selection, self._selection = self._selection, None
+        if selection is not None:
+            selection.release()
+            selection.controller.deleteLater()
+        self.dialog_changed.emit()
+        proceed, self._after_selection = self._after_selection, None
+        if proceed is not None:
+            proceed()
+
     def open_selection_in_ai(self, text: str) -> None:
         """Put a selected text on the Text page in AI mode, ready to be translated."""
         if self._closed or self.is_busy:
@@ -819,11 +861,14 @@ class Shell(QObject):
         self.restore_from_tray()
         if self.dialog_open:
             return
-        self.page_requested.emit("text")
+        if self.settings.dirty:
+            self._ask_to_discard_settings(partial(self.open_selection_in_ai, text))
+            return
         self.tools.set_ai_mode(True)
         self.tools.set_include_notes(True)
         self.translation.replace_text(self._source_text, text)
         self._result_text.clear()
+        self.page_requested.emit("translate")
         self.translation.clear_status()
         self.status.show_message("")
 
@@ -859,7 +904,9 @@ class Shell(QObject):
         window.setWindowStates(window.windowStates() & ~Qt.WindowState.WindowMinimized)
         window.setVisible(True)
         modal = QApplication.activeModalWidget()
-        if modal is not None:
+        if self._selection is not None:
+            self._selection.activate()
+        elif modal is not None:
             modal.raise_()
             modal.activateWindow()
         else:
@@ -868,14 +915,13 @@ class Shell(QObject):
 
     @Slot()
     def exit_application(self) -> None:
-        modal = QApplication.activeModalWidget()
-        if isinstance(modal, SelectionPopup):
+        if self._selection is not None:
             if not self._exit_requested:
                 self._exit_requested = True
-                modal.finished.connect(self.exit_application, Qt.ConnectionType.QueuedConnection)
-                modal.reject()
+                self._after_selection = self._exit_again
+                self._selection.controller.close()
             return
-        if modal is not None or self._waits_for_answer:
+        if QApplication.activeModalWidget() is not None or self._waits_for_answer:
             self.restore_from_tray()
             return
         self._exit_requested = True
@@ -884,6 +930,11 @@ class Shell(QObject):
             self.window.close()
         else:
             self.close_requested()
+
+    def _exit_again(self) -> None:
+        # Something else can still wait for an answer in the window.
+        self._exit_requested = False
+        self.exit_application()
 
     @Slot()
     def _worker_stopped(self) -> None:
@@ -959,6 +1010,9 @@ class Shell(QObject):
 
     def release(self) -> None:
         """Destroy the QML objects before the controllers they read."""
+        if self._selection is not None:
+            self._selection.release()
+            self._selection = None
         self._placement_timer.stop()
         self.history.wait()
         self.settings.controller.wait()

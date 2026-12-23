@@ -23,6 +23,9 @@ Rectangle {
     function takeFocus(): void {
         source.takeFocus();
     }
+    function focusTranslate(): void {
+        translate.forceActiveFocus(Qt.TabFocusReason);
+    }
 
     radius: Theme.panelRadius
     color: Theme.surface
@@ -79,6 +82,7 @@ Rectangle {
                 hint: panes.translation.unavailable_text
 
                 ActionButton {
+                    id: translate
                     objectName: panes.prefix + "translate"
                     primary: panes.translateFirst
                     enabled: panes.active && panes.translation.can_translate

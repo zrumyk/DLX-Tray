@@ -7,7 +7,7 @@ from dataclasses import replace
 from time import monotonic
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal, Slot
-from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QGuiApplication
 
 if sys.platform == "win32":
     from dlx_tray.ui import _win32_hotkey as native
@@ -30,7 +30,7 @@ class SelectionHotkey(QObject):
         self._timer.setInterval(15)
         self._timer.timeout.connect(self._poll)
         self._activated.connect(self._begin, Qt.ConnectionType.QueuedConnection)
-        clipboard = QApplication.clipboard()
+        clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
             clipboard.dataChanged.connect(self._data_changed)
         if window is not None:
@@ -51,12 +51,16 @@ class SelectionHotkey(QObject):
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if event.type() in (QEvent.Type.WindowBlocked, QEvent.Type.WindowUnblocked):
-            self._paused = event.type() == QEvent.Type.WindowBlocked
-            if self._hook is not None:
-                self._hook.set_paused(self._paused)
-            if self._paused:
-                self._clear()
+            self.set_paused(event.type() == QEvent.Type.WindowBlocked)
         return super().eventFilter(watched, event)
+
+    def set_paused(self, paused: bool) -> None:
+        """Leave the shortcut to other apps while a dialog waits for an answer."""
+        self._paused = paused
+        if self._hook is not None:
+            self._hook.set_paused(paused)
+        if paused:
+            self._clear()
 
     @Slot()
     def stop(self) -> None:
@@ -77,7 +81,7 @@ class SelectionHotkey(QObject):
 
     @Slot(object, object)
     def _begin(self, generation: object, capture: native.Capture) -> None:
-        if generation is not self._generation or QApplication.activeModalWidget() is not None:
+        if generation is not self._generation or self._is_blocked():
             return
         self._clear()
         self._capture = capture
@@ -115,7 +119,7 @@ class SelectionHotkey(QObject):
         # A clipboard update can arrive before Windows renders the selected text.
         if sequence == capture.sequence and self._clipboard_updates == capture.clipboard_updates:
             return
-        text = QApplication.clipboard().text()
+        text = QGuiApplication.clipboard().text()
         if (
             sequence != capture.sequence
             and native.clipboard_sequence() == sequence
@@ -131,8 +135,11 @@ class SelectionHotkey(QObject):
             and self._hook.input_serial == capture.input_serial
             and native.foreground() == capture.window
             and not native.pointer_buttons_down()
-            and QApplication.activeModalWidget() is None
+            and not self._is_blocked()
         )
+
+    def _is_blocked(self) -> bool:
+        return self._paused or QGuiApplication.modalWindow() is not None
 
     def _accept_sample(self, capture: native.Capture, text: str) -> None:
         if self._first is not None:

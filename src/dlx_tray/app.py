@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING
 from keyring.errors import KeyringError
 from pydantic_settings import SettingsError
 from PySide6.QtCore import QByteArray, QCoreApplication, QObject, QRect, Qt, QThread, Signal
-from PySide6.QtGui import QCursor, QIcon
+from PySide6.QtGui import QCursor, QGuiApplication, QIcon
 from PySide6.QtNetwork import QLocalServer
-from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from dlx_tray import APP_NAME, __version__, config
 from dlx_tray.config import Settings
@@ -50,6 +50,7 @@ from dlx_tray.services.diagnostics import markdown_report
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.main_window import MainWindow
+from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.selection_popup import SelectionPopup
 from dlx_tray.ui.settings_controller import Credentials, SettingsController
@@ -214,7 +215,10 @@ def _run_window(
 
     tray_available = window.enable_tray(app.windowIcon(), cooldown_deadline)
     hotkey = SelectionHotkey(window)
-    popup: SelectionPopup | None = None
+    if not isinstance(window, MainWindow):
+        shell = window
+        shell.dialog_changed.connect(lambda: hotkey.set_paused(shell.dialog_open))
+    popup: SelectionPopup | SelectionController | None = None
 
     def configure_hotkey() -> None:
         if app.platformName() == "windows" and not hotkey.configure(settings.selection_hotkey):
@@ -224,7 +228,9 @@ def _run_window(
 
     def translate_selection(text: str) -> None:
         nonlocal popup
-        if popup is not None or window.is_closed or QApplication.activeModalWidget() is not None:
+        if popup is not None or window.is_closed or QGuiApplication.modalWindow() is not None:
+            return
+        if not isinstance(window, MainWindow) and (window.is_closing or window.dialog_open):
             return
         languages = window.selected_languages
         history = partial(HistoryStore, history_path, settings.history_limit)
@@ -239,20 +245,32 @@ def _run_window(
             if dlx is not None
             else None
         )
+
+        def popup_closed(open_in_ai: int) -> None:
+            nonlocal popup
+            popup = None
+            if open_in_ai:
+                window.open_selection_in_ai(text)
+
+        if not isinstance(window, MainWindow):
+            popup = SelectionController(
+                worker,
+                dlx_status,
+                window,
+                cooldown_deadline=cooldown_deadline,
+                can_open_in_ai=cloud is not None,
+            )
+            window.show_selection(popup)
+            # The shell closes its window first.
+            popup.finished.connect(popup_closed, Qt.ConnectionType.QueuedConnection)
+            return
         popup = SelectionPopup(
             worker,
             dlx_status,
-            window.widget,
+            window,
             cooldown_deadline=cooldown_deadline,
             can_open_in_ai=cloud is not None,
         )
-
-        def popup_closed(result: int) -> None:
-            nonlocal popup
-            popup = None
-            if result == QDialog.DialogCode.Accepted:
-                window.open_selection_in_ai(text)
-
         popup.set_main_window_busy(window.is_busy)
         window.busy_changed.connect(popup.set_main_window_busy)
         popup.finished.connect(popup_closed)

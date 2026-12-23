@@ -19,7 +19,7 @@ from dlx_tray.config import Settings
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import JobResult
 from dlx_tray.ui import shell as shell_module
-from dlx_tray.ui.selection_popup import SelectionPopup
+from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.window_placement import Placement, fit_to_screen, read_placement, write_placement
 
@@ -179,9 +179,7 @@ def test_tray_hides_restores_and_exits(
     assert shell.is_closed and not tray.isVisible()
 
 
-def test_exit_closes_the_popup_and_shows_other_dialogs(
-    shell: Shell, qapp: QApplication, qtbot: QtBot
-) -> None:
+def test_exit_closes_the_popup_and_shows_other_dialogs(shell: Shell, qtbot: QtBot) -> None:
     dialog = QDialog()
     qtbot.addWidget(dialog)
     dialog.setModal(True)
@@ -192,11 +190,11 @@ def test_exit_closes_the_popup_and_shows_other_dialogs(
     assert QApplication.activeModalWidget() is dialog
     dialog.close()
 
-    popup = SelectionPopup(
-        None, "No text", None, cooldown_deadline=lambda: 0.0, can_open_in_ai=False
+    popup = SelectionController(
+        None, "Starting DLX…", shell, cooldown_deadline=lambda: 0.0, can_open_in_ai=False
     )
-    popup.show()
-    assert qapp.activeModalWidget() is popup
+    shell.show_selection(popup)
+    assert QGuiApplication.modalWindow() is not None
     with qtbot.waitSignal(shell.closed):
         shell.exit_application()
 

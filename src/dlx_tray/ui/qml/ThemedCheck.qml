@@ -8,6 +8,7 @@ CheckBox {
     padding: 0
     spacing: Theme.gap
     opacity: enabled ? 1 : Theme.disabledOpacity
+    Accessible.name: text
 
     indicator: Rectangle {
         anchors.verticalCenter: parent.verticalCenter
