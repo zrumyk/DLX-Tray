@@ -25,9 +25,9 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 - Translate selected text from any Windows application in a popup using a configurable global
   shortcut (`Ctrl+C` twice by default, or `Ctrl+Shift+<letter>`).
   The popup uses DLX.
-- Translate text from the screen: press `Ctrl+Shift+Y`, select an area, check the recognised text, and
-  choose **Translate**. PNG, JPG, and BMP images can also be opened, dropped, or pasted. Recognition runs
-  on your computer, and the image is neither saved nor sent.
+- Translate text on the screen in its place: press `Ctrl+Shift+Y` and select an area. The recognised text goes
+  to DLX at once. PNG, JPG, and BMP images can be opened, dropped, or pasted and are reviewed first. Recognition
+  runs on your computer, and the image is neither saved nor sent.
 - Optionally start DLX Tray in the notification area when you sign in to Windows.
 - Install for the current Windows user without administrator rights, with a Start menu shortcut
   and an optional desktop shortcut.
@@ -97,8 +97,23 @@ In **Settings → General**, set **Selection hotkey** to `Ctrl+Shift` plus a Lat
 
 ## Text from the Screen and Images
 
-1. Press `Ctrl+Shift+Y` in any app, or choose **Images → Capture the screen**. Drag over the text. **Enter** takes the
-   whole monitor and **Esc** cancels. An area lies on one monitor.
+Press `Ctrl+Shift+Y` in any app and drag over the text. **Enter** takes the whole monitor and **Esc** cancels. An area
+lies on one monitor. The recognised text is sent to DLX at once, and the translation appears over the same place:
+
+| Action | Key |
+|---|---|
+| Show the original or the translation | **Space** |
+| Copy the translation | **Ctrl+C** |
+| Correct the recognised text on the **Images** page | **Enter** |
+| Close, also from another app | **Esc** |
+
+An amber frame means that the recognition is uncertain. A shortened text appears in full under the pointer. The view is
+a picture, so it does not follow a window that moves. Busy photos often give no text, and a dense full screen takes some
+seconds. With "Official DeepL API only" the shortcut opens the **Images** page instead.
+
+To check the text before it is sent:
+
+1. Choose **Images → Capture the screen**, or open, drop, or paste an image.
 2. Compare the recognised text with the image and correct it.
 3. Choose **Translate** or press **Ctrl+Enter**. Only then is the text sent.
 

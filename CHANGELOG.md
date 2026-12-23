@@ -6,6 +6,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Translation over the screen**: press `Ctrl+Shift+Y` in any app and select an area. The translation appears in the same
+  place, in the size and colours of the old text. **Original**, **Copy**, and **Edit** are one press away, and Escape closes
+  the view at any moment. The appearance follows your theme and the animation setting of Windows.
+- An uncertain recognition gets an amber frame and marks under the text. Text that does not fit is shortened and appears
+  in full under the pointer.
+
+### Changed
+- After `Ctrl+Shift+Y` the recognised text goes to DLX at once, without a review. The image still never leaves your
+  computer and is not saved. The button, opened files, and pasted images on the **Images** page keep the review, and so does
+  the shortcut in the "Official DeepL API only" mode.
+
 ## [4.3.0] - 2026-12-23
 
 ### Added

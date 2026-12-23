@@ -23,6 +23,8 @@ dependencies = [
     "pydantic-settings>=2.6",
     "keyring>=25.5",
     "tesserocr>=2.13.0",
+    "lxml>=6.0",
+    "pillow>=12.2",
 ]
 
 [project.scripts]

@@ -38,7 +38,8 @@ def region(size: tuple[int, int], x: float, y: float, width: float, height: floa
 
 class ScreenCapture(QObject):
     changed = Signal()
-    captured = Signal(QImage)
+    # The picture of the region, its monitor and its place there in physical pixels.
+    captured = Signal(QImage, QScreen, QRect)
     cancelled = Signal()
     failed = Signal()
 
@@ -125,9 +126,9 @@ class ScreenCapture(QObject):
         area = region((picture.width(), picture.height()), x, y, width, height)
         if min(area.width(), area.height()) < _SMALLEST_SIDE:
             return
-        image = picture.copy(area)
+        image, screen = picture.copy(area), self._screens[monitor]
         self._close()
-        self.captured.emit(image)
+        self.captured.emit(image, screen, area)
 
     @Slot(bool)
     def set_dragging(self, dragging: bool) -> None:

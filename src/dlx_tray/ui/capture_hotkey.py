@@ -22,6 +22,7 @@ class CaptureHotkey(QObject):
         self._hook: native.CaptureHook | None = None
         self._generation = object()
         self._paused = False
+        self._showing = False
         self._pressed.connect(self._report, Qt.ConnectionType.QueuedConnection)
 
     def configure(self, shortcut: str) -> bool:
@@ -33,6 +34,7 @@ class CaptureHotkey(QObject):
             shortcut, lambda action: self._pressed.emit(generation, action)
         )
         self._hook.paused = self._paused
+        self._hook.showing = self._showing
         return self._hook.start()
 
     def set_paused(self, paused: bool) -> None:
@@ -45,6 +47,12 @@ class CaptureHotkey(QObject):
         """Windows can keep the focus in another app, so the hook also catches Escape and Enter."""
         if self._hook is not None:
             self._hook.capturing = capturing
+
+    def set_showing(self, showing: bool) -> None:
+        """Catch Escape in every app while a translation lies over the screen."""
+        self._showing = showing
+        if self._hook is not None:
+            self._hook.showing = showing
 
     @Slot()
     def stop(self) -> None:

@@ -27,6 +27,7 @@ from PySide6.QtGui import (
     QIcon,
     QImage,
     QKeyEvent,
+    QScreen,
     QTextCursor,
     QTextDocument,
     QWindow,
@@ -51,6 +52,7 @@ from dlx_tray.core.pipeline import FailureAction, TranslationJob
 from dlx_tray.fileio.translation import FILE_SUFFIXES, SourceFile
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.services.history import HistoryEntry, Translation
+from dlx_tray.services.ocr import Recognition
 from dlx_tray.ui.ai_tools import AiTools
 from dlx_tray.ui.automatic_translation import AutomaticTranslation
 from dlx_tray.ui.failure_text import describe_failure
@@ -65,6 +67,7 @@ from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.saved_controller import SavedTranslations
 from dlx_tray.ui.screen_capture import ScreenCapture
+from dlx_tray.ui.screen_translation import ScreenTranslation, ScreenTranslator
 from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_window import SelectionWindow
 from dlx_tray.ui.settings_page import MakeController, SettingsPage
@@ -294,6 +297,10 @@ class Shell(QObject):
         self.capture.captured.connect(self._show_capture)
         self.capture.failed.connect(self._capture_failed)
         self._capture_waits = False
+        self.screen_translation = ScreenTranslation(self._engine, self._pictures, dict(names), self)
+        self.screen_translation.edit_requested.connect(self._edit_screen_text)
+        # The shortcut translates in place, the button opens the page.
+        self._capture_translates = False
         self._engine.setInitialProperties({"shell": self})
         self._engine.load(QUrl.fromLocalFile(str(_MAIN)))
         roots = self._engine.rootObjects()
@@ -547,6 +554,8 @@ class Shell(QObject):
         """Capture from the button. The own window must not cover the text."""
         if self.dialog_open:
             return
+        self.screen_translation.dismiss()
+        self._capture_translates = False
         self._capture_waits = True
         self.dialog_changed.emit()
         # Hiding the window would play an animation and lose its place in front.
@@ -566,6 +575,7 @@ class Shell(QObject):
             self.window.setOpacity(1)
             self.dialog_changed.emit()
         self.capture.cancel()
+        self.screen_translation.dismiss()
 
     @Slot()
     def _start_hidden_capture(self) -> None:
@@ -579,11 +589,34 @@ class Shell(QObject):
     @Slot()
     def capture_from_hotkey(self) -> None:
         """Capture whatever is on the screen, also this window."""
-        if not self.dialog_open and not self.is_closing:
+        if self.dialog_open or self.is_closing:
+            return
+        self._capture_translates = self.screen_translation.translator is not None
+        if self.screen_translation.is_active:
+            # The new picture must not contain the last translation.
+            self.screen_translation.dismiss()
+            self._capture_waits = True
+            self.dialog_changed.emit()
+            self._capture_timer.start()
+        else:
             self.capture.start()
 
-    @Slot(QImage)
-    def _show_capture(self, image: QImage) -> None:
+    def set_screen_translator(self, translator: ScreenTranslator | None) -> None:
+        """Without a translator the shortcut opens the Images page, like the button."""
+        if translator is None:
+            self.screen_translation.dismiss()
+        self.screen_translation.translator = translator
+
+    @Slot(QImage, object)
+    def _edit_screen_text(self, image: QImage, known: Recognition | None) -> None:
+        self._show_images(partial(self.images.open_image, image, known))
+
+    @Slot(QImage, QScreen, QRect)
+    def _show_capture(self, image: QImage, screen: QScreen, area: QRect) -> None:
+        if self._capture_translates and self.screen_translation.translator is not None:
+            _, target = self.selected_languages
+            self.screen_translation.start(image, screen, area, self.images.language, target)
+            return
         self._show_images(partial(self.images.open_image, image))
 
     @Slot()
@@ -1380,6 +1413,7 @@ class Shell(QObject):
     def stop_translation(self) -> None:
         self.operations.shut_down()
         self.images.wait()
+        self.screen_translation.wait()
         self.automatic.wait()
 
     def release(self) -> None:
@@ -1389,6 +1423,7 @@ class Shell(QObject):
             self._selection = None
         self._placement_timer.stop()
         self.capture.release()
+        self.screen_translation.release()
         self.updates.wait()
         self.history.wait()
         self.saved_entries.wait()
