@@ -22,6 +22,7 @@ dependencies = [
     "charset-normalizer>=3.4",
     "pydantic-settings>=2.6",
     "keyring>=25.5",
+    "tesserocr>=2.13.0",
 ]
 
 [project.scripts]
