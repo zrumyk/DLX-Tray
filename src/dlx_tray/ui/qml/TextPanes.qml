@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 
@@ -30,6 +31,9 @@ Rectangle {
         height: parent.height
         spacing: 0
 
+        PaneTitle {
+            text: source.label
+        }
         TextPane {
             id: source
             objectName: panes.prefix + "source_pane"
@@ -94,6 +98,9 @@ Rectangle {
         height: parent.height
         spacing: 0
 
+        PaneTitle {
+            text: result.label
+        }
         TextPane {
             id: result
             objectName: panes.prefix + "result_pane"
@@ -125,5 +132,15 @@ Rectangle {
                 Layout.fillWidth: true
             }
         }
+    }
+
+    // Read-only texts have no placeholder that would name them.
+    component PaneTitle: ThemedText {
+        Layout.leftMargin: Theme.gapLarge + Theme.gapSmall
+        Layout.topMargin: Theme.gapMedium
+        visible: !panes.editable
+        color: Theme.muted
+        font.pixelSize: Theme.noteText
+        Accessible.ignored: true
     }
 }

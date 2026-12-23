@@ -11,6 +11,15 @@ Item {
 
     signal opening
 
+    Connections {
+        target: page.file
+        function onChanged(): void {
+            // The button that closed the file is gone.
+            if (!page.file.file_name && page.visible)
+                openButton.forceActiveFocus(Qt.OtherFocusReason);
+        }
+    }
+
     function chooseFile(): void {
         openDialog.open();
     }
@@ -19,6 +28,7 @@ Item {
         id: openDialog
         objectName: "open_dialog"
         title: qsTr("Open file")
+        onVisibleChanged: page.shell.set_file_dialog_open(visible)
         nameFilters: [qsTr("Supported files (*.txt *.docx *.pdf)")]
         onAccepted: {
             page.opening();
@@ -30,6 +40,7 @@ Item {
         objectName: "save_dialog"
         fileMode: FileDialog.SaveFile
         title: qsTr("Save translation")
+        onVisibleChanged: page.shell.set_file_dialog_open(visible)
         nameFilters: page.shell.save_filters
         onAccepted: page.shell.save_file(selectedFile, selectedNameFilter.index)
     }
@@ -82,6 +93,7 @@ Item {
                 wrapMode: Text.Wrap
             }
             ActionButton {
+                id: openButton
                 objectName: "open_file"
                 Layout.alignment: Qt.AlignHCenter
                 primary: true

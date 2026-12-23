@@ -36,10 +36,12 @@ class StatusController(QObject):
 
     @qt_property(str, notify=changed)
     def details(self) -> str:
-        """What `text` leaves out: the connection and the provider that answered."""
+        """What `text` leaves out: the outcome, the connection and the provider that answered."""
         translation = self._translation
         status = translation.connection_status
-        parts = status if status != self.text else "", translation.provider_text
+        outcome = self._message if translation.retry_text else ""
+        connection = status if status != self.text else ""
+        parts = outcome, connection, translation.provider_text
         return " · ".join(filter(None, parts))
 
     @qt_property(str, notify=changed)

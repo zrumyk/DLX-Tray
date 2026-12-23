@@ -98,6 +98,8 @@ class TranslationController(QObject):
         self.source_language = source
         self.target_language = target
         self.detected_source: Language | None = None
+        # The languages and the detected language of the documents shown before.
+        self._detected: dict[QTextDocument, tuple[tuple[Language, Language], Language | None]] = {}
         self.source_file: SourceFile | None = None
         self.ai_mode = False
         self.job = job
@@ -141,11 +143,14 @@ class TranslationController(QObject):
     ) -> None:
         """Switch between the text documents and the preview documents of a file."""
         self.source_document.contentsChanged.disconnect(self._source_edited)
+        self._detected[self.source_document] = self.languages, self.detected_source
         self.source_file = source
         self.source_document = source_document
         self.result_document = result_document
         source_document.contentsChanged.connect(self._source_edited)
-        self.detected_source = None
+        # A detected language belongs to its text and to the languages of that translation.
+        languages, detected = self._detected.get(source_document, (None, None))
+        self.detected_source = detected if languages == self.languages else None
         self.update_counter()
 
     @Slot()

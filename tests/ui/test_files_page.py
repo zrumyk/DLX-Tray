@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from docx import Document
-from PySide6.QtCore import QMetaObject, QMimeData, QObject, QPointF, Qt, QUrl
+from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
 from PySide6.QtGui import (
     QDragEnterEvent,
     QDragLeaveEvent,
@@ -18,7 +18,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from pytestqt.qtbot import QtBot
 from tests.fakes.fake_dlx import FakeDLXFactory
-from tests.ui.qml_view import click, item
+from tests.ui.qml_view import choose_file, click, item
 
 from dlx_tray.core.models import Language, NoteKind, PhilologicalNote
 from dlx_tray.core.pipeline import JobResult, TranslationJob
@@ -52,14 +52,6 @@ def _drop(shell: Shell, *paths: Path, over: str = "source_pane") -> bool:
     QApplication.sendEvent(shell.window, drop)
     assert drop.isAccepted() and drop.dropAction() == Qt.DropAction.CopyAction
     return True
-
-
-def _choose(shell: Shell, dialog: str, path: Path) -> None:
-    """Accept a file dialog, which the offscreen platform cannot show."""
-    found = shell.window.findChild(QObject, dialog)
-    assert found is not None
-    found.setProperty("selectedFile", QUrl.fromLocalFile(str(path)))
-    QMetaObject.invokeMethod(found, "accepted")
 
 
 def _idle(shell: Shell, qtbot: QtBot) -> None:
@@ -110,12 +102,12 @@ def test_dropped_file_is_translated_and_saved(
 
     destination = tmp_path / "переклад.txt"
     destination.write_bytes(b"old")
-    _choose(shell, "save_dialog", destination.with_suffix(""))
+    choose_file(shell, "save_dialog", destination.with_suffix(""))
     assert _text(shell, "question_text") == "Replace the existing file переклад.txt?"
     qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
     QTest.keyClick(shell.window, Qt.Key.Key_Return)
     assert destination.read_bytes() == b"old" and not shell.dialog_open
-    _choose(shell, "save_dialog", destination.with_suffix(""))
+    choose_file(shell, "save_dialog", destination.with_suffix(""))
     qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
     click(shell, "question_accept")
     _idle(shell, qtbot)
@@ -133,7 +125,7 @@ def test_text_and_file_are_translated_side_by_side(
     path.write_bytes(b"File")
     for key in (Qt.Key.Key_D, Qt.Key.Key_R):
         QTest.keyClick(shell.window, key)
-    _choose(shell, "open_dialog", path)
+    choose_file(shell, "open_dialog", path)
     _idle(shell, qtbot)
     _translate(shell, qtbot, "file_translate")
     click(shell, "nav_text")
@@ -170,7 +162,7 @@ def test_unsaved_translation_is_protected(
     first, second = tmp_path / "first.txt", tmp_path / "second.txt"
     first.write_bytes(b"First")
     second.write_bytes(b"Second")
-    _choose(shell, "open_dialog", first)
+    choose_file(shell, "open_dialog", first)
     _idle(shell, qtbot)
     _translate(shell, qtbot, "file_translate")
 
@@ -182,7 +174,7 @@ def test_unsaved_translation_is_protected(
         qtbot.waitUntil(lambda: not item(shell, "question_cancel").isVisible())
         assert _text(shell, "file_result_text") == "[UK] First" and shell.files.unsaved
 
-    refuse(lambda: _choose(shell, "open_dialog", second))
+    refuse(lambda: choose_file(shell, "open_dialog", second))
     refuse(lambda: click(shell, "close_file"))
     refuse(lambda: click(shell, "file_translate"))
     refuse(shell.window.close)
@@ -210,7 +202,7 @@ def test_word_export_offers_notes(shell: Shell, qtbot: QtBot, tmp_path: Path) ->
     document = Document()
     document.add_paragraph("Text")
     document.save(str(source))
-    _choose(shell, "open_dialog", source)
+    choose_file(shell, "open_dialog", source)
     _idle(shell, qtbot)
     assert shell.save_filters == ["Word document (*.docx)"]
     notes = ((PhilologicalNote(NoteKind.IDIOM, "A note"),),)
@@ -218,7 +210,7 @@ def test_word_export_offers_notes(shell: Shell, qtbot: QtBot, tmp_path: Path) ->
     shell.translation._show_finished(FileJobResult(preview, ("Текст",)))
     for with_notes in (True, False):
         destination = tmp_path / f"{with_notes}.docx"
-        _choose(shell, "save_dialog", destination)
+        choose_file(shell, "save_dialog", destination)
         qtbot.waitUntil(item(shell, "question_accept").hasActiveFocus)
         option = item(shell, "question_option")
         assert option.isVisible() and not option.property("checked")
@@ -230,3 +222,76 @@ def test_word_export_offers_notes(shell: Shell, qtbot: QtBot, tmp_path: Path) ->
         _idle(shell, qtbot)
         assert len(list(Document(str(destination)).comments)) == with_notes
         qtbot.waitUntil(lambda: not item(shell, "question_cancel").isVisible())
+
+
+def test_empty_page_leaves_the_text_draft_alone(
+    connected: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    shell = connected
+    requests: list[str] = []
+    shell.translation.started.connect(lambda: requests.append("started"))
+    QTest.keyClick(shell.window, Qt.Key.Key_D)
+    click(shell, "nav_files")
+    QTest.keyClick(shell.window, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    assert not requests and not shell.is_busy
+
+    path = tmp_path / "notes.txt"
+    path.write_bytes(b"File")
+    choose_file(shell, "open_dialog", path)
+    _idle(shell, qtbot)
+    click(shell, "close_file")
+    assert item(shell, "open_file").hasActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    assert not requests and not shell.is_busy
+    click(shell, "nav_text")
+    assert _text(shell, "source_text") == "d" and item(shell, "translate").isEnabled()
+
+
+def test_detected_language_belongs_to_its_page(
+    connected: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    shell = connected
+    path = tmp_path / "notes.txt"
+    path.write_bytes(b"File")
+    choose_file(shell, "open_dialog", path)
+    _idle(shell, qtbot)
+    click(shell, "nav_text")
+    item(shell, "source_text").forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_D)
+    _translate(shell, qtbot, "translate")
+    assert shell.translation.detected_source is not None
+    click(shell, "nav_files")
+    assert shell.translation.detected_source is None
+    click(shell, "nav_text")
+    assert shell.translation.detected_source is not None and shell.translation.can_swap
+    # Another target language needs another translation.
+    click(shell, "nav_files")
+    shell.translation.choose_target("DE")
+    click(shell, "nav_text")
+    assert shell.translation.detected_source is None
+
+
+def test_open_file_dialog_keeps_the_app_open(
+    connected: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    shell = connected
+    path = tmp_path / "notes.txt"
+    path.write_bytes(b"File")
+    choose_file(shell, "open_dialog", path)
+    _idle(shell, qtbot)
+    _translate(shell, qtbot, "file_translate")
+    shell.set_file_dialog_open(True)
+    shell.exit_application()
+    assert not shell.question and not shell.window.close() and not shell.is_closed
+    shell.set_file_dialog_open(False)
+
+    # A second question replaces the first one together with the exit that caused it.
+    shell.exit_application()
+    assert shell.question["title"] == "Discard file translation?"
+    path.with_name("taken.txt").write_bytes(b"old")
+    shell.files.save(path.with_name("taken"), ".txt")
+    assert shell.question["title"] == "Replace file?"
+    shell.answer_question(True, False)
+    _idle(shell, qtbot)
+    assert path.with_name("taken.txt").read_bytes() == b"[UK] File"
+    assert not shell.is_closed and not shell._exit_requested

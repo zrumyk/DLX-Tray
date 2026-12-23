@@ -50,7 +50,8 @@ class FileController(QObject):
         # The text draft keeps its contents and undo history while a file is open.
         self._text_documents = translation.source_document, translation.result_document
         self._previews: tuple[QTextDocument, QTextDocument] | None = None
-        self._shown = True
+        # Views with one editor pair show the file whenever there is one.
+        self._shown: bool | None = None
         self.file: SourceFile | None = None
         self.unsaved = False
         self._translations: tuple[str, ...] | None = None
@@ -92,7 +93,7 @@ class FileController(QObject):
         return self._previews
 
     def show_file(self, shown: bool) -> None:
-        """Choose between the open file and the text draft for views that show them separately."""
+        """Choose between the file and the text draft in views that show them separately."""
         self._shown = shown
         if not self._operations.is_busy:
             self._select_documents()
@@ -101,8 +102,9 @@ class FileController(QObject):
     def _select_documents(self) -> None:
         """Let the translation controller work on what the user sees."""
         translation = self._translation
-        file = self.file if self._shown else None
-        documents = self._text_documents if file is None else self.previews
+        file = None if self._shown is False else self.file
+        # Without a file its page works on empty documents, never on the hidden draft.
+        documents = self.previews if file is not None or self._shown else self._text_documents
         if translation.source_file is file and translation.source_document is documents[0]:
             return
         translation.show_file(file, *documents)

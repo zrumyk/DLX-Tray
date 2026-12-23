@@ -179,7 +179,7 @@ Item {
         enabled: !area.readOnly
         keys: ["text/plain"]
         // Files belong to the window.
-        onEntered: drag => drag.accepted = drag.hasText && !drag.hasUrls
+        onEntered: drag => drag.accepted = drag.hasText && !drag.urls.some(url => url.toString().startsWith("file:"))
         onPositionChanged: drag => {
             const place = area.positionToRectangle(positionAt(drag.x, drag.y));
             dropMark.x = place.x;

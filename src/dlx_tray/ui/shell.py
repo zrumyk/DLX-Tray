@@ -125,6 +125,7 @@ class Shell(QObject):
         self.question_changed.connect(self.dialog_changed)
         self.files.changed.connect(self.file_changed)
         self._answer: Callable[[bool, bool], None] | None = None
+        self._file_dialog_open = False
         self._discard_confirmed = False
         self._diagnostics_message = ""
         names = language_names(ui_language)
@@ -327,7 +328,13 @@ class Shell(QObject):
 
     @qt_property(bool, notify=dialog_changed)
     def dialog_open(self) -> bool:
-        return bool(self._question or self._failure)
+        return bool(self._question or self._failure) or self._file_dialog_open
+
+    @Slot(bool)
+    def set_file_dialog_open(self, is_open: bool) -> None:
+        """Keep the window and the app open while a system file dialog belongs to them."""
+        self._file_dialog_open = is_open
+        self.dialog_changed.emit()
 
     def _ask(
         self,
@@ -338,6 +345,9 @@ class Shell(QObject):
         *,
         option: str = "",
     ) -> None:
+        if self._question:
+            # The new question replaces the one that an exit was waiting for.
+            self._exit_requested = False
         self._question = {"title": title, "text": text, "accept": accept, "option": option}
         self._answer = answer
         self.question_changed.emit()
@@ -427,7 +437,7 @@ class Shell(QObject):
         """Decide whether the window may close now."""
         if self._closed:
             return True
-        if self._question:
+        if self._question or self._file_dialog_open:
             return False
         if (
             not self._exit_requested
@@ -573,7 +583,7 @@ class Shell(QObject):
                 modal.finished.connect(self.exit_application, Qt.ConnectionType.QueuedConnection)
                 modal.reject()
             return
-        if modal is not None or self._question:
+        if modal is not None or self._question or self._file_dialog_open:
             self.restore_from_tray()
             return
         self._exit_requested = True
