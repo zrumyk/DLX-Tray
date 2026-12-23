@@ -180,6 +180,15 @@ Item {
                     visible: page.settings.has_autostart && !page.settings.can_edit_autostart
                     text: qsTr("Could not read Windows startup settings.")
                 }
+                Check {
+                    field: "check_updates"
+                    text: qsTr("Check for updates once a day")
+                    Accessible.description: updateNote.text
+                }
+                Note {
+                    id: updateNote
+                    text: page.overrides.check_updates ?? qsTr("DLX Tray asks GitHub for the number of the latest release. Your texts, settings and identifiers are not sent, but GitHub sees your IP address. An update is downloaded only after you press Update.")
+                }
             }
             SettingsSection {
                 id: service

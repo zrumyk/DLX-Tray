@@ -26,6 +26,7 @@ _PREFERENCES = (
     "ui_language",
     "history_enabled",
     "cache_enabled",
+    "check_updates",
 )
 
 

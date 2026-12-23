@@ -157,11 +157,14 @@ class Settings(BaseSettings):
     theme: Theme = "system"
     ui_language: UiLanguage = Field(default_factory=system_ui_language)
     selection_hotkey: str = DEFAULT_SELECTION_HOTKEY
+    check_updates: bool = True
 
     deepl_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
     cloud_api_token: SecretStr | None = Field(default=None, exclude=True, repr=False)
     deeplx_token: SecretStr | None = Field(default=None, exclude=True, repr=False)
     deeplx_url: AnyHttpUrl | None = Field(default=None, exclude=True, repr=False)
+    # Replaces GitHub in tests.
+    update_url: AnyHttpUrl | None = Field(default=None, exclude=True, repr=False)
     log_level: LogLevel = Field(default="INFO", exclude=True)
 
     _overridden_preferences: set[str] = PrivateAttr(default_factory=set)
@@ -183,6 +186,13 @@ class Settings(BaseSettings):
             raise ValueError("Cloud AI URL may not contain credentials, a query, or a fragment")
         if value is not None and value.scheme != "https" and not is_loopback_host(value.host):
             raise ValueError("Cloud AI URL must use https:// unless targeting localhost")
+        return value
+
+    @field_validator("update_url")
+    @classmethod
+    def _validate_update_url(cls, value: AnyHttpUrl | None) -> AnyHttpUrl | None:
+        if value is not None and not is_loopback_host(value.host):
+            raise ValueError("The update address can only be on this computer")
         return value
 
     @model_validator(mode="after")

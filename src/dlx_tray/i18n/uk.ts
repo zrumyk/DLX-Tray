@@ -8,6 +8,10 @@
         <translation>Версія %1</translation>
     </message>
     <message>
+        <source>Check for updates</source>
+        <translation>Перевірити оновлення</translation>
+    </message>
+    <message>
         <source>DLX Tray: MIT License</source>
         <translation>DLX Tray: ліцензія MIT</translation>
     </message>
@@ -787,6 +791,10 @@
         <translation>Скоро</translation>
     </message>
     <message>
+        <source>%1 available</source>
+        <translation>Доступна %1</translation>
+    </message>
+    <message>
         <source>Settings</source>
         <translation>Налаштування</translation>
     </message>
@@ -1163,6 +1171,14 @@
     <message>
         <source>Could not read Windows startup settings.</source>
         <translation>Не вдалося прочитати налаштування автозапуску Windows.</translation>
+    </message>
+    <message>
+        <source>Check for updates once a day</source>
+        <translation>Перевіряти оновлення раз на добу</translation>
+    </message>
+    <message>
+        <source>DLX Tray asks GitHub for the number of the latest release. Your texts, settings and identifiers are not sent, but GitHub sees your IP address. An update is downloaded only after you press Update.</source>
+        <translation>DLX Tray запитує в GitHub номер останнього випуску. Тексти, налаштування й ідентифікатори не надсилаються, але GitHub бачить вашу IP-адресу. Оновлення завантажується лише після натискання «Оновити».</translation>
     </message>
     <message>
         <source>Translation service</source>
@@ -1778,6 +1794,184 @@
     <message>
         <source>Translate while typing</source>
         <translation>Перекладати під час набору</translation>
+    </message>
+</context>
+<context>
+    <name>UpdateController</name>
+    <message>
+        <source>Checking…</source>
+        <translation>Перевіряю…</translation>
+    </message>
+    <message>
+        <source>Could not reach GitHub. Check the connection.</source>
+        <translation>Не вдалося зв’язатися з GitHub. Перевірте з’єднання.</translation>
+    </message>
+    <message>
+        <source>GitHub limits requests from your network. Try again in an hour.</source>
+        <translation>GitHub тимчасово обмежив запити з вашої мережі. Спробуйте за годину.</translation>
+    </message>
+    <message>
+        <source>GitHub gave an unexpected answer. Try again later.</source>
+        <translation>GitHub дав неочікувану відповідь. Спробуйте пізніше.</translation>
+    </message>
+    <message>
+        <source>Version {version} is available</source>
+        <translation>Доступна версія {version}</translation>
+    </message>
+    <message>
+        <source>You have the latest version. {checked}</source>
+        <translation>Установлено останню версію. {checked}</translation>
+    </message>
+    <message>
+        <source>Checked today at {time}.</source>
+        <translation>Перевірено сьогодні о {time}.</translation>
+    </message>
+    <message>
+        <source>Checked on {date}.</source>
+        <translation>Перевірено {date}.</translation>
+    </message>
+    <message>
+        <source>DLX Tray {version} is available</source>
+        <translation>Доступна DLX Tray {version}</translation>
+    </message>
+    <message>
+        <source>Installed: {version}</source>
+        <translation>Установлено {version}</translation>
+    </message>
+    <message>
+        <source>Installed: {version} · Size of the update: {size} MB</source>
+        <translation>Установлено {version} · Файл оновлення: {size} МБ</translation>
+    </message>
+    <message>
+        <source>All changes on GitHub</source>
+        <translation>Усі зміни на GitHub</translation>
+    </message>
+    <message>
+        <source>This copy was not installed with Setup. Download the new version from the release page.</source>
+        <translation>Цю копію встановлено не інсталятором. Завантажте нову версію зі сторінки випуску.</translation>
+    </message>
+    <message>
+        <source>The text on the Text page is lost after the restart. Copy it if you still need it.</source>
+        <translation>Текст на сторінці «Текст» зникне після перезапуску. Скопіюйте його, якщо він ще потрібен.</translation>
+    </message>
+    <message>
+        <source>The installer has no digital signature of a publisher. Before it starts, DLX Tray compares the file with the checksum on GitHub.</source>
+        <translation>Інсталятор не має цифрового підпису видавця. Перед запуском DLX Tray звірить файл із контрольною сумою на GitHub.</translation>
+    </message>
+    <message>
+        <source>Release page</source>
+        <translation>Сторінка випуску</translation>
+    </message>
+    <message>
+        <source>Updating to {version}</source>
+        <translation>Оновлення до {version}</translation>
+    </message>
+    <message>
+        <source>A window of the installer with its progress comes next.</source>
+        <translation>Далі з’явиться вікно інсталятора з перебігом установлення.</translation>
+    </message>
+    <message>
+        <source>You can minimize DLX Tray during the download. After the file is checked, the app closes, updates and opens again.</source>
+        <translation>Поки триває завантаження, DLX Tray можна згорнути. Після перевірки файлу програма закриється, оновиться та відкриється знову.</translation>
+    </message>
+    <message>
+        <source>Could not download the update</source>
+        <translation>Не вдалося завантажити оновлення</translation>
+    </message>
+    <message>
+        <source>Check the internet connection and try again. DLX Tray {version} keeps working.</source>
+        <translation>Перевірте з’єднання з інтернетом і повторіть спробу. DLX Tray {version} працює далі.</translation>
+    </message>
+    <message>
+        <source>GitHub limits requests for now</source>
+        <translation>GitHub тимчасово обмежив запити</translation>
+    </message>
+    <message>
+        <source>Too many requests came from your network. Try again in an hour.</source>
+        <translation>Із вашої мережі надійшло забагато запитів. Спробуйте за годину.</translation>
+    </message>
+    <message>
+        <source>GitHub gave an unexpected answer. Nothing was installed. Try again later.</source>
+        <translation>GitHub дав неочікувану відповідь. Нічого не встановлено. Спробуйте пізніше.</translation>
+    </message>
+    <message>
+        <source>This release cannot be installed from the app</source>
+        <translation>Цей випуск не можна встановити з програми</translation>
+    </message>
+    <message>
+        <source>GitHub has no installer or no checksum for it, so DLX Tray downloads nothing.</source>
+        <translation>На GitHub немає інсталятора або його контрольної суми, тому DLX Tray нічого не завантажує.</translation>
+    </message>
+    <message>
+        <source>The file did not pass the check</source>
+        <translation>Файл не пройшов перевірку</translation>
+    </message>
+    <message>
+        <source>The downloaded file does not match the checksum on GitHub. It was removed and nothing was installed.</source>
+        <translation>Завантажений файл не збігається з контрольною сумою на GitHub. Його видалено, нічого не встановлено.</translation>
+    </message>
+    <message>
+        <source>Could not save the update file</source>
+        <translation>Не вдалося зберегти файл оновлення</translation>
+    </message>
+    <message>
+        <source>Check that the disk has at least {size} MB of free space and try again.</source>
+        <translation>Перевірте, чи на диску є щонайменше {size} МБ вільного місця, і повторіть спробу.</translation>
+    </message>
+    <message>
+        <source>Could not start the installer</source>
+        <translation>Не вдалося запустити інсталятор</translation>
+    </message>
+    <message>
+        <source>Windows or an antivirus may have blocked it. DLX Tray was not closed and nothing has changed.</source>
+        <translation>Можливо, його заблокувала Windows або антивірус. DLX Tray не закрито, нічого не змінено.</translation>
+    </message>
+    <message>
+        <source>The file is checked. Closing DLX Tray…</source>
+        <translation>Файл перевірено. Закриваю DLX Tray…</translation>
+    </message>
+    <message>
+        <source>Asking GitHub…</source>
+        <translation>Звертаюся до GitHub…</translation>
+    </message>
+    <message>
+        <source>Downloaded: {received} of {size} MB</source>
+        <translation>Завантажено {received} із {size} МБ</translation>
+    </message>
+</context>
+<context>
+    <name>UpdateDialog</name>
+    <message>
+        <source>What is new</source>
+        <translation>Що нового</translation>
+    </message>
+    <message>
+        <source>Wait until the current task ends, or cancel it, to update the app.</source>
+        <translation>Дочекайтеся завершення поточного завдання або скасуйте його, щоб оновити програму.</translation>
+    </message>
+    <message>
+        <source>Download progress</source>
+        <translation>Перебіг завантаження</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Повторити</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>Пізніше</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрити</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Скасувати</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>Оновити</translation>
     </message>
 </context>
 </TS>

@@ -57,6 +57,7 @@ from dlx_tray.ui.translation_controller import (
     document_text,
 )
 from dlx_tray.ui.tray import TrayIcon
+from dlx_tray.ui.update_controller import UpdateController
 from dlx_tray.ui.window_placement import (
     Placement,
     fit_to_screen,
@@ -187,6 +188,11 @@ class Shell(QObject):
         self._waiting_review: Callable[[], None] | None = None
         self._selection: SelectionWindow | None = None
         self.review_changed.connect(self.dialog_changed)
+        self.updates = UpdateController(self)
+        self.updates.changed.connect(self.dialog_changed)
+        self.updates.requested.connect(self._prepare_update)
+        self.updates.dismissed.connect(self._update_dismissed)
+        self.updates.setup_started.connect(self._exit_for_update)
         self.dialog_changed.connect(self._update_selection)
         self.busy_changed.connect(self._update_selection)
         self.notes = NotesController(self)
@@ -553,6 +559,47 @@ class Shell(QObject):
             answer,
         )
 
+    # Update of the app
+
+    @qt_property(QObject)
+    def update_controller(self) -> QObject:
+        return self.updates
+
+    @Slot()
+    def show_update(self) -> None:
+        if not self.dialog_open:
+            self.updates.offer(text_waits=bool(document_text(self._source_text).strip()))
+
+    @qt_property(bool, notify=busy_changed)
+    def can_update(self) -> bool:
+        """Whether nothing runs that an exit would interrupt."""
+        return not self.operations.is_busy
+
+    @Slot()
+    def _prepare_update(self) -> None:
+        """Ask about unsaved work first, so that the download can end in a restart."""
+        if not self.can_update or self.settings.is_busy:
+            return
+        self.updates.dismiss()
+        self.files.when_discardable(self._prepare_settings_for_update)
+
+    def _prepare_settings_for_update(self) -> None:
+        # The translation itself stays until the app closes, in case the update fails.
+        self._discard_confirmed = self.files.unsaved
+        if self.settings.dirty:
+            self._ask_to_discard_settings(self.updates.start)
+        else:
+            self.updates.start()
+
+    @Slot()
+    def _update_dismissed(self) -> None:
+        self._discard_confirmed = False
+
+    @Slot()
+    def _exit_for_update(self) -> None:
+        # Setup already waits for the end of this process.
+        self.exit_application()
+
     # AI
 
     @qt_property(QObject)
@@ -651,7 +698,7 @@ class Shell(QObject):
 
     @qt_property(bool, notify=dialog_changed)
     def dialog_open(self) -> bool:
-        return self._has_question or self._selection is not None
+        return self._has_question or bool(self.updates.stage) or self._selection is not None
 
     @property
     def _has_question(self) -> bool:
@@ -665,6 +712,7 @@ class Shell(QObject):
             or self._file_dialog_open
             or self.glossaries.editor is not None
             or self._review is not None
+            or self.updates.stage in ("offer", "download", "error")
         )
 
     @Slot(bool)
@@ -819,6 +867,7 @@ class Shell(QObject):
             self._page_pending = True
             return False
         self._remember_placement()
+        self.updates.stop()
         self._closed = True
         self.closed.emit()
         if self._exit_requested:
@@ -1107,6 +1156,7 @@ class Shell(QObject):
             self._selection.release()
             self._selection = None
         self._placement_timer.stop()
+        self.updates.wait()
         self.history.wait()
         self.saved_entries.wait()
         self.saved.wait()

@@ -83,6 +83,9 @@ ApplicationWindow {
     GlossaryDialog {
         shell: root.shell
     }
+    UpdateDialog {
+        shell: root.shell
+    }
     QuestionDialog {
         shell: root.shell
     }
@@ -166,6 +169,19 @@ ApplicationWindow {
                 }
                 Item {
                     Layout.fillHeight: true
+                }
+                NavButton {
+                    objectName: "nav_update"
+                    visible: version
+                    collapsed: root.narrow
+                    highlighted: true
+                    glyph: "\uE896"
+                    text: qsTr("%1 available").arg(version)
+                    // It opens a dialog and no page.
+                    Accessible.role: Accessible.Button
+                    onClicked: root.shell.show_update()
+
+                    readonly property string version: root.shell.update_controller.available
                 }
                 PageButton {
                     objectName: "nav_settings"

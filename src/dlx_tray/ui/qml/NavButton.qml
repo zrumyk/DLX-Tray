@@ -7,6 +7,8 @@ AbstractButton {
     property string glyph
     property string badge
     property bool collapsed: false
+    // Something new that waits for the user.
+    property bool highlighted: false
 
     implicitWidth: collapsed ? Theme.railCollapsedWidth : Theme.railWidth
     implicitHeight: Theme.railItemHeight
@@ -31,15 +33,15 @@ AbstractButton {
             width: 18
             height: parent.height
             text: button.glyph
-            color: !button.enabled ? Theme.muted : button.checked ? Theme.accent : Theme.ink
+            color: !button.enabled ? Theme.muted : button.checked || button.highlighted ? Theme.accent : Theme.ink
         }
         ThemedText {
             visible: !button.collapsed
             x: 44
             height: parent.height
             text: button.text
-            color: button.enabled ? Theme.ink : Theme.muted
-            font.weight: button.checked ? Font.DemiBold : Font.Normal
+            color: !button.enabled ? Theme.muted : button.highlighted ? Theme.accent : Theme.ink
+            font.weight: button.checked || button.highlighted ? Font.DemiBold : Font.Normal
             Accessible.ignored: true
         }
         Rectangle {
@@ -66,8 +68,8 @@ AbstractButton {
     background: Rectangle {
         radius: Theme.radius
         color: button.checked ? Theme.accentSoft : button.hovered && button.enabled ? Theme.hover : "transparent"
-        border.width: button.visualFocus ? Theme.focusWidth : 0
-        border.color: Theme.ink
+        border.width: button.visualFocus ? Theme.focusWidth : button.highlighted ? 1 : 0
+        border.color: button.visualFocus ? Theme.ink : Theme.accent
 
         Rectangle {
             visible: button.checked
