@@ -77,6 +77,11 @@ class FileController(QObject):
     def file_name(self) -> str:
         return self.file.path.name if self.file is not None else ""
 
+    @qt_property(bool, notify=changed)
+    def compares_words(self) -> bool:
+        """Whether formulas of a workbook can give another result after the translation."""
+        return self.file is not None and self.file.compares_words
+
     @qt_property(str, notify=changed)
     def progress(self) -> str:
         """How far the open file got: new, unsaved or saved."""

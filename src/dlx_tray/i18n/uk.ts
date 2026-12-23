@@ -326,16 +326,8 @@
         <translation>Відкрити файл</translation>
     </message>
     <message>
-        <source>Supported files (*.docx *.pptx *.pdf *.txt *.md *.markdown *.srt)</source>
-        <translation>Підтримувані файли (*.docx *.pptx *.pdf *.txt *.md *.markdown *.srt)</translation>
-    </message>
-    <message>
         <source>Save translation</source>
         <translation>Зберегти переклад</translation>
-    </message>
-    <message>
-        <source>DOCX, PPTX, Markdown, SRT and TXT keep their format. PDF is saved as DOCX or TXT.</source>
-        <translation>DOCX, PPTX, Markdown, SRT і TXT зберігають свій формат. PDF зберігається як DOCX або TXT.</translation>
     </message>
     <message>
         <source>Translation saved.</source>
@@ -344,6 +336,14 @@
     <message>
         <source>Drop a file here</source>
         <translation>Перетягніть файл сюди</translation>
+    </message>
+    <message>
+        <source>Supported files (*.docx *.pptx *.xlsx *.pdf *.txt *.md *.markdown *.srt)</source>
+        <translation>Підтримувані файли (*.docx *.pptx *.xlsx *.pdf *.txt *.md *.markdown *.srt)</translation>
+    </message>
+    <message>
+        <source>DOCX, PPTX, XLSX, Markdown, SRT and TXT keep their format. PDF is saved as DOCX or TXT.</source>
+        <translation>DOCX, PPTX, XLSX, Markdown, SRT і TXT зберігають свій формат. PDF зберігається як DOCX або TXT.</translation>
     </message>
     <message>
         <source>Open file…</source>
@@ -368,6 +368,10 @@
     <message>
         <source>Save translation…</source>
         <translation>Зберегти переклад…</translation>
+    </message>
+    <message>
+        <source>Formulas are not changed. Some look for words in the cells, so check their results.</source>
+        <translation>Формули не змінено. Деякі шукають слова в клітинках, тож перевірте їхні результати.</translation>
     </message>
 </context>
 <context>
@@ -1654,6 +1658,10 @@
     <message>
         <source>PowerPoint presentation (*.pptx)</source>
         <translation>Презентація PowerPoint (*.pptx)</translation>
+    </message>
+    <message>
+        <source>Excel workbook (*.xlsx)</source>
+        <translation>Книга Excel (*.xlsx)</translation>
     </message>
     <message>
         <source>Text file (*.txt)</source>

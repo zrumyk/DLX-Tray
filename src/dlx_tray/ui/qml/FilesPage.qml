@@ -36,7 +36,7 @@ Item {
         objectName: "open_dialog"
         title: qsTr("Open file")
         onVisibleChanged: page.shell.set_file_dialog_open(visible)
-        nameFilters: [qsTr("Supported files (*.docx *.pptx *.pdf *.txt *.md *.markdown *.srt)")]
+        nameFilters: [qsTr("Supported files (*.docx *.pptx *.xlsx *.pdf *.txt *.md *.markdown *.srt)")]
         onAccepted: {
             page.opening();
             page.shell.open_file(selectedFile);
@@ -94,7 +94,7 @@ Item {
             }
             ThemedText {
                 Layout.fillWidth: true
-                text: qsTr("DOCX, PPTX, Markdown, SRT and TXT keep their format. PDF is saved as DOCX or TXT.")
+                text: qsTr("DOCX, PPTX, XLSX, Markdown, SRT and TXT keep their format. PDF is saved as DOCX or TXT.")
                 color: Theme.muted
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
@@ -185,6 +185,12 @@ Item {
                     onClicked: page.saveFile()
                 }
             }
+        }
+        WarningNote {
+            objectName: "file_formulas"
+            Layout.fillWidth: true
+            visible: page.file.compares_words
+            text: qsTr("Formulas are not changed. Some look for words in the cells, so check their results.")
         }
         GridLayout {
             // A narrow window has no room for a third column.

@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from docx import Document
@@ -220,6 +221,26 @@ def test_text_formats_are_opened_and_saved(
 
     assert (tmp_path / f"out{source.suffix}").read_text("utf-8") == preview.text
     assert source.read_bytes() == content.encode()
+
+
+def test_a_workbook_warns_about_formulas_that_look_for_words(
+    shell: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    book = Path(__file__).parents[1] / "fixtures" / "garden.xlsx"
+    choose_file(shell, "open_dialog", book)
+    _idle(shell, qtbot)
+    assert shell.save_filters == ["Excel workbook (*.xlsx)"]
+    assert not item(shell, "file_formulas").isVisible()
+
+    path = tmp_path / "search.xlsx"
+    with ZipFile(book) as source, ZipFile(path, "w") as copy:
+        for name in source.namelist():
+            copy.writestr(
+                name, source.read(name).replace(b"SUM(B2:B4)", b'COUNTIF(A2:A4,"Red tulip")')
+            )
+    choose_file(shell, "open_dialog", path)
+    _idle(shell, qtbot)
+    assert item(shell, "file_formulas").isVisible()
 
 
 def test_word_export_offers_notes(shell: Shell, qtbot: QtBot, tmp_path: Path) -> None:
