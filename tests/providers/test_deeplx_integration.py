@@ -107,10 +107,14 @@ def test_later_failure_stops_dispatch_and_preserves_only_the_prefix(
         if text == "First":
             first_started.set()
             assert release_first.wait(5)
-        if text == "Second":
+        return "401" if text == "Second" else step
+
+    class ReportingFlights(SingleFlight):
+        def fail(self, key: bytes, future: Future[TranslationResult], error: BaseException) -> None:
+            super().fail(key, future, error)
+            # The server knows of the failure before the client does. Releasing the first request
+            # in between would leave room for the third one.
             failed.set()
-            return "401"
-        return step
 
     def on_failure(_chunk: Chunk, _error: TranslationError, _paragraphs: int) -> FailureAction:
         assert release_failure.wait(5)
@@ -122,7 +126,7 @@ def test_later_failure_stops_dispatch_and_preserves_only_the_prefix(
         ThreadPoolExecutor() as executor,
     ):
         server.on_request = receive
-        job = TranslationJob(translator=translator, profile=SEPARATE, flights=SingleFlight())
+        job = TranslationJob(translator=translator, profile=SEPARATE, flights=ReportingFlights())
         result = executor.submit(
             job.run,
             "First\n\nSecond\n\nThird",
