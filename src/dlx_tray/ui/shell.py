@@ -129,6 +129,7 @@ class Shell(QObject):
         self.glossary = GlossaryController(self.operations, glossary_path, self)
         self.status = StatusController(self.translation, self)
         self.automatic.pause_changed.connect(self.status.show_pause)
+        self.automatic.translated.connect(self.status.drop_outcome)
         self.files.message_changed.connect(self.status.show_message)
         self.glossary.message_changed.connect(self.status.show_message)
         self.operations.busy_changed.connect(self.busy_changed)
