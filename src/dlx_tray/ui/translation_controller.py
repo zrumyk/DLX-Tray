@@ -175,6 +175,11 @@ class TranslationController(QObject):
         return self.unavailable_reason or ""
 
     @qt_property(bool, notify=state_changed)
+    def in_file(self) -> bool:
+        """Whether the current documents show a file."""
+        return self.source_file is not None
+
+    @qt_property(bool, notify=state_changed)
     def can_translate(self) -> bool:
         return (
             (self.unavailable_reason is None or self.requires_settings)

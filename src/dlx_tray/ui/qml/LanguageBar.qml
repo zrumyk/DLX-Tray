@@ -34,6 +34,7 @@ RowLayout {
             hint: truncated || text !== sentence ? sentence : ""
             Accessible.role: Accessible.StaticText
             Accessible.name: sentence
+            Accessible.ignored: !sentence
             color: Theme.muted
             font.pixelSize: Theme.noteText
 

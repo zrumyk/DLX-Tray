@@ -130,7 +130,7 @@ Item {
                 } else if (event.key === Qt.Key_Menu) {
                     menu.popup(area, cursorRectangle.x, cursorRectangle.y + cursorRectangle.height);
                     event.accepted = true;
-                } else if (pane.readOnly ? flick.scroll(event.key, event.modifiers) : movePage(event.key, event.modifiers)) {
+                } else if (readOnly ? flick.scroll(event.key, event.modifiers) : movePage(event.key, event.modifiers)) {
                     event.accepted = true;
                 }
             }
@@ -210,7 +210,7 @@ Item {
     }
     Rectangle {
         objectName: pane.editorName + "_focus"
-        visible: pane.readOnly && area.activeFocus
+        visible: area.readOnly && area.activeFocus
         anchors.fill: parent
         anchors.margins: 2
         radius: Theme.radius

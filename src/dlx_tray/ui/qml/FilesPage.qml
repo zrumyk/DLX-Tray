@@ -1,0 +1,184 @@
+import QtQuick
+import QtQuick.Dialogs
+import QtQuick.Layouts
+
+Item {
+    id: page
+
+    required property var shell
+    readonly property var translation: shell.translation_controller
+    readonly property var file: shell.file_controller
+
+    signal opening
+
+    function chooseFile(): void {
+        openDialog.open();
+    }
+
+    FileDialog {
+        id: openDialog
+        objectName: "open_dialog"
+        title: qsTr("Open file")
+        nameFilters: [qsTr("Supported files (*.txt *.docx *.pdf)")]
+        onAccepted: {
+            page.opening();
+            page.shell.open_file(selectedFile);
+        }
+    }
+    FileDialog {
+        id: saveDialog
+        objectName: "save_dialog"
+        fileMode: FileDialog.SaveFile
+        title: qsTr("Save translation")
+        nameFilters: page.shell.save_filters
+        onAccepted: page.shell.save_file(selectedFile, selectedNameFilter.index)
+    }
+    Shortcut {
+        sequences: [StandardKey.Open]
+        enabled: page.translation.can_choose_languages && !page.shell.dialog_open
+        onActivated: page.chooseFile()
+    }
+    Shortcut {
+        sequences: [StandardKey.Save]
+        enabled: page.file.can_save && !page.shell.dialog_open
+        onActivated: page.saveFile()
+    }
+
+    function saveFile(): void {
+        saveDialog.selectedFile = page.shell.suggested_url();
+        saveDialog.open();
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: !page.file.file_name
+        radius: Theme.panelRadius
+        color: Theme.sunken
+        border.color: Theme.control
+
+        ColumnLayout {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 2 * Theme.gapHuge, 520)
+            spacing: Theme.gapMedium
+
+            Icon {
+                Layout.alignment: Qt.AlignHCenter
+                text: "\uE8E5"
+                size: 34
+                color: Theme.accent
+            }
+            ThemedText {
+                Layout.fillWidth: true
+                text: qsTr("Drop a file here")
+                font.pixelSize: Theme.titleText
+                font.weight: Font.DemiBold
+                horizontalAlignment: Text.AlignHCenter
+            }
+            ThemedText {
+                Layout.fillWidth: true
+                text: qsTr("DOCX and TXT keep their format. PDF is saved as DOCX or TXT.")
+                color: Theme.muted
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+            }
+            ActionButton {
+                objectName: "open_file"
+                Layout.alignment: Qt.AlignHCenter
+                primary: true
+                enabled: page.translation.can_choose_languages
+                text: qsTr("Open file…")
+                onClicked: page.chooseFile()
+            }
+        }
+    }
+    ColumnLayout {
+        anchors.fill: parent
+        visible: page.file.file_name
+        spacing: Theme.gapMedium
+
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 64
+            radius: Theme.panelRadius
+            color: Theme.surface
+            border.color: Theme.line
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: Theme.gapLarge
+                anchors.rightMargin: Theme.gapMedium
+                spacing: Theme.gap
+
+                Icon {
+                    visible: page.width > 700
+                    Layout.rightMargin: Theme.gapSmall
+                    text: "\uE8A5"
+                    size: 24
+                    color: Theme.accent
+                }
+                ColumnLayout {
+                    spacing: 0
+
+                    ElidedText {
+                        objectName: "file_name"
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        text: page.file.file_name
+                        elide: Text.ElideMiddle
+                        font.weight: Font.DemiBold
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                    }
+                    ElidedText {
+                        objectName: "file_progress"
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        text: page.file.progress === "unsaved" ? qsTr("Translated. Not saved yet.") : page.file.progress === "saved" ? qsTr("Translation saved.") : qsTr("Not translated yet")
+                        color: page.file.progress === "unsaved" ? Theme.warn : Theme.muted
+                        font.pixelSize: Theme.noteText
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                    }
+                }
+                ActionButton {
+                    objectName: "open_another"
+                    enabled: page.translation.can_choose_languages
+                    text: page.width > 700 ? qsTr("Open another…") : ""
+                    glyph: text ? "" : "\uE8E5"
+                    hint: text ? "" : qsTr("Open another…")
+                    onClicked: page.chooseFile()
+                }
+                ActionButton {
+                    objectName: "close_file"
+                    enabled: page.file.can_close
+                    text: page.width > 700 ? qsTr("Close file") : ""
+                    glyph: text ? "" : "\uE711"
+                    hint: text ? "" : qsTr("Close file")
+                    onClicked: page.shell.close_file()
+                }
+                ActionButton {
+                    objectName: "save_file"
+                    primary: page.file.progress === "unsaved"
+                    enabled: page.file.can_save
+                    glyph: "\uE74E"
+                    text: qsTr("Save translation…")
+                    onClicked: page.saveFile()
+                }
+            }
+        }
+        TextPanes {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            shell: page.shell
+            active: page.translation.in_file
+            prefix: "file_"
+            editable: false
+            translateFirst: page.file.progress === "new"
+            onCopyRequested: page.shell.copy_file_result()
+        }
+        ProgressRow {
+            Layout.fillWidth: true
+            operations: page.shell.operations_controller
+        }
+    }
+}

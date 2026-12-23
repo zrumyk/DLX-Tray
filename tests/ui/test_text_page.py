@@ -115,9 +115,12 @@ def test_source_is_locked_during_a_translation(
         _press(shell, Qt.Key.Key_Z, control)
         assert not _drop(shell, "dropped")
         assert _source(shell) == "abcd"
+        # The locked text shows no cursor, so its frame shows the focus.
+        assert item(shell, "source_text_focus").isVisible()
         qtbot.waitUntil(lambda: not shell.is_busy)
     assert source.property("selectedText") == "bc" and source.property("cursorPosition") == 1
     assert _result(shell) == "[UK] abcd"
+    assert not item(shell, "source_text_focus").isVisible()
     _press(shell, Qt.Key.Key_X)
     assert _source(shell) == "axd"
 

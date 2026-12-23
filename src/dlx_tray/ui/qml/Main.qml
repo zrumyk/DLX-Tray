@@ -24,8 +24,9 @@ ApplicationWindow {
     height: 700
     minimumWidth: 640
     minimumHeight: 480
-    title: "DLX Tray " + shell.version
+    title: (shell.file_controller.file_name ? shell.file_controller.file_name + " — " : "") + "DLX Tray " + shell.version
     color: Theme.canvas
+    onPageChanged: if (page === Main.Text || page === Main.Files) shell.show_file(page === Main.Files)
     onClosing: close => close.accepted = shell.close_requested()
 
     component PageButton: NavButton {
@@ -38,6 +39,28 @@ ApplicationWindow {
 
     FailureDialog {
         shell: root.shell
+    }
+    QuestionDialog {
+        shell: root.shell
+    }
+    // Both pages with texts translate with the same keys.
+    Shortcut {
+        sequences: ["Ctrl+Return", "Ctrl+Enter"]
+        autoRepeat: false
+        enabled: (root.page === Main.Text || root.page === Main.Files) && root.shell.translation_controller.can_translate && !root.shell.dialog_open
+        onActivated: root.shell.translate()
+    }
+    DropArea {
+        objectName: "file_drop"
+        anchors.fill: parent
+        onEntered: drag => drag.accepted = (drag.supportedActions & Qt.CopyAction) && root.shell.can_drop(drag.urls)
+        onDropped: drop => {
+            if (!root.shell.can_drop(drop.urls))
+                return;
+            root.page = Main.Files;
+            root.shell.open_file(drop.urls[0]);
+            drop.accept(Qt.CopyAction);
+        }
     }
     ColumnLayout {
         anchors.fill: parent
@@ -119,8 +142,12 @@ ApplicationWindow {
                     TextPage {
                         shell: root.shell
                     }
+                    FilesPage {
+                        id: files
+                        shell: root.shell
+                        onOpening: root.page = Main.Files
+                    }
                     // The pages replace these items one by one.
-                    Item {}
                     Item {}
                     Item {}
                     Item {}

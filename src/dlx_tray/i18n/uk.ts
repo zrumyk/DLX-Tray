@@ -255,6 +255,57 @@
     </message>
 </context>
 <context>
+    <name>FilesPage</name>
+    <message>
+        <source>Open file</source>
+        <translation>Відкрити файл</translation>
+    </message>
+    <message>
+        <source>Supported files (*.txt *.docx *.pdf)</source>
+        <translation>Підтримувані файли (*.txt *.docx *.pdf)</translation>
+    </message>
+    <message>
+        <source>Save translation</source>
+        <translation>Зберегти переклад</translation>
+    </message>
+    <message>
+        <source>Translation saved.</source>
+        <translation>Переклад збережено.</translation>
+    </message>
+    <message>
+        <source>Drop a file here</source>
+        <translation>Перетягніть файл сюди</translation>
+    </message>
+    <message>
+        <source>DOCX and TXT keep their format. PDF is saved as DOCX or TXT.</source>
+        <translation>DOCX і TXT зберігаються у своєму форматі, PDF — як DOCX або TXT.</translation>
+    </message>
+    <message>
+        <source>Open file…</source>
+        <translation>Відкрити файл…</translation>
+    </message>
+    <message>
+        <source>Translated. Not saved yet.</source>
+        <translation>Переклад завершено. Ще не збережено.</translation>
+    </message>
+    <message>
+        <source>Not translated yet</source>
+        <translation>Ще не перекладено</translation>
+    </message>
+    <message>
+        <source>Open another…</source>
+        <translation>Відкрити інший…</translation>
+    </message>
+    <message>
+        <source>Close file</source>
+        <translation>Закрити файл</translation>
+    </message>
+    <message>
+        <source>Save translation…</source>
+        <translation>Зберегти переклад…</translation>
+    </message>
+</context>
+<context>
     <name>GlossaryController</name>
     <message>
         <source>Extracting document terms…</source>
@@ -982,6 +1033,13 @@
     </message>
 </context>
 <context>
+    <name>QuestionDialog</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Скасувати</translation>
+    </message>
+</context>
+<context>
     <name>SelectionPopup</name>
     <message>
         <source>Selection translation</source>
@@ -1308,6 +1366,54 @@
         <source>E&amp;xit</source>
         <translation>Ви&amp;йти</translation>
     </message>
+    <message>
+        <source>Word document (*.docx)</source>
+        <translation>Документ Word (*.docx)</translation>
+    </message>
+    <message>
+        <source>Text file (*.txt)</source>
+        <translation>Текстовий файл (*.txt)</translation>
+    </message>
+    <message>
+        <source>Replace file?</source>
+        <translation>Замінити файл?</translation>
+    </message>
+    <message>
+        <source>Discard file translation?</source>
+        <translation>Відкинути переклад файлу?</translation>
+    </message>
+    <message>
+        <source>The file translation has not been saved. Discard it?</source>
+        <translation>Переклад файлу ще не збережено. Відкинути його?</translation>
+    </message>
+    <message>
+        <source>Word export options</source>
+        <translation>Параметри експорту у Word</translation>
+    </message>
+    <message>
+        <source>Save the Word translation?</source>
+        <translation>Зберегти переклад у форматі Word?</translation>
+    </message>
+    <message>
+        <source>Attach philological notes as Word comments</source>
+        <translation>Додати філологічні примітки як коментарі Word</translation>
+    </message>
+    <message>
+        <source>Replace the existing file {name}?</source>
+        <translation>Замінити наявний файл {name}?</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Зберегти</translation>
+    </message>
+    <message>
+        <source>Replace</source>
+        <translation>Замінити</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Відкинути</translation>
+    </message>
 </context>
 <context>
     <name>Startup</name>
@@ -1368,41 +1474,6 @@
     </message>
 </context>
 <context>
-    <name>TextPage</name>
-    <message>
-        <source>Source text</source>
-        <translation>Початковий текст</translation>
-    </message>
-    <message>
-        <source>Translation result</source>
-        <translation>Результат перекладу</translation>
-    </message>
-    <message>
-        <source>Translation</source>
-        <translation>Переклад</translation>
-    </message>
-    <message>
-        <source>Characters are counted in UTF-16 code units.</source>
-        <translation>Символи рахуються в кодових одиницях UTF-16.</translation>
-    </message>
-    <message>
-        <source>Translate</source>
-        <translation>Перекласти</translation>
-    </message>
-    <message>
-        <source>Translate (Ctrl+Enter)</source>
-        <translation>Перекласти (Ctrl+Enter)</translation>
-    </message>
-    <message>
-        <source>Copy result</source>
-        <translation>Копіювати результат</translation>
-    </message>
-    <message>
-        <source>Enter text to translate</source>
-        <translation>Введіть текст для перекладу</translation>
-    </message>
-</context>
-<context>
     <name>TextPane</name>
     <message>
         <source>Undo</source>
@@ -1431,6 +1502,41 @@
     <message>
         <source>Select all</source>
         <translation>Виділити все</translation>
+    </message>
+</context>
+<context>
+    <name>TextPanes</name>
+    <message>
+        <source>Source text</source>
+        <translation>Початковий текст</translation>
+    </message>
+    <message>
+        <source>Enter text to translate</source>
+        <translation>Введіть текст для перекладу</translation>
+    </message>
+    <message>
+        <source>Characters are counted in UTF-16 code units.</source>
+        <translation>Символи рахуються в кодових одиницях UTF-16.</translation>
+    </message>
+    <message>
+        <source>Translate</source>
+        <translation>Перекласти</translation>
+    </message>
+    <message>
+        <source>Translate (Ctrl+Enter)</source>
+        <translation>Перекласти (Ctrl+Enter)</translation>
+    </message>
+    <message>
+        <source>Translation result</source>
+        <translation>Результат перекладу</translation>
+    </message>
+    <message>
+        <source>Translation</source>
+        <translation>Переклад</translation>
+    </message>
+    <message>
+        <source>Copy result</source>
+        <translation>Копіювати результат</translation>
     </message>
 </context>
 <context>

@@ -15,6 +15,7 @@ function Remove-UnusedQtQuick([string]$pySide) {
     $used = @(
         'QtQml', 'QtQml/Models', 'QtQml/WorkerScript', 'QtQuick', 'QtQuick/Window', 'QtQuick/Layouts', 'QtQuick/Templates'
         'QtQuick/Controls', 'QtQuick/Controls/impl', 'QtQuick/Controls/Basic', 'QtQuick/Controls/Basic/impl'
+        'QtQuick/Dialogs', 'QtQuick/Dialogs/quickimpl'
     )
     $qmlRoot = (Get-Item -LiteralPath (Join-Path $pySide 'qml')).FullName
     foreach ($file in Get-ChildItem -LiteralPath $qmlRoot -Recurse -File) {
@@ -29,7 +30,7 @@ function Remove-UnusedQtQuick([string]$pySide) {
         Remove-Item
     $libraries = @(
         'Qt6Labs*', 'Qt6QmlLocalStorage.dll', 'Qt6QuickControls2FluentWinUI3*', 'Qt6QuickControls2Fusion*'
-        'Qt6QuickControls2Imagine*', 'Qt6QuickControls2Material*', 'Qt6QuickControls2Universal*', 'Qt6QuickDialogs2*'
+        'Qt6QuickControls2Imagine*', 'Qt6QuickControls2Material*', 'Qt6QuickControls2Universal*'
         'Qt6QuickNativeStyle*', 'Qt6QuickParticles*', 'Qt6QuickTimeline*', 'Qt6QuickVectorImage*'
     )
     foreach ($name in $libraries) {
