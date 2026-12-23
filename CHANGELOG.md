@@ -11,6 +11,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   DLX request is sent after each pause in typing, and you can go on editing. It uses only DLX, never your DeepL API
   key, and adds nothing to the history. It pauses during a rate limit. Longer texts still need **Translate**.
 
+### Fixed
+- Typing in a very long text is about twice as fast.
+
 ## [4.0.0] - 2026-12-23
 
 ### Added
