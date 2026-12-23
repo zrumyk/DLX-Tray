@@ -131,7 +131,11 @@ def _dominant(runs: list[etree._Element]) -> etree._Element:
                         if name not in ("lang", "altLang", "dirty", "err", "smtClean", "noProof")
                     },
                 )
-            ) + b"".join(etree.tostring(item, method="c14n", exclusive=True) for item in properties)
+            ) + b"".join(
+                etree.tostring(item, method="c14n", exclusive=True)
+                for item in properties
+                if tag(item)
+            )
         weights[style] += sum(not char.isspace() for char in _text(run))
         if run.find("{*}t") is not None:
             first.setdefault(style, run)
