@@ -1,0 +1,215 @@
+"""Browse, open and delete saved translations on the QML page with a real SQLite file."""
+
+from collections.abc import Callable
+from pathlib import Path
+from threading import Event
+
+import pytest
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtTest import QTest
+from pytestqt.qtbot import QtBot
+from tests.fakes.fake_dlx import FakeDLXFactory
+from tests.ui.qml_view import click, item
+
+from dlx_tray.core.models import (
+    Language,
+    NoteKind,
+    PhilologicalNote,
+    SegmentAnnotation,
+    StylisticRegister,
+    TranslationAnnotations,
+)
+from dlx_tray.core.pipeline import TranslationJob
+from dlx_tray.providers.deeplx import DeeplxTranslator
+from dlx_tray.services.history import HistoryStore
+from dlx_tray.ui.shell import Shell
+
+
+@pytest.fixture
+def store(shell: Shell, tmp_path: Path) -> HistoryStore:
+    path = tmp_path / "history.sqlite3"
+    shell.set_history(path, enabled=True, limit=10)
+    return HistoryStore(path, 10)
+
+
+@pytest.fixture
+def show(shell: Shell, qtbot: QtBot) -> Callable[[], None]:
+    def click_page() -> None:
+        click(shell, "nav_history")
+        qtbot.waitUntil(lambda: _message(shell) != "Loading history…")
+
+    return click_page
+
+
+def _add(
+    store: HistoryStore,
+    source: str,
+    target: str = "Переклад",
+    file_name: str | None = None,
+    annotations: TranslationAnnotations | None = None,
+) -> None:
+    store.add(
+        source_lang=Language.EN,
+        target_lang=Language.UK,
+        source_text=source,
+        target_text=target,
+        file_name=file_name,
+        provider="dlx",
+        annotations=annotations,
+    )
+
+
+def _message(shell: Shell) -> str:
+    return item(shell, "history_message").property("text")
+
+
+def _press(shell: Shell, key: Qt.Key) -> None:
+    QTest.keyClick(shell.window, key)
+
+
+def test_entries_are_searched_browsed_and_opened(
+    shell: Shell, qtbot: QtBot, store: HistoryStore, show: Callable[[], None]
+) -> None:
+    for source in ("alpha", "beta", "gamma"):
+        _add(store, source, source.upper(), file_name="b.txt" if source == "beta" else None)
+    show()
+    assert _message(shell) == "Entries: 3"
+    entries = item(shell, "history_list")
+    assert item(shell, "history_source_text").property("text") == "gamma"
+    entries.forceActiveFocus()
+    _press(shell, Qt.Key.Key_Down)
+    assert item(shell, "history_source_text").property("text") == "beta"
+    assert item(shell, "history_target_text").property("text") == "BETA"
+    heading = item(shell, "history_heading").property("text")
+    assert heading.startswith("b.txt · Today, ") and heading.endswith("Provider: DLX")
+    _press(shell, Qt.Key.Key_End)
+    _press(shell, Qt.Key.Key_Down)
+    assert shell.history.row == entries.property("currentIndex") == 2
+    position = entries.mapToScene(QPointF(50, 20)).toPoint()
+    QTest.mouseClick(
+        shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, position
+    )
+    assert shell.history.row == 0
+
+    item(shell, "history_search").forceActiveFocus()
+    for letter in "ALP":
+        _press(shell, Qt.Key(ord(letter)))
+    assert not item(shell, "history_open").isEnabled()
+    qtbot.waitUntil(lambda: _message(shell) == "Entries: 1")
+    entries.forceActiveFocus()
+    _press(shell, Qt.Key.Key_Return)
+    assert item(shell, "source_text").hasActiveFocus()
+    assert item(shell, "source_text").property("text") == "alpha"
+    assert item(shell, "result_text").property("text") == "ALPHA"
+    assert shell.selected_languages == (Language.EN, Language.UK)
+    assert not item(shell, "notes_text").isVisible()
+
+
+def test_deleting_and_clearing(
+    shell: Shell, qtbot: QtBot, store: HistoryStore, show: Callable[[], None]
+) -> None:
+    for source in ("alpha", "beta", "gamma"):
+        _add(store, source)
+    show()
+    shell.history.select(1)
+    click(shell, "history_delete")
+    qtbot.waitUntil(lambda: _message(shell) == "Entries: 2")
+    assert [entry.source_text for entry in store.list()] == ["gamma", "alpha"]
+    assert item(shell, "history_source_text").property("text") == "alpha"
+
+    item(shell, "history_search").setProperty("text", "gamma")
+    qtbot.waitUntil(lambda: _message(shell) == "Entries: 1")
+    click(shell, "history_clear")
+    qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
+    assert "outside this search" in item(shell, "question_text").property("text")
+    _press(shell, Qt.Key.Key_Return)
+    assert len(store.list()) == 2
+    click(shell, "history_clear")
+    qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
+    click(shell, "question_accept")
+    qtbot.waitUntil(lambda: _message(shell) == "No matching translations.")
+    assert not store.list()
+    assert not item(shell, "history_open").isVisible()
+
+
+def test_unreadable_database_is_reported(
+    shell: Shell, tmp_path: Path, show: Callable[[], None]
+) -> None:
+    shell.set_history(tmp_path, enabled=True, limit=10)
+    show()
+    assert _message(shell) == "Could not access translation history."
+    assert not item(shell, "history_clear").isEnabled()
+
+
+def test_page_is_read_only_during_a_translation_and_shows_its_entry(
+    shell: Shell,
+    qtbot: QtBot,
+    store: HistoryStore,
+    show: Callable[[], None],
+    fake_dlx: FakeDLXFactory,
+) -> None:
+    _add(store, "old")
+    release = Event()
+
+    def wait(_texts: list[str], step: str) -> str:
+        release.wait(10)
+        return step
+
+    with fake_dlx([]) as server, DeeplxTranslator(server.url, server.token) as translator:
+        server.on_request = wait
+        shell.set_dlx_connection("DLX ready", TranslationJob(translator=translator))
+        shell.translation.replace_text(shell.translation.source_document, "new")
+        shell.translate()
+        show()
+        assert shell.is_busy and shell.history.count == 1
+        for name in ("history_open", "history_delete", "history_clear"):
+            assert not item(shell, name).isEnabled()
+        item(shell, "history_list").forceActiveFocus()
+        _press(shell, Qt.Key.Key_Delete)
+        _press(shell, Qt.Key.Key_Return)
+        assert item(shell, "history_list").isVisible()
+        release.set()
+        qtbot.waitUntil(lambda: _message(shell) == "Entries: 2")
+    # The entry in view stays selected when another one arrives.
+    assert item(shell, "history_source_text").property("text") == "old"
+    assert shell.history.row == 1
+
+
+def test_notes_of_an_entry_follow_both_cursors(
+    shell: Shell, qtbot: QtBot, store: HistoryStore, show: Callable[[], None]
+) -> None:
+    def segment(source: int, target: int, note: str) -> SegmentAnnotation:
+        return SegmentAnnotation(
+            source, target, ("cloud_ai",), (), (PhilologicalNote(NoteKind.IDIOM, note),)
+        )
+
+    first = "🌿 First " + "word " * 3_000
+    annotations = TranslationAnnotations(
+        StylisticRegister.ACADEMIC,
+        (segment(0, 0, "First note"), segment(len(first) + 2, 6, "Second note")),
+    )
+    _add(store, f"{first}\n\nSecond", "Eins\n\nZwei", annotations=annotations)
+    show()
+    click(shell, "history_open")
+    notes, source = item(shell, "notes_text"), item(shell, "source_text")
+    # The rest of a long text arrives later and must not clear the notes.
+    qtbot.waitUntil(lambda: not shell.translation.is_loading)
+    assert notes.isVisible() and "First note" in notes.property("text")
+    assert "Register: Academic" in notes.property("text")
+    source.setProperty("cursorPosition", source.property("length"))
+    assert notes.property("text").startswith("Segment 2")
+    result = item(shell, "result_text")
+    result.forceActiveFocus()
+    result.setProperty("cursorPosition", 1)
+    assert notes.property("text").startswith("Segment 1")
+    source.forceActiveFocus()
+    _press(shell, Qt.Key.Key_X)
+    assert not notes.isVisible()
+
+
+def test_closing_waits_for_a_running_query(shell: Shell, qtbot: QtBot, store: HistoryStore) -> None:
+    _add(store, "alpha")
+    click(shell, "nav_history")
+    with qtbot.waitSignal(shell.closed):
+        shell.window.close()
+    assert shell.is_closed and not shell.window.isVisible()

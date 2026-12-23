@@ -26,7 +26,11 @@ ApplicationWindow {
     minimumHeight: 480
     title: (shell.file_controller.file_name ? shell.file_controller.file_name + " — " : "") + "DLX Tray " + shell.version
     color: Theme.canvas
-    onPageChanged: if (page === Main.Text || page === Main.Files) shell.show_file(page === Main.Files)
+    onPageChanged: {
+        if (page === Main.Text || page === Main.Files)
+            shell.show_file(page === Main.Files);
+        shell.history_page.show(page === Main.History);
+    }
     onClosing: close => close.accepted = shell.close_requested()
 
     component PageButton: NavButton {
@@ -37,6 +41,15 @@ ApplicationWindow {
         onClicked: root.page = target
     }
 
+    Connections {
+        target: root.shell
+        function onPage_requested(name: string): void {
+            if (name === "text") {
+                root.page = Main.Text;
+                text.takeFocus();
+            }
+        }
+    }
     FailureDialog {
         shell: root.shell
     }
@@ -140,6 +153,7 @@ ApplicationWindow {
                     currentIndex: root.page
 
                     TextPage {
+                        id: text
                         shell: root.shell
                     }
                     FilesPage {
@@ -147,8 +161,10 @@ ApplicationWindow {
                         shell: root.shell
                         onOpening: root.page = Main.Files
                     }
+                    HistoryPage {
+                        shell: root.shell
+                    }
                     // The pages replace these items one by one.
-                    Item {}
                     Item {}
                     Item {}
                     AboutPage {

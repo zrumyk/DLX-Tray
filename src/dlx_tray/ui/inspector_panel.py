@@ -7,6 +7,8 @@ from PySide6.QtWidgets import QPlainTextEdit
 
 from dlx_tray.core.models import NoteKind, PhilologicalNote, SegmentAnnotation, StylisticRegister
 
+PROVIDER_NAMES = {"cloud_ai": "Cloud AI", "dlx": "DLX", "deepl": "DeepL API"}
+
 
 def register_label(register: StylisticRegister) -> str:
     return {
@@ -35,6 +37,37 @@ def note_sections(notes: Iterable[PhilologicalNote]) -> list[str]:
     ]
 
 
+def describe_segment(number: int, register: StylisticRegister, segment: SegmentAnnotation) -> str:
+    """Tell which provider, terms and notes belong to a translated segment."""
+    facts = [
+        QCoreApplication.translate("InspectorPanel", "Segment {number}").format(number=number),
+        QCoreApplication.translate("InspectorPanel", "Register: {register}").format(
+            register=register_label(register)
+        ),
+    ]
+    if segment.providers:
+        facts.append(
+            QCoreApplication.translate("InspectorPanel", "Provider: {provider}").format(
+                provider=", ".join(PROVIDER_NAMES.get(name, name) for name in segment.providers)
+            )
+        )
+    sections = ["\n".join(facts)]
+    if segment.glossary:
+        sections.append(
+            "\n".join(
+                (
+                    QCoreApplication.translate("InspectorPanel", "Matched glossary terms"),
+                    *(f"{term.source_term} → {term.target_term}" for term in segment.glossary),
+                )
+            )
+        )
+    sections.extend(
+        note_sections(segment.notes)
+        or [QCoreApplication.translate("InspectorPanel", "No notes for this segment.")]
+    )
+    return "\n\n".join(sections)
+
+
 class InspectorPanel(QPlainTextEdit):
     def __init__(self) -> None:
         super().__init__()
@@ -45,26 +78,4 @@ class InspectorPanel(QPlainTextEdit):
     def show_segment(
         self, number: int, register: StylisticRegister, segment: SegmentAnnotation
     ) -> None:
-        provider_names = {"cloud_ai": "Cloud AI", "dlx": "DLX", "deepl": "DeepL API"}
-        facts = [
-            self.tr("Segment {number}").format(number=number),
-            self.tr("Register: {register}").format(register=register_label(register)),
-        ]
-        if segment.providers:
-            facts.append(
-                self.tr("Provider: {provider}").format(
-                    provider=", ".join(provider_names.get(name, name) for name in segment.providers)
-                )
-            )
-        sections = ["\n".join(facts)]
-        if segment.glossary:
-            sections.append(
-                "\n".join(
-                    (
-                        self.tr("Matched glossary terms"),
-                        *(f"{term.source_term} → {term.target_term}" for term in segment.glossary),
-                    )
-                )
-            )
-        sections.extend(note_sections(segment.notes) or [self.tr("No notes for this segment.")])
-        self.setPlainText("\n\n".join(sections))
+        self.setPlainText(describe_segment(number, register, segment))

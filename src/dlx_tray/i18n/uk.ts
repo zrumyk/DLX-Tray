@@ -497,6 +497,68 @@
     </message>
 </context>
 <context>
+    <name>HistoryModel</name>
+    <message>
+        <source>Today, {time}</source>
+        <translation>Сьогодні, {time}</translation>
+    </message>
+    <message>
+        <source>Yesterday, {time}</source>
+        <translation>Вчора, {time}</translation>
+    </message>
+    <message>
+        <source>{file}: {text}</source>
+        <translation>{file}: {text}</translation>
+    </message>
+</context>
+<context>
+    <name>HistoryPage</name>
+    <message>
+        <source>Provider: {name}</source>
+        <translation>Сервіс перекладу: {name}</translation>
+    </message>
+    <message>
+        <source>Search source text and translations</source>
+        <translation>Пошук у початкових текстах і перекладах</translation>
+    </message>
+    <message>
+        <source>Search history</source>
+        <translation>Пошук в історії</translation>
+    </message>
+    <message>
+        <source>Saved translations</source>
+        <translation>Збережені переклади</translation>
+    </message>
+    <message>
+        <source>Entries: %1</source>
+        <translation>Записів: %1</translation>
+    </message>
+    <message>
+        <source>Clear all</source>
+        <translation>Очистити все</translation>
+    </message>
+    <message>
+        <source>Source text</source>
+        <translation>Початковий текст</translation>
+    </message>
+    <message>
+        <source>Translation result</source>
+        <translation>Результат перекладу</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Видалити</translation>
+    </message>
+    <message>
+        <source>Open in editors</source>
+        <translation>Відкрити в редакторах</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Відкрити</translation>
+    </message>
+</context>
+<context>
     <name>InspectorPanel</name>
     <message>
         <source>Philological Inspector</source>
@@ -976,6 +1038,13 @@
     </message>
 </context>
 <context>
+    <name>NotesPanel</name>
+    <message>
+        <source>Philological notes</source>
+        <translation>Філологічні нотатки</translation>
+    </message>
+</context>
+<context>
     <name>Operations</name>
     <message>
         <source>Cancelling…</source>
@@ -1413,6 +1482,18 @@
     <message>
         <source>Discard</source>
         <translation>Відкинути</translation>
+    </message>
+    <message>
+        <source>Clear translation history?</source>
+        <translation>Очистити історію перекладів?</translation>
+    </message>
+    <message>
+        <source>Delete all saved translations, including entries outside this search?</source>
+        <translation>Видалити всі збережені переклади, включно з тими, яких немає в результатах пошуку?</translation>
+    </message>
+    <message>
+        <source>Delete all</source>
+        <translation>Видалити все</translation>
     </message>
 </context>
 <context>

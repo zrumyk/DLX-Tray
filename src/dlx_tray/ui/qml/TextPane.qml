@@ -22,6 +22,8 @@ Item {
     // Commits an unfinished input method text before another change.
     property var finishInput: () => {}
 
+    signal cursorMoved(position: int)
+
     function showStart(): void {
         area.cursorPosition = 0;
         flick.contentY = 0;
@@ -103,6 +105,7 @@ Item {
                     select(start, end);
             }
             Component.onCompleted: readOnly = blocked
+            onCursorPositionChanged: if (activeFocus) pane.cursorMoved(selectionStart)
             wrapMode: TextEdit.Wrap
             textFormat: TextEdit.PlainText
             selectByMouse: true

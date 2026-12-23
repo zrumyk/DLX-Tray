@@ -27,10 +27,14 @@ from dlx_tray.core.models import (
 from dlx_tray.core.pipeline import FailureAction, TranslationJob
 from dlx_tray.fileio.translation import FILE_SUFFIXES, SourceFile
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
+from dlx_tray.services.history import HistoryEntry
 from dlx_tray.ui.failure_text import describe_failure
 from dlx_tray.ui.file_controller import Confirmation, FileController
 from dlx_tray.ui.glossary_controller import GlossaryController
+from dlx_tray.ui.history_page import HistoryPage
+from dlx_tray.ui.inspector_panel import describe_segment
 from dlx_tray.ui.languages import language_names
+from dlx_tray.ui.notes_controller import NotesController
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.selection_popup import SelectionPopup
@@ -74,6 +78,8 @@ class Shell(QObject):
     question_changed = Signal()
     dialog_changed = Signal()
     file_changed = Signal()
+    notes_changed = Signal()
+    page_requested = Signal(str)
 
     def __init__(
         self,
@@ -129,6 +135,16 @@ class Shell(QObject):
         self._discard_confirmed = False
         self._diagnostics_message = ""
         names = language_names(ui_language)
+        self.history = HistoryPage(dict(names), self.operations, self)
+        self.history.opened.connect(self._open_history_entry)
+        self.history.clear_requested.connect(self._ask_to_clear_history)
+        self.history.stopped.connect(self._history_stopped)
+        self.notes = NotesController(self)
+        self._notes_text = ""
+        self.notes.changed.connect(self._show_notes)
+        self._source_text.contentsChanged.connect(self._source_changed)
+        self.translation.annotated.connect(self.notes.show)
+        self.translation.started.connect(self.notes.clear)
         self._source_languages = [
             {"code": language.value, "name": name}
             for language, name in names
@@ -162,6 +178,8 @@ class Shell(QObject):
         self._attach(previews[0], "file_source")
         self._attach(previews[1], "file_result")
         self.files.show_file(False)
+        self._attach(self.history.source_document, "history_source")
+        self._attach(self.history.target_document, "history_target")
         self._normal = self.window.geometry()
         self._placement_timer = QTimer(self)
         self._placement_timer.setSingleShot(True)
@@ -319,6 +337,60 @@ class Shell(QObject):
     def close_file(self) -> None:
         self.files.close()
 
+    # History
+
+    @qt_property(QObject)
+    def history_page(self) -> QObject:
+        return self.history
+
+    @Slot(object)
+    def _open_history_entry(self, entry: HistoryEntry) -> None:
+        self.page_requested.emit("text")
+        self.translation.show_entry(entry)
+
+    @Slot()
+    def _ask_to_clear_history(self) -> None:
+        def answer(accepted: bool, _option: bool) -> None:
+            if accepted:
+                self.history.clear()
+
+        self._ask(
+            self.tr("Clear translation history?"),
+            self.tr("Delete all saved translations, including entries outside this search?"),
+            self.tr("Delete all"),
+            answer,
+        )
+
+    # Notes
+
+    @qt_property(str, notify=notes_changed)
+    def notes_text(self) -> str:
+        """The notes for the segment at the cursor, or nothing for a text without them."""
+        return self._notes_text
+
+    @Slot()
+    def _source_changed(self) -> None:
+        # The loader still puts in the text that the notes describe.
+        if not self.translation.is_loading:
+            self.notes.clear()
+
+    @Slot()
+    def _show_notes(self) -> None:
+        self.inspect(0, True)
+
+    @Slot(int, bool)
+    def inspect(self, position: int, in_source: bool) -> None:
+        """Show the notes for a cursor position in the source or in the result."""
+        annotations = self.notes.annotations
+        found = self.notes.segment_at(position, in_source=in_source)
+        text = ""
+        if annotations is not None and found is not None:
+            number, segment = found
+            text = describe_segment(number, annotations.register, segment)
+        if text != self._notes_text:
+            self._notes_text = text
+            self.notes_changed.emit()
+
     # Questions
 
     @qt_property("QVariantMap", notify=question_changed)
@@ -456,6 +528,8 @@ class Shell(QObject):
         if self.files.unsaved and not self._discard_confirmed:
             self.files.when_discardable(self._discard_and_close)
             return False
+        if not self.history.stop():
+            return False
         self._remember_placement()
         self._closed = True
         self.closed.emit()
@@ -464,6 +538,14 @@ class Shell(QObject):
             if not self.window.isVisible():
                 QApplication.quit()
         return True
+
+    @Slot()
+    def _history_stopped(self) -> None:
+        # A query was all that kept the window open.
+        if self.window.isVisible():
+            self.window.close()
+        else:
+            self.close_requested()
 
     def _discard_and_close(self) -> None:
         self._discard_confirmed = True
@@ -504,6 +586,7 @@ class Shell(QObject):
 
     def set_history(self, path: Path, *, enabled: bool, limit: int) -> None:
         self.translation.set_history(path, enabled=enabled, limit=limit)
+        self.history.set_store(path, limit)
 
     def set_dlx_connection(
         self,
@@ -668,4 +751,5 @@ class Shell(QObject):
     def release(self) -> None:
         """Destroy the QML objects before the controllers they read."""
         self._placement_timer.stop()
+        self.history.wait()
         shiboken6.delete(self._engine)

@@ -17,6 +17,8 @@ Rectangle {
     property string prefix
 
     signal copyRequested
+    // The user went to another place in the source or in the result.
+    signal inspected(position: int, inSource: bool)
 
     function takeFocus(): void {
         source.takeFocus();
@@ -47,6 +49,7 @@ Rectangle {
             locked: panes.translation.is_loading || !panes.translation.can_choose_languages
             insert: (start, end, text) => panes.shell.insert_text(start, end, text)
             finishInput: () => panes.shell.finish_input()
+            onCursorMoved: position => panes.inspected(position, true)
             paste: (start, end) => panes.shell.paste_text(start, end)
         }
         Rectangle {
@@ -109,6 +112,7 @@ Rectangle {
             editorName: panes.prefix + "result_text"
             label: qsTr("Translation result")
             placeholder: qsTr("Translation")
+            onCursorMoved: position => panes.inspected(position, false)
             readOnly: true
         }
         Rectangle {
