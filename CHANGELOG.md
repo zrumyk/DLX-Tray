@@ -19,6 +19,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 - The installer is larger because it contains the text recognition and its language files.
 
+### Fixed
+- A selection hotkey of `Ctrl+Shift` plus a letter no longer switches the keyboard layout when Windows uses `Ctrl+Shift`
+  for that.
+
 ## [4.2.0] - 2026-12-23
 
 ### Added

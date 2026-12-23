@@ -205,10 +205,12 @@ def _run_window(
     window.dialog_changed.connect(lambda: hotkey.set_paused(window.dialog_open))
     capture_hotkey = CaptureHotkey(window)
     capture_hotkey.requested.connect(window.capture_from_hotkey)
-    capture_hotkey.cancelled.connect(window.capture.cancel)
+    capture_hotkey.cancelled.connect(window.cancel_capture)
     capture_hotkey.accepted.connect(window.capture.select_monitor)
     window.dialog_changed.connect(lambda: capture_hotkey.set_paused(window.dialog_open))
-    window.capture.changed.connect(lambda: capture_hotkey.set_capturing(window.capture.is_active))
+    window.dialog_changed.connect(
+        lambda: capture_hotkey.set_capturing(window.capture_waits or window.capture.is_active)
+    )
     window.closed.connect(capture_hotkey.stop)
     popup: SelectionController | None = None
 

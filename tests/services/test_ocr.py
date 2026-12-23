@@ -1,6 +1,7 @@
 """The OCR service: joining lines, choosing attempts, errors, and the real engine if present."""
 
 import logging
+import shutil
 from pathlib import Path
 from threading import Event
 
@@ -159,3 +160,18 @@ def test_time_runs_out_during_the_recognition() -> None:
 
     with pytest.raises(OcrTimeoutError):
         recognize(dense, Language.EN, cancel=Event(), timeout=0.15)
+
+
+@needs("eng")
+@pytest.mark.parametrize("name", ["Користувач", "日本 \U0001f5bc"])
+def test_models_open_in_a_folder_with_any_letters(tmp_path: Path, name: str) -> None:
+    # Depending on the code page of Windows, one or both names cannot be written in it.
+    folder = tmp_path / name
+    folder.mkdir()
+    shutil.copy(ocr.resolve_models() / "eng.traineddata", folder)
+    before = Path.cwd()
+
+    result = recognize(draw(SENTENCE), Language.EN, cancel=Event(), models=folder)
+
+    assert result.text == SENTENCE
+    assert Path.cwd() == before

@@ -412,3 +412,43 @@ def test_the_real_engine_reads_a_picture(
 
     assert shell.images.text == "The harbour office"
     assert "harbour" not in caplog.text
+
+
+def test_a_new_language_during_loading_reads_the_new_file(
+    shell: Shell,
+    qtbot: QtBot,
+    show: Show,
+    engine: FakeOcr,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    show()
+    held, original = Event(), images_page.read_image
+
+    def slow(path: Path) -> QImage:
+        held.wait(5)
+        return original(path)
+
+    monkeypatch.setattr(images_page, "read_image", slow)
+    path = tmp_path / "second.png"
+    picture(30, 20).save(str(path))
+    shell.images.open_file(path)
+    # The earlier image must not stand beside the text of the new one.
+    assert not shell.images.picture
+
+    shell.images.choose_language("PL")
+    held.set()
+    finish(shell, qtbot)
+
+    assert engine.sizes[-1] == (30, 20) and engine.languages[-1] is Language.PL
+    assert shell.images.picture_size.toTuple() == (30, 20)
+
+
+def test_the_largest_image_with_deep_colours_is_accepted(tmp_path: Path) -> None:
+    path = tmp_path / "deep.png"
+    image = QImage(7000, 7000, QImage.Format.Format_RGBA64)
+    image.fill(Qt.GlobalColor.white)
+    assert image.save(str(path))
+    del image
+
+    assert read_image(path).width() == 7000

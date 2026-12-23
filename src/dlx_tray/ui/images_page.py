@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".bmp"})
 _FORMATS = frozenset({b"png", b"jpg", b"jpeg", b"bmp"})
 MAX_PIXELS = 50_000_000
+_ALLOCATION_MB = 512
 # A larger picture would only fill the memory, because the page shows it much smaller.
 _PREVIEW_SIDE = 2000
 
@@ -35,6 +36,8 @@ class ImageUnreadableError(Exception):
 
 def read_image(path: Path) -> QImage:
     """Read a file without changing it. The rotation mark of a photo is applied in memory."""
+    # The default of Qt is too small for the largest image with 16 bits for each colour.
+    QImageReader.setAllocationLimit(_ALLOCATION_MB)
     reader = QImageReader(str(path))
     reader.setDecideFormatFromContent(True)
     reader.setAutoTransform(True)
@@ -159,7 +162,9 @@ class ImagesPage(QObject):
         self.document = QTextDocument(self)
         self.document.contentsChanged.connect(self.changed)
         self._recognised = ""
-        self._image: QImage | None = None
+        # Loads the image that the page shows or still reads.
+        self._load: Callable[[], QImage] | None = None
+        self._has_picture = False
         self._picture_size = QSize()
         self._revision = 0
         self._stage = "empty"
@@ -179,7 +184,7 @@ class ImagesPage(QObject):
 
     @qt_property(str, notify=changed)
     def picture(self) -> str:
-        return f"image://pictures/page/{self._revision}" if self._image is not None else ""
+        return f"image://pictures/page/{self._revision}" if self._has_picture else ""
 
     @qt_property(QSize, notify=changed)
     def picture_size(self) -> QSize:
@@ -301,9 +306,13 @@ class ImagesPage(QObject):
 
     def _clear(self) -> None:
         self._leave_job()
-        self._image = None
-        self._provider.images.pop("page", None)
+        self._load = None
+        self._drop_picture()
         self._show("empty")
+
+    def _drop_picture(self) -> None:
+        self._has_picture = False
+        self._provider.images.pop("page", None)
 
     def _show(self, stage: str, text: str = "") -> None:
         self._stage = stage
@@ -317,9 +326,8 @@ class ImagesPage(QObject):
         self.stage_changed.emit()
 
     def _read_again(self) -> None:
-        image = self._image
-        if image is not None:
-            self._read(lambda: image)
+        if self._load is not None:
+            self._read(self._load)
 
     def _leave_job(self) -> None:
         if self._job is not None:
@@ -328,6 +336,10 @@ class ImagesPage(QObject):
 
     def _read(self, load: Callable[[], QImage]) -> None:
         self._leave_job()
+        if load is not self._load:
+            # The page must not show an earlier image while it reads this one.
+            self._drop_picture()
+        self._load = load
         job = _Recognition(load, self.language, self)
         self._job = job
         self._running.add(job)
@@ -338,7 +350,9 @@ class ImagesPage(QObject):
 
     def _image_read(self, job: _Recognition, image: QImage, preview: QImage) -> None:
         if job is self._job:
-            self._image = image
+            # Another language needs no second look at the file.
+            self._load = lambda: image
+            self._has_picture = True
             self._provider.images["page"] = preview
             self._picture_size = preview.size()
             self._revision += 1
@@ -378,7 +392,7 @@ class ImagesPage(QObject):
             # An older image beside the message would look like the failed one.
             self._clear()
         else:
-            self._show("nothing" if self._image is not None else "empty")
+            self._show("nothing" if self._has_picture else "empty")
         if error is ImageTooLargeError:
             title = self.tr("The image is too large")
             text = self.tr(

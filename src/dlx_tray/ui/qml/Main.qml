@@ -112,6 +112,12 @@ ApplicationWindow {
     QuestionDialog {
         shell: root.shell
     }
+    // The window is invisible for a moment before a capture starts.
+    Shortcut {
+        sequences: [StandardKey.Cancel]
+        enabled: root.shell.capture_waits
+        onActivated: root.shell.cancel_capture()
+    }
     // Both pages with texts translate with the same keys.
     Shortcut {
         sequences: ["Ctrl+Return", "Ctrl+Enter"]

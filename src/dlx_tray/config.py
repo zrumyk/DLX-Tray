@@ -172,6 +172,7 @@ class Settings(BaseSettings):
     log_level: LogLevel = Field(default="INFO", exclude=True)
 
     _overridden_preferences: set[str] = PrivateAttr(default_factory=set)
+    _capture_hotkey_cleared: bool = PrivateAttr(default=False)
     _migration_error: str | None = PrivateAttr(default=None)
 
     @field_validator("term_extraction_budget")
@@ -345,6 +346,7 @@ class Settings(BaseSettings):
         if "capture_hotkey" not in preferences | overrides and not settings.usable_capture_hotkey:
             # A profile from before 4.3 can use these keys for the selection, which goes first.
             settings.capture_hotkey = ""
+            settings._capture_hotkey_cleared = True
         settings._overridden_preferences = preference_fields & overrides.keys()
         return settings
 
@@ -359,6 +361,9 @@ class Settings(BaseSettings):
             if changes_from is not None:
                 before = changes_from.model_dump(mode="json")
                 preserve.update(name for name, value in saved.items() if before[name] == value)
+                if self._capture_hotkey_cleared:
+                    # Otherwise the default would come back after the selection gets other keys.
+                    preserve.discard("capture_hotkey")
                 saved = {name: value for name, value in saved.items() if name not in preserve}
             if preserve or self._migration_error is not None:
                 existing = _read_preferences(path)

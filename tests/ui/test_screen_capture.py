@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QImage, QScreen
-from PySide6.QtQuick import QQuickItem
+from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.ui.conftest import RunShell
@@ -196,6 +196,8 @@ def test_a_question_keeps_the_shortcut_from_starting(shell: Shell) -> None:
 def test_the_hook_keeps_only_its_own_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     held = {native._CTRL, native._SHIFT}
     monkeypatch.setattr(native, "_down", lambda key: key in held)
+    hidden = Mock()
+    monkeypatch.setattr(native, "hide_modifiers", hidden)
     report = Mock()
     hook = native.CaptureHook("Ctrl+Shift+Y", report)
 
@@ -208,6 +210,8 @@ def test_the_hook_keeps_only_its_own_keys(monkeypatch: pytest.MonkeyPatch) -> No
     assert key(ord("Y")) and key(ord("Y")) and key(ord("Y"), native._KEY_UP)
     assert not key(ord("Y"), native._KEY_UP)
     report.assert_called_once_with("capture")
+    # Windows must not take the rest for the keys that switch the layout.
+    hidden.assert_called_once()
 
     hook.capturing = True
     assert key(escape) and key(escape, native._KEY_UP)
@@ -275,3 +279,62 @@ def test_the_hint_fits_a_small_monitor(
     assert hint is not None
     assert hint.x() >= 0 and hint.x() + hint.width() <= 320
     shell.capture.cancel()
+
+
+@pytest.mark.parametrize("way", ["escape", "close"])
+def test_a_capture_is_cancelled_before_it_starts(
+    shell: Shell, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, way: str
+) -> None:
+    grab = Mock()
+    monkeypatch.setattr(screen_capture, "grab", grab)
+    open_page(shell, "images")
+    click(shell, "image_capture")
+    assert shell.capture_waits
+
+    if way == "escape":
+        QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    else:
+        shell.window.close()
+    assert shell.window.opacity() == 1 and not shell.dialog_open
+    QTest.qWait(300)
+
+    grab.assert_not_called()
+    assert not shell.capture.is_active
+
+
+def test_enter_does_not_replace_a_region_that_is_being_drawn(
+    shell: Shell, qtbot: QtBot, screen: Callable[[float], list[tuple[int, int]]]
+) -> None:
+    sizes = screen(1.0)
+    start(shell, qtbot)
+    window = shell.capture.windows[0]
+    QTest.mousePress(window, LEFT, pos=QPoint(10, 10))
+    QTest.mouseMove(window, QPoint(110, 60))
+
+    QTest.keyClick(window, Qt.Key.Key_Return)
+    # The hook reports the key without the window.
+    shell.capture.select_monitor()
+    assert shell.capture.is_active
+
+    QTest.mouseRelease(window, LEFT, pos=QPoint(110, 60))
+    qtbot.waitUntil(lambda: shell.images.stage == "text")
+    assert sizes == [(100, 50)]
+
+
+def test_a_failed_window_or_a_changed_monitor_ends_the_capture(
+    shell: Shell,
+    qtbot: QtBot,
+    screen: Callable[[float], list[tuple[int, int]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    screen(1.0)
+    with monkeypatch.context() as broken:
+        broken.setattr(QQuickWindow, "setGeometry", Mock(side_effect=RuntimeError))
+        with pytest.raises(RuntimeError):
+            shell.capture.start()
+    assert not shell.dialog_open and not shell._pictures.images
+
+    start(shell, qtbot)
+    monitor = shell.capture.windows[0].screen()
+    monitor.geometryChanged.emit(monitor.geometry())
+    assert not shell.capture.is_active

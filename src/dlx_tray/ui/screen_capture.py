@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QObject, QRect, Signal, Slot
+from PySide6.QtCore import QMetaObject, QObject, QRect, Signal, Slot
 from PySide6.QtGui import QCursor, QGuiApplication, QImage, QScreen
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow
@@ -49,8 +49,10 @@ class ScreenCapture(QObject):
         # Compiled with the first capture.
         self._component: QQmlComponent | None = None
         self._screens: list[QScreen] = []
+        self._watched: list[QMetaObject.Connection] = []
         self.windows: list[QQuickWindow] = []
         self._revision = 0
+        self._dragging = False
 
     @property
     def is_active(self) -> bool:
@@ -69,6 +71,25 @@ class ScreenCapture(QObject):
             self._component = QQmlComponent(self._engine, str(_WINDOW))
         self._revision += 1
         self._screens = screens
+        try:
+            self._cover(screens, pictures)
+        except Exception:
+            # Without this the app would wait for windows that nobody sees.
+            self._close()
+            raise
+        self.windows[self._pointed()].requestActivate()
+        self.changed.emit()
+
+    def _cover(self, screens: list[QScreen], pictures: list[QImage]) -> None:
+        assert self._component is not None
+        app = QGuiApplication.instance()
+        assert isinstance(app, QGuiApplication)
+        # A monitor that disappears or changes would leave a window over the wrong place.
+        self._watched = [
+            app.screenAdded.connect(self.cancel),
+            app.screenRemoved.connect(self.cancel),
+            *(screen.geometryChanged.connect(self.cancel) for screen in screens),
+        ]
         for index, (screen, picture) in enumerate(zip(screens, pictures, strict=True)):
             name = f"screen{index}"
             self._provider.images[name] = picture
@@ -84,16 +105,9 @@ class ScreenCapture(QObject):
             window.setScreen(screen)
             window.setGeometry(screen.geometry())
             self.windows.append(window)
-        # A monitor that disappears or changes would leave a window over the wrong place.
-        app = QGuiApplication.instance()
-        assert isinstance(app, QGuiApplication)
-        app.screenAdded.connect(self.cancel)
-        app.screenRemoved.connect(self.cancel)
         for window in self.windows:
             window.setVisible(True)
             window.raise_()
-        self.windows[self._pointed()].requestActivate()
-        self.changed.emit()
 
     def _pointed(self) -> int:
         """The monitor under the pointer."""
@@ -113,9 +127,14 @@ class ScreenCapture(QObject):
         self._close()
         self.captured.emit(image)
 
+    @Slot(bool)
+    def set_dragging(self, dragging: bool) -> None:
+        self._dragging = dragging
+
     @Slot()
     def select_monitor(self) -> None:
-        if self.is_active:
+        # Enter must not replace the region that the user is drawing.
+        if self.is_active and not self._dragging:
             self.select(self._pointed(), 0, 0, 1, 1)
 
     @Slot()
@@ -125,15 +144,16 @@ class ScreenCapture(QObject):
             self.cancelled.emit()
 
     def _close(self) -> None:
-        app = QGuiApplication.instance()
-        assert isinstance(app, QGuiApplication)
-        app.screenAdded.disconnect(self.cancel)
-        app.screenRemoved.disconnect(self.cancel)
+        for connection in self._watched:
+            self.disconnect(connection)
+        self._watched = []
+        self._dragging = False
         windows, self.windows = self.windows, []
-        for index, window in enumerate(windows):
+        for window in windows:
             window.setVisible(False)
             # The call can come from a handler of this window.
             window.deleteLater()
+        for index in range(len(self._screens)):
             self._provider.images.pop(f"screen{index}", None)
         self._screens = []
         self.changed.emit()

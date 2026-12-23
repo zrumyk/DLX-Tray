@@ -5,10 +5,12 @@ The image and the text stay in memory. Neither may reach the log.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
 import sys
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
@@ -178,9 +180,10 @@ def recognize(
 
     started = monotonic()
     try:
-        api = tesserocr.PyTessBaseAPI(
-            path=str(folder), lang=names, oem=tesserocr.OEM.LSTM_ONLY, psm=tesserocr.PSM.AUTO
-        )
+        with _engine_path(folder) as path:
+            api = tesserocr.PyTessBaseAPI(
+                path=path, lang=names, oem=tesserocr.OEM.LSTM_ONLY, psm=tesserocr.PSM.AUTO
+            )
     except RuntimeError:
         raise OcrUnavailableError("The recognition library could not start") from None
     with api:
@@ -200,6 +203,23 @@ def recognize(
         join_lines(best.lines),
         best.confidence < _DOUBTFUL_CONFIDENCE or weak / len(best.confidences) >= _DOUBTFUL_SHARE,
     )
+
+
+@contextmanager
+def _engine_path(folder: Path) -> Iterator[Any]:
+    """Name the folder in the code page of Windows, the only one that the engine can open.
+
+    The folder of a user can have letters that this code page lacks. The engine reads the models at
+    once, so a relative path from inside the folder is enough then.
+    """
+    folder = folder.resolve()
+    try:
+        path = str(folder).encode("mbcs" if sys.platform == "win32" else "utf-8", "strict")
+    except UnicodeEncodeError:
+        with contextlib.chdir(folder):
+            yield "."
+    else:
+        yield path
 
 
 def _best_reading(

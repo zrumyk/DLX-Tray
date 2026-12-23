@@ -549,12 +549,26 @@ class Shell(QObject):
         self.window.setOpacity(0)
         QTimer.singleShot(_CAPTURE_DELAY_MS, self, self._start_hidden_capture)
 
+    @qt_property(bool, notify=dialog_changed)
+    def capture_waits(self) -> bool:
+        """Whether the window is hidden for a capture that has not started yet."""
+        return self._capture_waits
+
+    @Slot()
+    def cancel_capture(self) -> None:
+        if self._capture_waits:
+            self._capture_waits = False
+            self.window.setOpacity(1)
+            self.dialog_changed.emit()
+        self.capture.cancel()
+
     @Slot()
     def _start_hidden_capture(self) -> None:
+        if not self._capture_waits:
+            return
         self._capture_waits = False
         try:
-            if not self._closed:
-                self.capture.start()
+            self.capture.start()
         finally:
             self.window.setOpacity(1)
             self.dialog_changed.emit()
@@ -1037,7 +1051,7 @@ class Shell(QObject):
         """Decide whether the window may close now."""
         if self._closed:
             return True
-        self.capture.cancel()
+        self.cancel_capture()
         if self._waits_for_answer:
             self.history.resume()
             self.saved_entries.resume()

@@ -99,6 +99,7 @@ Window {
         Keys.onEscapePressed: root.capture.cancel()
         Keys.onReturnPressed: root.capture.select_monitor()
         Keys.onEnterPressed: root.capture.select_monitor()
+        onPressedChanged: root.capture.set_dragging(pressed)
         onPressed: mouse => {
             if (mouse.button === Qt.RightButton) {
                 root.capture.cancel();

@@ -79,13 +79,19 @@ Item {
 
             ElidedText {
                 // A long label must not push the buttons out of the window.
+                id: languageLabel
                 Layout.fillWidth: true
-                Layout.preferredWidth: implicitWidth
-                Layout.maximumWidth: implicitWidth
-                Layout.minimumWidth: 0
+                Layout.preferredWidth: labelWidth.advanceWidth + 1
+                Layout.maximumWidth: labelWidth.advanceWidth + 1
                 text: page.narrow ? qsTr("Language:") : qsTr("Language of the text in the image:")
                 color: Theme.muted
                 Accessible.ignored: true
+
+                TextMetrics {
+                    id: labelWidth
+                    font: languageLabel.font
+                    text: languageLabel.text
+                }
             }
             OptionPicker {
                 objectName: "image_languages"
@@ -101,6 +107,7 @@ Item {
             }
             Item {
                 Layout.fillWidth: true
+                Layout.horizontalStretchFactor: 0
             }
             ActionButton {
                 objectName: "image_capture_again"

@@ -21,6 +21,7 @@ _MODIFIER_KEYS = {_CTRL, _SHIFT, 0xA0, 0xA1, 0xA2, 0xA3}
 _KEY_UP, _INJECTED = 0x80, 0x10
 _COPY_MARKER = id(_user32)
 _QUIT = 0x12
+_NO_KEY = 0xE8
 _CAPTURE_ACTIONS = {0x1B: "cancel", 0x0D: "accept"}
 _DOUBLE_COPY_MS = 650
 
@@ -154,6 +155,21 @@ def copy_selection() -> bool:
     return _user32.SendInput(len(inputs), inputs, ctypes.sizeof(_Input)) == len(inputs)
 
 
+def hide_modifiers() -> None:
+    """Press a key without a meaning.
+
+    An app that keeps the letter of a shortcut leaves a bare Ctrl+Shift, and Windows can be set to
+    switch the keyboard layout with these keys.
+    """
+    inputs = (_Input * 2)(
+        *(
+            _Input(1, _InputData(keyboard=_KeyInput(_NO_KEY, 0, flags, 0, _COPY_MARKER)))
+            for flags in (0, 2)
+        )
+    )
+    _user32.SendInput(len(inputs), inputs, ctypes.sizeof(_Input))
+
+
 @dataclass(frozen=True, slots=True)
 class Capture:
     window: int
@@ -245,6 +261,8 @@ class CaptureHook(_HookThread):
         if action is None:
             return False
         self._consumed.add(event.vk)
+        if action == "capture":
+            hide_modifiers()
         self._report(action)
         return True
 
@@ -306,6 +324,7 @@ class KeyboardHook(_HookThread):
             return False
         if not self._double_copy:
             self._consumed = True
+            hide_modifiers()
             self._activate(
                 Capture(window, 0, self.input_serial, self._clipboard_updates(), copy=True)
             )
