@@ -8,6 +8,9 @@ Rectangle {
     required property var controller
     required property var tools
     property string prefix
+    // Beside the texts the user can drag the border. Below them the panel takes the whole width.
+    property bool beside: true
+    property real chosenWidth: 260
 
     visible: controller.text && (tools.ai_mode ? tools.inspector : controller.is_saved)
 
@@ -16,6 +19,14 @@ Rectangle {
     border.width: notes.activeFocus ? Theme.focusWidth : 1
     border.color: notes.activeFocus ? Theme.ink : Theme.line
 
+    PaneDivider {
+        objectName: panel.prefix + "notes_divider"
+        visible: panel.beside
+        x: -width
+        width: Theme.gapMedium
+        height: parent.height
+        onMoved: distance => panel.chosenWidth = Math.max(200, panel.width - distance)
+    }
     ScrollView {
         anchors.fill: parent
         anchors.margins: Theme.focusWidth

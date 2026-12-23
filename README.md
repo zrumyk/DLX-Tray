@@ -32,7 +32,7 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   localized language pickers and detected-language labels.
 
 ### Translation engine, caching, and providers
-- Translate in side-by-side editors using **Translate** or **Ctrl+Enter**, stream chunks in order as
+- Translate in side-by-side editors with a movable border using **Translate** or **Ctrl+Enter**, stream chunks in order as
   they complete, swap languages/texts (including after **Auto-detect**), and cancel at any point
   while keeping completed work.
 - Start and stop the bundled DLX server automatically on a free localhost port, with live startup

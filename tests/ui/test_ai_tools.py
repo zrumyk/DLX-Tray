@@ -16,7 +16,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.conftest import FIXTURES_DIR, FakeDLXFactory
-from tests.ui.qml_view import choose_file, click, item, press_keys, type_text
+from tests.ui.qml_view import choose_file, click, drag, item, press_keys, type_text
 
 from dlx_tray.contracts.cloud_v1 import ExtractedTerm, ExtractTermsResponse
 from dlx_tray.core.models import (
@@ -179,6 +179,9 @@ def test_options_reach_the_request_and_notes_follow_the_cursor(
     result.setProperty("cursorPosition", 1)
     assert "First alternative" in panel.property("text")
     assert "Second idiom" not in panel.property("text")
+    width = panel.width()
+    drag(shell, "notes_divider", -60)
+    assert abs(panel.width() - width - 60) <= 1
 
     click(shell, "ai_inspector")
     assert not panel.isVisible()

@@ -15,6 +15,13 @@ Rectangle {
     property bool translateFirst: true
     // Distinguishes the object names of the two pages.
     property string prefix
+    // The part of the width that the source takes. The user can drag the border.
+    property real share: 0.5
+    readonly property real sourceWidth: {
+        // Both panes keep room for their buttons.
+        const least = Math.min(260, (width - 1) / 2);
+        return Math.round(Math.max(least, Math.min(width - 1 - least, (width - 1) * share)));
+    }
 
     signal copyRequested
     // The user went to another place in the source or in the result.
@@ -32,7 +39,7 @@ Rectangle {
     border.color: Theme.line
 
     ColumnLayout {
-        width: (parent.width - 1) / 2
+        width: panes.sourceWidth
         height: parent.height
         spacing: 0
 
@@ -94,14 +101,14 @@ Rectangle {
         }
     }
     Rectangle {
-        anchors.horizontalCenter: parent.horizontalCenter
+        x: panes.sourceWidth
         width: 1
         height: parent.height
         color: Theme.line
     }
     ColumnLayout {
         anchors.right: parent.right
-        width: (parent.width - 1) / 2
+        width: panes.width - 1 - panes.sourceWidth
         height: parent.height
         spacing: 0
 
@@ -140,6 +147,14 @@ Rectangle {
                 Layout.fillWidth: true
             }
         }
+    }
+
+    PaneDivider {
+        objectName: panes.prefix + "divider"
+        x: panes.sourceWidth - Theme.gapSmall
+        width: 2 * Theme.gapSmall + 1
+        height: parent.height
+        onMoved: distance => panes.share = (panes.sourceWidth + distance) / (panes.width - 1)
     }
 
     // Read-only texts have no placeholder that would name them.

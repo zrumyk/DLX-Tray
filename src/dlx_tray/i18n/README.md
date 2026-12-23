@@ -14,6 +14,6 @@ uv run pyside6-lrelease src/dlx_tray/i18n/uk.ts -qm src/dlx_tray/i18n/uk.qm
 
 Compiled catalogs are git-ignored. A source or wheel installation without `uk.qm`
 compiles the TS file in a temporary directory at Ukrainian startup using the Qt tool
-bundled in PySide6 Essentials. Remove a local `uk.qm` or rebuild it after updating it.
+bundled in PySide6 Essentials. Remove a local `uk.qm` or rebuild it after updating `uk.ts`.
 The app loads PySide6's `qtbase_uk.qm` for the texts of Qt itself.
 System file dialogs follow the language of Windows.

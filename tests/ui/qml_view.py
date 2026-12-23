@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QUrl
+from PySide6.QtCore import QMetaObject, QObject, QPoint, QPointF, Qt, QUrl
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
@@ -25,6 +25,19 @@ def click(shell: Shell, name: str, button: Qt.MouseButton = Qt.MouseButton.LeftB
     assert target.isVisible() and target.isEnabled(), name
     center = target.mapToScene(QPointF(target.width() / 2, target.height() / 2)).toPoint()
     QTest.mouseClick(shell.window, button, Qt.KeyboardModifier.NoModifier, center)
+
+
+def drag(shell: Shell, name: str, distance: int) -> None:
+    """Drag a border to the side in two steps."""
+    target = item(shell, name)
+    assert target.isVisible(), name
+    start = target.mapToScene(QPointF(target.width() / 2, target.height() / 3)).toPoint()
+    left = Qt.MouseButton.LeftButton
+    QTest.mousePress(shell.window, left, pos=start)
+    for step in (distance // 2, distance):
+        QTest.mouseMove(shell.window, start + QPoint(step, 0))
+        QTest.qWait(20)
+    QTest.mouseRelease(shell.window, left, pos=start + QPoint(distance, 0))
 
 
 def choose_file(shell: Shell, dialog: str, path: Path) -> None:

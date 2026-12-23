@@ -18,6 +18,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **Exit** stays in the notification area menu.
 - History, glossaries, and settings open in the main window instead of separate dialogs.
 - Open and save dialogs are the ones of Windows in both interface languages.
+- Selected text can no longer be dragged out of the editors with the mouse, and the single-letter
+  **Alt** shortcuts of the old menus and dialogs are gone. Use copy and paste and **Tab** instead.
 - The **Glossaries** page explains that glossaries work only in AI mode.
 
 ### Fixed

@@ -209,7 +209,9 @@ Item {
                 id: notes
                 Layout.fillWidth: page.width < 800
                 Layout.fillHeight: page.width >= 800
-                Layout.preferredWidth: 260
+                beside: page.width >= 800
+                // The texts keep room for their buttons.
+                Layout.preferredWidth: Math.min(chosenWidth, Math.max(260, page.width - 540))
                 Layout.preferredHeight: 150
                 prefix: "file_"
                 controller: page.shell.file_notes
