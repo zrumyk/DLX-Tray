@@ -244,7 +244,7 @@ class Updates:
             )
         except FileNotFoundError:
             pass
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             log.warning("Could not read the update state (%s)", type(exc).__name__)
         return _State()
 
@@ -296,7 +296,8 @@ class Updates:
         """Check the file once more, start it and wait until it works.
 
         Setup is a loader that unpacks and runs a second program, which can be blocked on its own.
-        That program creates the `ready` file, then waits until this app has ended.
+        That program creates the `ready` file. It installs only with the `go` file, which it gets
+        here, so a Setup that this app has given up on changes nothing.
         """
         try:
             with path.open("rb") as stream:
@@ -335,12 +336,15 @@ class Updates:
                 continue
             process.kill()
             process.wait()
-            # Without the folder a late Setup cannot report and gives up.
             self.remove_leftovers()
             if stopped:
                 raise UpdateCancelledError
             log.warning("The installer did not start its work")
             raise UpdateError(Problem.BLOCKED)
+        try:
+            path.with_name("go").touch()
+        except OSError:
+            raise UpdateError(Problem.DISK) from None
 
     def remove_leftovers(self) -> None:
         """Remove the folder of an earlier download. Setup can still use it for a moment."""
@@ -503,10 +507,15 @@ def _run[T](work: Coroutine[Any, Any, T], cancel: Event) -> T:
                 with suppress(asyncio.CancelledError):
                     await task
 
+    # `asyncio.run` would also wait for a name lookup, which cannot be cancelled.
+    loop = asyncio.new_event_loop()
     try:
-        return asyncio.run(run())
+        return loop.run_until_complete(run())
     except (httpx.HTTPError, httpx.InvalidURL, UnicodeError):
         raise UpdateError(Problem.OFFLINE) from None
+    finally:
+        loop.run_until_complete(loop.shutdown_asyncgens())
+        loop.close()
 
 
 def _clean_environment(folder: Path) -> dict[str, str]:
@@ -535,7 +544,8 @@ def _start_detached(command: list[str], environment: dict[str, str]) -> subproce
     try:
         return subprocess.Popen(
             command,
-            cwd=Path(command[0]).parent,
+            # A process keeps its working folder, and the download has to be removed later.
+            cwd=tempfile.gettempdir(),
             env=environment,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,

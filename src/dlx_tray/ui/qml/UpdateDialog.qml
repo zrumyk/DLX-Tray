@@ -24,15 +24,18 @@ ModalDialog {
     onStageChanged: if (stage && opened) Qt.callLater(focusSafeControl)
 
     ScrollView {
+        id: view
         Layout.fillWidth: true
         // Long notes scroll, so the buttons stay in a small window.
         Layout.preferredHeight: Math.min(body.implicitHeight, dialog.parent.height - 190)
         contentWidth: availableWidth
         contentHeight: body.implicitHeight
+        ScrollBar.vertical.policy: contentHeight > height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
 
         ColumnLayout {
             id: body
-            width: parent.width
+            // The scroll bar needs some room beside the texts.
+            width: view.width - (implicitHeight > view.height ? Theme.gapMedium : 0)
             spacing: Theme.gapMedium
 
             Paragraph {

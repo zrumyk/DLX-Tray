@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -157,6 +158,8 @@ def test_state_survives_a_restart(make: Callable[..., Updates], fake_github: Fak
         '{"answered_at": "x", "succeeded_at": null, "release": null, "folder": ""}',
         '{"answered_at": 1, "succeeded_at": 1, "release": {"version": "x", "size": 1,'
         ' "sha256": "", "notes": {}}, "folder": ""}',
+        '{"answered_at": 1, "succeeded_at": 1, "release": {"version": "9.8.7", "size": 1,'
+        ' "sha256": "", "notes": []}, "folder": ""}',
     ],
 )
 def test_damaged_state_is_ignored(
@@ -357,6 +360,7 @@ def test_setup_starts_without_the_environment_of_the_app(
         "/LANG=ukrainian",
         f"/DIR={folder}",
     ]
+    assert path.with_name("go").exists()
     assert options["env"]["PATH"] == r"C:\Windows"
     assert not any(name.startswith("_PYI_") for name in options["env"])
 
@@ -393,6 +397,35 @@ def test_app_stays_when_setup_does_not_report(
         problem = _problem(lambda: known.start_setup(path, release, "en", cancel))
         assert problem is Problem.BLOCKED
     process.kill.assert_called_once()
+    assert not path.with_name("go").exists()
+
+
+def test_setup_gets_its_permission_after_a_late_report(
+    downloaded: tuple[Updates, Path, Release], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    known, path, release = downloaded
+    code = "import pathlib, sys, time; time.sleep(0.3); pathlib.Path(sys.argv[1]).touch()"
+    process = subprocess.Popen([sys._base_executable, "-c", code, path.with_name("ready")])  # type: ignore[attr-defined]
+    monkeypatch.setattr(updates, "_start_detached", Mock(return_value=process))
+    process.poll = Mock(return_value=None)
+    known.start_setup(path, release, "en", Event())
+    assert path.with_name("go").exists()
+    process.wait()
+
+
+def test_cancel_does_not_wait_for_a_name_lookup(
+    make: Callable[..., Updates], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = Event()
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_args, **_options: release.wait(10))
+    known, cancel = make(), Event()
+    known._test_address = "http://localhost:1"
+    Timer(0.2, cancel.set).start()
+    started = monotonic()
+    with pytest.raises(UpdateCancelledError):
+        known.check(cancel)
+    release.set()
+    assert monotonic() - started < 3
 
 
 # ---------------------------------------------------------------- Texts

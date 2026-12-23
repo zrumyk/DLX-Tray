@@ -114,20 +114,24 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Attempts: Integer;
+  Allowed: Boolean;
 begin
   Result := '';
   if not IsUpdate then
     Exit;
   for Attempts := 1 to 300 do
   begin
+    Allowed := FileExists(ExtractFilePath(ExpandConstant('{param:UPDATE}')) + 'go');
     if CanRemoveExecutable(ExpandConstant('{app}\{#AppExe}')) and
       CanRemoveExecutable(ExpandConstant('{app}\deeplx.exe')) then
     begin
-      { The app takes its file back when it has given up on this Setup. }
-      if FileExists(ExpandConstant('{param:UPDATE}')) then
+      if Allowed then
         Exit;
       Break;
     end;
+    { The answer comes at once, or the app has already given up on this Setup. }
+    if (Attempts > 50) and not Allowed then
+      Break;
     Sleep(200);
   end;
   Result := CustomMessage('StillRunning');

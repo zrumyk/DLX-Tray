@@ -125,6 +125,7 @@ class Shell(QObject):
     file_changed = Signal()
     review_changed = Signal()
     star_changed = Signal()
+    can_update_changed = Signal()
     page_requested = Signal(str)
     # A page that waited for an answer about the edited settings.
     settings_left = Signal(int)
@@ -227,6 +228,8 @@ class Shell(QObject):
         self.review_changed.connect(self.dialog_changed)
         self.updates = UpdateController(self)
         self.updates.changed.connect(self.dialog_changed)
+        self.busy_changed.connect(self.can_update_changed)
+        self.settings.changed.connect(self.can_update_changed)
         self.updates.requested.connect(self._prepare_update)
         self.updates.dismissed.connect(self._update_dismissed)
         self.updates.setup_started.connect(self._exit_for_update)
@@ -609,15 +612,15 @@ class Shell(QObject):
         if not self.dialog_open:
             self.updates.offer(text_waits=bool(document_text(self._source_text).strip()))
 
-    @qt_property(bool, notify=busy_changed)
+    @qt_property(bool, notify=can_update_changed)
     def can_update(self) -> bool:
         """Whether nothing runs that an exit would interrupt."""
-        return not self.operations.is_busy
+        return not self.operations.is_busy and not self.settings.is_busy
 
     @Slot()
     def _prepare_update(self) -> None:
         """Ask about unsaved work first, so that the download can end in a restart."""
-        if not self.can_update or self.settings.is_busy:
+        if not self.can_update:
             return
         self.updates.dismiss()
         self.files.when_discardable(self._prepare_settings_for_update)

@@ -331,6 +331,12 @@ def test_update_waits_for_a_running_task(
     monkeypatch.setattr(shell.operations, "_thread", None)
     shell.operations.busy_changed.emit(False)
     assert item(shell, "update_start").isEnabled()
+    # A check of a key runs apart from the other tasks.
+    monkeypatch.setattr(shell.settings.controller, "_operation", Mock())
+    shell.settings.changed.emit()
+    assert not item(shell, "update_start").isEnabled()
+    monkeypatch.setattr(shell.settings.controller, "_operation", None)
+    shell.settings.changed.emit()
 
 
 def test_a_copy_without_setup_only_links_to_the_release(
