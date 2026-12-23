@@ -47,9 +47,11 @@ _SAFE_MESSAGES = re.compile(
     r"|Could not update the stored (?:DeepL API key|Cloud AI token)"
     r"|Could not restore the previous Cloud AI token"
     r"|Could not load the Ukrainian (?:UI|Qt) catalog"
-    r"|Could not install selection hotkey \(Windows error \d+\)"
-    r"|Could not stop the selection hotkey thread"
-    r"|Selection hotkey message loop failed"
+    r"|Could not install (?:the )?(?:selection|capture) hotkey \(Windows error \d+\)"
+    r"|Could not stop the (?:selection|capture) hotkey thread"
+    r"|The message loop of the (?:selection|capture) hotkey failed"
+    r"|Could not capture the screen"
+    r"|Recognised an image of \d+ x \d+ pixels in \d+\.\d s \(\d+ lines, confidence \d+\)"
     r"|Invalid saved window geometry encoding"
     r"|Qt could not restore the saved window geometry"
     r"|Update (?:check|download) failed \((?:offline|rate_limited|unexpected|not_installable"
@@ -76,6 +78,7 @@ _ERROR_MESSAGES = re.compile(
     r"|Could not persist settings migration"
     r"|Could not (?:read|update) Windows startup settings"
     r"|Could not compile or read the Ukrainian UI catalog"
+    r"|Could not recognise an image"
     r"|Could not collect diagnostics) \()"
     r"(?P<error>\w+)(?:\)(?:, falling back to (?:deepl|cloud_ai))?)?",
     re.ASCII,
@@ -107,6 +110,12 @@ _ERROR_NAMES = frozenset(
         "EmptyFileError",
         "SourceOverwriteError",
         "GlossaryFormatError",
+        "OcrError",
+        "OcrUnavailableError",
+        "OcrTimeoutError",
+        "OcrCancelledError",
+        "ImageTooLargeError",
+        "ImageUnreadableError",
         "CloseError",
         "ConnectError",
         "LocalProtocolError",

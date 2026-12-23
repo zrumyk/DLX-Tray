@@ -105,6 +105,9 @@ ScrollView {
                     text: qsTr("Bundled DLX: MIT License")
                 }
                 ThemedText {
+                    text: qsTr("Tesseract and its language models: Apache License 2.0")
+                }
+                ThemedText {
                     Layout.fillWidth: true
                     text: qsTr("Qt and PySide6: GNU Lesser General Public License, version 3 (LGPLv3).")
                     wrapMode: Text.Wrap

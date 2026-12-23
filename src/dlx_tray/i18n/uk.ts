@@ -20,6 +20,10 @@
         <translation>Комплектний DLX: ліцензія MIT</translation>
     </message>
     <message>
+        <source>Tesseract and its language models: Apache License 2.0</source>
+        <translation>Tesseract і його мовні моделі: ліцензія Apache 2.0</translation>
+    </message>
+    <message>
         <source>Qt and PySide6: GNU Lesser General Public License, version 3 (LGPLv3).</source>
         <translation>Qt і PySide6: Мала загальна публічна ліцензія GNU, версія 3 (LGPLv3).</translation>
     </message>
