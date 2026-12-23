@@ -13,6 +13,8 @@ Rectangle {
     property bool editable: true
     // False once another action is the obvious next step.
     property bool translateFirst: true
+    // Whether a new translation is on its way to replace the shown one.
+    property bool outdated: false
     // Distinguishes the object names of the two pages.
     property string prefix
     // The part of the width that the source takes. The user can drag the border.
@@ -124,6 +126,7 @@ Rectangle {
             Layout.fillHeight: true
             editorName: panes.prefix + "result_text"
             label: qsTr("Translation result")
+            outdated: panes.outdated
             placeholder: panes.editable ? qsTr("Translation") : ""
             onCursorMoved: position => panes.inspected(position, false)
             readOnly: true

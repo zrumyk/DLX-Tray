@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Translate while typing** on the **Text** page. It is off by default. When it is on, a text that fits one
+  DLX request is sent after each pause in typing, and you can go on editing. It uses only DLX, never your DeepL API
+  key, and adds nothing to the history. It pauses during a rate limit. Longer texts still need **Translate**.
+
 ## [4.0.0] - 2026-12-23
 
 ### Added

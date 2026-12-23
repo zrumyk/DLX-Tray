@@ -12,6 +12,8 @@ Item {
     property bool readOnly: false
     // While a long text is being inserted nobody else may edit the document.
     property bool locked: false
+    // The text no longer matches the other pane.
+    property bool outdated: false
     readonly property alias length: area.length
     // Laying out a longer text again takes too long for every step of a window resize.
     readonly property int smoothResizeLength: 50000
@@ -111,7 +113,7 @@ Item {
             selectByMouse: true
             persistentSelection: true
             activeFocusOnTab: true
-            color: Theme.ink
+            color: pane.outdated ? Theme.muted : Theme.ink
             selectionColor: Theme.accent
             selectedTextColor: Theme.accentInk
             font.family: Theme.textFont

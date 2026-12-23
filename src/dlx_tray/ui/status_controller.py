@@ -15,6 +15,7 @@ class StatusController(QObject):
         super().__init__(parent)
         self._translation = translation
         self._message = ""
+        self._pause = ""
         translation.status_changed.connect(self.changed)
         translation.state_changed.connect(self.changed)
         translation.message_changed.connect(self.show_message)
@@ -24,6 +25,13 @@ class StatusController(QObject):
         self._message = message
         self.changed.emit()
 
+    @Slot(str)
+    def show_pause(self, pause: str) -> None:
+        """Show a cooldown that no running translation reports."""
+        if pause != self._pause:
+            self._pause = pause
+            self.changed.emit()
+
     @qt_property(str, notify=changed)
     def message(self) -> str:
         """The outcome of the last action."""
@@ -32,14 +40,16 @@ class StatusController(QObject):
     @qt_property(str, notify=changed)
     def text(self) -> str:
         translation = self._translation
-        return translation.retry_text or self._message or translation.connection_status
+        return (
+            translation.retry_text or self._pause or self._message or translation.connection_status
+        )
 
     @qt_property(str, notify=changed)
     def details(self) -> str:
         """What `text` leaves out: the outcome, the connection and the provider that answered."""
         translation = self._translation
         status = translation.connection_status
-        outcome = self._message if translation.retry_text else ""
+        outcome = self._message if translation.retry_text or self._pause else ""
         connection = status if status != self.text else ""
         parts = outcome, connection, translation.provider_text
         return " · ".join(filter(None, parts))
@@ -47,7 +57,7 @@ class StatusController(QObject):
     @qt_property(str, notify=changed)
     def tone(self) -> str:
         translation = self._translation
-        if translation.retry_text:
+        if translation.retry_text or self._pause:
             return "wait"
         if self._message:
             return "message"

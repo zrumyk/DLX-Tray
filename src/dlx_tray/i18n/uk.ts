@@ -80,6 +80,37 @@
     </message>
 </context>
 <context>
+    <name>AutomaticTranslation</name>
+    <message>
+        <source>Translating…</source>
+        <translation>Перекладаю…</translation>
+    </message>
+    <message>
+        <source>The translation matches the text</source>
+        <translation>Переклад відповідає тексту</translation>
+    </message>
+    <message>
+        <source>Paused by the rate limit. Continuing in {seconds} s.</source>
+        <translation>Пауза через ліміт запитів. Продовжу через {seconds} с.</translation>
+    </message>
+    <message>
+        <source>Stopped by the rate limit. Change the text or press Translate.</source>
+        <translation>Зупинено через ліміт запитів. Змініть текст або натисніть «Перекласти».</translation>
+    </message>
+    <message>
+        <source>The text is too long to translate automatically. Press Translate.</source>
+        <translation>Текст завеликий для автоматичного перекладу. Натисніть «Перекласти».</translation>
+    </message>
+    <message>
+        <source>Could not translate automatically. Press Translate.</source>
+        <translation>Не вдалося перекласти автоматично. Натисніть «Перекласти».</translation>
+    </message>
+    <message>
+        <source>DLX cooldown: {seconds} s</source>
+        <translation>Пауза DLX: {seconds} с</translation>
+    </message>
+</context>
+<context>
     <name>Diagnostics</name>
     <message>
         <source>Could not copy diagnostics.</source>
@@ -1333,6 +1364,18 @@
         <translation>Не вдалося ввімкнути комбінацію для перекладу виділення.</translation>
     </message>
     <message>
+        <source>Not available in AI mode.</source>
+        <translation>Недоступно в режимі AI.</translation>
+    </message>
+    <message>
+        <source>Works only through DLX. The official DeepL API is selected now.</source>
+        <translation>Працює лише через DLX, а зараз вибрано офіційний DeepL API.</translation>
+    </message>
+    <message>
+        <source>Could not save settings.</source>
+        <translation>Не вдалося зберегти налаштування.</translation>
+    </message>
+    <message>
         <source>Using external DLX server</source>
         <translation>Використовується зовнішній сервер DLX</translation>
     </message>
@@ -1622,6 +1665,17 @@
     <message>
         <source>Selection hotkey: {status}</source>
         <translation>Гаряча клавіша перекладу виділення: {status}</translation>
+    </message>
+</context>
+<context>
+    <name>TypingRow</name>
+    <message>
+        <source>After each pause in typing, the text is sent to DLX without pressing Translate.</source>
+        <translation>Після кожної паузи в наборі текст надсилається до DLX без натискання «Перекласти».</translation>
+    </message>
+    <message>
+        <source>Translate while typing</source>
+        <translation>Перекладати під час набору</translation>
     </message>
 </context>
 </TS>

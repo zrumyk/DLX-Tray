@@ -32,6 +32,7 @@ from dlx_tray.fileio.translation import FILE_SUFFIXES, SourceFile
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.services.history import HistoryEntry
 from dlx_tray.ui.ai_tools import AiTools
+from dlx_tray.ui.automatic_translation import AutomaticTranslation
 from dlx_tray.ui.failure_text import describe_failure
 from dlx_tray.ui.file_controller import Confirmation, FileController
 from dlx_tray.ui.glossaries_page import GlossariesPage
@@ -98,6 +99,7 @@ class Shell(QObject):
         ui_language: config.UiLanguage = "en",
         glossary_path: Path,
         philology_options: TranslationOptions = DEFAULT_TRANSLATION_OPTIONS,
+        translate_while_typing: bool = False,
     ) -> None:
         super().__init__()
         self.operations = Operations(self)
@@ -115,11 +117,16 @@ class Shell(QObject):
             formality=formality,
             loader=self._loader,
         )
+        self.automatic = AutomaticTranslation(
+            self.translation, self, enabled=translate_while_typing, formality=formality
+        )
+        self.automatic.stopped.connect(self._automatic_stopped)
         self.files = FileController(
             self.operations, self.translation, lambda: QTextDocument(self), self
         )
         self.glossary = GlossaryController(self.operations, glossary_path, self)
         self.status = StatusController(self.translation, self)
+        self.automatic.pause_changed.connect(self.status.show_pause)
         self.files.message_changed.connect(self.status.show_message)
         self.glossary.message_changed.connect(self.status.show_message)
         self.operations.busy_changed.connect(self.busy_changed)
@@ -254,6 +261,10 @@ class Shell(QObject):
     @qt_property(QObject)
     def translation_controller(self) -> QObject:
         return self.translation
+
+    @qt_property(QObject)
+    def automatic_translation(self) -> QObject:
+        return self.automatic
 
     @qt_property(QObject)
     def status_controller(self) -> QObject:
@@ -731,7 +742,7 @@ class Shell(QObject):
         if self.settings.dirty and not self.settings.is_busy:
             self._ask_to_discard_settings(self._close_again)
             return False
-        if not self.settings.stop() or not self.history.stop():
+        if not self.automatic.stop() or not self.settings.stop() or not self.history.stop():
             self._page_pending = True
             return False
         self._remember_placement()
@@ -751,6 +762,12 @@ class Shell(QObject):
             self._exit_requested = False
         self._page_pending = False
         self._close_again()
+
+    @Slot()
+    def _automatic_stopped(self) -> None:
+        # Requests end all the time, but only a closing window waits for one.
+        if self._page_pending:
+            self._page_stopped()
 
     def _close_again(self) -> None:
         if self.window.isVisible():
@@ -1007,6 +1024,7 @@ class Shell(QObject):
 
     def stop_translation(self) -> None:
         self.operations.shut_down()
+        self.automatic.wait()
 
     def release(self) -> None:
         """Destroy the QML objects before the controllers they read."""
