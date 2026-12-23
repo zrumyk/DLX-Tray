@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
 Item {
@@ -23,136 +22,64 @@ Item {
             Accessible.name: qsTr("Search history")
             onTextChanged: page.history.search(text)
         }
-        Rectangle {
+        SelectableList {
+            id: list
+            objectName: "history_list"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            radius: Theme.panelRadius
-            color: Theme.surface
-            border.width: list.activeFocus ? Theme.focusWidth : 1
-            border.color: list.activeFocus ? Theme.ink : Theme.line
+            label: qsTr("Saved translations")
+            model: page.history.model
+            row: page.history.row
+            onSelected: row => page.history.select(row)
+            onOpened: page.history.open()
+            onDeletePressed: page.history.delete()
 
-            ListView {
-                id: list
-                objectName: "history_list"
-                anchors.fill: parent
-                anchors.margins: Theme.focusWidth
-                clip: true
-                activeFocusOnTab: true
-                keyNavigationEnabled: false
-                boundsBehavior: Flickable.StopAtBounds
-                model: page.history.model
-                Accessible.role: Accessible.List
-                Accessible.name: qsTr("Saved translations")
-                ScrollBar.vertical: ScrollBar {
-                    Accessible.name: qsTr("Saved translations")
-                }
+            delegate: SelectableRow {
+                id: entry
 
-                readonly property int pageRows: Math.max(1, Math.floor(height / 80) - 1)
+                required property string when
+                required property string languages
+                required property string source
+                required property string target
 
-                Keys.onPressed: event => {
-                    const last = count - 1;
-                    const targets = {
-                        [Qt.Key_Up]: currentIndex - 1,
-                        [Qt.Key_Down]: currentIndex + 1,
-                        [Qt.Key_PageUp]: currentIndex - pageRows,
-                        [Qt.Key_PageDown]: currentIndex + pageRows,
-                        [Qt.Key_Home]: 0,
-                        [Qt.Key_End]: last
-                    };
-                    if (event.key in targets)
-                        page.history.select(Math.max(0, Math.min(last, targets[event.key])));
-                    else if (event.key === Qt.Key_Delete && !event.isAutoRepeat)
-                        page.history.delete();
-                    else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat)
-                        page.history.open();
-                    else
-                        return;
-                    event.accepted = true;
-                }
-                Connections {
-                    target: page.history
-                    function onSelection_changed(): void {
-                        list.currentIndex = page.history.row;
+                owner: list
+                label: [when, languages, source, target].join(". ")
+
+                Item {
+                    width: parent.width
+                    height: time.height
+
+                    ThemedText {
+                        id: time
+                        text: entry.when
+                        color: Theme.muted
+                        font.pixelSize: Theme.smallText
+                        Accessible.ignored: true
+                    }
+                    ElidedText {
+                        anchors.left: time.right
+                        anchors.leftMargin: Theme.gap
+                        anchors.right: parent.right
+                        text: entry.languages
+                        horizontalAlignment: Text.AlignRight
+                        color: Theme.muted
+                        font.pixelSize: Theme.smallText
+                        Accessible.ignored: true
                     }
                 }
-
-                delegate: Rectangle {
-                    id: entry
-
-                    required property int index
-                    required property string when
-                    required property string languages
-                    required property string source
-                    required property string target
-
-                    width: ListView.view.width
-                    height: 80
-                    color: ListView.isCurrentItem ? Theme.accentSoft : pointer.hovered ? Theme.hover : "transparent"
-                    Accessible.role: Accessible.ListItem
-                    Accessible.name: [when, languages, source, target].join(". ")
-                    Accessible.selectable: true
-                    Accessible.selected: ListView.isCurrentItem
-                    Accessible.focusable: true
-                    Accessible.focused: ListView.isCurrentItem && list.activeFocus
-                    Accessible.onPressAction: page.history.select(index)
-
-                    HoverHandler {
-                        id: pointer
-                    }
-                    TapHandler {
-                        onTapped: {
-                            list.forceActiveFocus();
-                            page.history.select(entry.index);
-                        }
-                        onDoubleTapped: page.history.open()
-                    }
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: Theme.gapLarge
-                        anchors.rightMargin: Theme.gapLarge
-                        anchors.topMargin: Theme.gap
-                        anchors.bottomMargin: Theme.gap
-                        spacing: 0
-
-                        RowLayout {
-                            spacing: Theme.gap
-
-                            ThemedText {
-                                text: entry.when
-                                color: Theme.muted
-                                font.pixelSize: Theme.smallText
-                                Accessible.ignored: true
-                            }
-                            ElidedText {
-                                Layout.fillWidth: true
-                                text: entry.languages
-                                horizontalAlignment: Text.AlignRight
-                                color: Theme.muted
-                                font.pixelSize: Theme.smallText
-                                Accessible.ignored: true
-                            }
-                        }
-                        ThemedText {
-                            Layout.fillWidth: true
-                            text: entry.source
-                            elide: Text.ElideRight
-                            font.weight: Font.DemiBold
-                            Accessible.ignored: true
-                        }
-                        ThemedText {
-                            Layout.fillWidth: true
-                            text: entry.target
-                            elide: Text.ElideRight
-                            color: Theme.muted
-                            Accessible.ignored: true
-                        }
-                    }
-                    Rectangle {
-                        anchors.bottom: parent.bottom
-                        width: parent.width
-                        height: 1
-                        color: Theme.line
-                    }
+                ThemedText {
+                    width: parent.width
+                    text: entry.source
+                    elide: Text.ElideRight
+                    font.weight: Font.DemiBold
+                    Accessible.ignored: true
+                }
+                ThemedText {
+                    width: parent.width
+                    text: entry.target
+                    elide: Text.ElideRight
+                    color: Theme.muted
+                    Accessible.ignored: true
                 }
             }
         }

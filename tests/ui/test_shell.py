@@ -200,8 +200,8 @@ def test_exit_closes_the_popup_and_shows_other_dialogs(
         shell.exit_application()
 
 
-def test_maximized_state_survives_the_first_show(qtbot: QtBot) -> None:
-    shell = Shell()
+def test_maximized_state_survives_the_first_show(qtbot: QtBot, tmp_path: Path) -> None:
+    shell = Shell(glossary_path=tmp_path / "glossaries.sqlite3")
     placement = Placement(QRect(40, 50, 700, 500), maximized=True)
     window = shell.window
     saved = write_placement(placement, window.frameGeometry(), window.geometry(), window.screen())

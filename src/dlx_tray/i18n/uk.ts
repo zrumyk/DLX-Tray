@@ -306,6 +306,73 @@
     </message>
 </context>
 <context>
+    <name>GlossariesPage</name>
+    <message>
+        <source>No glossaries yet.</source>
+        <translation>Глосаріїв ще немає.</translation>
+    </message>
+    <message>
+        <source>Terms: {count}</source>
+        <translation>Термінів: {count}</translation>
+    </message>
+    <message>
+        <source>Import glossary</source>
+        <translation>Імпорт глосарія</translation>
+    </message>
+    <message>
+        <source>Glossaries (*.csv *.tsv)</source>
+        <translation>Глосарії (*.csv *.tsv)</translation>
+    </message>
+    <message>
+        <source>Export glossary</source>
+        <translation>Експорт глосарія</translation>
+    </message>
+    <message>
+        <source>CSV glossary (*.csv)</source>
+        <translation>Глосарій CSV (*.csv)</translation>
+    </message>
+    <message>
+        <source>TSV glossary (*.tsv)</source>
+        <translation>Глосарій TSV (*.tsv)</translation>
+    </message>
+    <message>
+        <source>Glossaries work only in AI mode, which is off for now. You can still edit, import and export them.</source>
+        <translation>Глосарії діють лише в режимі AI, який поки вимкнено. Редагувати, імпортувати й експортувати їх можна.</translation>
+    </message>
+    <message>
+        <source>Saved glossaries</source>
+        <translation>Збережені глосарії</translation>
+    </message>
+    <message>
+        <source>Create…</source>
+        <translation>Створити…</translation>
+    </message>
+    <message>
+        <source>Import…</source>
+        <translation>Імпортувати…</translation>
+    </message>
+    <message>
+        <source>Edit…</source>
+        <translation>Редагувати…</translation>
+    </message>
+    <message>
+        <source>Export…</source>
+        <translation>Експортувати…</translation>
+    </message>
+    <message>
+        <source>Delete…</source>
+        <translation>Видалити…</translation>
+    </message>
+    <message>
+        <source>Use for translation</source>
+        <translation>Використати для перекладу</translation>
+    </message>
+    <message>
+        <source>Stop using %1</source>
+        <translation>Не використовувати «%1»</translation>
+    </message>
+</context>
+<context>
     <name>GlossaryController</name>
     <message>
         <source>Extracting document terms…</source>
@@ -322,6 +389,60 @@
     <message>
         <source>Could not extract document terms.</source>
         <translation>Не вдалося виділити терміни документа.</translation>
+    </message>
+</context>
+<context>
+    <name>GlossaryDialog</name>
+    <message>
+        <source>Glossary details</source>
+        <translation>Відомості про глосарій</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Назва</translation>
+    </message>
+    <message>
+        <source>Languages</source>
+        <translation>Мови</translation>
+    </message>
+    <message>
+        <source>Source language</source>
+        <translation>Мова оригіналу</translation>
+    </message>
+    <message>
+        <source>Target language</source>
+        <translation>Мова перекладу</translation>
+    </message>
+    <message>
+        <source>Description</source>
+        <translation>Опис</translation>
+    </message>
+    <message>
+        <source>Add term</source>
+        <translation>Додати термін</translation>
+    </message>
+    <message>
+        <source>Remove selected terms</source>
+        <translation>Видалити вибрані терміни</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Зберегти</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Скасувати</translation>
+    </message>
+</context>
+<context>
+    <name>GlossaryEditor</name>
+    <message>
+        <source>Enter a glossary name.</source>
+        <translation>Введіть назву глосарія.</translation>
+    </message>
+    <message>
+        <source>Enter unique source terms, nonempty equivalents, and integer priorities.</source>
+        <translation>Введіть унікальні терміни оригіналу, непорожні відповідники й цілі значення пріоритетів.</translation>
     </message>
 </context>
 <context>
@@ -1495,6 +1616,18 @@
         <source>Delete all</source>
         <translation>Видалити все</translation>
     </message>
+    <message>
+        <source>Delete glossary?</source>
+        <translation>Видалити глосарій?</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Видалити</translation>
+    </message>
+    <message>
+        <source>Delete glossary “{name}”?</source>
+        <translation>Видалити глосарій «{name}»?</translation>
+    </message>
 </context>
 <context>
     <name>Startup</name>
@@ -1552,6 +1685,37 @@
     <message>
         <source>Add DeepL API key…</source>
         <translation>Додати ключ DeepL API…</translation>
+    </message>
+</context>
+<context>
+    <name>TermList</name>
+    <message>
+        <source>Source term</source>
+        <translation>Термін оригіналу</translation>
+    </message>
+    <message>
+        <source>Equivalent</source>
+        <translation>Відповідник</translation>
+    </message>
+    <message>
+        <source>Part of speech</source>
+        <translation>Частина мови</translation>
+    </message>
+    <message>
+        <source>Notes</source>
+        <translation>Примітки</translation>
+    </message>
+    <message>
+        <source>Priority</source>
+        <translation>Пріоритет</translation>
+    </message>
+    <message>
+        <source>Glossary terms</source>
+        <translation>Терміни глосарія</translation>
+    </message>
+    <message>
+        <source>Select %1</source>
+        <translation>Вибрати %1</translation>
     </message>
 </context>
 <context>
