@@ -8,6 +8,8 @@ Button {
     property bool primary: false
     property bool quiet: false
     property bool dangerous: false
+    // One of several quiet buttons can stand for what is shown.
+    property bool current: false
     property string hint
     readonly property color textColor: primary ? Theme.accentInk : dangerous ? Theme.danger : Theme.ink
 
@@ -45,14 +47,14 @@ Button {
             visible: button.text
             text: button.text
             color: button.textColor
-            font.weight: button.primary ? Font.DemiBold : Font.Normal
+            font.weight: button.primary || button.current ? Font.DemiBold : Font.Normal
             height: parent.height
             Accessible.ignored: true
         }
     }
     background: Rectangle {
         radius: Theme.radius
-        color: button.primary ? Theme.accent : button.hovered || button.down ? Theme.hover : button.quiet ? "transparent" : Theme.surface
+        color: button.primary ? Theme.accent : button.hovered || button.down || button.current ? Theme.hover : button.quiet ? "transparent" : Theme.surface
         border.width: button.primary || button.quiet ? 0 : 1
         border.color: Theme.control
 

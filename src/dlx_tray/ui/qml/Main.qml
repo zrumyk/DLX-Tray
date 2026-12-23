@@ -31,6 +31,12 @@ ApplicationWindow {
             shell.show_file(page === Main.Files);
         shell.history_page.show(page === Main.History);
         shell.glossaries_page.show(page === Main.Glossaries);
+        shell.settings_page.show(page === Main.Settings);
+    }
+
+    function open(target: int): void {
+        if (page !== Main.Settings || target === page || shell.leave_settings(target))
+            page = target;
     }
     onClosing: close => close.accepted = shell.close_requested()
 
@@ -39,7 +45,7 @@ ApplicationWindow {
 
         collapsed: root.narrow
         checked: root.page === target
-        onClicked: root.page = target
+        onClicked: root.open(target)
     }
 
     Connections {
@@ -48,7 +54,12 @@ ApplicationWindow {
             if (name === "text") {
                 root.page = Main.Text;
                 text.takeFocus();
+            } else if (name === "settings") {
+                root.page = Main.Settings;
             }
+        }
+        function onSettings_left(target: int): void {
+            root.page = target;
         }
     }
     FailureDialog {
@@ -171,8 +182,9 @@ ApplicationWindow {
                     GlossariesPage {
                         shell: root.shell
                     }
-                    // The page replaces this item.
-                    Item {}
+                    SettingsPage {
+                        shell: root.shell
+                    }
                     AboutPage {
                         shell: root.shell
                     }

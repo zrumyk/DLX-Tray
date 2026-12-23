@@ -52,6 +52,7 @@ from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.main_window import MainWindow
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.selection_popup import SelectionPopup
+from dlx_tray.ui.settings_controller import Credentials, SettingsController
 from dlx_tray.ui.settings_dialog import SettingsDialog
 from dlx_tray.ui.single_instance import single_instance
 from dlx_tray.ui.theme import apply_theme
@@ -477,14 +478,33 @@ def _run_window(
             return current.check_token(candidate=token)
         return CloudAiTranslator(url, token, timeout=5.0).check_token()
 
-    def open_settings() -> None:
-        autostart_supported = autostart.is_supported()
-        registered = None
-        if autostart_supported:
+    def read_autostart() -> bool | None:
+        if autostart.is_supported():
             try:
-                registered = autostart.is_registered()
+                return autostart.is_registered()
             except OSError as exc:
                 log.warning("Could not read Windows startup settings (%s)", type(exc).__name__)
+        return None
+
+    def make_settings(parent: QObject) -> SettingsController:
+        return SettingsController(
+            settings,
+            Credentials(
+                api_key=api_key,
+                api_key_overridden=override_key is not None,
+                cloud_token=cloud_token,
+                cloud_token_overridden=override_token is not None,
+            ),
+            save=save_preferences,
+            check_key=_check_deepl_api_key,
+            check_cloud_token=check_cloud_token if config.AI_AVAILABLE else None,
+            clear_cache=cache.clear,
+            autostart_registered=read_autostart(),
+            set_autostart=autostart.set_registered if autostart.is_supported() else None,
+            parent=parent,
+        )
+
+    def open_settings() -> None:
         dialog = SettingsDialog(
             settings,
             api_key,
@@ -495,12 +515,10 @@ def _run_window(
             cloud_token_overridden=override_token is not None,
             check_cloud_token=check_cloud_token if config.AI_AVAILABLE else None,
             clear_cache=cache.clear,
-            autostart_registered=registered,
-            set_autostart=autostart.set_registered if autostart_supported else None,
+            autostart_registered=read_autostart(),
+            set_autostart=autostart.set_registered if autostart.is_supported() else None,
             parent=window.widget,
         )
-        # Without a parent widget it would count as the last window of a hidden shell.
-        dialog.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
         if window.ai_mode and cloud is None:
             if cloud_token is None:
                 dialog.cloud_token.setFocus()
@@ -514,7 +532,10 @@ def _run_window(
             dialog.wait_for_operation()
             dialog.deleteLater()
 
-    window.settings_requested.connect(open_settings)
+    if isinstance(window, MainWindow):
+        window.settings_requested.connect(open_settings)
+    else:
+        window.set_settings_source(make_settings)
 
     def start_dlx_if_needed() -> None:
         nonlocal dlx, dlx_connection, dlx_status, startup

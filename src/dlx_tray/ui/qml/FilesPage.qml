@@ -46,7 +46,7 @@ Item {
     }
     Shortcut {
         sequences: [StandardKey.Open]
-        enabled: page.translation.can_choose_languages && !page.shell.dialog_open
+        enabled: page.translation.can_choose_languages && !page.shell.dialog_open && !page.shell.settings_page.dirty
         onActivated: page.chooseFile()
     }
     Shortcut {

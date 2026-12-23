@@ -39,6 +39,7 @@ from dlx_tray.ui.notes_controller import NotesController
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.selection_popup import SelectionPopup
+from dlx_tray.ui.settings_page import MakeController, SettingsPage
 from dlx_tray.ui.status_controller import StatusController
 from dlx_tray.ui.text_loader import IMMEDIATE_CHARS, TextLoader
 from dlx_tray.ui.translation_controller import (
@@ -81,6 +82,8 @@ class Shell(QObject):
     file_changed = Signal()
     notes_changed = Signal()
     page_requested = Signal(str)
+    # A page that waited for an answer about the edited settings.
+    settings_left = Signal(int)
 
     def __init__(
         self,
@@ -139,12 +142,16 @@ class Shell(QObject):
         self.history = HistoryPage(dict(names), self.operations, self)
         self.history.opened.connect(self._open_history_entry)
         self.history.clear_requested.connect(self._ask_to_clear_history)
-        self.history.stopped.connect(self._history_stopped)
+        self.history.stopped.connect(self._page_stopped)
         self.glossaries = GlossariesPage(
             glossary_path, dict(names), self.operations, self.translation, self.glossary, self
         )
         self.glossaries.delete_requested.connect(self._ask_to_delete_glossary)
         self.glossaries.editor_changed.connect(self.dialog_changed)
+        self.settings = SettingsPage(self.operations, self)
+        self.settings.clear_cache_requested.connect(self._ask_to_clear_cache)
+        self.settings.stopped.connect(self._page_stopped)
+        self.settings_requested.connect(self._open_settings)
         self.notes = NotesController(self)
         self._notes_text = ""
         self.notes.changed.connect(self._show_notes)
@@ -287,6 +294,7 @@ class Shell(QObject):
                 self._translate(text)
 
     def _translate(self, content: str | SourceFile) -> None:
+        self._discard_confirmed = False
         translation = self.translation
         translation.translate(content, *translation.languages, DEFAULT_TRANSLATION_OPTIONS)
 
@@ -316,6 +324,8 @@ class Shell(QObject):
             and Path(urls[0].toLocalFile()).suffix.lower() in FILE_SUFFIXES
             and not self.operations.is_busy
             and not self.dialog_open
+            # Another page would open, which asks about the edited settings.
+            and not self.settings.dirty
         )
 
     @Slot(QUrl)
@@ -383,6 +393,64 @@ class Shell(QObject):
             self.tr("Delete glossary?"),
             self.tr("Delete glossary “{name}”?").format(name=name),
             self.tr("Delete"),
+            answer,
+        )
+
+    # Settings
+
+    @qt_property(QObject)
+    def settings_page(self) -> QObject:
+        return self.settings
+
+    @Slot()
+    def _open_settings(self) -> None:
+        """Show the settings page with the focus on a missing key or token."""
+        self.page_requested.emit("settings")
+        credentials = self.settings.controller.credentials
+        if self.translation.ai_mode:
+            if self.translation.requires_settings:
+                missing = "cloud_token" if credentials.cloud_token is None else "cloud_url"
+                self.settings.field_requested.emit(missing)
+        elif credentials.api_key is None:
+            self.settings.field_requested.emit("api_key")
+
+    @Slot(int, result=bool)
+    def leave_settings(self, page: int) -> bool:
+        """Return whether another page may open now, or ask about the edited settings first."""
+        if self.settings.is_busy:
+            return False
+        if not self.settings.dirty:
+            return True
+        self._ask_to_discard_settings(partial(self.settings_left.emit, page))
+        return False
+
+    def _ask_to_discard_settings(self, action: Callable[[], None]) -> None:
+        def answer(accepted: bool, _option: bool) -> None:
+            if accepted:
+                self.settings.discard()
+                action()
+            else:
+                self._exit_requested = False
+                # The next close asks about the file translation again.
+                self._discard_confirmed = False
+
+        self._ask(
+            self.tr("Discard changes?"),
+            self.tr("The changed settings have not been saved. Discard them?"),
+            self.tr("Discard"),
+            answer,
+        )
+
+    @Slot()
+    def _ask_to_clear_cache(self) -> None:
+        def answer(accepted: bool, _option: bool) -> None:
+            if accepted:
+                self.settings.clear_cache()
+
+        self._ask(
+            self.tr("Clear translation cache"),
+            self.tr("Remove all cached translations?"),
+            self.tr("Clear"),
             answer,
         )
 
@@ -559,7 +627,10 @@ class Shell(QObject):
         if self.files.unsaved and not self._discard_confirmed:
             self.files.when_discardable(self._discard_and_close)
             return False
-        if not self.history.stop():
+        if self.settings.dirty and not self.settings.is_busy:
+            self._ask_to_discard_settings(self._close_again)
+            return False
+        if not self.settings.stop() or not self.history.stop():
             return False
         self._remember_placement()
         self._closed = True
@@ -571,8 +642,11 @@ class Shell(QObject):
         return True
 
     @Slot()
-    def _history_stopped(self) -> None:
-        # A query was all that kept the window open.
+    def _page_stopped(self) -> None:
+        # The work of a page was all that kept the window open.
+        self._close_again()
+
+    def _close_again(self) -> None:
         if self.window.isVisible():
             self.window.close()
         else:
@@ -618,6 +692,9 @@ class Shell(QObject):
     def set_history(self, path: Path, *, enabled: bool, limit: int) -> None:
         self.translation.set_history(path, enabled=enabled, limit=limit)
         self.history.set_store(path, limit)
+
+    def set_settings_source(self, make: MakeController) -> None:
+        self.settings.set_source(make)
 
     def set_dlx_connection(
         self,
@@ -783,5 +860,6 @@ class Shell(QObject):
         """Destroy the QML objects before the controllers they read."""
         self._placement_timer.stop()
         self.history.wait()
+        self.settings.controller.wait()
         self.glossaries.library.wait()
         shiboken6.delete(self._engine)

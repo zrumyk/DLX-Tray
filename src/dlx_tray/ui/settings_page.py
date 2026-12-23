@@ -1,0 +1,230 @@
+"""Values and actions of the QML settings page."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from PySide6.QtCore import QObject, Signal, Slot
+
+from dlx_tray.config import Settings
+from dlx_tray.core.models import Formality
+from dlx_tray.ui.operations import Operations
+from dlx_tray.ui.qt_property import qt_property
+from dlx_tray.ui.settings_controller import Credentials, SettingsController
+
+type MakeController = Callable[[QObject], SettingsController]
+
+
+def _plain_controller(parent: QObject) -> SettingsController:
+    """Show default settings until the app provides the saved ones."""
+    return SettingsController(
+        Settings(),
+        Credentials(),
+        save=lambda _settings, _key: None,
+        check_key=lambda _key: None,
+        parent=parent,
+    )
+
+
+class SettingsPage(QObject):
+    """Keep one set of edited values, and start a new one after saving or discarding them."""
+
+    changed = Signal()
+    # A field, named as in `values`, needs the focus.
+    field_requested = Signal(str)
+    clear_cache_requested = Signal()
+    # The check that kept the window open has ended.
+    stopped = Signal()
+
+    def __init__(self, operations: Operations, parent: QObject) -> None:
+        super().__init__(parent)
+        self._operations = operations
+        self._make = _plain_controller
+        self._saved = False
+        self._stopping = False
+        # A failed save can have stored a part of the values.
+        self._save_failed = False
+        self._controller: SettingsController | None = None
+        self._start()
+        operations.busy_changed.connect(self.changed)
+
+    def set_source(self, make: MakeController) -> None:
+        self._make = make
+        self._start()
+
+    def _start(self) -> None:
+        if self._controller is not None:
+            self._controller.changed.disconnect(self._controller_changed)
+            self._controller.deleteLater()
+        controller = self._controller = self._make(self)
+        self._initial = dict(controller.values)
+        self._save_failed = False
+        controller.changed.connect(self._controller_changed)
+        controller.field_rejected.connect(self.field_requested)
+        controller.saved.connect(self._show_saved)
+        self.changed.emit()
+
+    @property
+    def controller(self) -> SettingsController:
+        assert self._controller is not None
+        return self._controller
+
+    @Slot()
+    def _controller_changed(self) -> None:
+        self._saved = False
+        self.changed.emit()
+        if self._stopping and not self.controller.is_busy:
+            self._stopping = False
+            self.stopped.emit()
+
+    @Slot()
+    def _show_saved(self) -> None:
+        self._saved = True
+        self._start()
+
+    @Slot(bool)
+    def show(self, visible: bool) -> None:
+        # The settings and the Windows startup entry can change elsewhere.
+        if visible and not self.dirty and not self.controller.is_busy:
+            self._saved = False
+            self._start()
+
+    def stop(self) -> bool:
+        """Return whether nothing runs. Otherwise `stopped` follows."""
+        self._stopping = self.controller.is_busy
+        return not self._stopping
+
+    # Values
+
+    @qt_property("QVariantMap", notify=changed)
+    def values(self) -> dict[str, object]:
+        values = self.controller.values
+        return {
+            name: value.value if isinstance(value, Formality) else value
+            for name, value in values.items()
+        }
+
+    @Slot(str, "QVariant")
+    def edit(self, name: str, value: object) -> None:
+        # QML passes a whole number as an integer, and the controller keeps some numbers as text.
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            initial = self._initial[name]
+            value = float(value) if isinstance(initial, float) else int(value)
+            value = str(value) if isinstance(initial, str) else value
+        self.controller.edit(name, value)
+
+    @Slot(str)
+    def choose_formality(self, value: str) -> None:
+        self.controller.edit("formality", Formality(value))
+
+    @qt_property("QVariantMap", notify=changed)
+    def overrides(self) -> dict[str, str]:
+        """Explain which fields an environment variable sets."""
+        return {
+            name: self.tr("Set by the {name} environment override.").format(
+                name=f"DLX_{name.upper()}"
+            )
+            for name in self._initial
+            if self.controller.is_overridden(name)
+        }
+
+    @qt_property(bool, notify=changed)
+    def key_overridden(self) -> bool:
+        return self.controller.credentials.api_key_overridden
+
+    @qt_property(bool, notify=changed)
+    def token_overridden(self) -> bool:
+        return self.controller.credentials.cloud_token_overridden
+
+    # State
+
+    @qt_property(bool, notify=changed)
+    def dirty(self) -> bool:
+        return self._save_failed or self.controller.values != self._initial
+
+    @qt_property(bool, notify=changed)
+    def is_busy(self) -> bool:
+        return self.controller.is_busy
+
+    @property
+    def _locked(self) -> bool:
+        return self._operations.is_busy or self.controller.is_busy
+
+    @qt_property(bool, notify=changed)
+    def can_save(self) -> bool:
+        return self.dirty and not self._locked
+
+    @qt_property(bool, notify=changed)
+    def can_check_key(self) -> bool:
+        return self.controller.can_check_key and not self._locked
+
+    @qt_property(bool, notify=changed)
+    def can_check_cloud(self) -> bool:
+        return self.controller.can_check_cloud and not self._locked
+
+    @qt_property(bool, notify=changed)
+    def can_clear_cache(self) -> bool:
+        return self.controller.can_clear_cache and not self._locked
+
+    @qt_property(bool, notify=changed)
+    def can_edit_formality(self) -> bool:
+        return self.controller.can_edit_formality
+
+    @qt_property(bool, notify=changed)
+    def can_edit_history_limit(self) -> bool:
+        return self.controller.can_edit_history_limit
+
+    @qt_property(bool, notify=changed)
+    def has_autostart(self) -> bool:
+        return self.controller.has_autostart
+
+    @qt_property(bool, notify=changed)
+    def can_edit_autostart(self) -> bool:
+        return self.controller.can_edit_autostart
+
+    @qt_property(str, notify=changed)
+    def message(self) -> str:
+        return self.tr("Settings saved.") if self._saved else self.controller.message
+
+    @qt_property(str, notify=changed)
+    def key_message(self) -> str:
+        return self.controller.key_message
+
+    @qt_property(str, notify=changed)
+    def cloud_message(self) -> str:
+        return self.controller.cloud_message
+
+    # Actions
+
+    @Slot()
+    def save(self) -> None:
+        if self.can_save:
+            # A successful save starts over with the stored values.
+            self._save_failed = True
+            self.controller.save()
+            self.changed.emit()
+
+    @Slot()
+    def discard(self) -> None:
+        if not self.controller.is_busy:
+            self._saved = False
+            self._start()
+
+    @Slot()
+    def check_key(self) -> None:
+        if self.can_check_key:
+            self.controller.check_key()
+
+    @Slot()
+    def check_cloud(self) -> None:
+        if self.can_check_cloud:
+            self.controller.check_cloud()
+
+    @Slot()
+    def ask_to_clear_cache(self) -> None:
+        if self.can_clear_cache:
+            self.clear_cache_requested.emit()
+
+    def clear_cache(self) -> None:
+        if self.can_clear_cache:
+            self.controller.clear_cache()

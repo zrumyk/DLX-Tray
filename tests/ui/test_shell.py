@@ -275,6 +275,12 @@ def test_app_runs_with_the_shell(
 
         def close_with_new_language(self) -> None:
             self.translation.choose_target("DE")
+            # The page saves through the app.
+            self.settings_requested.emit()
+            assert item(self, "api_key").hasActiveFocus()
+            self.settings.edit("retries", 5)
+            click(self, "settings_save")
+            assert not self.settings.dirty and self.settings.values["retries"] == "5"
             self.window.setGeometry(20, 40, 800, 600)
             self.exit_application()
 
@@ -284,6 +290,7 @@ def test_app_runs_with_the_shell(
         assert app._run_window(qapp, settings, stack, qml=True) == 0
     saved = Settings.load(tmp_path / "settings.json", env_file=None)
     assert saved.target_lang == Language.DE and saved.window_geometry
+    assert saved.retries == 5
     placement = read_placement(bytes.fromhex(saved.window_geometry))
     assert placement is not None and placement.normal == QRect(20, 40, 800, 600)
     assert shells[0].status.text == "Add a DeepL API key in Settings"

@@ -21,6 +21,12 @@ QtObject {
     readonly property color scrim: dark ? "#99000000" : "#66101820"
     readonly property color danger: dark ? "#FF9C93" : "#B3261E"
 
+    // The theme choices show both themes whatever the current one is.
+    readonly property color sampleLight: "#EDF1F4"
+    readonly property color sampleDark: "#131A24"
+    readonly property color sampleText: "#7D8A99"
+    readonly property color sampleAccent: "#2FA98B"
+
     readonly property int gapSmall: 4
     readonly property int gap: 8
     readonly property int gapMedium: 12
@@ -41,6 +47,7 @@ QtObject {
     readonly property int noteText: 13
     readonly property int bodyText: 14
     readonly property int readingText: 16
+    readonly property int headingText: 16
     readonly property int titleText: 20
     readonly property real disabledOpacity: 0.5
 
