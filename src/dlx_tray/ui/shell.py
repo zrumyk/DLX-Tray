@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import asdict
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QByteArray, QObject, QRect, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QAction, QIcon, QTextDocument, QWindow
+from PySide6.QtCore import QByteArray, QMetaObject, QObject, QRect, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QAction, QGuiApplication, QIcon, QTextCursor, QTextDocument, QWindow
 from PySide6.QtQml import QQmlApplicationEngine
-from PySide6.QtQuick import QQuickWindow
+from PySide6.QtQuick import QQuickItem, QQuickTextDocument, QQuickWindow
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 from dlx_tray import __version__, config
@@ -22,8 +23,9 @@ from dlx_tray.core.models import (
     Language,
     TranslationOptions,
 )
-from dlx_tray.core.pipeline import TranslationJob
+from dlx_tray.core.pipeline import FailureAction, TranslationJob
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
+from dlx_tray.ui.failure_text import describe_failure
 from dlx_tray.ui.file_controller import FileController
 from dlx_tray.ui.glossary_controller import GlossaryController
 from dlx_tray.ui.languages import language_names
@@ -31,7 +33,13 @@ from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.selection_popup import SelectionPopup
 from dlx_tray.ui.status_controller import StatusController
-from dlx_tray.ui.translation_controller import JobSelector, TranslationController
+from dlx_tray.ui.text_loader import IMMEDIATE_CHARS, TextLoader
+from dlx_tray.ui.translation_controller import (
+    ChunkFailure,
+    JobSelector,
+    TranslationController,
+    document_text,
+)
 from dlx_tray.ui.tray import TrayIcon
 from dlx_tray.ui.window_placement import (
     Placement,
@@ -60,6 +68,7 @@ class Shell(QObject):
     diagnostics_finished = Signal(str)
     closed = Signal()
     diagnostics_changed = Signal()
+    failure_changed = Signal()
 
     def __init__(
         self,
@@ -75,15 +84,19 @@ class Shell(QObject):
         super().__init__()
         self._philology_options = philology_options
         self.operations = Operations(self)
+        self._loader = TextLoader(self)
+        self._source_text = QTextDocument(self)
+        self._result_text = QTextDocument(self)
         self.translation = TranslationController(
             self.operations,
-            QTextDocument(self),
-            QTextDocument(self),
+            self._source_text,
+            self._result_text,
             self,
             source=source,
             target=target,
             chunk_size=chunk_size,
             formality=formality,
+            loader=self._loader,
         )
         self.files = FileController(
             self.operations, self.translation, lambda: QTextDocument(self), self
@@ -96,6 +109,10 @@ class Shell(QObject):
         self.operations.stopped.connect(self._worker_stopped)
         self.translation.settings_requested.connect(self.settings_requested)
         self.diagnostics_finished.connect(self._show_diagnostics_message)
+        self.translation.text_replaced.connect(self._show_text_start)
+        self.translation.failure_raised.connect(self._show_failure)
+        self.translation.failure_withdrawn.connect(self._withdraw_failure)
+        self._failure: dict[str, str] = {}
         self._diagnostics_message = ""
         names = language_names(ui_language)
         self._source_languages = [
@@ -123,6 +140,10 @@ class Shell(QObject):
         if not roots or not isinstance(roots[0], QQuickWindow):
             raise RuntimeError("Could not load the QML interface")
         self.window = roots[0]
+        self._quick_documents: list[QQuickTextDocument] = []
+        self._panes: dict[QTextDocument, QQuickItem] = {}
+        self._attach(self._source_text, "source")
+        self._attach(self._result_text, "result")
         self._normal = self.window.geometry()
         self._placement_timer = QTimer(self)
         self._placement_timer.setSingleShot(True)
@@ -136,6 +157,20 @@ class Shell(QObject):
         ):
             moved.connect(self._placement_changed)
         self.window.windowStateChanged.connect(self._state_changed)
+
+    def _attach(self, document: QTextDocument, name: str) -> None:
+        """Show a document in a text pane."""
+        area = self.window.findChild(QQuickItem, f"{name}_text")
+        pane = self.window.findChild(QQuickItem, f"{name}_pane")
+        assert area is not None and pane is not None
+        # Qt Quick skips paragraphs outside the view only for texts set through QML.
+        area.setFlag(QQuickItem.Flag.ItemObservesViewport, True)
+        quick_document = area.property("textDocument")
+        document.setDefaultFont(area.property("font"))
+        quick_document.setTextDocument(document)
+        # The Python wrapper of a document dies with the wrapper of its QQuickTextDocument.
+        self._quick_documents.append(quick_document)
+        self._panes[document] = pane
 
     # Values and actions for QML
 
@@ -167,6 +202,75 @@ class Shell(QObject):
     def status_controller(self) -> QObject:
         return self.status
 
+    @qt_property(QObject)
+    def operations_controller(self) -> QObject:
+        return self.operations
+
+    @Slot(object)
+    def _show_text_start(self, document: QTextDocument) -> None:
+        if document in self._panes:
+            QMetaObject.invokeMethod(self._panes[document], "showStart")
+
+    @Slot(int, int, str, result=bool)
+    def insert_text(self, start: int, end: int, text: str) -> bool:
+        """Replace a part of the source, unless it is short enough for the editor itself."""
+        if len(text) <= IMMEDIATE_CHARS:
+            return False
+        cursor = QTextCursor(self._source_text)
+        cursor.setPosition(start)
+        cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+        self._loader.insert(cursor, text)
+        return True
+
+    @Slot()
+    def finish_input(self) -> None:
+        QGuiApplication.inputMethod().commit()
+
+    @Slot(int, int, result=bool)
+    def paste_text(self, start: int, end: int) -> bool:
+        return self.insert_text(start, end, QGuiApplication.clipboard().text())
+
+    @Slot()
+    def translate(self) -> None:
+        # Locking the editor would commit an unfinished input method text too late.
+        self.finish_input()
+        translation = self.translation
+        if translation.requires_settings:
+            self.settings_requested.emit()
+            return
+        text = document_text(self._source_text)
+        if text.strip():
+            translation.translate(text, *translation.languages, DEFAULT_TRANSLATION_OPTIONS)
+
+    @Slot()
+    def copy_result(self) -> None:
+        QGuiApplication.clipboard().setText(document_text(self._result_text))
+
+    @qt_property("QVariantMap", notify=failure_changed)
+    def failure(self) -> dict[str, str]:
+        """The question about a failed part, or nothing."""
+        return self._failure
+
+    @Slot(object)
+    def _show_failure(self, failure: ChunkFailure) -> None:
+        self._show_diagnostics_message("")
+        self._failure = asdict(describe_failure(failure))
+        self.failure_changed.emit()
+        # The question must not wait unseen in the tray.
+        if not self.window.isVisible():
+            self.restore_from_tray()
+        self.window.alert(0)
+
+    @Slot(str)
+    def answer_failure(self, action: str) -> None:
+        self._failure = {}
+        self.failure_changed.emit()
+        self.translation.answer_failure(FailureAction(action))
+
+    @Slot()
+    def _withdraw_failure(self) -> None:
+        self.answer_failure(FailureAction.CANCEL)
+
     @qt_property(str, notify=diagnostics_changed)
     def diagnostics_message(self) -> str:
         return self._diagnostics_message
@@ -191,7 +295,9 @@ class Shell(QObject):
             and self._tray is not None
             and QSystemTrayIcon.isSystemTrayAvailable()
         ):
-            self.window.hide()
+            # A question that waits for an answer must stay in sight.
+            if not self._failure:
+                self.window.hide()
             return False
         if self.operations.is_busy:
             self._close_pending = True
@@ -351,7 +457,7 @@ class Shell(QObject):
 
     @Slot()
     def _hide_minimized(self) -> None:
-        if self.window.windowState() == Qt.WindowState.WindowMinimized:
+        if self.window.windowState() == Qt.WindowState.WindowMinimized and not self._failure:
             self.window.hide()
 
     # Placement

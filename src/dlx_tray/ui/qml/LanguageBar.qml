@@ -44,13 +44,18 @@ RowLayout {
             }
         }
     }
-    ActionButton {
-        objectName: "swap"
-        glyph: "\uE8AB"
-        quiet: true
-        enabled: bar.translation.can_swap
-        hint: qsTr("Swap languages and texts")
-        onClicked: bar.translation.swap()
+    HintArea {
+        hint: swap.hint
+
+        ActionButton {
+            id: swap
+            objectName: "swap"
+            glyph: "\uE8AB"
+            quiet: true
+            enabled: bar.translation.can_swap
+            hint: bar.translation.knows_source_language ? qsTr("Swap languages and texts") : qsTr("Translate to detect the source language, or choose it to swap.")
+            onClicked: bar.translation.swap()
+        }
     }
     RowLayout {
         // The detected language needs the free half of a narrow window.

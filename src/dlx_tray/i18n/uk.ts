@@ -189,6 +189,29 @@
     </message>
 </context>
 <context>
+    <name>FailureDialog</name>
+    <message>
+        <source>Translation paused</source>
+        <translation>Переклад призупинено</translation>
+    </message>
+    <message>
+        <source>Copy diagnostics</source>
+        <translation>Копіювати діагностику</translation>
+    </message>
+    <message>
+        <source>Continue</source>
+        <translation>Продовжити</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>Пропустити</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Скасувати</translation>
+    </message>
+</context>
+<context>
     <name>FileController</name>
     <message>
         <source>Opening file…</source>
@@ -470,6 +493,10 @@
     <message>
         <source>Target language</source>
         <translation>Мова перекладу</translation>
+    </message>
+    <message>
+        <source>Translate to detect the source language, or choose it to swap.</source>
+        <translation>Перекладіть текст, щоб визначити його мову, або виберіть її вручну, щоб поміняти мови місцями.</translation>
     </message>
 </context>
 <context>
@@ -944,6 +971,17 @@
     </message>
 </context>
 <context>
+    <name>ProgressRow</name>
+    <message>
+        <source>Translation progress</source>
+        <translation>Перебіг перекладу</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Скасувати</translation>
+    </message>
+</context>
+<context>
     <name>SelectionPopup</name>
     <message>
         <source>Selection translation</source>
@@ -1327,6 +1365,72 @@
     <message>
         <source>Add DeepL API key…</source>
         <translation>Додати ключ DeepL API…</translation>
+    </message>
+</context>
+<context>
+    <name>TextPage</name>
+    <message>
+        <source>Source text</source>
+        <translation>Початковий текст</translation>
+    </message>
+    <message>
+        <source>Translation result</source>
+        <translation>Результат перекладу</translation>
+    </message>
+    <message>
+        <source>Translation</source>
+        <translation>Переклад</translation>
+    </message>
+    <message>
+        <source>Characters are counted in UTF-16 code units.</source>
+        <translation>Символи рахуються в кодових одиницях UTF-16.</translation>
+    </message>
+    <message>
+        <source>Translate</source>
+        <translation>Перекласти</translation>
+    </message>
+    <message>
+        <source>Translate (Ctrl+Enter)</source>
+        <translation>Перекласти (Ctrl+Enter)</translation>
+    </message>
+    <message>
+        <source>Copy result</source>
+        <translation>Копіювати результат</translation>
+    </message>
+    <message>
+        <source>Enter text to translate</source>
+        <translation>Введіть текст для перекладу</translation>
+    </message>
+</context>
+<context>
+    <name>TextPane</name>
+    <message>
+        <source>Undo</source>
+        <translation>Скасувати дію</translation>
+    </message>
+    <message>
+        <source>Redo</source>
+        <translation>Повторити дію</translation>
+    </message>
+    <message>
+        <source>Cut</source>
+        <translation>Вирізати</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Копіювати</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>Вставити</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Видалити</translation>
+    </message>
+    <message>
+        <source>Select all</source>
+        <translation>Виділити все</translation>
     </message>
 </context>
 <context>

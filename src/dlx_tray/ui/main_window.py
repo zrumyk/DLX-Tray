@@ -984,14 +984,7 @@ class MainWindow(QMainWindow):
 
     @Slot(object)
     def _show_chunk_failure(self, failure: ChunkFailure) -> None:
-        dialog = ErrorDialog(
-            failure.number,
-            failure.total,
-            failure.error,
-            self,
-            location="segment" if failure.in_file else "paragraph",
-            count=failure.count,
-        )
+        dialog = ErrorDialog(failure, self)
         self._error_dialog = dialog
         dialog.diagnostics_requested.connect(self.diagnostics_requested)
         self.diagnostics_finished.connect(dialog.diagnostics_feedback.setText)

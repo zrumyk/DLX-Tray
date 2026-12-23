@@ -18,6 +18,7 @@ QtObject {
     readonly property color accentSoft: dark ? "#1D3B39" : "#D8EFE9"
     readonly property color warn: dark ? "#F2C063" : "#8A5300"
     readonly property color warnSoft: dark ? "#3A3021" : "#FBEFD9"
+    readonly property color scrim: dark ? "#99000000" : "#66101820"
     readonly property color danger: dark ? "#FF9C93" : "#B3261E"
 
     readonly property int gapSmall: 4
