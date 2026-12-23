@@ -11,10 +11,13 @@ from dlx_tray.core.chunker import paragraphs
 from dlx_tray.core.models import PhilologicalNote
 
 from .docx_io import _save_docx, _translate_document, validate_docx_package
+from .markdown import parse_markdown
 from .pdf_io import read_pdf, write_pdf_translation
+from .pieces import Piece
+from .srt import parse_srt
 from .txt import check_input_file_size, read_txt, write_txt
 
-FILE_SUFFIXES = (".txt", ".docx", ".pdf")
+FILE_SUFFIXES = (".txt", ".docx", ".pdf", ".srt", ".md", ".markdown")
 
 
 class EmptyFileError(ValueError):
@@ -32,6 +35,8 @@ class SourceFile:
     docx_package: bytes | None = None
     txt_prefix: str = ""
     txt_separators: tuple[str, ...] | None = None
+    # How the parts of a document with markup are written.
+    pieces: tuple[Piece, ...] = ()
 
     @property
     def output_suffixes(self) -> tuple[str, ...]:
@@ -54,6 +59,17 @@ class SourceFile:
                     txt_prefix=content[: len(content) - len(body)],
                     txt_separators=(*(piece.separator for piece in pieces[:-1]), body[len(text) :]),
                 )
+            case ".srt" | ".md" | ".markdown" as suffix:
+                pieces = (parse_srt if suffix == ".srt" else parse_markdown)(read_txt(path))
+                if not pieces.items:
+                    raise EmptyFileError
+                return cls(
+                    path,
+                    tuple(piece.text for piece in pieces.items),
+                    txt_prefix=pieces.kept[0],
+                    txt_separators=tuple(pieces.kept[1:]),
+                    pieces=tuple(pieces.items),
+                )
             case ".pdf":
                 return cls(path, tuple(read_pdf(path)))
             case ".docx":
@@ -73,6 +89,10 @@ class SourceFile:
             case _:
                 raise ValueError("Unsupported input file format.")
 
+    def render(self, index: int, translation: str) -> str:
+        """Write a part with the markup of its document. The original text stays as it was."""
+        return self.pieces[index].render(translation) if self.pieces else translation
+
     def assemble(self, segments: Sequence[str], *, partial: str = "") -> str:
         """Render the source, translated file, or translated prefix in document order."""
         if self.txt_separators is None:
@@ -80,7 +100,10 @@ class SourceFile:
         if not segments and not partial:
             return ""
         completed = "".join(
-            text + separator for text, separator in zip(segments, self.txt_separators, strict=False)
+            self.render(index, text) + separator
+            for index, (text, separator) in enumerate(
+                zip(segments, self.txt_separators, strict=False)
+            )
         )
         return self.txt_prefix + completed + partial
 

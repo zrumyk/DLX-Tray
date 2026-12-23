@@ -197,6 +197,31 @@ def test_unsaved_translation_is_protected(
     assert shell.is_closed
 
 
+@pytest.mark.parametrize(
+    ("name", "content", "result"),
+    [
+        ("film.srt", "1\n00:00:01,000 --> 00:00:02,000\nText\n", "Subtitles (*.srt)"),
+        ("guide.md", "# Text\n", "Markdown document (*.md)"),
+    ],
+)
+def test_text_formats_are_opened_and_saved(
+    shell: Shell, qtbot: QtBot, tmp_path: Path, name: str, content: str, result: str
+) -> None:
+    source = tmp_path / name
+    source.write_bytes(content.encode())
+    choose_file(shell, "open_dialog", source)
+    _idle(shell, qtbot)
+    assert shell.save_filters == [result]
+
+    preview = JobResult(content.replace("Text", "Wort"), Language.EN)
+    shell.translation._show_finished(FileJobResult(preview, ("Wort",)))
+    choose_file(shell, "save_dialog", tmp_path / f"out{source.suffix}")
+    _idle(shell, qtbot)
+
+    assert (tmp_path / f"out{source.suffix}").read_text("utf-8") == preview.text
+    assert source.read_bytes() == content.encode()
+
+
 def test_word_export_offers_notes(shell: Shell, qtbot: QtBot, tmp_path: Path) -> None:
     source = tmp_path / "source.docx"
     document = Document()

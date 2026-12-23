@@ -1,1 +1,1 @@
-"""Reading and writing .txt, .docx and .pdf documents for translation."""
+"""Reading and writing documents for translation."""

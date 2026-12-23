@@ -479,7 +479,13 @@ class Shell(QObject):
 
     @qt_property("QStringList", notify=file_changed)
     def save_filters(self) -> list[str]:
-        filters = {".docx": self.tr("Word document (*.docx)"), ".txt": self.tr("Text file (*.txt)")}
+        filters = {
+            ".docx": self.tr("Word document (*.docx)"),
+            ".txt": self.tr("Text file (*.txt)"),
+            ".md": self.tr("Markdown document (*.md)"),
+            ".markdown": self.tr("Markdown document (*.markdown)"),
+            ".srt": self.tr("Subtitles (*.srt)"),
+        }
         return [filters[suffix] for suffix in self.files.output_suffixes]
 
     @Slot(result=QUrl)

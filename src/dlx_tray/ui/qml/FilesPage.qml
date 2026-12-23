@@ -36,7 +36,7 @@ Item {
         objectName: "open_dialog"
         title: qsTr("Open file")
         onVisibleChanged: page.shell.set_file_dialog_open(visible)
-        nameFilters: [qsTr("Supported files (*.txt *.docx *.pdf)")]
+        nameFilters: [qsTr("Supported files (*.docx *.pdf *.txt *.md *.markdown *.srt)")]
         onAccepted: {
             page.opening();
             page.shell.open_file(selectedFile);
@@ -94,7 +94,7 @@ Item {
             }
             ThemedText {
                 Layout.fillWidth: true
-                text: qsTr("DOCX and TXT keep their format. PDF is saved as DOCX or TXT.")
+                text: qsTr("DOCX, Markdown, SRT and TXT keep their format. PDF is saved as DOCX or TXT.")
                 color: Theme.muted
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
