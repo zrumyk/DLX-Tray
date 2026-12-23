@@ -192,6 +192,8 @@ class Shell(QObject):
         self._selection_status = ""
         self._close_pending = False
         self._exit_requested = False
+        # Continues a close or an exit once the popup is gone.
+        self._after_selection: Callable[[], None] | None = None
         self._closed = False
 
         self._engine = QQmlApplicationEngine()
@@ -700,6 +702,9 @@ class Shell(QObject):
             return True
         if self._waits_for_answer:
             self.history.resume()
+            if self._close_pending:
+                # A question opened during the cancellation, so the user has to close again.
+                self._close_pending = self._exit_requested = False
             return False
         if (
             not self._exit_requested
@@ -717,9 +722,9 @@ class Shell(QObject):
         self._close_pending = False
         if self._selection is not None:
             # The app would keep running without any window.
-            popup = self._selection.controller
-            popup.finished.connect(self._close_again, Qt.ConnectionType.QueuedConnection)
-            popup.close()
+            if self._after_selection is None:
+                self._after_selection = self._close_again
+            self._selection.controller.close()
             return False
         if self.files.unsaved and not self._discard_confirmed:
             self.files.when_discardable(self._discard_and_close)
@@ -845,6 +850,9 @@ class Shell(QObject):
             selection.release()
             selection.controller.deleteLater()
         self.dialog_changed.emit()
+        proceed, self._after_selection = self._after_selection, None
+        if proceed is not None:
+            proceed()
 
     def open_selection_in_ai(self, text: str) -> None:
         """Put a selected text on the Text page in AI mode, ready to be translated."""
@@ -910,9 +918,8 @@ class Shell(QObject):
         if self._selection is not None:
             if not self._exit_requested:
                 self._exit_requested = True
-                popup = self._selection.controller
-                popup.finished.connect(self._exit_again, Qt.ConnectionType.QueuedConnection)
-                popup.close()
+                self._after_selection = self._exit_again
+                self._selection.controller.close()
             return
         if QApplication.activeModalWidget() is not None or self._waits_for_answer:
             self.restore_from_tray()
@@ -924,7 +931,6 @@ class Shell(QObject):
         else:
             self.close_requested()
 
-    @Slot()
     def _exit_again(self) -> None:
         # Something else can still wait for an answer in the window.
         self._exit_requested = False

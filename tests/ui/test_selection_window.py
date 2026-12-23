@@ -35,6 +35,7 @@ from dlx_tray.core.models import (
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RetryPolicy
 from dlx_tray.providers.base import Translator
+from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services.deeplx_process import DLXProcess
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui import shell as shell_module
@@ -576,3 +577,51 @@ def test_open_in_ai_asks_about_edited_settings_and_keeps_the_file(shell: Shell) 
     # The file has its own page, so nothing has to be discarded.
     assert shell.files.unsaved and not shell.question
     shell.files.unsaved = False
+
+
+def test_a_question_during_the_cancellation_ends_the_close(
+    shell: Shell, qtbot: QtBot, fake_dlx: FakeDLXFactory
+) -> None:
+    started, release = Event(), Event()
+
+    def answer(_texts: list[str], step: str) -> str:
+        started.set()
+        assert release.wait(5)
+        return step
+
+    with fake_dlx(["ok", "ok"]) as server, DeeplxTranslator(server.url, server.token) as translator:
+        server.on_request = answer
+        shell.set_dlx_connection("", TranslationJob(translator=translator, request_delay=0))
+        shell.translation.replace_text(shell.translation.source_document, "Text")
+        click(shell, "translate")
+        try:
+            qtbot.waitUntil(started.is_set)
+            click(shell, "nav_settings")
+            shell.settings.edit("retries", 1)
+            assert not shell.window.close()
+            assert shell.is_closing
+            click(shell, "nav_text")
+            assert shell.question["title"] == "Discard changes?"
+        finally:
+            release.set()
+        qtbot.waitUntil(lambda: not shell.is_busy)
+        shell.answer_question(False, False)
+        assert not shell.is_closing
+        # A later translation must not close the window.
+        shell.settings.discard()
+        shell.translate()
+        qtbot.waitUntil(lambda: not shell.is_busy)
+        QTest.qWait(50)
+        assert shell.window.isVisible() and not shell.is_closed
+
+
+def test_a_close_right_after_the_popup_is_not_lost(
+    shell: Shell, qtbot: QtBot, show: Callable[..., SelectionController]
+) -> None:
+    popup = show(_Scripted(lambda: "Done"))
+    qtbot.waitUntil(lambda: popup.can_copy)
+    popup.close()
+    # The shell has not removed the popup yet.
+    assert shell._selection is not None
+    assert not shell.window.close()
+    qtbot.waitUntil(lambda: shell.is_closed)
