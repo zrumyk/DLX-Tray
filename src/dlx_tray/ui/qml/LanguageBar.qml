@@ -14,7 +14,7 @@ RowLayout {
         Layout.preferredWidth: 1
         spacing: Theme.gapMedium
 
-        LanguagePicker {
+        OptionPicker {
             objectName: "source_languages"
             label: qsTr("Source language")
             model: bar.shell.source_languages
@@ -63,7 +63,7 @@ RowLayout {
         Layout.fillWidth: bar.width > 700
         Layout.preferredWidth: Layout.fillWidth ? 1 : implicitWidth
 
-        LanguagePicker {
+        OptionPicker {
             objectName: "target_languages"
             Layout.preferredWidth: bar.width > 700 ? implicitWidth : 160
             label: qsTr("Target language")

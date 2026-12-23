@@ -1551,6 +1551,217 @@
     </message>
 </context>
 <context>
+    <name>SettingsPage</name>
+    <message>
+        <source>Settings saved.</source>
+        <translation>Налаштування збережено.</translation>
+    </message>
+    <message>
+        <source>Set by the {name} environment override.</source>
+        <translation>Задано змінною середовища {name}.</translation>
+    </message>
+    <message>
+        <source>Sections</source>
+        <translation>Розділи</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Налаштування</translation>
+    </message>
+    <message>
+        <source>General</source>
+        <translation>Загальні</translation>
+    </message>
+    <message>
+        <source>Theme</source>
+        <translation>Тема</translation>
+    </message>
+    <message>
+        <source>Follow Windows</source>
+        <translation>Як у Windows</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>Світла</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>Темна</translation>
+    </message>
+    <message>
+        <source>Interface language</source>
+        <translation>Мова інтерфейсу</translation>
+    </message>
+    <message>
+        <source>Restart DLX Tray to apply the interface language.</source>
+        <translation>Перезапустіть DLX Tray, щоб змінити мову інтерфейсу.</translation>
+    </message>
+    <message>
+        <source>English</source>
+        <translation>Англійська</translation>
+    </message>
+    <message>
+        <source>Ukrainian</source>
+        <translation>Українська</translation>
+    </message>
+    <message>
+        <source>Selection hotkey</source>
+        <translation>Комбінація для перекладу виділення</translation>
+    </message>
+    <message>
+        <source>Use Ctrl+C,C (copy twice), Ctrl+Shift plus a letter, or leave blank to disable.</source>
+        <translation>Введіть Ctrl+C,C (копіювати двічі) або Ctrl+Shift і латинську літеру. Щоб вимкнути комбінацію, залиште поле порожнім.</translation>
+    </message>
+    <message>
+        <source>Start DLX Tray when I sign in to Windows</source>
+        <translation>Запускати DLX Tray під час входу у Windows</translation>
+    </message>
+    <message>
+        <source>Could not read Windows startup settings.</source>
+        <translation>Не вдалося прочитати налаштування автозапуску Windows.</translation>
+    </message>
+    <message>
+        <source>Translation service</source>
+        <translation>Сервіс перекладу</translation>
+    </message>
+    <message>
+        <source>DLX mode backend</source>
+        <translation>Сервіс для режиму DLX</translation>
+    </message>
+    <message>
+        <source>DLX with DeepL API fallback</source>
+        <translation>DLX із резервним DeepL API</translation>
+    </message>
+    <message>
+        <source>Official DeepL API only</source>
+        <translation>Лише офіційний API DeepL</translation>
+    </message>
+    <message>
+        <source>DLX only</source>
+        <translation>Лише DLX</translation>
+    </message>
+    <message>
+        <source>DeepL API key</source>
+        <translation>Ключ API DeepL</translation>
+    </message>
+    <message>
+        <source>Clear the field and save to remove the stored key.</source>
+        <translation>Очистьте поле та збережіть налаштування, щоб видалити збережений ключ.</translation>
+    </message>
+    <message>
+        <source>Provided by DLX_DEEPL_API_KEY</source>
+        <translation>Задано через DLX_DEEPL_API_KEY</translation>
+    </message>
+    <message>
+        <source>Test key</source>
+        <translation>Перевірити ключ</translation>
+    </message>
+    <message>
+        <source>Formality</source>
+        <translation>Формальність</translation>
+    </message>
+    <message>
+        <source>Formality applies to the official DeepL API only.</source>
+        <translation>Формальність застосовується лише для офіційного API DeepL.</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>Типова</translation>
+    </message>
+    <message>
+        <source>More formal</source>
+        <translation>Більш формально</translation>
+    </message>
+    <message>
+        <source>Less formal</source>
+        <translation>Менш формально</translation>
+    </message>
+    <message>
+        <source>Prefer more formal</source>
+        <translation>За можливості більш формально</translation>
+    </message>
+    <message>
+        <source>Prefer less formal</source>
+        <translation>За можливості менш формально</translation>
+    </message>
+    <message>
+        <source>DLX requests</source>
+        <translation>Запити до DLX</translation>
+    </message>
+    <message>
+        <source>Chunk size (UTF-16 units)</source>
+        <translation>Розмір фрагмента (одиниці UTF-16)</translation>
+    </message>
+    <message>
+        <source>Delay between requests (s)</source>
+        <translation>Пауза між запитами (с)</translation>
+    </message>
+    <message>
+        <source>Concurrent DLX requests</source>
+        <translation>Одночасні запити DLX</translation>
+    </message>
+    <message>
+        <source>Retries after the first attempt</source>
+        <translation>Повторні спроби після першої</translation>
+    </message>
+    <message>
+        <source>History and cache</source>
+        <translation>Історія й кеш</translation>
+    </message>
+    <message>
+        <source>Enable translation history</source>
+        <translation>Зберігати історію перекладів</translation>
+    </message>
+    <message>
+        <source>History entry limit</source>
+        <translation>Ліміт записів в історії</translation>
+    </message>
+    <message>
+        <source>Enable translation cache</source>
+        <translation>Зберігати кеш перекладів</translation>
+    </message>
+    <message>
+        <source>Clear translation cache</source>
+        <translation>Очистити кеш перекладів</translation>
+    </message>
+    <message>
+        <source>Cloud AI</source>
+        <translation>Cloud AI</translation>
+    </message>
+    <message>
+        <source>Cloud AI · Coming soon</source>
+        <translation>Cloud AI · Скоро</translation>
+    </message>
+    <message>
+        <source>Cloud AI server URL</source>
+        <translation>URL сервера Cloud AI</translation>
+    </message>
+    <message>
+        <source>Cloud AI token</source>
+        <translation>Токен Cloud AI</translation>
+    </message>
+    <message>
+        <source>Provided by DLX_CLOUD_API_TOKEN</source>
+        <translation>Задано через DLX_CLOUD_API_TOKEN</translation>
+    </message>
+    <message>
+        <source>Test Cloud AI token</source>
+        <translation>Перевірити токен Cloud AI</translation>
+    </message>
+    <message>
+        <source>There are unsaved changes</source>
+        <translation>Є незбережені зміни</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Скасувати</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Зберегти</translation>
+    </message>
+</context>
+<context>
     <name>Shell</name>
     <message>
         <source>E&amp;xit</source>
@@ -1627,6 +1838,26 @@
     <message>
         <source>Delete glossary “{name}”?</source>
         <translation>Видалити глосарій «{name}»?</translation>
+    </message>
+    <message>
+        <source>Discard changes?</source>
+        <translation>Відкинути зміни?</translation>
+    </message>
+    <message>
+        <source>The changed settings have not been saved. Discard them?</source>
+        <translation>Змінені налаштування не збережено. Відкинути зміни?</translation>
+    </message>
+    <message>
+        <source>Clear translation cache</source>
+        <translation>Очистити кеш перекладів</translation>
+    </message>
+    <message>
+        <source>Remove all cached translations?</source>
+        <translation>Видалити всі переклади з кешу?</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Очистити</translation>
     </message>
 </context>
 <context>

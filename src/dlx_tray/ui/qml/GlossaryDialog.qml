@@ -47,7 +47,7 @@ ModalDialog {
         ThemedText {
             text: qsTr("Languages")
         }
-        LanguagePicker {
+        OptionPicker {
             id: source
             objectName: "glossary_source"
             Layout.fillWidth: true
@@ -60,7 +60,7 @@ ModalDialog {
             text: "→"
             Accessible.ignored: true
         }
-        LanguagePicker {
+        OptionPicker {
             id: target
             objectName: "glossary_target"
             Layout.fillWidth: true

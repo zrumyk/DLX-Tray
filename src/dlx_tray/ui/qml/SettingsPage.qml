@@ -1,0 +1,504 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+Item {
+    id: page
+
+    required property var shell
+    readonly property var settings: shell.settings_page
+    readonly property var values: settings.values
+    readonly property var overrides: settings.overrides
+    readonly property bool narrow: width < 700
+    readonly property list<Item> sections: [general, service, requests, storage, cloud]
+    // The last section that starts above the first third of the view.
+    readonly property int currentSection: {
+        if (view.contentY > 0 && view.atYEnd)
+            return sections.length - 1;
+        const limit = view.contentY + view.height / 3;
+        return sections.reduce((found, section, index) => section.y <= limit ? index : found, 0);
+    }
+
+    // The value of `name` cannot be edited while an environment variable sets it.
+    function editable(name: string): bool {
+        return overrides[name] === undefined;
+    }
+    function reveal(item: Item): void {
+        const top = item.mapToItem(sheet, 0, 0).y;
+        const margin = Theme.gapHuge;
+        if (top - margin < view.contentY)
+            view.contentY = Math.max(0, top - margin);
+        else if (top + item.height + margin > view.contentY + view.height)
+            view.contentY = Math.min(Math.max(0, view.contentHeight - view.height), top + item.height + margin - view.height);
+    }
+    function announce(note: Item): void {
+        const text = (note as ThemedText).text;
+        if (text && visible)
+            note.Accessible.announce(text);
+    }
+    function isInside(item: Item): bool {
+        for (let parent = item; parent; parent = parent.parent)
+            if (parent === sheet)
+                return true;
+        return false;
+    }
+
+    Connections {
+        target: page.settings
+        function onField_requested(name: string): void {
+            const fields = {
+                api_key: key,
+                cloud_url: cloudUrl,
+                cloud_token: token,
+                selection_hotkey: hotkey
+            };
+            fields[name].forceActiveFocus(Qt.TabFocusReason);
+        }
+    }
+    Connections {
+        target: page.Window.window
+        function onActiveFocusItemChanged(): void {
+            const item = page.Window.activeFocusItem;
+            if (page.visible && item && page.isInside(item))
+                page.reveal(item);
+        }
+    }
+
+    ColumnLayout {
+        id: contents
+        visible: !page.narrow
+        width: 190
+        spacing: 2
+        Accessible.role: Accessible.List
+        Accessible.name: qsTr("Sections")
+
+        Repeater {
+            model: page.sections.length
+
+            ActionButton {
+                required property int index
+
+                objectName: "section_" + index
+                Layout.fillWidth: true
+                quiet: true
+                current: index === page.currentSection
+                text: (page.sections[index] as SettingsSection).name
+                onClicked: view.contentY = Math.min(page.sections[index].y, Math.max(0, view.contentHeight - view.height))
+            }
+        }
+    }
+    Flickable {
+        id: view
+        objectName: "settings_view"
+        anchors.left: page.narrow ? parent.left : contents.right
+        anchors.leftMargin: page.narrow ? 0 : Theme.gapLarge
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: bar.top
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        contentHeight: sheet.height
+        ScrollBar.vertical: ScrollBar {
+            Accessible.name: qsTr("Settings")
+        }
+
+        ColumnLayout {
+            id: sheet
+            width: Math.min(view.width - Theme.gapLarge, 680)
+            spacing: Theme.gapMedium
+
+            SettingsSection {
+                id: general
+                name: qsTr("General")
+
+                Line {
+                    label: qsTr("Theme")
+                    note: page.overrides.theme ?? ""
+
+                    ButtonGroup {
+                        id: themes
+                    }
+                    ThemeOption {
+                        code: "system"
+                        text: qsTr("Follow Windows")
+                        sample: Theme.sampleLight
+                        secondSample: Theme.sampleDark
+                    }
+                    ThemeOption {
+                        code: "light"
+                        text: qsTr("Light")
+                        sample: Theme.sampleLight
+                    }
+                    ThemeOption {
+                        code: "dark"
+                        text: qsTr("Dark")
+                        sample: Theme.sampleDark
+                    }
+                }
+                Line {
+                    label: qsTr("Interface language")
+                    note: page.overrides.ui_language ?? qsTr("Restart DLX Tray to apply the interface language.")
+
+                    Choice {
+                        field: "ui_language"
+                        label: qsTr("Interface language")
+                        model: [
+                            {
+                                code: "en",
+                                name: qsTr("English")
+                            },
+                            {
+                                code: "uk",
+                                name: qsTr("Ukrainian")
+                            }
+                        ]
+                    }
+                }
+                Line {
+                    label: qsTr("Selection hotkey")
+                    note: page.overrides.selection_hotkey ?? qsTr("Use Ctrl+C,C (copy twice), Ctrl+Shift plus a letter, or leave blank to disable.")
+
+                    Field {
+                        id: hotkey
+                        field: "selection_hotkey"
+                        Accessible.name: qsTr("Selection hotkey")
+                    }
+                }
+                Check {
+                    field: "autostart"
+                    visible: page.settings.has_autostart
+                    enabled: page.settings.can_edit_autostart
+                    text: qsTr("Start DLX Tray when I sign in to Windows")
+                }
+                Note {
+                    visible: page.settings.has_autostart && !page.settings.can_edit_autostart
+                    text: qsTr("Could not read Windows startup settings.")
+                }
+            }
+            SettingsSection {
+                id: service
+                name: qsTr("Translation service")
+
+                Line {
+                    label: qsTr("DLX mode backend")
+                    note: page.overrides.dlx_mode ?? ""
+
+                    Choice {
+                        field: "dlx_mode"
+                        label: qsTr("DLX mode backend")
+                        model: [
+                            {
+                                code: "dlx_with_deepl_fallback",
+                                name: qsTr("DLX with DeepL API fallback")
+                            },
+                            {
+                                code: "official_only",
+                                name: qsTr("Official DeepL API only")
+                            },
+                            {
+                                code: "dlx_only",
+                                name: qsTr("DLX only")
+                            }
+                        ]
+                    }
+                }
+                Line {
+                    label: qsTr("DeepL API key")
+                    note: page.settings.key_overridden ? "" : qsTr("Clear the field and save to remove the stored key.")
+
+                    Field {
+                        id: key
+                        field: "api_key"
+                        enabled: !page.settings.is_busy
+                        readOnly: page.settings.key_overridden
+                        echoMode: TextInput.Password
+                        maximumLength: 32767
+                        placeholderText: readOnly ? qsTr("Provided by DLX_DEEPL_API_KEY") : ""
+                        Accessible.name: qsTr("DeepL API key")
+                    }
+                    ActionButton {
+                        objectName: "check_key"
+                        enabled: page.settings.can_check_key
+                        text: qsTr("Test key")
+                        onClicked: page.settings.check_key()
+                    }
+                }
+                Line {
+                    visible: keyMessage.text
+
+                    Outcome {
+                        id: keyMessage
+                        objectName: "key_message"
+                        text: page.settings.key_message
+                    }
+                }
+                Line {
+                    label: qsTr("Formality")
+                    note: page.overrides.formality ?? qsTr("Formality applies to the official DeepL API only.")
+
+                    Choice {
+                        field: "formality"
+                        enabled: page.settings.can_edit_formality
+                        label: qsTr("Formality")
+                        model: [
+                            {
+                                code: "default",
+                                name: qsTr("Default")
+                            },
+                            {
+                                code: "more",
+                                name: qsTr("More formal")
+                            },
+                            {
+                                code: "less",
+                                name: qsTr("Less formal")
+                            },
+                            {
+                                code: "prefer_more",
+                                name: qsTr("Prefer more formal")
+                            },
+                            {
+                                code: "prefer_less",
+                                name: qsTr("Prefer less formal")
+                            }
+                        ]
+                        onChosen: code => page.settings.choose_formality(code)
+                    }
+                }
+            }
+            SettingsSection {
+                id: requests
+                name: qsTr("DLX requests")
+
+                Line {
+                    label: qsTr("Chunk size (UTF-16 units)")
+                    note: page.overrides.chunk_size ?? ""
+
+                    Count {
+                        field: "chunk_size"
+                        label: qsTr("Chunk size (UTF-16 units)")
+                        from: 200
+                        to: 1500
+                        stepSize: 100
+                    }
+                }
+                Line {
+                    label: qsTr("Delay between requests (s)")
+                    note: page.overrides.request_delay ?? ""
+
+                    Count {
+                        field: "request_delay"
+                        label: qsTr("Delay between requests (s)")
+                        decimals: 3
+                        to: 10000
+                        stepSize: 500
+                    }
+                }
+                Line {
+                    label: qsTr("Concurrent DLX requests")
+                    note: page.overrides.dlx_concurrency ?? ""
+
+                    Count {
+                        field: "dlx_concurrency"
+                        label: qsTr("Concurrent DLX requests")
+                        from: 1
+                        to: 2
+                    }
+                }
+                Line {
+                    label: qsTr("Retries after the first attempt")
+                    note: page.overrides.retries ?? ""
+
+                    Count {
+                        field: "retries"
+                        label: qsTr("Retries after the first attempt")
+                    }
+                }
+            }
+            SettingsSection {
+                id: storage
+                name: qsTr("History and cache")
+
+                Check {
+                    field: "history_enabled"
+                    text: qsTr("Enable translation history")
+                }
+                Line {
+                    label: qsTr("History entry limit")
+                    note: page.overrides.history_limit ?? page.overrides.history_enabled ?? ""
+
+                    Count {
+                        field: "history_limit"
+                        enabled: page.settings.can_edit_history_limit
+                        label: qsTr("History entry limit")
+                        from: 1
+                        stepSize: 10
+                    }
+                }
+                Check {
+                    field: "cache_enabled"
+                    text: qsTr("Enable translation cache")
+                }
+                Note {
+                    text: page.overrides.cache_enabled ?? ""
+                }
+                ActionButton {
+                    objectName: "clear_cache"
+                    enabled: page.settings.can_clear_cache
+                    text: qsTr("Clear translation cache")
+                    onClicked: page.settings.ask_to_clear_cache()
+                }
+            }
+            SettingsSection {
+                id: cloud
+                name: qsTr("Cloud AI")
+                title: page.shell.ai_available ? name : qsTr("Cloud AI · Coming soon")
+                // Saving keeps the address and the token shown in the disabled fields.
+                enabled: page.shell.ai_available
+
+                Line {
+                    label: qsTr("Cloud AI server URL")
+                    note: page.overrides.cloud_url ?? ""
+
+                    Field {
+                        id: cloudUrl
+                        field: "cloud_url"
+                        enabled: !page.settings.is_busy && page.editable(field)
+                        Accessible.name: qsTr("Cloud AI server URL")
+                    }
+                }
+                Line {
+                    label: qsTr("Cloud AI token")
+
+                    Field {
+                        id: token
+                        field: "cloud_token"
+                        enabled: !page.settings.is_busy
+                        readOnly: page.settings.token_overridden
+                        echoMode: TextInput.Password
+                        placeholderText: readOnly ? qsTr("Provided by DLX_CLOUD_API_TOKEN") : ""
+                        Accessible.name: qsTr("Cloud AI token")
+                    }
+                    ActionButton {
+                        objectName: "check_cloud"
+                        enabled: page.settings.can_check_cloud
+                        text: qsTr("Test Cloud AI token")
+                        onClicked: page.settings.check_cloud()
+                    }
+                }
+                Line {
+                    visible: cloudMessage.text
+
+                    Outcome {
+                        id: cloudMessage
+                        objectName: "cloud_message"
+                        text: page.settings.cloud_message
+                    }
+                }
+            }
+        }
+    }
+    Item {
+        id: bar
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: Theme.controlHeight + Theme.gapMedium
+
+        Rectangle {
+            width: parent.width
+            height: 1
+            color: Theme.line
+        }
+        RowLayout {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            spacing: Theme.gap
+
+            Outcome {
+                objectName: "settings_message"
+                Layout.leftMargin: Theme.gapSmall
+                horizontalAlignment: Text.AlignRight
+                visible: true
+                text: page.settings.message || (page.settings.dirty ? qsTr("There are unsaved changes") : "")
+            }
+            ActionButton {
+                objectName: "settings_discard"
+                enabled: page.settings.dirty && !page.settings.is_busy
+                text: qsTr("Cancel")
+                onClicked: page.settings.discard()
+            }
+            ActionButton {
+                objectName: "settings_save"
+                primary: true
+                enabled: page.settings.can_save
+                text: qsTr("Save")
+                onClicked: page.settings.save()
+            }
+        }
+    }
+
+    component Line: SettingRow {
+        narrow: page.narrow
+    }
+    component Note: ThemedText {
+        Layout.fillWidth: true
+        visible: text
+        color: Theme.muted
+        font.pixelSize: Theme.noteText
+        wrapMode: Text.Wrap
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+    }
+    component Outcome: Note {
+        Accessible.role: Accessible.AlertMessage
+        onTextChanged: page.announce(this)
+    }
+    component Field: InputField {
+        required property string field
+
+        objectName: field
+        Layout.fillWidth: true
+        enabled: page.editable(field)
+        text: page.values[field]
+        onTextEdited: page.settings.edit(field, text)
+        onAccepted: page.settings.save()
+    }
+    component Choice: OptionPicker {
+        required property string field
+
+        objectName: field
+        Layout.fillWidth: true
+        enabled: page.editable(field)
+        code: page.values[field]
+        onChosen: code => page.settings.edit(field, code)
+    }
+    component Count: NumberField {
+        required property string field
+
+        objectName: field
+        enabled: page.editable(field)
+        to: 2147483647
+        value: Math.min(to, Math.round(page.values[field] * scale10))
+        // Typing changes the value without the signal for a modified one.
+        onValueChanged: if (activeFocus) page.settings.edit(field, value / scale10)
+    }
+    component Check: ThemedCheck {
+        required property string field
+
+        objectName: field
+        Layout.fillWidth: true
+        enabled: page.editable(field)
+        checked: page.values[field]
+        onToggled: page.settings.edit(field, checked)
+    }
+    component ThemeOption: ThemeChoice {
+        required property string code
+
+        objectName: "theme_" + code
+        ButtonGroup.group: themes
+        enabled: page.editable("theme")
+        checked: page.values.theme === code
+        onToggled: page.settings.edit("theme", code)
+    }
+}
