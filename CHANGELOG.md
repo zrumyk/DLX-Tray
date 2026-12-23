@@ -19,6 +19,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - Typing in a very long text is about twice as fast.
+- Screen readers get a description of the **DeepL API key** field.
 
 ## [4.0.0] - 2026-12-23
 
