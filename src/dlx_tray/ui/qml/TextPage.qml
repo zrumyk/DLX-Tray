@@ -9,6 +9,9 @@ ColumnLayout {
     function takeFocus(): void {
         panes.takeFocus();
     }
+    function focusTranslate(): void {
+        panes.focusTranslate();
+    }
 
     readonly property real neededHeight: panes.Layout.minimumHeight + (notes.visible && width < 800 ? notes.Layout.preferredHeight + spacing : 0)
 

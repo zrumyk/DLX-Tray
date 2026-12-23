@@ -32,7 +32,7 @@ from pytestqt.qtbot import QtBot
 from tests.conftest import REAL_APP_DATA_DIR
 from tests.fakes.fake_dlx import FakeDLXFactory, running_fake_dlx
 
-from dlx_tray import app, config, secrets
+from dlx_tray import app, config
 from dlx_tray.config import Settings, Theme, UiLanguage
 from dlx_tray.core.chunker import paragraphs
 from dlx_tray.core.models import (
@@ -63,14 +63,6 @@ from dlx_tray.ui.main_window import MainWindow
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.selection_popup import SelectionPopup
 from dlx_tray.ui.settings_dialog import SettingsDialog
-
-
-@pytest.fixture
-def vault(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    vault = Mock()
-    vault.get_password.return_value = None
-    monkeypatch.setattr(secrets, "_credential_manager", lambda: nullcontext(vault))
-    return vault
 
 
 @pytest.fixture

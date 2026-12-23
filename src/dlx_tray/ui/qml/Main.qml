@@ -54,6 +54,9 @@ ApplicationWindow {
             if (name === "text") {
                 root.page = Main.Text;
                 text.takeFocus();
+            } else if (name === "translate") {
+                root.page = Main.Text;
+                text.focusTranslate();
             } else if (name === "settings") {
                 root.page = Main.Settings;
             } else if (name === "files") {
