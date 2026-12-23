@@ -7,7 +7,7 @@ from dataclasses import replace
 from time import monotonic
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal, Slot
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication
 
 if sys.platform == "win32":
     from dlx_tray.ui import _win32_hotkey as native
@@ -17,7 +17,7 @@ class SelectionHotkey(QObject):
     selection_ready = Signal(str)
     _activated = Signal(object, object)
 
-    def __init__(self, window: QWidget | None = None) -> None:
+    def __init__(self, window: QObject | None = None) -> None:
         super().__init__(window)
         self._hook: native.KeyboardHook | None = None
         self._generation = object()

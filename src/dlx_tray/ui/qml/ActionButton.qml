@@ -1,0 +1,61 @@
+import QtQuick
+import QtQuick.Controls.Basic
+
+Button {
+    id: button
+
+    property string glyph
+    property bool primary: false
+    property bool quiet: false
+    property bool dangerous: false
+    property string hint
+    readonly property color textColor: primary ? Theme.accentInk : dangerous ? Theme.danger : Theme.ink
+
+    implicitHeight: Theme.controlHeight
+    horizontalPadding: text ? 14 : 12
+    verticalPadding: 0
+    opacity: enabled ? 1 : Theme.disabledOpacity
+    Accessible.name: text || hint
+    Accessible.description: text ? hint : ""
+    Keys.onReturnPressed: click()
+    Keys.onEnterPressed: click()
+
+    ToolTip.visible: hint && (hovered || visualFocus)
+    ToolTip.delay: 600
+    ToolTip.text: hint
+
+    contentItem: Row {
+        spacing: Theme.gap
+
+        Icon {
+            visible: button.glyph
+            text: button.glyph
+            color: button.textColor
+            height: parent.height
+        }
+        ThemedText {
+            visible: button.text
+            text: button.text
+            color: button.textColor
+            font.weight: button.primary ? Font.DemiBold : Font.Normal
+            height: parent.height
+            Accessible.ignored: true
+        }
+    }
+    background: Rectangle {
+        radius: Theme.radius
+        color: button.primary ? Theme.accent : button.hovered || button.down ? Theme.hover : button.quiet ? "transparent" : Theme.surface
+        border.width: button.primary || button.quiet ? 0 : 1
+        border.color: Theme.control
+
+        Rectangle {
+            visible: button.visualFocus
+            anchors.fill: parent
+            anchors.margins: -3
+            radius: Theme.radius + 3
+            color: "transparent"
+            border.width: Theme.focusWidth
+            border.color: Theme.ink
+        }
+    }
+}

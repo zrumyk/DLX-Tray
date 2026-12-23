@@ -1,0 +1,86 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls.Basic
+
+ComboBox {
+    id: picker
+
+    property string label
+    property string code
+
+    signal chosen(string code)
+
+    implicitWidth: 236
+    implicitHeight: Theme.controlHeight
+    textRole: "name"
+    valueRole: "code"
+    opacity: enabled ? 1 : Theme.disabledOpacity
+    Accessible.name: label
+    onActivated: chosen(currentValue)
+    Component.onCompleted: currentIndex = indexOfValue(code)
+    onCodeChanged: currentIndex = indexOfValue(code)
+
+    contentItem: ThemedText {
+        leftPadding: Theme.gapMedium
+        rightPadding: 32
+        text: picker.displayText
+        elide: Text.ElideRight
+        Accessible.ignored: true
+    }
+    indicator: Icon {
+        x: picker.width - width - Theme.gapMedium
+        height: picker.height
+        text: "\uE70D"
+        size: 11
+        color: Theme.muted
+    }
+    background: Rectangle {
+        radius: Theme.radius
+        color: picker.hovered ? Theme.hover : Theme.surface
+        border.width: picker.visualFocus ? Theme.focusWidth : 1
+        border.color: picker.visualFocus ? Theme.ink : Theme.control
+    }
+    delegate: ItemDelegate {
+        id: item
+
+        required property var modelData
+        required property int index
+
+        width: ListView.view.width
+        height: 32
+        highlighted: picker.highlightedIndex === index
+        Accessible.name: modelData.name
+
+        contentItem: ThemedText {
+            text: item.modelData.name
+            elide: Text.ElideRight
+            font.weight: picker.currentIndex === item.index ? Font.DemiBold : Font.Normal
+            Accessible.ignored: true
+        }
+        background: Rectangle {
+            radius: Theme.gapSmall
+            color: item.highlighted ? Theme.accentSoft : "transparent"
+        }
+    }
+    popup: Popup {
+        y: picker.height + 2
+        width: picker.width
+        height: Math.min(contentItem.implicitHeight + 2 * padding, 380)
+        padding: Theme.gapSmall
+
+        contentItem: ListView {
+            clip: true
+            implicitHeight: contentHeight
+            model: picker.popup.visible ? picker.delegateModel : null
+            currentIndex: picker.highlightedIndex
+            ScrollBar.vertical: ScrollBar {
+                Accessible.name: picker.label
+            }
+        }
+        background: Rectangle {
+            radius: Theme.radius
+            color: Theme.surface
+            border.color: Theme.control
+        }
+    }
+}

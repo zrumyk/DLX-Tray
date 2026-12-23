@@ -10,6 +10,29 @@ function Invoke-BuildTool {
     }
 }
 
+# PyInstaller collects every Qt Quick module. Keep the ones that our QML files import.
+function Remove-UnusedQtQuick([string]$pySide) {
+    $used = @(
+        'QtQml', 'QtQml/Models', 'QtQml/WorkerScript', 'QtQuick', 'QtQuick/Window', 'QtQuick/Layouts', 'QtQuick/Templates'
+        'QtQuick/Controls', 'QtQuick/Controls/impl', 'QtQuick/Controls/Basic', 'QtQuick/Controls/Basic/impl'
+    )
+    $qmlRoot = (Get-Item -LiteralPath (Join-Path $pySide 'qml')).FullName
+    foreach ($file in Get-ChildItem -LiteralPath $qmlRoot -Recurse -File) {
+        $module = [System.IO.Path]::GetDirectoryName($file.FullName).Substring($qmlRoot.Length).Trim('\').Replace('\', '/')
+        if ($module -notin $used -or $file.Extension -eq '.qmltypes') {
+            Remove-Item -LiteralPath $file.FullName
+        }
+    }
+    $libraries = @(
+        'Qt6Labs*', 'Qt6QmlLocalStorage.dll', 'Qt6QuickControls2FluentWinUI3*', 'Qt6QuickControls2Fusion*'
+        'Qt6QuickControls2Imagine*', 'Qt6QuickControls2Material*', 'Qt6QuickControls2Universal*', 'Qt6QuickDialogs2*'
+        'Qt6QuickNativeStyle*', 'Qt6QuickParticles*', 'Qt6QuickTimeline*', 'Qt6QuickVectorImage*'
+    )
+    foreach ($name in $libraries) {
+        Remove-Item -Path (Join-Path $pySide $name)
+    }
+}
+
 if ($env:OS -ne 'Windows_NT') {
     throw 'Build DLX Tray on Windows x64.'
 }
@@ -32,6 +55,7 @@ try {
 
     $appName = 'DLX Tray'
     $appIcon = (Get-Item -LiteralPath 'src/dlx_tray/resources/dlx-tray.ico').FullName
+    $qmlDir = (Get-Item -LiteralPath 'src/dlx_tray/ui/qml').FullName
     $versionFile = Join-Path $workDir 'version-info.txt'
     Invoke-BuildTool python scripts/write_windows_version.py $versionFile
 
@@ -47,6 +71,7 @@ try {
         '--add-data', "${catalog}:dlx_tray/i18n"
         '--add-data', "${appIcon}:dlx_tray/resources"
         '--add-data', "${dlxLockPath}:dlx_tray/resources"
+        '--add-data', "${qmlDir}:dlx_tray/ui/qml"
         'src/dlx_tray/__main__.py'
     )
     # Qt uses the system ICU. Keep unrelated DLLs on the caller's PATH out of the bundle.
@@ -54,6 +79,7 @@ try {
     Invoke-BuildTool python -I -m PyInstaller @pyInstallerArgs
 
     $distDir = Join-Path 'dist' $appName
+    Remove-UnusedQtQuick (Join-Path $distDir '_internal/PySide6')
     Copy-Item -LiteralPath $dlxLock.target -Destination (Join-Path $distDir 'deeplx.exe')
     Copy-Item -LiteralPath 'scripts/licenses/dlx.txt' -Destination (Join-Path $distDir 'DLX-LICENSE.txt')
     Write-Host "Built $(Join-Path $distDir "$appName.exe")"

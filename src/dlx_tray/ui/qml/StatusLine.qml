@@ -1,0 +1,64 @@
+import QtQuick
+import QtQuick.Layouts
+
+Rectangle {
+    id: line
+
+    required property var status
+    required property var translation
+
+    implicitHeight: Theme.statusHeight
+    color: Theme.surface
+
+    Rectangle {
+        width: parent.width
+        height: 1
+        color: Theme.line
+    }
+    RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 20
+        anchors.rightMargin: 20
+        spacing: Theme.gap
+
+        Icon {
+            size: 13
+            text: line.status.tone === "ready" ? "\uE73E" : line.status.tone === "wait" ? "\uE916" : "\uE946"
+            color: line.status.tone === "ready" ? Theme.accent : line.status.tone === "wait" ? Theme.warn : Theme.muted
+        }
+        ThemedText {
+            objectName: "status_text"
+            Layout.fillWidth: true
+            text: line.status.text
+            font.pixelSize: Theme.noteText
+            elide: Text.ElideRight
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+        }
+        ActionButton {
+            objectName: "add_api_key"
+            visible: line.status.key_offered
+            Layout.preferredHeight: 24
+            quiet: true
+            text: qsTr("Add DeepL API key…")
+            onClicked: line.translation.open_key_settings()
+        }
+        ThemedText {
+            objectName: "status_details"
+            text: line.status.details
+            color: Theme.muted
+            font.pixelSize: Theme.noteText
+        }
+    }
+    Connections {
+        target: line.status
+
+        property string announced
+
+        function onChanged(): void {
+            if (line.status.message && line.status.message !== announced)
+                line.Accessible.announce(line.status.message);
+            announced = line.status.message;
+        }
+    }
+}

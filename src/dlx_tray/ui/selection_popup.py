@@ -27,7 +27,7 @@ class SelectionPopup(QDialog):
         self,
         worker: TranslationWorker | None,
         status: str,
-        parent: QWidget,
+        parent: QWidget | None,
         *,
         cooldown_deadline: Callable[[], float],
         can_open_in_ai: bool,

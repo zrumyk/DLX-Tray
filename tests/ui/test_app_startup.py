@@ -212,6 +212,7 @@ def test_startup_loads_the_window_icon(
         _server: QLocalServer,
         *,
         start_in_tray: bool,
+        qml: bool,
     ) -> int:
         assert not start_in_tray
         icon = application.windowIcon()
@@ -266,6 +267,7 @@ def test_startup_migrates_request_delay_before_opening_the_window(
         _server: QLocalServer,
         *,
         start_in_tray: bool,
+        qml: bool,
     ) -> int:
         assert not start_in_tray
         observed_delays.append(settings.request_delay)

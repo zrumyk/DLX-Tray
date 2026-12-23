@@ -42,7 +42,7 @@ def test_ukrainian_catalog_covers_extracted_strings(tmp_path: Path) -> None:
         [
             Path(sysconfig.get_path("scripts")) / script,
             "-extensions",
-            "py",
+            "py,qml",
             SOURCE,
             "-ts",
             extracted,
@@ -117,8 +117,9 @@ def test_saved_interface_language_applies_on_next_start(
         _server: object,
         *,
         start_in_tray: bool,
+        qml: bool,
     ) -> int:
-        assert not start_in_tray
+        assert not start_in_tray and not qml
         window = MainWindow(target=settings.target_lang, ui_language=settings.ui_language)
         qtbot.addWidget(window)
         change_to = "uk" if settings.ui_language == "en" else "en"

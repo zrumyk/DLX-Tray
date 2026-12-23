@@ -28,6 +28,7 @@ from dlx_tray.providers.deepl_official import PROVIDER_NAME as DEEPL_NAME
 from dlx_tray.providers.deeplx import PROVIDER_NAME as DLX_NAME
 from dlx_tray.services.history import HistoryEntry, HistoryStore
 from dlx_tray.ui.operations import Operations, Worker
+from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.workers import FileJobResult, TranslationWorker
 
 type JobSelector = Callable[[TranslationOptions], TranslationJob | None]
@@ -196,6 +197,32 @@ class TranslationController(QObject):
 
     # Languages
 
+    @qt_property(str, notify=languages_changed)
+    def source_code(self) -> str:
+        return self.source_language.value
+
+    @qt_property(str, notify=languages_changed)
+    def target_code(self) -> str:
+        return self.target_language.value
+
+    @qt_property(str, notify=state_changed)
+    def detected_code(self) -> str:
+        return self.detected_source.value if self.detected_source is not None else ""
+
+    @qt_property(bool, notify=state_changed)
+    def can_choose_languages(self) -> bool:
+        return not self.operations.is_busy
+
+    @Slot(str)
+    def choose_source(self, code: str) -> None:
+        self.set_source_language(Language(code))
+        self.languages_changed.emit()
+
+    @Slot(str)
+    def choose_target(self, code: str) -> None:
+        self.set_target_language(Language(code))
+        self.languages_changed.emit()
+
     @property
     def languages(self) -> tuple[Language, Language]:
         return self.source_language, self.target_language
@@ -214,7 +241,7 @@ class TranslationController(QObject):
     def knows_source_language(self) -> bool:
         return self.source_language != Language.AUTO or self.detected_source is not None
 
-    @property
+    @qt_property(bool, notify=state_changed)
     def can_swap(self) -> bool:
         return (
             self.knows_source_language and not self.operations.is_busy and self.source_file is None
