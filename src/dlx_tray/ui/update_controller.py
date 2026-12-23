@@ -355,7 +355,7 @@ class UpdateController(QObject):
     @qt_property(str, notify=progress_changed)
     def progress_text(self) -> str:
         if self._stage == "starting":
-            return self.tr("The file is checked. Closing DLX Tray…")
+            return self.tr("The file is checked. Starting the installer…")
         if self._offer is None or not self._received:
             return self.tr("Asking GitHub…")
         return self.tr("Downloaded: {received} of {size} MB").format(
@@ -442,7 +442,8 @@ class UpdateController(QObject):
         self._set_stage("starting")
         self.progress_changed.emit()
         self._start_worker(
-            lambda _worker: updates.start_setup(path, release, self._language), self._launched
+            lambda worker: updates.start_setup(path, release, self._language, worker.cancel),
+            self._launched,
         )
 
     def _launched(self, worker: _Worker) -> None:

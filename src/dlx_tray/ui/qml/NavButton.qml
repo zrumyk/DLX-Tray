@@ -7,6 +7,7 @@ AbstractButton {
     property string glyph
     property string badge
     property bool collapsed: false
+    readonly property bool framed: activeFocus && Theme.showsFocus
     // Something new that waits for the user.
     property bool highlighted: false
 
@@ -68,8 +69,8 @@ AbstractButton {
     background: Rectangle {
         radius: Theme.radius
         color: button.checked ? Theme.accentSoft : button.hovered && button.enabled ? Theme.hover : "transparent"
-        border.width: button.visualFocus ? Theme.focusWidth : button.highlighted ? 1 : 0
-        border.color: button.visualFocus ? Theme.ink : Theme.accent
+        border.width: button.framed ? Theme.focusWidth : button.highlighted ? 1 : 0
+        border.color: button.framed ? Theme.ink : Theme.accent
 
         Rectangle {
             visible: button.checked

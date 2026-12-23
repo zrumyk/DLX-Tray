@@ -17,8 +17,8 @@ Rectangle {
 
     radius: Theme.panelRadius
     color: Theme.surface
-    border.width: notes.click.framed ? Theme.focusWidth : 1
-    border.color: notes.click.framed ? Theme.ink : Theme.line
+    border.width: notes.activeFocus && Theme.showsFocus ? Theme.focusWidth : 1
+    border.color: notes.activeFocus && Theme.showsFocus ? Theme.ink : Theme.line
 
     PaneDivider {
         objectName: panel.prefix + "notes_divider"
@@ -50,11 +50,6 @@ Rectangle {
             font.pixelSize: Theme.bodyText
             background: null
             Accessible.name: qsTr("Philological notes")
-            onPressed: focusReason = Qt.MouseFocusReason
-            readonly property ClickFocus click: ClickFocus {
-                active: notes.activeFocus
-                reason: notes.focusReason
-            }
             Keys.onTabPressed: nextItemInFocusChain().forceActiveFocus(Qt.TabFocusReason)
             Keys.onBacktabPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
         }

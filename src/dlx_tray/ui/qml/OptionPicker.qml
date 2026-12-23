@@ -7,6 +7,7 @@ ComboBox {
 
     property string label
     property string code
+    readonly property bool framed: activeFocus && Theme.showsFocus
 
     signal chosen(string code)
 
@@ -38,8 +39,8 @@ ComboBox {
     background: Rectangle {
         radius: Theme.radius
         color: picker.hovered ? Theme.hover : Theme.surface
-        border.width: picker.visualFocus ? Theme.focusWidth : 1
-        border.color: picker.visualFocus ? Theme.ink : Theme.control
+        border.width: picker.framed ? Theme.focusWidth : 1
+        border.color: picker.framed ? Theme.ink : Theme.control
     }
     delegate: ItemDelegate {
         id: item

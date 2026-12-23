@@ -1927,8 +1927,8 @@
         <translation>Можливо, його заблокувала Windows або антивірус. DLX Tray не закрито, нічого не змінено.</translation>
     </message>
     <message>
-        <source>The file is checked. Closing DLX Tray…</source>
-        <translation>Файл перевірено. Закриваю DLX Tray…</translation>
+        <source>The file is checked. Starting the installer…</source>
+        <translation>Файл перевірено. Запускаю інсталятор…</translation>
     </message>
     <message>
         <source>Asking GitHub…</source>

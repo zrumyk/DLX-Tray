@@ -343,16 +343,17 @@ def test_setup_starts_without_the_environment_of_the_app(
     folder = tmp_path / "DLX Tray"
     monkeypatch.setenv("_PYI_APPLICATION_HOME_DIR", str(folder / "_internal"))
     monkeypatch.setenv("PATH", os.pathsep.join([str(folder / "_internal"), r"C:\Windows"]))
+    path.with_name("ready").touch()
     start = Mock()
     monkeypatch.setattr(subprocess, "Popen", start)
-    known.start_setup(path, release, "uk")
+    known.start_setup(path, release, "uk", Event())
     command, options = start.call_args.args[0], start.call_args.kwargs
     assert command == [
         str(path),
         "/SILENT",
         "/NORESTART",
         "/NOCLOSEAPPLICATIONS",
-        "/UPDATE=1",
+        f"/UPDATE={path.with_name('ready')}",
         "/LANG=ukrainian",
         f"/DIR={folder}",
     ]
@@ -366,13 +367,32 @@ def test_changed_missing_or_blocked_installer_is_not_started(
     known, path, release = downloaded
     start = Mock(side_effect=OSError(225, "virus"))
     monkeypatch.setattr(subprocess, "Popen", start)
-    assert _problem(lambda: known.start_setup(path, release, "en")) is Problem.BLOCKED
+    assert _problem(lambda: known.start_setup(path, release, "en", Event())) is Problem.BLOCKED
     start.reset_mock()
     path.write_bytes(b"other")
-    assert _problem(lambda: known.start_setup(path, release, "en")) is Problem.MISMATCH
+    assert _problem(lambda: known.start_setup(path, release, "en", Event())) is Problem.MISMATCH
     path.unlink()
-    assert _problem(lambda: known.start_setup(path, release, "en")) is Problem.BLOCKED
+    assert _problem(lambda: known.start_setup(path, release, "en", Event())) is Problem.BLOCKED
     start.assert_not_called()
+
+
+@pytest.mark.parametrize("outcome", ["ends", "hangs", "cancelled"])
+def test_app_stays_when_setup_does_not_report(
+    downloaded: tuple[Updates, Path, Release], monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    known, path, release = downloaded
+    process, cancel = Mock(), Event()
+    process.poll.return_value = 1 if outcome == "ends" else None
+    monkeypatch.setattr(updates, "_start_detached", Mock(return_value=process))
+    monkeypatch.setattr(updates, "_SETUP_TIMEOUT", 0.1 if outcome == "hangs" else 60)
+    if outcome == "cancelled":
+        cancel.set()
+        with pytest.raises(UpdateCancelledError):
+            known.start_setup(path, release, "en", cancel)
+    else:
+        problem = _problem(lambda: known.start_setup(path, release, "en", cancel))
+        assert problem is Problem.BLOCKED
+    process.kill.assert_called_once()
 
 
 # ---------------------------------------------------------------- Texts

@@ -42,6 +42,8 @@ _MAX_ANSWER_BYTES = 1024 * 1024
 _MAX_INSTALLER_BYTES = 1024 * 1024 * 1024
 _MAX_REDIRECTS = 5
 _REPORT_INTERVAL = 0.1
+# An antivirus can check the unpacked program for a while.
+_SETUP_TIMEOUT = 60.0
 _CANCEL_POLL = 0.05
 _FOLDER_PREFIX = "dlx-tray-update-"
 _SETUP_LANGUAGES = {"en": "english", "uk": "ukrainian"}
@@ -290,8 +292,12 @@ class Updates:
             raise
         return path
 
-    def start_setup(self, path: Path, release: Release, language: str) -> None:
-        """Check the file once more and start it. Setup waits until this app has ended."""
+    def start_setup(self, path: Path, release: Release, language: str, cancel: Event) -> None:
+        """Check the file once more, start it and wait until it works.
+
+        Setup is a loader that unpacks and runs a second program, which can be blocked on its own.
+        That program creates the `ready` file, then waits until this app has ended.
+        """
         try:
             with path.open("rb") as stream:
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -305,21 +311,35 @@ class Updates:
             self.remove_leftovers()
             raise UpdateError(Problem.MISMATCH)
         folder = Path(sys.executable).parent
+        ready = path.with_name("ready")
         command = [
             str(path),
             "/SILENT",
             "/NORESTART",
             "/NOCLOSEAPPLICATIONS",
-            "/UPDATE=1",
+            f"/UPDATE={ready}",
             f"/LANG={_SETUP_LANGUAGES.get(language, 'english')}",
             f"/DIR={folder}",
         ]
         try:
-            _start_detached(command, _clean_environment(folder))
+            process = _start_detached(command, _clean_environment(folder))
         except OSError as exc:
             log.warning("Could not start the installer (%s)", type(exc).__name__)
             self.remove_leftovers()
             raise UpdateError(Problem.BLOCKED) from None
+        deadline = time.monotonic() + _SETUP_TIMEOUT
+        while not ready.exists():
+            stopped = cancel.wait(_CANCEL_POLL)
+            if not stopped and process.poll() is None and time.monotonic() < deadline:
+                continue
+            process.kill()
+            process.wait()
+            # Without the folder a late Setup cannot report and gives up.
+            self.remove_leftovers()
+            if stopped:
+                raise UpdateCancelledError
+            log.warning("The installer did not start its work")
+            raise UpdateError(Problem.BLOCKED)
 
     def remove_leftovers(self) -> None:
         """Remove the folder of an earlier download. Setup can still use it for a moment."""
@@ -503,7 +523,7 @@ def _clean_environment(folder: Path) -> dict[str, str]:
     return environment
 
 
-def _start_detached(command: list[str], environment: dict[str, str]) -> None:
+def _start_detached(command: list[str], environment: dict[str, str]) -> subprocess.Popen[bytes]:
     if sys.platform != "win32":
         raise OSError("Setup runs only on Windows")
     from ctypes import windll
@@ -512,7 +532,7 @@ def _start_detached(command: list[str], environment: dict[str, str]) -> None:
     bundle = getattr(sys, "_MEIPASS", None)
     windll.kernel32.SetDllDirectoryW(None)
     try:
-        subprocess.Popen(
+        return subprocess.Popen(
             command,
             cwd=Path(command[0]).parent,
             env=environment,

@@ -113,9 +113,6 @@ Item {
             selectByMouse: true
             persistentSelection: true
             activeFocusOnTab: true
-            // A click needs no frame to show where the focus is.
-            property bool clicked: false
-            onFocusChanged: if (!focus) clicked = false
             color: pane.outdated ? Theme.muted : Theme.ink
             selectionColor: Theme.accent
             selectedTextColor: Theme.accentInk
@@ -163,12 +160,10 @@ Item {
             PointHandler {
                 id: press
                 acceptedButtons: Qt.LeftButton
-                onActiveChanged: if (active) area.clicked = true
             }
             TapHandler {
                 acceptedButtons: Qt.RightButton
                 onTapped: point => {
-                    area.clicked = true;
                     area.forceActiveFocus();
                     menu.popup(area, point.position.x, point.position.y);
                 }
@@ -220,7 +215,7 @@ Item {
     }
     Rectangle {
         objectName: pane.editorName + "_focus"
-        visible: area.readOnly && area.activeFocus && !area.clicked
+        visible: area.readOnly && area.activeFocus && Theme.showsFocus
         anchors.fill: parent
         anchors.margins: 2
         radius: Theme.radius

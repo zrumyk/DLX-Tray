@@ -24,6 +24,9 @@ QtObject {
     readonly property color scrim: dark ? "#99000000" : "#66101820"
     readonly property color danger: contrast ? system.windowText : dark ? "#FF9C93" : "#B3261E"
 
+    // As in Windows, Tab shows the frame of the focused control and a click hides it. The shell sets this.
+    property bool showsFocus: true
+
     // A contrast theme has no soft colour, so the current item gets a frame.
     readonly property int currentFrame: contrast ? focusWidth : 0
 

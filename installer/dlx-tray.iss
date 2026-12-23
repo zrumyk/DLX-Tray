@@ -48,10 +48,14 @@ Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app
 
 [Run]
 Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent unchecked
+; The app started this update and closed for it.
+Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Flags: nowait; Check: IsUpdate
 
 [CustomMessages]
 english.CloseApp=Choose Exit from the DLX Tray notification area icon or File menu, then try uninstalling again.
 ukrainian.CloseApp=Виберіть «Вийти» в меню іконки DLX Tray в області сповіщень або в меню «Файл» і повторіть спробу видалення.
+english.StillRunning=DLX Tray did not close within a minute, so nothing was changed. Close it and update again.
+ukrainian.StillRunning=DLX Tray не закрилася за хвилину, тому нічого не змінено. Закрийте її та повторіть оновлення.
 english.RemoveData=Also remove DLX Tray settings, translation history, and logs from %1?
 ukrainian.RemoveData=Також видалити налаштування, історію перекладів і журнали DLX Tray з %1?
 english.RemoveDataFailed=Some DLX Tray data could not be removed from %1.
@@ -93,6 +97,35 @@ begin
     Log(GetExceptionMessage);
     Result := False;
   end;
+end;
+
+{ DLX Tray passes the file that tells it that Setup works. }
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE}') <> '';
+end;
+
+function InitializeSetup: Boolean;
+begin
+  { Without the report the app stays open, so an update must not go on. }
+  Result := not IsUpdate or SaveStringToFile(ExpandConstant('{param:UPDATE}'), 'ready', False);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Attempts: Integer;
+begin
+  Result := '';
+  if not IsUpdate then
+    Exit;
+  for Attempts := 1 to 300 do
+  begin
+    if CanRemoveExecutable(ExpandConstant('{app}\{#AppExe}')) and
+      CanRemoveExecutable(ExpandConstant('{app}\deeplx.exe')) then
+      Exit;
+    Sleep(200);
+  end;
+  Result := CustomMessage('StillRunning');
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

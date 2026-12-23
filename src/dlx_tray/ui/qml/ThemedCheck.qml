@@ -27,7 +27,7 @@ CheckBox {
             color: Theme.accentInk
         }
         Rectangle {
-            visible: check.visualFocus
+            visible: check.activeFocus && Theme.showsFocus
             anchors.fill: parent
             anchors.margins: -3
             radius: Theme.gapSmall + 3
