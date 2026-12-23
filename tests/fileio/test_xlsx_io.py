@@ -114,17 +114,53 @@ def test_unchanged_texts_change_nothing(tmp_path: Path) -> None:
         source.save(tmp_path / "short.xlsx", ("one",))
 
 
-def test_a_header_that_repeats_a_text_stays(tmp_path: Path) -> None:
-    # The text of the table header is used by an ordinary cell too.
-    path = edited(tmp_path, (ORDERS, '"A3" t="s"><v>13</v>', '"A3" t="s"><v>10</v>'))
+CELL = '"A3" t="s"><v>13</v>'
+
+
+@pytest.mark.parametrize("label", ["Tool", "count", "Sunny", "shady", "Orders", "Plant"])
+def test_a_cell_that_repeats_a_label_keeps_it(tmp_path: Path, label: str) -> None:
+    # A formula can look for the header, the choice or the sheet that the cell names.
+    text = f'"A3" t="inlineStr"><is><t>{label}</t></is>'
+
+    segments = SourceFile.read(edited(tmp_path, (ORDERS, CELL, text))).segments
+
+    assert label not in segments and "Spade" in segments and "Rake" not in segments
+
+
+def test_the_value_of_a_filter_keeps_its_cells(tmp_path: Path) -> None:
+    rule = (
+        '<autoFilter ref="A1:C4"><filterColumn colId="0"><filters><filter val="Blue iris"/>'
+        "</filters></filterColumn></autoFilter><mergeCells"
+    )
+    segments = SourceFile.read(edited(tmp_path, (GARDEN, "<mergeCells", rule))).segments
+    assert "Blue iris" not in segments and "Red tulip" in segments
+
+
+def test_a_pivot_source_can_be_a_defined_name(tmp_path: Path) -> None:
+    pivot = "xl/pivotCache/pivotCacheDefinition1.xml"
+    path = edited(
+        tmp_path,
+        (pivot, 'ref="A1:C4" sheet="Garden"', 'name="PlantData"'),
+        (
+            "xl/workbook.xml",
+            "<definedNames>",
+            "<definedNames><definedName name=\"PlantData\">'Garden'!$A$1:$C$4</definedName>",
+        ),
+    )
+    assert not {"Plant", "Price"} & set(SourceFile.read(path).segments)
+
+
+def test_cells_without_a_position_are_counted(tmp_path: Path) -> None:
+    path = edited(tmp_path, (ORDERS, '<c r="A1" ', "<c "), (ORDERS, '<row r="1" ', "<row "))
+    assert "Tool" not in SourceFile.read(path).segments
+
+
+def test_a_carriage_return_is_not_sent(tmp_path: Path) -> None:
+    path = edited(tmp_path, (STRINGS, "<t>Rake</t>", "<t>Rake_x000D_\nand hoe</t>"))
     source = SourceFile.read(path)
-    assert "Tool" in source.segments
-
-    words = tuple("Werkzeug" if text == "Tool" else text for text in source.segments)
-    source.save(tmp_path / "out.xlsx", words)
-
-    orders = cells(tmp_path / "out.xlsx", ORDERS)
-    assert (orders["A1"], orders["A3"]) == ("Tool", "Werkzeug")
+    assert "Rake\nand hoe" in source.segments
+    source.save(tmp_path / "same.xlsx", source.segments)
+    assert parts(tmp_path / "same.xlsx") == parts(path)
 
 
 def test_inline_texts_addresses_and_missing_settings(tmp_path: Path) -> None:
@@ -165,6 +201,9 @@ def test_inline_texts_addresses_and_missing_settings(tmp_path: Path) -> None:
         ('VLOOKUP("Rake",Orders!A:B,2,FALSE)', True),
         ('SUMIFS(B2:B4,B2:B4,"&gt;2",A2:A4,"Blue iris")', True),
         ('IF(B6&gt;10,"Many beds","Few beds")', False),
+        ('OR(A2={"Red","Blue"})', True),
+        ('GETPIVOTDATA("Beds",Pivot!A3,"Plant","Red tulip")', True),
+        ('COUNTIF(OFFSET(A1,MATCH(B1,INDEX(C:C,1),0),0),"Spade")', True),
         ('COUNTIF(B2:B4,"&gt;3")', False),
         ('IF(A2="","",B2)', False),
         ("VLOOKUP(A2,A2:B4,2,FALSE)", False),
