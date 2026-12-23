@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- Clicking a field, a list, or a text no longer draws a frame around it. The frame still shows where you are when you
+  use the keyboard.
+
 ## [4.1.0] - 2026-12-23
 
 ### Added

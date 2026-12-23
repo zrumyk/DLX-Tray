@@ -17,6 +17,7 @@ Rectangle {
     signal deletePressed
 
     function takeFocus(): void {
+        clicked = true;
         view.forceActiveFocus();
     }
     function showRow(): void {
@@ -25,11 +26,14 @@ Rectangle {
     }
 
     readonly property bool focused: view.activeFocus
+    // A click marks the row, so the frame is only for the keyboard.
+    property bool clicked: false
+    readonly property bool framed: focused && !clicked
 
     radius: Theme.panelRadius
     color: Theme.surface
-    border.width: focused ? Theme.focusWidth : 1
-    border.color: focused ? Theme.ink : Theme.line
+    border.width: framed ? Theme.focusWidth : 1
+    border.color: framed ? Theme.ink : Theme.line
     onRowChanged: Qt.callLater(showRow)
 
     ListView {
@@ -39,6 +43,7 @@ Rectangle {
         anchors.margins: Theme.focusWidth
         clip: true
         activeFocusOnTab: true
+        onFocusChanged: if (!focus) frame.clicked = false
         keyNavigationEnabled: false
         currentIndex: -1
         boundsBehavior: Flickable.StopAtBounds
