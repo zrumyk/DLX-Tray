@@ -15,7 +15,8 @@ ComboBox {
     textRole: "name"
     valueRole: "code"
     opacity: enabled ? 1 : Theme.disabledOpacity
-    Accessible.name: label
+    // Qt gives screen readers no value of a combo box, so the name tells the choice.
+    Accessible.name: displayText ? `${label}: ${displayText}` : label
     onActivated: chosen(currentValue)
     Component.onCompleted: currentIndex = indexOfValue(code)
     onCodeChanged: currentIndex = indexOfValue(code)
