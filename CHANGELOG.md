@@ -17,7 +17,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **Clear all** in the history. They also work with the history turned off.
 
 ### Changed
-- The history database has a new format. DLX Tray 4.0.0 and earlier cannot open it after the update.
+- The history database has a new format. Updating keeps every entry, but DLX Tray 3.0.0 to 4.0.0 cannot open
+  the history any more if you go back to one of them.
 
 ### Fixed
 - Typing in a very long text is about twice as fast.
