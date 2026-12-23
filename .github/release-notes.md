@@ -1,16 +1,14 @@
-<!-- v4.3.0 -->
+<!-- v4.4.0 -->
 ## English
 
-- Translate text from the screen: press **Ctrl+Shift+Y** in any app, select an area, check the recognised text, and press **Translate**.
-- The new **Images** page also opens, pastes, and accepts dropped PNG, JPG, and BMP images.
-- Recognition works on your computer. The image is neither sent nor saved, and the text goes out only after **Translate**.
-- All source languages are supported. **Automatic** reads Ukrainian, English, and German. Choose others above the image.
-- The installer is larger, because it contains the text recognition.
+- **Ctrl+Shift+Y** now translates in place: select an area, and the translation appears over the same text. Escape closes it.
+- The recognised text goes to DLX at once. The image never leaves your computer. The **Images** page and the mode "Official DeepL API only" still let you check the text first.
+- Show the original, copy the translation, or correct the text with one press. An amber frame marks an uncertain recognition.
+- New file formats: **SRT**, **Markdown**, **PPTX**, and **XLSX**. Times, code, links, charts, and formulas stay as they were.
 
 ## Українська
 
-- Переклад тексту з екрана: натисніть **Ctrl+Shift+Y** у будь-якій програмі, виділіть ділянку, перевірте розпізнаний текст і натисніть **«Перекласти»**.
-- На новій сторінці **«Зображення»** можна також відкрити, вставити або перетягнути зображення PNG, JPG чи BMP.
-- Розпізнавання працює на вашому комп'ютері. Зображення не надсилається і не зберігається, а текст надсилається лише після **«Перекласти»**.
-- Підтримуються всі мови оригіналу. **«Автоматично»** читає українську, англійську й німецьку, інші виберіть над зображенням.
-- Інсталятор став більшим, бо містить розпізнавання тексту.
+- **Ctrl+Shift+Y** тепер перекладає на місці: виділіть ділянку, і переклад з'явиться поверх того самого тексту. Escape закриває його.
+- Розпізнаний текст надсилається до DLX одразу. Зображення не залишає комп'ютер. На сторінці **«Зображення»** і в режимі «Лише офіційний API DeepL» текст і далі можна спершу перевірити.
+- Однією дією можна побачити оригінал, скопіювати переклад або виправити текст. Жовта рамка позначає непевне розпізнавання.
+- Нові формати файлів: **SRT**, **Markdown**, **PPTX** і **XLSX**. Час, код, посилання, діаграми й формули лишаються без змін.
