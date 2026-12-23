@@ -21,6 +21,9 @@ QtObject {
     readonly property color accentSoft: contrast ? system.window : dark ? "#1D3B39" : "#D8EFE9"
     readonly property color warn: contrast ? system.windowText : dark ? "#F2C063" : "#8A5300"
     readonly property color warnSoft: contrast ? system.window : dark ? "#3A3021" : "#FBEFD9"
+    // The shade and the frame lie over a picture of the screen, whatever the theme is.
+    readonly property color captureShade: "#99000000"
+    readonly property color captureFrame: "#4FD8B2"
     readonly property color scrim: dark ? "#99000000" : "#66101820"
     readonly property color danger: contrast ? system.windowText : dark ? "#FF9C93" : "#B3261E"
 

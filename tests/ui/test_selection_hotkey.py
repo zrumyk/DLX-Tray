@@ -132,6 +132,8 @@ def test_open_dialog_pauses_custom_shortcut(
     hotkey._hook = hook
     monkeypatch.setattr(native, "foreground", lambda: 10)
     monkeypatch.setattr(native, "_down", lambda key: key in (native._CTRL, native._SHIFT))
+    hidden = Mock()
+    monkeypatch.setattr(native, "hide_modifiers", hidden)
     hotkey.set_paused(True)
 
     assert not hook._on_key(native._KeyboardEvent(ord("Y"), 0, 0, 1000, 0))
@@ -139,4 +141,7 @@ def test_open_dialog_pauses_custom_shortcut(
     activate.assert_not_called()
 
     hotkey.set_paused(False)
+    hidden.assert_not_called()
     assert hook._on_key(native._KeyboardEvent(ord("Y"), 0, 0, 1020, 0))
+    # Windows must not switch the layout with the rest of the shortcut.
+    hidden.assert_called_once()

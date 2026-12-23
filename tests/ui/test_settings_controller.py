@@ -69,18 +69,21 @@ def test_invalid_values_are_not_saved() -> None:
         settings.edit(name, good)
     for name, bad, good in (
         ("cloud_url", "http://cloud.example", ""),
-        ("selection_hotkey", "Ctrl+Y", "ctrl+shift+y"),
+        ("selection_hotkey", "Ctrl+Y", "ctrl+shift+k"),
+        ("capture_hotkey", "Ctrl+C,C", "ctrl+shift+k"),
+        ("capture_hotkey", "ctrl+shift+k", "ctrl+shift+m"),
     ):
         settings.edit(name, bad)
         settings.save()
         assert rejected[-1] == name
         settings.edit(name, good)
-    assert "Ctrl+Shift" in settings.message
+    assert "different hotkeys" in settings.message
     save.assert_not_called()
     settings.save()
     updated, key = save.call_args.args
     assert (updated.retries, updated.history_limit) == (0, 7)
-    assert updated.selection_hotkey == "Ctrl+Shift+Y" and key is None
+    assert updated.selection_hotkey == "Ctrl+Shift+K" and key is None
+    assert updated.capture_hotkey == "Ctrl+Shift+M"
 
 
 def test_overrides_and_unedited_values_survive_saving(

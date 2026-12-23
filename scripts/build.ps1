@@ -54,6 +54,12 @@ try {
     $dlxLockPath = (Get-Item -LiteralPath 'scripts/deeplx.lock.json').FullName
     $dlxLock = Get-Content -LiteralPath $dlxLockPath -Raw | ConvertFrom-Json
     Invoke-BuildTool python scripts/fetch_deeplx.py
+    Invoke-BuildTool python scripts/fetch_ocr_models.py
+    $ocrLock = Get-Content -LiteralPath 'scripts/ocr_models.lock.json' -Raw | ConvertFrom-Json
+    # Only the pinned files, whatever else a developer keeps in the folder.
+    $models = foreach ($name in $ocrLock.models.PSObject.Properties.Name) {
+        '--add-data', "$((Get-Item -LiteralPath (Join-Path $ocrLock.target "$name.traineddata")).FullName):tessdata"
+    }
 
     $catalog = Join-Path $workDir 'uk.qm'
     Invoke-BuildTool pyside6-lrelease src/dlx_tray/i18n/uk.ts -qm $catalog
@@ -77,6 +83,7 @@ try {
         '--add-data', "${appIcon}:dlx_tray/resources"
         '--add-data', "${dlxLockPath}:dlx_tray/resources"
         '--add-data', "${qmlDir}:dlx_tray/ui/qml"
+        $models
         'src/dlx_tray/__main__.py'
     )
     # Qt uses the system ICU. Keep unrelated DLLs on the caller's PATH out of the bundle.
@@ -87,6 +94,10 @@ try {
     Remove-UnusedQtQuick (Join-Path $distDir '_internal/PySide6')
     Copy-Item -LiteralPath $dlxLock.target -Destination (Join-Path $distDir 'deeplx.exe')
     Copy-Item -LiteralPath 'scripts/licenses/dlx.txt' -Destination (Join-Path $distDir 'DLX-LICENSE.txt')
+    # The wheel of the text recognition brings the licenses of Tesseract and of its libraries.
+    $wheel = Get-Item -Path (Join-Path $env:UV_PROJECT_ENVIRONMENT 'Lib/site-packages/tesserocr-*.dist-info/licenses')
+    $licenses = Join-Path $distDir '_internal/tesserocr-licenses'
+    Copy-Item -LiteralPath $wheel.FullName -Destination $licenses -Recurse
     Write-Host "Built $(Join-Path $distDir "$appName.exe")"
 }
 finally {

@@ -6,6 +6,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Images** page: translate text from the screen or from an image. Press **Capture the screen** or `Ctrl+Shift+Y` in any
+  app and select an area, or open, drop, or paste a PNG, JPG, or BMP image. You see the recognised text beside the
+  image, correct it, and press **Translate**. Nothing is sent before that. Escape cancels at any step.
+- The text is recognised on your computer. The image is not saved, not sent, and not mentioned in logs or diagnostics.
+- Recognition works for every source language of DLX. **Automatic** reads Ukrainian, English, and German. Choose other
+  languages above the image. An uncertain result shows a warning. Photos and small Arabic, Chinese, and Japanese text
+  can contain more errors, and handwriting is not supported.
+- **Screen capture hotkey** in **Settings**. It stays off if you already use `Ctrl+Shift+Y` for the selection.
+
+### Changed
+- The installer is larger because it contains the text recognition and its language files.
+
+### Fixed
+- A selection hotkey of `Ctrl+Shift` plus a letter no longer switches the keyboard layout when Windows uses `Ctrl+Shift`
+  for that.
+
 ## [4.2.0] - 2026-12-23
 
 ### Added

@@ -80,7 +80,7 @@ def test_dropped_file_is_translated_and_saved(
     source, other = tmp_path / "джерело.TXT", tmp_path / "picture.png"
     source.write_bytes(text.encode(encoding))
     other.write_bytes(b"")
-    assert not _drop(shell, other) and not _drop(shell, source, source)
+    assert not _drop(shell, source, source)
     assert _drop(shell, source)
     assert item(shell, "nav_files").property("checked")
     _idle(shell, qtbot)

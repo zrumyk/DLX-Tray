@@ -366,3 +366,31 @@ def test_failed_save_preserves_previous_file(
         settings.save(path)
     assert Settings.load(path).chunk_size == 700
     assert set(tmp_path.iterdir()) == {path, tmp_path / "settings.json.lock"}
+
+
+def test_capture_hotkey_gives_way_to_the_selection_of_an_older_profile(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text('{"selection_hotkey": "Ctrl+Shift+Y"}', encoding="utf-8")
+    assert Settings.load(path, env_file=None).capture_hotkey == ""
+
+    path.write_text('{"selection_hotkey": "Ctrl+C,C"}', encoding="utf-8")
+    assert Settings.load(path, env_file=None).capture_hotkey == "Ctrl+Shift+Y"
+
+    path.write_text(
+        '{"selection_hotkey": "Ctrl+Shift+K", "capture_hotkey": "ctrl+shift+k"}', encoding="utf-8"
+    )
+    settings = Settings.load(path, env_file=None)
+    assert settings.capture_hotkey == "Ctrl+Shift+K" and settings.usable_capture_hotkey == ""
+    with pytest.raises(ValueError, match="invalid hotkey"):
+        settings.capture_hotkey = "Ctrl+C,C"
+
+
+def test_a_cleared_capture_hotkey_does_not_come_back(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text('{"selection_hotkey": "Ctrl+Shift+Y"}', encoding="utf-8")
+    settings = Settings.load(path, env_file=None)
+    updated = settings.model_copy()
+    updated.selection_hotkey = "Ctrl+C,C"
+    updated.save(path, changes_from=settings)
+
+    assert Settings.load(path, env_file=None).capture_hotkey == ""

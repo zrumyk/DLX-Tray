@@ -1,0 +1,457 @@
+"""The Images page: sources of an image, the check of the text, and its translation."""
+
+import logging
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from threading import Event
+
+import pytest
+from PySide6.QtCore import QMimeData, Qt, QUrl
+from PySide6.QtGui import QClipboard, QColor, QGuiApplication, QImage
+from PySide6.QtQuick import QQuickItem
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from pytestqt.qtbot import QtBot
+from tests.core.test_pipeline import FakeTranslator
+from tests.ui.qml_view import choose_file, click, item, open_page, result, write
+
+from dlx_tray.core.models import Language
+from dlx_tray.core.pipeline import TranslationJob
+from dlx_tray.services import ocr
+from dlx_tray.services.ocr import OcrTimeoutError, OcrUnavailableError, Recognition
+from dlx_tray.ui import images_page
+from dlx_tray.ui.images_page import ScaledPicture, read_image
+from dlx_tray.ui.shell import Shell
+
+type Answer = Recognition | Exception
+type Show = Callable[..., None]
+
+
+class FakeOcr:
+    """Answers without the engine and records what it was asked."""
+
+    def __init__(self) -> None:
+        self.answers: list[Answer] = []
+        self.languages: list[Language] = []
+        self.sizes: list[tuple[int, int]] = []
+        self.held = Event()
+        self.held.set()
+
+    def __call__(self, picture: ocr.Picture, language: Language, *, cancel: Event) -> Recognition:
+        self.languages.append(language)
+        self.sizes.append((picture.width, picture.height))
+        self.held.wait(5)
+        if cancel.is_set():
+            raise ocr.OcrCancelledError
+        answer = self.answers.pop(0) if self.answers else Recognition("Hafen")
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+@pytest.fixture
+def engine(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeOcr]:
+    fake = FakeOcr()
+    monkeypatch.setattr(ocr, "recognize", fake)
+    yield fake
+    fake.held.set()
+
+
+@pytest.fixture
+def translator(shell: Shell) -> FakeTranslator:
+    fake = FakeTranslator()
+    shell.set_dlx_connection("DLX ready", TranslationJob(translator=fake, request_delay=0))
+    return fake
+
+
+@pytest.fixture
+def show(shell: Shell, qtbot: QtBot, engine: FakeOcr) -> Show:
+    """Open an image that gets the given answer."""
+
+    def show(answer: Answer | None = None) -> None:
+        if answer is not None:
+            engine.answers.append(answer)
+        shell.page_requested.emit("images")
+        shell.images.open_image(picture())
+        finish(shell, qtbot)
+
+    return show
+
+
+@pytest.fixture
+def clipboard(qapp: QApplication) -> Iterator[QClipboard]:
+    clipboard = QGuiApplication.clipboard()
+    yield clipboard
+    # Data made in Python must not outlive the interpreter.
+    clipboard.clear()
+
+
+def picture(width: int = 60, height: int = 40) -> QImage:
+    image = QImage(width, height, QImage.Format.Format_RGB32)
+    image.fill(QColor("white"))
+    return image
+
+
+def finish(shell: Shell, qtbot: QtBot) -> None:
+    qtbot.waitUntil(lambda: not shell.images.is_reading)
+    # A new page needs a frame to put its parts in place.
+    QTest.qWait(60)
+
+
+def text(shell: Shell, name: str) -> str:
+    return item(shell, name).property("text")
+
+
+def correct(shell: Shell, qtbot: QtBot, letters: str) -> None:
+    """Type at the start of the recognised text."""
+    item(shell, "image_text").forceActiveFocus()
+    for letter in letters:
+        QTest.keyClick(shell.window, Qt.Key(ord(letter.upper())))
+    assert shell.images.is_edited
+
+
+def test_the_page_is_created_with_the_first_visit(shell: Shell) -> None:
+    assert not shell.window.findChildren(QQuickItem, "image_capture")
+
+    open_page(shell, "images")
+
+    assert item(shell, "image_capture").isVisible()
+    shell.images.set_shortcut("Ctrl+Shift+K")
+    assert "Ctrl+Shift+K" in text(shell, "image_privacy")
+    shell.images.set_shortcut("")
+    assert "Ctrl" not in text(shell, "image_privacy")
+
+
+def test_only_the_button_sends_the_checked_text(
+    shell: Shell, qtbot: QtBot, show: Show, translator: FakeTranslator
+) -> None:
+    write(shell, "older")
+    shell.translation.choose_source("EN")
+    show()
+    assert text(shell, "image_text") == "Hafen"
+    assert text(shell, "image_state") == "Not sent yet"
+    correct(shell, qtbot, "x")
+    QTest.qWait(50)
+    assert not translator.calls
+
+    click(shell, "image_translate")
+    qtbot.waitUntil(lambda: not shell.is_busy)
+
+    assert [call[0] for call in translator.calls] == [["xHafen"]]
+    # The image has its own language, whatever the Text page had before.
+    assert translator.calls[0][1] is Language.AUTO
+    assert item(shell, "nav_text").property("checked")
+    assert result(shell) == "XHAFEN"
+    shell.translation.source_document.undo()
+    assert shell.translation.source_document.toPlainText() == "older"
+    # The text is on its way, so closing the image asks nothing.
+    shell.images.close()
+    assert shell.images.stage == "empty" and not shell.question
+
+
+def test_ctrl_enter_translates_with_the_chosen_language(
+    shell: Shell, qtbot: QtBot, show: Show, engine: FakeOcr, translator: FakeTranslator
+) -> None:
+    show()
+    shell.images.choose_language("PL")
+    finish(shell, qtbot)
+    assert engine.languages == [Language.AUTO, Language.PL]
+
+    QTest.keyClick(shell.window, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    qtbot.waitUntil(lambda: bool(translator.calls) and not shell.is_busy)
+
+    assert translator.calls[0][1] is Language.PL
+
+
+def test_translate_waits_for_a_provider_or_opens_settings(shell: Shell, show: Show) -> None:
+    shell.set_dlx_connection("Starting DLX…")
+    show()
+    assert not item(shell, "image_translate").isEnabled()
+    assert text(shell, "image_state") == "Starting DLX…"
+
+    shell.set_dlx_connection("Add a key", None, requires_settings=True)
+    click(shell, "image_translate")
+
+    assert item(shell, "nav_settings").property("checked")
+    assert shell.translation.source_document.isEmpty()
+
+
+def test_corrections_are_dropped_only_after_a_question(
+    shell: Shell, qtbot: QtBot, show: Show, engine: FakeOcr
+) -> None:
+    show()
+    correct(shell, qtbot, "a")
+
+    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    assert shell.question["title"] == "Discard your corrections?"
+    click(shell, "question_cancel")
+    assert text(shell, "image_text") == "aHafen"
+
+    # The picker returns to the language of the text that stays.
+    picker = item(shell, "image_languages")
+    picker.forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Down)
+    assert shell.question
+    click(shell, "question_cancel")
+    assert shell.images.language is Language.AUTO
+    assert picker.property("currentIndex") == 0
+
+    shell.images.open_image(picture())
+    click(shell, "question_accept")
+    finish(shell, qtbot)
+    assert text(shell, "image_text") == "Hafen"
+    assert len(engine.languages) == 2
+
+
+def test_escape_stops_reading_and_a_late_answer_is_ignored(
+    shell: Shell, qtbot: QtBot, engine: FakeOcr
+) -> None:
+    engine.held.clear()
+    shell.page_requested.emit("images")
+    shell.images.open_image(picture())
+    qtbot.waitUntil(lambda: bool(engine.languages))
+    assert shell.images.stage == "reading"
+
+    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    assert shell.images.stage == "empty"
+    engine.held.set()
+    shell.images.wait()
+    QTest.qWait(20)
+
+    assert shell.images.stage == "empty"
+    assert not shell.images.picture and not shell._pictures.images
+
+
+def test_doubtful_text_shows_a_warning(shell: Shell, show: Show) -> None:
+    show(Recognition("Hafcn", doubtful=True))
+    assert item(shell, "image_doubt").isVisible()
+    assert "another language" in text(shell, "image_doubt")
+
+    show()
+    assert not item(shell, "image_doubt").isVisible()
+
+
+@pytest.mark.parametrize(
+    ("answer", "title"),
+    [
+        (Recognition(""), "No text found"),
+        (OcrTimeoutError(), "Reading takes too long"),
+        (OcrUnavailableError(), "Could not start the text recognition"),
+        (MemoryError(), "Could not read the image"),
+    ],
+)
+def test_a_problem_is_explained_beside_the_image(
+    shell: Shell, show: Show, answer: Answer, title: str
+) -> None:
+    show(answer)
+
+    assert shell.images.stage == "nothing"
+    assert shell.images.notice["title"] == title
+    assert item(shell, "image_nothing").isVisible()
+    assert not item(shell, "image_translate").isEnabled()
+    assert item(shell, "image_preview").property("source").toString().startswith("image://")
+
+
+@pytest.mark.parametrize("suffix", ["png", "jpg", "bmp"])
+def test_a_chosen_file_is_read_and_not_changed(
+    shell: Shell, qtbot: QtBot, engine: FakeOcr, tmp_path: Path, suffix: str
+) -> None:
+    path = tmp_path / f"фото.{suffix}"
+    assert picture().save(str(path))
+    before = path.read_bytes(), path.stat().st_mtime_ns
+    open_page(shell, "images")
+
+    choose_file(shell, "image_dialog", path)
+    finish(shell, qtbot)
+
+    assert engine.sizes == [(60, 40)]
+    assert text(shell, "image_text") == "Hafen"
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == before
+    assert [entry.name for entry in tmp_path.iterdir() if entry.suffix != ".sqlite3"] == [path.name]
+
+
+def test_unusable_files_are_explained(
+    shell: Shell,
+    qtbot: QtBot,
+    engine: FakeOcr,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    damaged = tmp_path / "secret-name.png"
+    damaged.write_bytes(b"no image")
+    shell.open_images([QUrl.fromLocalFile(str(damaged))])
+    finish(shell, qtbot)
+    assert item(shell, "image_notice").property("title") == "Could not open the image"
+    assert item(shell, "image_capture").isVisible()
+    assert "secret-name" not in caplog.text
+
+    large = tmp_path / "large.png"
+    picture().save(str(large))
+    monkeypatch.setattr(images_page, "MAX_PIXELS", 100)
+    shell.open_images([QUrl.fromLocalFile(str(large))])
+    finish(shell, qtbot)
+    assert item(shell, "image_notice").property("title") == "The image is too large"
+    shell.images.open_image(picture())
+    finish(shell, qtbot)
+    assert item(shell, "image_notice").property("title") == "The image is too large"
+    # There is nothing left to read in another language.
+    shell.images.choose_language("PL")
+    assert not shell.images.is_reading
+    assert not engine.languages
+
+
+def drop(shell: Shell, *paths: Path) -> bool:
+    urls = [QUrl.fromLocalFile(str(path)) for path in paths]
+    if not shell.can_drop(urls):
+        return False
+    shell.open_images(urls)
+    return True
+
+
+def test_one_dropped_image_opens_on_its_page(
+    shell: Shell, qtbot: QtBot, engine: FakeOcr, tmp_path: Path
+) -> None:
+    first, second = tmp_path / "one.PNG", tmp_path / "two.jpeg"
+    for path in (first, second):
+        picture().save(str(path))
+    assert not drop(shell, first, tmp_path / "text.txt")
+    assert drop(shell, first, second)
+    assert item(shell, "image_notice").property("title") == "Open one image"
+    assert not engine.languages
+
+    assert drop(shell, second)
+    finish(shell, qtbot)
+    assert text(shell, "image_text") == "Hafen"
+    assert not item(shell, "image_notice").isVisible()
+
+
+def test_an_image_is_pasted_on_both_pages(
+    shell: Shell, qtbot: QtBot, engine: FakeOcr, tmp_path: Path, clipboard: QClipboard
+) -> None:
+    paste = Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier
+    open_page(shell, "images")
+    clipboard.setText("only text")
+    QTest.keyClick(shell.window, *paste)
+    assert item(shell, "image_notice").property("title") == "The clipboard has no image"
+
+    clipboard.setImage(picture())
+    QTest.keyClick(shell.window, *paste)
+    finish(shell, qtbot)
+    assert engine.sizes == [(60, 40)]
+    # A text goes into the focused editor.
+    clipboard.setText("ab")
+    QTest.keyClick(shell.window, *paste)
+    assert "ab" in text(shell, "image_text")
+    shell.images.keep_text()
+
+    path = tmp_path / "copied.bmp"
+    picture(30, 20).save(str(path))
+    files = QMimeData()
+    files.setUrls([QUrl.fromLocalFile(str(path))])
+    clipboard.setMimeData(files)
+    open_page(shell, "text")
+    item(shell, "source_text").forceActiveFocus()
+    QTest.keyClick(shell.window, *paste)
+    finish(shell, qtbot)
+    assert engine.sizes[-1] == (30, 20)
+    assert item(shell, "nav_images").property("checked")
+    assert shell.translation.source_document.isEmpty()
+
+
+def test_text_goes_first_when_the_clipboard_has_both(
+    shell: Shell, engine: FakeOcr, clipboard: QClipboard
+) -> None:
+    both = QMimeData()
+    both.setText("words")
+    both.setImageData(picture())
+    clipboard.setMimeData(both)
+    item(shell, "source_text").forceActiveFocus()
+
+    QTest.keyClick(shell.window, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+
+    assert shell.translation.source_document.toPlainText() == "words"
+    assert not engine.languages
+
+
+def test_transparent_background_becomes_white() -> None:
+    image = QImage(4, 4, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    pixels = ScaledPicture(image).pixels(2)
+
+    assert (pixels.width, pixels.height) == (8, 8)
+    assert set(pixels.data[: pixels.width]) == {255}
+
+
+def test_a_rotated_photo_is_turned_in_memory(tmp_path: Path) -> None:
+    from PIL import Image
+
+    path = tmp_path / "photo.jpg"
+    photo = Image.new("RGB", (60, 40), "white")
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    photo.save(path, exif=exif)
+
+    assert read_image(path).size().toTuple() == (40, 60)
+
+
+def test_the_real_engine_reads_a_picture(
+    shell: Shell, qtbot: QtBot, caplog: pytest.LogCaptureFixture
+) -> None:
+    if not (ocr.resolve_models() / "eng.traineddata").is_file():
+        pytest.skip("run scripts/fetch_ocr_models.py to test the real engine")
+    from PIL import Image, ImageDraw, ImageFont
+
+    drawing = Image.new("RGB", (400, 60), "white")
+    font = ImageFont.truetype("segoeui.ttf", 18)
+    ImageDraw.Draw(drawing).text((12, 12), "The harbour office", fill="black", font=font)
+    image = QImage(drawing.tobytes(), 400, 60, 1200, QImage.Format.Format_RGB888).copy()
+    caplog.set_level(logging.DEBUG)
+    shell.page_requested.emit("images")
+    shell.images.choose_language("EN")
+
+    shell.images.open_image(image)
+    finish(shell, qtbot)
+
+    assert shell.images.text == "The harbour office"
+    assert "harbour" not in caplog.text
+
+
+def test_a_new_language_during_loading_reads_the_new_file(
+    shell: Shell,
+    qtbot: QtBot,
+    show: Show,
+    engine: FakeOcr,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    show()
+    held, original = Event(), images_page.read_image
+
+    def slow(path: Path) -> QImage:
+        held.wait(5)
+        return original(path)
+
+    monkeypatch.setattr(images_page, "read_image", slow)
+    path = tmp_path / "second.png"
+    picture(30, 20).save(str(path))
+    shell.images.open_file(path)
+    # The earlier image must not stand beside the text of the new one.
+    assert not shell.images.picture
+
+    shell.images.choose_language("PL")
+    held.set()
+    finish(shell, qtbot)
+
+    assert engine.sizes[-1] == (30, 20) and engine.languages[-1] is Language.PL
+    assert shell.images.picture_size.toTuple() == (30, 20)
+
+
+def test_the_largest_image_with_deep_colours_is_accepted(tmp_path: Path) -> None:
+    path = tmp_path / "deep.png"
+    image = QImage(7000, 7000, QImage.Format.Format_RGBA64)
+    image.fill(Qt.GlobalColor.white)
+    assert image.save(str(path))
+    del image
+
+    assert read_image(path).width() == 7000

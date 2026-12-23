@@ -17,7 +17,7 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 ## Features
 
 ### Desktop integration and workflow
-- Move between **Text**, **Files**, **History**, **Saved**, **Glossaries**, **Settings**, and **About**
+- Move between **Text**, **Files**, **Images**, **History**, **Saved**, **Glossaries**, **Settings**, and **About**
   in one window. Pages stay readable while a translation runs.
 - Turn on **Translate while typing** to translate a short text after each pause. It is off by default,
   uses only DLX, and adds nothing to the history.
@@ -25,6 +25,9 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 - Translate selected text from any Windows application in a popup using a configurable global
   shortcut (`Ctrl+C` twice by default, or `Ctrl+Shift+<letter>`).
   The popup uses DLX.
+- Translate text from the screen: press `Ctrl+Shift+Y`, select an area, check the recognised text, and
+  choose **Translate**. PNG, JPG, and BMP images can also be opened, dropped, or pasted. Recognition runs
+  on your computer, and the image is neither saved nor sent.
 - Optionally start DLX Tray in the notification area when you sign in to Windows.
 - Install for the current Windows user without administrator rights, with a Start menu shortcut
   and an optional desktop shortcut.
@@ -90,7 +93,21 @@ Select text in another Windows app and press **Ctrl+C** twice quickly to transla
 The shortcut copies the selection to the clipboard and translates it through DLX using the
 languages selected in the main window.
 In **Settings → General**, set **Selection hotkey** to `Ctrl+Shift` plus a Latin letter (for example,
-`Ctrl+Shift+Y`), or clear the field to disable it.
+`Ctrl+Shift+K`), or clear the field to disable it.
+
+## Text from the Screen and Images
+
+1. Press `Ctrl+Shift+Y` in any app, or choose **Images → Capture the screen**. Drag over the text. **Enter** takes the
+   whole monitor and **Esc** cancels. An area lies on one monitor.
+2. Compare the recognised text with the image and correct it.
+3. Choose **Translate** or press **Ctrl+Enter**. Only then is the text sent.
+
+**Automatic** reads Ukrainian, English, and German. For another language choose it above the image. Recognition uses
+[Tesseract](https://github.com/tesseract-ocr/tesseract) and makes mistakes: `Ґ` can become `Г`, and letters of 14 pixels or
+less are harder in Arabic, Chinese, and Japanese. Photos may work, without a promise. Handwriting does not.
+Change or clear the shortcut in **Settings → General → Screen capture hotkey**.
+
+## Start with Windows
 
 In the installed app, turn on **Start DLX Tray when I sign in to Windows** in Settings and save.
 Clear the checkbox and save to remove the startup entry. Windows can also disable the entry under
@@ -176,6 +193,7 @@ git clone https://github.com/zrumyk/DLX-Tray.git
 cd DLX-Tray
 uv sync --locked
 uv run python scripts/fetch_deeplx.py   # builds the pinned DLX binary into vendor/ on first run
+uv run python scripts/fetch_ocr_models.py   # downloads the pinned language models (99 MB)
 uv run dlx-tray
 ```
 
@@ -238,7 +256,8 @@ and maximum are 45,000.
 | `3.2.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v3.2.0) | Short paragraphs grouped into fewer DLX requests, request counts in diagnostics, and a faster editor for long text |
 | `4.0.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.0.0) | New interface with separate pages for text, files, history, glossaries, and settings, with keyboard and screen reader support |
 | `4.1.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.1.0) | Translation while typing and saved translations with a star |
-| `4.2.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Updates from inside the app |
+| `4.2.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.2.0) | Updates from inside the app |
+| `4.3.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Text from the screen and from images |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 
@@ -251,4 +270,5 @@ may conflict with DeepL's terms of service. Use at your own risk.
 
 ## License
 
-[MIT](LICENSE). DLX is distributed under its own MIT license.
+[MIT](LICENSE). DLX is distributed under its own MIT license. The installer contains Tesseract and its language models
+under the Apache License 2.0. The licenses of its libraries are in the installation folder, in `_internal/tesserocr-licenses`.
