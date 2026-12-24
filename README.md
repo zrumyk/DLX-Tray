@@ -18,7 +18,7 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 
 ### Desktop integration and workflow
 - Move between **Text**, **Files**, **Images**, **History**, **Saved**, **Glossaries**, **Settings**, and **About**
-  in one window. Pages stay readable while a translation runs.
+  in the title row of one window. `Ctrl+1` to `Ctrl+6` open the first six. Pages stay readable while a translation runs.
 - Turn on **Translate while typing** to translate a short text after each pause. It is off by default,
   uses only DLX, and adds nothing to the history.
 - Keep translations running in the Windows notification area when you minimize or close the window.
@@ -26,10 +26,11 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   shortcut (`Ctrl+C` twice by default, or `Ctrl+Shift+<letter>`).
   The popup uses DLX.
 - Translate text on the screen in its place: press `Ctrl+Shift+Y` and select an area. The recognised text goes
-  to DLX at once. PNG, JPG, and BMP images can be opened, dropped, or pasted and are reviewed first. Their translation
-  appears in the image. Recognition runs on your computer, and the image is neither saved nor sent.
+  to DLX at once. PNG, JPG, and BMP images can be opened, dropped, or pasted, and nothing is sent before **Translate**. Their
+  translation appears in the image, which can be enlarged. Recognition runs on your computer. The image is never sent, and it is
+  saved only when you choose **Save…**.
 - Use your own terms: a [glossary](#glossaries) puts them into translations from English and German to English,
-  German, or Ukrainian, and a hint names the ones that are missing.
+  German, or Ukrainian, and a hint names the ones that are missing. Switch glossaries beside the language of the translation.
 - Optionally start DLX Tray in the notification area when you sign in to Windows.
 - Install for the current Windows user without administrator rights, with a Start menu shortcut
   and an optional desktop shortcut.
@@ -60,6 +61,9 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   formality in Settings; store your DeepL API key in **Windows Credential Manager**.
 
 ### Documents, history, and diagnostics
+- Choose the format of the translated file beside **Save…**. Word, PowerPoint, PDF, subtitle, and Markdown files can also be
+  saved as plain text, Excel workbooks cannot. The text of a Word file has no headers, footers, footnotes, or list numbers.
+  Text boxes, content controls, and tracked insertions in Word files are not translated and stay in the original language.
 - On the **Files** page, open or drag-and-drop `.txt` (encoding auto-detected, saved as UTF-8),
   `.docx` (preserving headings, lists, tables, headers, and footers), and text-layer `.pdf` files
   (reconstructing paragraphs across page breaks and exporting to `.docx` or `.txt`).
@@ -125,14 +129,16 @@ An amber frame means that the recognition is uncertain. A shortened text appears
 a picture, so it does not follow a window that moves. While you select an area, **R** takes the last one again. Busy photos often give
 no text, and a dense full screen takes some seconds. With "Official DeepL API only" the shortcut opens the **Images** page instead.
 
-To check the text before it is sent:
+To translate an image:
 
-1. Choose **Images → Capture the screen**, or open, drop, or paste an image.
-2. Compare the recognised text with the image and correct it.
-3. Choose **Translate** or press **Ctrl+Enter**. Only then is the text sent.
-4. The translation appears in the image and beside it. Go back to the text to correct it, or choose **To “Text”** to open it on the **Text** page.
+1. Choose **Images → Capture the screen**, or open, drop, or paste an image. It is not read yet.
+2. Choose **Translate** or press **Ctrl+Enter**. The text is read, sent, and its translation appears in the image.
+   To check the text before it is sent, choose **Read the text** first and correct it.
+3. Enlarge the image with the buttons or with `Ctrl` and the wheel, and drag it to move it.
+4. Choose **Save…** to keep the translated image as PNG or JPG in its full size, or **Copy text** to copy only the translated text.
 
-A paragraph that you delete stays as it was in the image. Text without a place in the image is translated beside it only.
+**Show text** opens the recognised text and its translation beside the image. After a correction choose **Translate** again. A paragraph
+that you delete stays as it was in the image. Text without a place in the image is translated beside it only.
 
 **Automatic** reads Ukrainian, English, and German. For another language choose it above the image. Recognition uses
 [Tesseract](https://github.com/tesseract-ocr/tesseract) and makes mistakes: `Ґ` can become `Г`, and letters of 14 pixels or
@@ -142,7 +148,12 @@ Change or clear the shortcut in **Settings → General → Screen capture hotkey
 ## Glossaries
 
 Open the **Glossaries** page to create a glossary or to exchange it as a CSV or TSV file. Files use UTF-8 and the headers `source_term` and
-`target_term`. Optional headers are `pos`, `notes`, and `priority`. Choose **Use** to keep a glossary in use until you stop it, one for each pair of languages.
+`target_term`. Optional headers are `pos`, `notes`, and `priority`. The switch of a glossary keeps it in use until you stop it, one for each pair of languages.
+A new or imported glossary is used at once, unless another one is in use for its languages or **Auto-detect** would then only hint at terms.
+
+The button beside the language of the translation shows which glossary is in use. There you can choose another one, add a term, and see
+whether your terms go into the text. **Use glossaries** switches all of them off and on. No change sends anything. If the text would now be
+sent with other terms, **Translate again** appears (**Translate** on the **Images** page).
 
 | Translation | What happens to your terms |
 |---|---|
@@ -302,7 +313,8 @@ and maximum are 45,000.
 | `4.2.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.2.0) | Updates from inside the app |
 | `4.3.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.3.0) | Text from the screen and from images |
 | `4.4.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.4.0) | Translation over the screen, and SRT, Markdown, PPTX, and XLSX files |
-| `4.5.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Glossaries with DLX, language choice and repeat over the screen, and translation in opened images |
+| `4.5.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.5.0) | Glossaries with DLX, language choice and repeat over the screen, and translation in opened images |
+| `4.6.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | New interface with the pages at the top, glossaries beside the text, files as drawings with a choice of format, and translated images that can be saved |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 
