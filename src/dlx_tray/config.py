@@ -162,6 +162,8 @@ class Settings(BaseSettings):
     # The language that the Images page reads.
     image_lang: Language = Language.AUTO
     check_updates: bool = True
+    # The target over the screen. Until the first choice there it follows the Text page.
+    screen_lang: Language | None = None
     # The saved glossaries in use, one for each pair of languages.
     chosen_glossaries: tuple[int, ...] = ()
 
@@ -260,7 +262,7 @@ class Settings(BaseSettings):
         # load() reads the ambient sources once to track which fields are temporary.
         return (init_settings,)
 
-    @field_validator("source_lang", "target_lang", "image_lang", mode="before")
+    @field_validator("source_lang", "target_lang", "image_lang", "screen_lang", mode="before")
     @classmethod
     def _parse_language(cls, value: object) -> object:
         if not isinstance(value, str):
@@ -277,10 +279,10 @@ class Settings(BaseSettings):
             raise ValueError("Regional language variants are valid only as targets")
         return value
 
-    @field_validator("target_lang")
+    @field_validator("target_lang", "screen_lang")
     @classmethod
-    def _validate_target(cls, value: Language) -> Language:
-        if not value.can_be_target:
+    def _validate_target(cls, value: Language | None) -> Language | None:
+        if value is not None and not value.can_be_target:
             raise ValueError("The target language must be specified")
         return value
 

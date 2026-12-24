@@ -14,6 +14,7 @@ class CaptureHotkey(QObject):
     requested = Signal()
     cancelled = Signal()
     accepted = Signal()
+    repeated = Signal()
     # The hook calls from its own thread.
     _pressed = Signal(object, str)
 
@@ -44,7 +45,7 @@ class CaptureHotkey(QObject):
             self._hook.paused = paused
 
     def set_capturing(self, capturing: bool) -> None:
-        """Windows can keep the focus in another app, so the hook also catches Escape and Enter."""
+        """Windows can keep the focus in another app, so the hook also catches the keys."""
         if self._hook is not None:
             self._hook.capturing = capturing
 
@@ -69,5 +70,7 @@ class CaptureHotkey(QObject):
             self.cancelled.emit()
         elif action == "accept":
             self.accepted.emit()
+        elif action == "repeat":
+            self.repeated.emit()
         elif not self._paused:
             self.requested.emit()

@@ -7,10 +7,12 @@ from pathlib import Path
 from sqlite3 import connect
 from threading import Event
 from time import monotonic
+from typing import Any
+from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import QPointF, QRect, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QScreen
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QKeyEvent, QPainter, QScreen
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
@@ -36,6 +38,7 @@ from dlx_tray.services.ocr import Fragment
 from dlx_tray.ui import overlay_window, screen_capture
 from dlx_tray.ui.overlay_text import text_font
 from dlx_tray.ui.overlay_window import arrange
+from dlx_tray.ui.screen_capture import LastRegion
 from dlx_tray.ui.screen_translation import ScreenTranslator
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.workers import TranslationWorker
@@ -133,7 +136,8 @@ class Desk:
         self.wait_for(stage)
 
     def wait_for(self, stage: str) -> None:
-        self.qtbot.waitUntil(lambda: self.shell.screen_translation.stage == stage)
+        view = self.shell.screen_translation
+        self.qtbot.waitUntil(lambda: view.is_active and view.stage == stage)
 
 
 @pytest.fixture
@@ -424,3 +428,384 @@ def test_only_modes_with_dlx_translate_in_place(
 
     settings = {"dlx_mode": mode, "deeplx_url": "http://127.0.0.1:1", "selection_hotkey": ""}
     run_shell(Settings.model_validate(settings), check)
+
+
+def _press(
+    window: QQuickWindow, scan_code: int, key: int, text: str, *, control: bool = False
+) -> None:
+    """Press a key as Windows reports it in a Ukrainian layout."""
+    modifier = Qt.KeyboardModifier.ControlModifier if control else Qt.KeyboardModifier.NoModifier
+    for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+        event = QKeyEvent(kind, key, modifier, scan_code, 0, 0, text)
+        QGuiApplication.sendEvent(window, event)
+
+
+KEY_R = 0x13, 0x41A, "к"
+KEY_L = 0x26, 0x414, "д"
+
+
+def _count_readings(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    read_again = ocr.read_fragments
+    readings: list[int] = []
+
+    def count(*args: Any, **options: Any) -> list[Fragment]:
+        readings.append(args[0].width)
+        return read_again(*args, **options)
+
+    monkeypatch.setattr(ocr, "read_fragments", count)
+    return readings
+
+
+def test_another_language_translates_the_same_text(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    readings = _count_readings(monkeypatch)
+    chosen: list[Language] = []
+    view = desk.shell.screen_translation
+    view.target_chosen.connect(chosen.append)
+    desk.capture()
+    assert view.target_code == "UK" and view.status == "German →"
+    drawing = view.drawing
+
+    monkeypatch.setitem(WORDS, "Hafen", "Harbor")
+    monkeypatch.setitem(WORDS, "Schalter offen", "Counter open")
+    desk.provider.gate.clear()
+    desk.press("overlay_language")
+    assert view.choosing and desk.part("overlay_languages").isVisible()
+    # The list has a place of its own in the window.
+    choices = desk.part("overlay_languages")
+    middle = choices.mapToScene(QPointF(choices.width() / 2, choices.height() / 2)).toPoint()
+    assert desk.view.mask().contains(middle)
+    view.choose_target("EN-US")
+    assert not view.choosing and not desk.view.mask().contains(middle)
+    # The old translation stays and can be used until the new one arrives.
+    desk.wait_for("translating")
+    assert desk.view.property("translated") and view.text == TRANSLATION and view.can_copy
+    desk.press("overlay_original")
+    assert view.original
+    desk.provider.gate.set()
+    desk.wait_for("done")
+    assert view.text == "Harbor\n\nCounter open" and not view.original
+    assert view.message == "German → English (American)" and view.drawing > drawing
+    assert len(readings) == 1 and chosen == [Language.EN_US]
+    # The Text page keeps its language, the next region does not.
+    assert desk.shell.selected_languages[1] is Language.UK
+    view.dismiss()
+    desk.capture()
+    assert view.target_code == "EN-US"
+
+
+def test_a_failed_language_keeps_the_old_translation(desk: Desk) -> None:
+    desk.capture()
+    view = desk.shell.screen_translation
+    desk.provider.errors = [ProviderUnavailableError("down")]
+    view.choose_target("PL")
+    desk.wait_for("failed")
+    assert view.message == "DLX is unavailable" and view.target_code == "PL"
+    assert desk.view.property("translated") and view.text == TRANSLATION
+    desk.press("overlay_copy")
+    assert QGuiApplication.clipboard().text() == TRANSLATION
+    assert not desk.part("overlay_repeat").isVisible()
+    desk.press("overlay_retry")
+    desk.wait_for("done")
+    assert view.message == "German → Polish"
+    # Two quick choices leave only the last one.
+    desk.provider.gate.clear()
+    view.choose_target("FR")
+    desk.wait_for("translating")
+    view.choose_target("CS")
+    desk.provider.gate.set()
+    desk.wait_for("done")
+    assert view.target_code == "CS" and view.message == "German → Czech"
+
+
+def test_the_language_can_be_chosen_while_the_text_is_read(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gate = Event()
+    fragments = ocr.read_fragments
+
+    def wait(*args: Any, **options: Any) -> list[Fragment]:
+        assert gate.wait(10)
+        return fragments(*args, **options)
+
+    monkeypatch.setattr(ocr, "read_fragments", wait)
+    desk.capture("reading")
+    view = desk.shell.screen_translation
+    view.choose_target("PL")
+    assert not desk.provider.requests and view.stage == "reading"
+    gate.set()
+    desk.wait_for("done")
+    assert view.message == "German → Polish" and len(desk.provider.requests) == 2
+
+
+def test_the_text_can_be_in_the_new_language(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    desk.capture()
+    view = desk.shell.screen_translation
+    for word in tuple(WORDS):
+        monkeypatch.setitem(WORDS, word, word)
+    view.choose_target("DE")
+    desk.wait_for("same")
+    assert not view.translated and view.text == "Hafen\n\nSchalter offen"
+
+
+def test_keys_of_the_language_list(desk: Desk) -> None:
+    desk.capture()
+    view = desk.shell.screen_translation
+    _press(desk.view, *KEY_L, control=True)
+    assert not view.choosing
+    _press(desk.view, *KEY_L)
+    assert view.choosing
+    items = desk.part("overlay_language_list")
+    assert items.hasActiveFocus()
+    codes = [language["code"] for language in view.languages]
+    place = codes.index("UK")
+    assert items.property("currentIndex") == place
+    # The keys of the view belong to the list now.
+    _press(desk.view, *KEY_R)
+    QTest.keyClick(desk.view, Qt.Key.Key_Up)
+    assert view.is_active and view.choosing and not view.original
+    # The hook reports Escape, also while another app has the focus.
+    desk.shell.escape_pressed()
+    assert view.is_active and not view.choosing
+    _press(desk.view, *KEY_L)
+    QTest.keyClick(desk.view, Qt.Key.Key_Escape)
+    assert view.is_active and not view.choosing
+    _press(desk.view, *KEY_L)
+    QTest.keyClick(desk.view, Qt.Key.Key_Home)
+    QTest.keyClick(desk.view, Qt.Key.Key_Down)
+    QTest.keyClick(desk.view, Qt.Key.Key_Return)
+    desk.wait_for("done")
+    assert view.target_code == codes[1]
+    desk.shell.escape_pressed()
+    assert not view.is_active
+
+
+def test_r_reads_the_same_region_again(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    readings = _count_readings(monkeypatch)
+    desk.capture()
+    view = desk.shell.screen_translation
+    seen: list[bool] = []
+    grab = screen_capture.grab
+
+    def record(screen: QScreen) -> QImage:
+        seen.append(view.is_active)
+        return grab(screen)
+
+    monkeypatch.setattr(screen_capture, "grab", record)
+    _press(desk.view, *KEY_R, control=True)
+    assert view.is_active and len(readings) == 1
+    _press(desk.view, *KEY_R)
+    # The old translation is gone before the new picture is taken.
+    assert not view.is_active and desk.shell.dialog_open
+    desk.wait_for("done")
+    assert seen == [False] and readings == [300, 300]
+    assert not desk.shell.capture.is_active and not desk.shell.dialog_open
+    region = desk.view.property("pictureArea").toRect().translated(desk.view.position())
+    assert region.size().toTuple() == (300, 150)
+    assert view.text == TRANSLATION
+
+    # Escape before the picture is taken ends it.
+    desk.press("overlay_repeat")
+    desk.shell.escape_pressed()
+    QTest.qWait(250)
+    assert not view.is_active and len(seen) == 1 and not desk.shell.dialog_open
+
+
+def test_r_pressed_many_times_does_not_pile_up(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    desk.capture()
+    readings = _count_readings(monkeypatch)
+    view = desk.shell.screen_translation
+    for _ in range(5):
+        view.repeat()
+    desk.wait_for("done")
+    assert len(readings) == 1
+
+
+def test_a_changed_monitor_is_named(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    desk.capture()
+    view = desk.shell.screen_translation
+    monkeypatch.setattr(LastRegion, "screen", lambda _region: None)
+    _press(desk.view, *KEY_R)
+    assert view.is_active and view.text == TRANSLATION and desk.view.property("translated")
+    assert view.message == "The monitor has changed. Select the area again."
+    assert view.tone == "problem" and view.status == view.message
+    desk.press("overlay_original")
+    assert view.message == "Original"
+    view.dismiss()
+    # During a selection the hint says it, and the selection goes on.
+    start(desk.shell, desk.qtbot)
+    capture = desk.shell.capture
+    assert "R the last area" in capture.hint
+    _press(capture.windows[0], *KEY_R)
+    assert capture.is_active and capture.lost_monitor and "gone or has changed" in capture.hint
+    select(desk.shell, (100, 80), (400, 230))
+    desk.wait_for("done")
+
+
+@pytest.mark.parametrize("way", ["window", "hook"])
+def test_r_takes_the_last_region_during_a_selection(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch, way: str
+) -> None:
+    readings = _count_readings(monkeypatch)
+    capture = desk.shell.capture
+    start(desk.shell, desk.qtbot)
+    assert "last area" not in capture.hint
+    _press(capture.windows[0], *KEY_R)
+    capture.select_last()
+    assert capture.is_active
+    select(desk.shell, (100, 80), (400, 230))
+    desk.wait_for("done")
+    desk.shell.screen_translation.dismiss()
+    start(desk.shell, desk.qtbot)
+    if way == "window":
+        _press(capture.windows[0], *KEY_R)
+    else:
+        capture.select_last()
+    assert not capture.is_active
+    desk.wait_for("done")
+    assert readings == [300, 300]
+
+
+def test_the_button_of_the_page_reviews_the_last_region(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ocr, "recognize", lambda *_args, **_options: ocr.Recognition("Hafen"))
+    desk.capture()
+    desk.shell.capture_screen()
+    desk.qtbot.waitUntil(lambda: desk.shell.capture.is_active)
+    desk.shell.capture.select_last()
+    desk.qtbot.waitUntil(lambda: desk.shell.images.stage == "text")
+    assert desk.shell.images.picture_size.toTuple() == (300, 150)
+    assert not desk.shell.screen_translation.is_active
+
+
+@pytest.mark.parametrize("width", [560, 1400])
+def test_labels_go_when_they_do_not_fit(desk: Desk, width: int) -> None:
+    desk.capture()
+    desk.view.setProperty("barArea", QRectF(0, 160, width, 46))
+    QTest.qWait(30)
+    bar, language = desk.part("overlay_bar"), desk.part("overlay_language")
+    assert bar.width() <= width
+    assert bool(desk.part("overlay_copy").property("text")) is (width == 1400)
+    assert desk.part("overlay_status").isVisible() is (width == 1400)
+    assert language.isVisible() and "Ukrainian" in language.property("text")
+    last = desk.part("overlay_close")
+    assert last.mapToItem(bar, QPointF(last.width(), 0)).x() <= bar.width()
+
+
+@pytest.mark.parametrize("top", [0, 300, 700])
+def test_the_language_list_has_room(top: int) -> None:
+    screen = QRect(0, 0, 1000, 1000)
+    layout = arrange(QRect(100, top, 300, 200), 1.0, screen)
+    choices = layout.choices.translated(layout.window.topLeft())
+    bar = layout.bar.translated(layout.window.topLeft())
+    assert screen.contains(choices) and choices.height() == 300 and not choices.intersects(bar)
+
+
+def test_the_language_of_the_screen_survives_a_restart(run_shell: RunShell, tmp_path: Path) -> None:
+    def settings() -> Settings:
+        path = tmp_path / "settings.json"
+        saved = Settings.load(path, env_file=None).screen_lang if path.exists() else None
+        return Settings.model_validate(
+            {"dlx_mode": "dlx_only", "deeplx_url": "http://127.0.0.1:1", "screen_lang": saved}
+        )
+
+    def first(shell: Shell) -> None:
+        assert shell.screen_translation.chosen_target is None
+        shell.screen_translation.target_chosen.emit(Language.PL)
+        assert settings().screen_lang is Language.PL
+
+    def second(shell: Shell) -> None:
+        assert shell.screen_translation.chosen_target is Language.PL
+        assert shell.selected_languages[1] is Language.UK
+
+    run_shell(settings(), first)
+    run_shell(settings(), second)
+
+
+def test_two_monitors_of_one_model_are_told_apart(monkeypatch: pytest.MonkeyPatch) -> None:
+    def monitor(left: int, serial: str = "") -> Mock:
+        screen = Mock(spec=QScreen)
+        screen.name.return_value = screen.model.return_value = "Model"
+        screen.manufacturer.return_value = "Maker"
+        screen.serialNumber.return_value = serial
+        screen.geometry.return_value = QRect(left, 0, 1920, 1080)
+        screen.devicePixelRatio.return_value = 1.0
+        return screen
+
+    first, second = monitor(0), monitor(1920)
+    connected = [first, second]
+    monkeypatch.setattr(QGuiApplication, "screens", lambda: connected)
+    region = LastRegion.of(second, QRect(1, 2, 30, 40))
+    assert region.screen() is second
+    connected.remove(second)
+    assert region.screen() is None
+    connected[:] = [first, monitor(1920, "another one")]
+    assert region.screen() is None
+
+
+def test_the_bar_stays_under_a_region_at_the_edge(desk: Desk) -> None:
+    desk.capture()
+    bar, note = desk.part("overlay_bar"), desk.part("overlay_note")
+    desk.view.setProperty("pictureArea", QRectF(650, 0, 300, 150))
+    desk.view.setProperty("barArea", QRectF(0, 160, 1000, 46))
+    desk.view.setProperty("noteArea", QRectF(0, 210, 1000, 34))
+    QTest.qWait(30)
+    # As near as the edge of the screen allows.
+    assert bar.x() == pytest.approx(min(650, 1000 - bar.width()))
+    assert note.x() == pytest.approx(min(650, 1000 - note.width()))
+    desk.view.setProperty("pictureArea", QRectF(20, 0, 300, 150))
+    QTest.qWait(30)
+    assert bar.x() == note.x() == 20
+
+
+def test_every_button_closes_the_language_list(desk: Desk) -> None:
+    desk.capture()
+    view = desk.shell.screen_translation
+    said: list[str] = []
+    view.announced.connect(said.append)
+    for name in ("overlay_original", "overlay_original", "overlay_copy"):
+        view.show_languages(True)
+        desk.press(name)
+        assert not view.choosing and view.is_active
+    assert said == ["Original", "Translation"]
+    view.show_languages(True)
+    desk.press("overlay_repeat")
+    desk.wait_for("done")
+    assert not view.choosing
+
+
+def test_the_list_closes_when_no_text_is_found(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    gate = Event()
+
+    def nothing(*_args: Any, **_options: Any) -> list[Fragment]:
+        assert gate.wait(10)
+        return []
+
+    monkeypatch.setattr(ocr, "read_fragments", nothing)
+    desk.capture("reading")
+    view = desk.shell.screen_translation
+    view.show_languages(True)
+    gate.set()
+    desk.wait_for("empty")
+    assert not view.choosing and not view.can_choose_language
+
+
+def test_the_lost_monitor_is_named_during_another_message(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desk.capture()
+    view = desk.shell.screen_translation
+    monkeypatch.setattr(LastRegion, "screen", lambda _region: None)
+    desk.provider.gate.clear()
+    view.choose_target("PL")
+    desk.wait_for("translating")
+    view.repeat()
+    desk.provider.gate.set()
+    desk.wait_for("done")
+    assert view.message.startswith("The monitor has changed")
+    assert desk.part("overlay_status").property("text") == view.message
+    desk.press("overlay_copy")
+    assert desk.part("overlay_status").property("text") == "German →"
+    assert view.message == "German → Polish"

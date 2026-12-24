@@ -23,7 +23,7 @@ _COPY_MARKER = id(_user32)
 _QUIT = 0x12
 _NO_KEY = 0xE8
 _ESCAPE = 0x1B
-_CAPTURE_ACTIONS = {_ESCAPE: "cancel", 0x0D: "accept"}
+_CAPTURE_ACTIONS = {_ESCAPE: "cancel", 0x0D: "accept", ord("R"): "repeat"}
 _DOUBLE_COPY_MS = 650
 
 
@@ -238,7 +238,7 @@ class _HookThread:
 
 
 class CaptureHook(_HookThread):
-    """Report the capture shortcut, Escape and Enter during a capture, and Escape after it."""
+    """Report the capture shortcut, Escape, Enter and R during a capture, and Escape after it."""
 
     def __init__(self, shortcut: str, report: Callable[[str], None]) -> None:
         super().__init__("capture hotkey")
@@ -258,10 +258,11 @@ class CaptureHook(_HookThread):
             return True
         if self.capturing:
             action = _CAPTURE_ACTIONS.get(event.vk)
+            if action == "repeat" and modifiers_down():
+                action = None
         elif self.showing and event.vk == _ESCAPE:
             # Ctrl+Shift+Esc and the like belong to Windows.
-            held = (_CTRL, _SHIFT, _ALT, _LEFT_WIN, _RIGHT_WIN)
-            action = None if any(map(_down, held)) else "cancel"
+            action = None if modifiers_down() else "cancel"
         else:
             action = "capture" if event.vk == self._key and self._is_shortcut() else None
         if action is None:

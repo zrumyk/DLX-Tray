@@ -67,18 +67,27 @@ Window {
         visible: !press.pressed
         anchors.horizontalCenter: parent.horizontalCenter
         y: Theme.gapHuge
-        width: Math.min(hint.implicitWidth + 2 * Theme.gapLarge, parent.width - 2 * Theme.gapMedium)
+        width: Math.min(hint.implicitWidth + hint.x + Theme.gapLarge, parent.width - 2 * Theme.gapMedium)
         height: hint.height + 2 * Theme.gapMedium
         radius: Theme.panelRadius
         color: Theme.surface
         border.color: Theme.control
 
+        Icon {
+            visible: root.capture.lost_monitor
+            x: Theme.gapMedium
+            height: parent.height
+            text: "\uE7BA"
+            color: Theme.warn
+        }
         ThemedText {
             id: hint
-            anchors.centerIn: parent
-            width: Math.min(implicitWidth, parent.width - 2 * Theme.gapLarge)
+            anchors.verticalCenter: parent.verticalCenter
+            x: root.capture.lost_monitor ? 40 : Theme.gapLarge
+            width: parent.width - x - Theme.gapLarge
             wrapMode: Text.Wrap
-            text: qsTr("Select the text. Enter takes the whole screen, Esc cancels.")
+            text: root.capture.hint
+            onTextChanged: hint.Accessible.announce(hint.text)
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -99,6 +108,13 @@ Window {
         Keys.onEscapePressed: root.capture.cancel()
         Keys.onReturnPressed: root.capture.select_monitor()
         Keys.onEnterPressed: root.capture.select_monitor()
+        Keys.onPressed: event => {
+            // The place of the key counts, because R writes another letter in other layouts.
+            if ((event.key === Qt.Key_R || event.nativeScanCode === Theme.scanCodeR) && !event.modifiers && !event.isAutoRepeat) {
+                event.accepted = true;
+                root.capture.select_last();
+            }
+        }
         onPressedChanged: root.capture.set_dragging(pressed)
         onPressed: mouse => {
             if (mouse.button === Qt.RightButton) {

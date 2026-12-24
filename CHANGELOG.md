@@ -13,6 +13,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the list, and the page says whether its terms go into the text or only appear as a hint. After the update no glossary is in use.
 - A hint under the translation names the glossary terms that are not in it, with a button that copies them. For other languages and for terms in the plural
   you only get the hint. Files and the screen say that some terms were not used.
+- **Another language over the screen**: choose it on the bar or with L. The recognised text is translated again without a new reading. The choice is remembered for the
+  screen only. Until the new translation arrives, the old one stays.
+- **R reads the same place again**, for example after a subtitle has changed. While you select an area, R takes the last one. It works in every
+  keyboard layout. If the monitor is gone or has changed, the app says so.
 
 ### Changed
 - A large area of the screen is read about three times as fast. A line that runs under two columns is no longer cut off.

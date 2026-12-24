@@ -133,6 +133,10 @@ class ScreenTranslation(QObject):
     active_changed = Signal()
     # The picture, and what was read in it unless that was nothing.
     edit_requested = Signal(QImage, object)
+    # Read the same region again.
+    repeat_requested = Signal()
+    # The user chose a target language here.
+    target_chosen = Signal(Language)
 
     def __init__(
         self,
@@ -140,6 +144,8 @@ class ScreenTranslation(QObject):
         provider: PictureProvider,
         names: Mapping[Language, str],
         parent: QObject,
+        *,
+        target: Language | None = None,
     ) -> None:
         super().__init__(parent)
         self._provider = provider
@@ -158,8 +164,14 @@ class ScreenTranslation(QObject):
         self._texts: list[str] = []
         self._drawn: list[DrawnText] = []
         self._detected: Language | None = None
+        # The last choice on the bar. Without one the language of the Text page is used.
+        self.chosen_target = target
         self._target = Language.UK
+        self._choosing = False
+        # The last region cannot be read again. Stays until the user does something else.
+        self._lost_monitor = False
         self._revision = 0
+        self._drawing = 0
         self._original = False
         self._lacks_terms = False
         self._countdown = QTimer(self)
@@ -178,6 +190,8 @@ class ScreenTranslation(QObject):
 
     @qt_property(str, notify=changed)
     def message(self) -> str:
+        if self._lost_monitor:
+            return self.tr("The monitor has changed. Select the area again.")
         if self._problem:
             return self._problem
         if self._stage == "reading":
@@ -192,12 +206,27 @@ class ScreenTranslation(QObject):
             return self.tr("Original")
         if self.doubtful:
             return self.tr("Possible errors")
-        source = self._names[self._detected or Language.AUTO]
-        return f"{source} → {self._names[self._target]}"
+        return f"{self._names[self._detected or Language.AUTO]} → {self._names[self._target]}"
+
+    @qt_property(str, notify=changed)
+    def status(self) -> str:
+        """The message for the bar, which names the target beside it."""
+        plain = self._stage == "done" and self.tone == "done" and not self._original
+        return f"{self._names[self._detected or Language.AUTO]} →" if plain else self.message
+
+    @qt_property(bool, notify=changed)
+    def translated(self) -> bool:
+        """Whether a translation is in sight, perhaps while the next one is on its way."""
+        return bool(self._drawn)
+
+    @qt_property(int, notify=changed)
+    def drawing(self) -> int:
+        """Changes with every translation that is shown."""
+        return self._drawing
 
     @qt_property(str, notify=changed)
     def tone(self) -> str:
-        if self._stage in ("empty", "failed") or self._problem:
+        if self._stage in ("empty", "failed") or self._problem or self._lost_monitor:
             return "problem"
         if self.waiting:
             return "wait"
@@ -210,7 +239,7 @@ class ScreenTranslation(QObject):
     @qt_property(bool, notify=changed)
     def lacks_terms(self) -> bool:
         """Whether glossary terms of the region are not in its translation."""
-        return self._stage == "done" and self._lacks_terms
+        return bool(self._drawn) and self._lacks_terms
 
     @qt_property(bool, notify=changed)
     def original(self) -> bool:
@@ -222,7 +251,7 @@ class ScreenTranslation(QObject):
 
     @qt_property(bool, notify=changed)
     def can_copy(self) -> bool:
-        return self._stage in ("done", "same")
+        return bool(self._drawn) or self._stage == "same"
 
     @qt_property(str, notify=changed)
     def picture(self) -> str:
@@ -230,7 +259,7 @@ class ScreenTranslation(QObject):
 
     @qt_property(str, notify=changed)
     def cleaned_picture(self) -> str:
-        return f"image://pictures/{_PICTURES}-clean/{self._revision}" if self._drawn else ""
+        return f"image://pictures/{_PICTURES}-clean/{self._drawing}" if self._drawn else ""
 
     @qt_property("QVariantList", notify=changed)
     def texts(self) -> list[dict[str, object]]:
@@ -240,7 +269,7 @@ class ScreenTranslation(QObject):
                 "y": item.rect.y(),
                 "width": item.rect.width(),
                 "height": item.rect.height(),
-                "picture": f"image://pictures/{_PICTURES}-{index}/{self._revision}",
+                "picture": f"image://pictures/{_PICTURES}-{index}/{self._drawing}",
                 "text": item.text,
                 "cut": item.cut,
                 "doubtful": item.doubtful,
@@ -253,14 +282,91 @@ class ScreenTranslation(QObject):
         """All of the translation, for the clipboard and a screen reader."""
         return _PARAGRAPH.join(self._texts)
 
+    # Languages
+
+    @qt_property("QVariantList")
+    def languages(self) -> list[dict[str, str]]:
+        return [
+            {"code": language.value, "name": name}
+            for language, name in self._names.items()
+            if language.can_be_target
+        ]
+
+    @qt_property(str, notify=changed)
+    def target_code(self) -> str:
+        return self._target.value
+
+    @qt_property(str, notify=changed)
+    def target_name(self) -> str:
+        return self._names[self._target]
+
+    @qt_property(bool, notify=changed)
+    def can_choose_language(self) -> bool:
+        """Whether there is a text, or there can still be one."""
+        return self._stage != "empty"
+
+    @qt_property(bool, notify=changed)
+    def choosing(self) -> bool:
+        """Whether the list of languages is open."""
+        return self._choosing
+
+    @Slot(bool)
+    def show_languages(self, shown: bool) -> None:
+        if shown != self._choosing and (self.can_choose_language or not shown):
+            self._choosing = shown
+            self.changed.emit()
+
+    @Slot(str)
+    def choose_target(self, code: str) -> None:
+        """Translate the recognised text into another language, without reading it again."""
+        self._begin_action()
+        target = Language(code)
+        if not self.is_active or not self.can_choose_language or target is self._target:
+            return
+        self._target = self.chosen_target = target
+        self.target_chosen.emit(target)
+        if self._places:
+            self._translate()
+        else:
+            self._change()
+
+    @Slot()
+    def escape(self) -> None:
+        """Close the list first, then the view."""
+        if self._choosing:
+            self.show_languages(False)
+        else:
+            self.dismiss()
+
+    @Slot()
+    def repeat(self) -> None:
+        if self.is_active:
+            self._begin_action()
+            self.repeat_requested.emit()
+
+    def show_lost_monitor(self) -> None:
+        """Explain why the region cannot be read again. The translation stays."""
+        self._lost_monitor = True
+        self._change(announce=True)
+
     @Slot()
     def show_original(self) -> None:
-        if self._stage == "done":
+        self._begin_action()
+        if self._drawn:
             self._original = not self._original
-            self._change(announce=True)
+            self._change()
+            # The message can be about the next translation and its language.
+            self.announced.emit(self.tr("Original") if self._original else self.tr("Translation"))
+
+    def _begin_action(self) -> None:
+        """Whatever the user does next closes the list and answers the warning."""
+        if self._lost_monitor or self._choosing:
+            self._lost_monitor = self._choosing = False
+            self.changed.emit()
 
     @Slot()
     def copy(self) -> None:
+        self._begin_action()
         if self.can_copy:
             QGuiApplication.clipboard().setText(self.text)
 
@@ -281,6 +387,7 @@ class ScreenTranslation(QObject):
 
     @Slot()
     def retry(self) -> None:
+        self._begin_action()
         if self._stage == "failed" and self._places:
             self._translate()
 
@@ -357,10 +464,14 @@ class ScreenTranslation(QObject):
         self._problem = ""
         self._original = False
         self._lacks_terms = False
+        self._choosing = self._lost_monitor = False
 
     def _leave_work(self) -> None:
-        self._countdown.stop()
         self._cancel.set()
+        self._leave_translation()
+
+    def _leave_translation(self) -> None:
+        self._countdown.stop()
         if isinstance(self._current, _Request):
             self._current.cancel()
         self._current = None
@@ -384,6 +495,9 @@ class ScreenTranslation(QObject):
         self._countdown.stop()
         self._stage = stage
         self._problem = message
+        if stage == "empty":
+            # There is nothing to translate into another language.
+            self._choosing = False
         self._change(announce=True)
 
     def _read(self, step: _Step[tuple[Image, list[Place]]]) -> None:
@@ -404,6 +518,7 @@ class ScreenTranslation(QObject):
 
     def _translate(self) -> None:
         assert self.translator is not None
+        self._leave_translation()
         if self.translator.is_busy():
             self._fail(self.tr("Another translation is running"))
             return
@@ -481,10 +596,10 @@ class ScreenTranslation(QObject):
             # A paragraph in the wrong place would be worse than none.
             self._fail(self.tr("The translation failed"))
             return
-        self._texts = texts
         self._detected = result.detected_source
-        self._lacks_terms = bool(result.missing_terms)
+        self._original = False
         if texts == [place.text for place in places]:
+            self._texts, self._drawn = texts, []
             self._stage = "same"
             self._change(announce=True)
             return
@@ -495,14 +610,19 @@ class ScreenTranslation(QObject):
         scale = self._views.scale
         self._run(
             _Step(lambda: draw_translations(picture, pixels, places, texts, colours, scale), self),
-            self._show,
+            lambda step: self._show(step, texts, bool(result.missing_terms)),
         )
 
-    def _show(self, step: _Step[tuple[QImage, list[DrawnText]]]) -> None:
+    def _show(
+        self, step: _Step[tuple[QImage, list[DrawnText]]], texts: list[str], lacks_terms: bool
+    ) -> None:
         if step.result is None:
             self._fail(self.tr("The translation failed"))
             return
         cleaned, self._drawn = step.result
+        self._texts = texts
+        self._lacks_terms = lacks_terms
+        self._drawing += 1
         self._provider.images[f"{_PICTURES}-clean"] = cleaned
         for index, item in enumerate(self._drawn):
             self._provider.images[f"{_PICTURES}-{index}"] = item.image
