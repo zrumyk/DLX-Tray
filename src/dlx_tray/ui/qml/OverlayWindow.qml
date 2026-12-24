@@ -283,7 +283,8 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.view.can_choose_language
                     showsHint: false
-                    text: root.view.target_name + "  \u25BE"
+                    text: root.view.target_name
+                    opensList: true
                     Accessible.name: qsTr("Translate into: %1").arg(root.view.target_name)
                     onClicked: root.view.show_languages(!root.view.choosing)
                 }
