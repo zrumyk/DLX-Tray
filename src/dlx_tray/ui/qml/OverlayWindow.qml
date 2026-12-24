@@ -407,7 +407,7 @@ Window {
                     width: list.width
                     height: 34
                     radius: Theme.radius
-                    color: ListView.isCurrentItem ? Theme.accentSoft : pointer.hovered ? Theme.hover : "transparent"
+                    color: ListView.isCurrentItem ? Theme.accentSoft : choicePointer.hovered ? Theme.hover : "transparent"
                     border.width: ListView.isCurrentItem ? Theme.currentFrame : 0
                     border.color: Theme.ink
                     Accessible.role: Accessible.ListItem
@@ -435,7 +435,7 @@ Window {
                         color: Theme.accent
                     }
                     HoverHandler {
-                        id: pointer
+                        id: choicePointer
                     }
                     TapHandler {
                         onTapped: root.view.choose_target(choice.modelData.code)
