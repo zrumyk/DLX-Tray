@@ -3,6 +3,7 @@ import QtQuick
 EntriesPage {
     required property var shell
 
+    asking: shell.dialog_open
     entries: shell.saved_page
     name: "saved"
     listLabel: qsTr("Saved translations")

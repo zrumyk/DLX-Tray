@@ -28,10 +28,25 @@ Item {
     signal textRequested
     signal settingsRequested
 
+    // An open question has the focus.
+    property bool asking: false
+    property bool unsettled: false
+
     // The button or the list that had the focus can be gone.
-    onSituationChanged: if (visible) Qt.callLater(keepFocus)
+    onSituationChanged: {
+        unsettled = true;
+        Qt.callLater(keepFocus);
+    }
+    onAskingChanged: Qt.callLater(keepFocus)
+    Window.onActiveChanged: Qt.callLater(keepFocus)
 
     function keepFocus(): void {
+        // Without an active window nothing has the focus, which says nothing.
+        if (!unsettled || asking || !Window.active)
+            return;
+        unsettled = false;
+        if (!visible)
+            return;
         const focused = Window.activeFocusItem;
         // A focus that was lost falls back to something around the page.
         let isLost = !focused?.visible;
@@ -78,7 +93,7 @@ Item {
         ActionButton {
             id: firstStep
             objectName: page.name + "_first_step"
-            visible: page.bare
+            visible: page.bare || page.situation === "failed"
             primary: page.situation === "empty"
             text: page.situation === "off" ? qsTr("Open settings") : page.situation === "failed" ? qsTr("Try again") : qsTr("Translate a text")
             onClicked: {

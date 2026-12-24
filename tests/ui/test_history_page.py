@@ -315,3 +315,46 @@ def test_trying_again_leads_to_the_list(
 
 def text_of(shell: Shell, name: str) -> str:
     return item(shell, name).property("text")
+
+
+def test_a_failed_search_can_be_tried_again(
+    shell: Shell, qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "history.sqlite3"
+    shell.set_history(path, enabled=True, limit=5)
+    _add(HistoryStore(path, 5), "alpha", "ALPHA")
+    click(shell, "nav_history")
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+    with monkeypatch.context() as patch:
+        patch.setattr(HistoryStore, "list", Mock(side_effect=OSError))
+        patch.setattr(HistoryStore, "search", Mock(side_effect=OSError), raising=False)
+        item(shell, "history_search").forceActiveFocus()
+        QTest.keyClick(shell.window, Qt.Key.Key_A)
+        qtbot.waitUntil(lambda: shell.history.situation == "failed")
+        assert item(shell, "history_search").hasActiveFocus()
+    click(shell, "history_first_step")
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+    assert item(shell, "history_search").property("text") == "a"
+
+
+def test_a_question_keeps_the_focus_when_the_list_changes(
+    shell: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    path = tmp_path / "history.sqlite3"
+    shell.set_history(path, enabled=True, limit=5)
+    _add(HistoryStore(path, 5), "alpha", "ALPHA")
+    click(shell, "nav_history")
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+    item(shell, "history_search").setProperty("text", "none")
+    qtbot.waitUntil(lambda: shell.history.situation == "nothing")
+    click(shell, "history_clear")
+    qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
+    shell.history.search("")
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+    QTest.qWait(50)
+    assert item(shell, "question_cancel").hasActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    qtbot.waitUntil(lambda: not shell.dialog_open)
+    QTest.qWait(50)
+    focused = shell.window.activeFocusItem()
+    assert focused is None or focused.isVisible()

@@ -23,8 +23,17 @@ def item(shell: Shell, name: str) -> QQuickItem:
 def click(shell: Shell, name: str, button: Qt.MouseButton = Qt.MouseButton.LeftButton) -> None:
     target = item(shell, name)
     assert target.isVisible() and target.isEnabled(), name
-    center = target.mapToScene(QPointF(target.width() / 2, target.height() / 2)).toPoint()
-    QTest.mouseClick(shell.window, button, Qt.KeyboardModifier.NoModifier, center)
+    QTest.mouseClick(shell.window, button, Qt.KeyboardModifier.NoModifier, _center(target))
+
+
+def _center(target: QQuickItem) -> QPoint:
+    """The layouts of a page that has just appeared get their places with the next frame."""
+    parents = [target]
+    while parent := parents[-1].parentItem():
+        parents.append(parent)
+    for parent in reversed(parents):
+        parent.ensurePolished()
+    return target.mapToScene(QPointF(target.width() / 2, target.height() / 2)).toPoint()
 
 
 def list_item(shell: Shell, view: str, name: str) -> QQuickItem:
@@ -41,8 +50,7 @@ def list_item(shell: Shell, view: str, name: str) -> QQuickItem:
 
 def click_item(shell: Shell, target: QQuickItem) -> None:
     assert target.isVisible() and target.isEnabled()
-    center = target.mapToScene(QPointF(target.width() / 2, target.height() / 2)).toPoint()
-    QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, pos=center)
+    QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, pos=_center(target))
 
 
 def drag(shell: Shell, name: str, distance: int) -> None:
