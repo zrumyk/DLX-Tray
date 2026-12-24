@@ -13,7 +13,7 @@ Rectangle {
     // The window button under the pointer, which Windows does not pass on.
     property string pointed
     // The room of an update always counts, so nothing moves when one appears.
-    readonly property real textsWidth: pages.x + pages.fullWidth + Theme.leastFreeWidth + update.fullWidth + side.fixedWidth
+    readonly property real textsWidth: pages.x + pages.fullWidth + Theme.leastFreeWidth + update.reservedWidth + side.fixedWidth
     readonly property bool narrow: width < textsWidth
     readonly property list<Item> stops: [text, files, images, history, saved, glossaries, ai, update, settings, about]
     // The entry that the Tab key reaches. The arrows lead to the others.
@@ -38,8 +38,12 @@ Rectangle {
         if (target === undefined || event.modifiers & ~Qt.KeypadModifier) {
             event.accepted = false;
         } else if (present[target]) {
+            shell.focus_frames.show();
             present[target].forceActiveFocus(Qt.TabFocusReason);
         }
+    }
+    function takeFocus(): void {
+        (stops.find(item => item.checked) ?? text).forceActiveFocus(Qt.ShortcutFocusReason);
     }
 
     component Entry: PageEntry {

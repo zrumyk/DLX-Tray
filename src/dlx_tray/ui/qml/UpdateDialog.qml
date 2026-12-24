@@ -27,7 +27,7 @@ ModalDialog {
         id: view
         Layout.fillWidth: true
         // Long notes scroll, so the buttons stay in a small window.
-        Layout.preferredHeight: Math.min(body.implicitHeight, dialog.parent.height - 190)
+        Layout.preferredHeight: Math.min(body.implicitHeight, dialog.room - 166)
         contentWidth: availableWidth
         contentHeight: body.implicitHeight
         ScrollBar.vertical.policy: contentHeight > height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded

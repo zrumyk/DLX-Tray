@@ -17,7 +17,11 @@ Popup {
 
     signal escaped
 
-    anchors.centerIn: parent
+    // Below the bar, where the window buttons stay in reach.
+    readonly property real room: parent.height - Theme.barHeight
+
+    x: Math.round((parent.width - width) / 2)
+    y: Theme.barHeight + Math.round((room - height) / 2)
     width: Math.min(maximumWidth, parent.width - 2 * Theme.gapHuge)
     padding: Theme.gapHuge
     modal: true

@@ -25,5 +25,8 @@ AbstractButton {
     }
     background: Rectangle {
         color: !button.lit ? "transparent" : button.closes ? Theme.closeHover : Theme.barHover
+        // A contrast theme has no colour for this.
+        border.width: button.lit && Theme.contrast ? 1 : 0
+        border.color: Theme.barInk
     }
 }

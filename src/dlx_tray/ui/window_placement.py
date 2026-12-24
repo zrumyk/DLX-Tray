@@ -15,7 +15,7 @@ from PySide6.QtGui import QGuiApplication, QScreen
 _MAGIC = 0x1D9D0CB
 _MAJOR = 3
 _TITLE_INSIDE = 1
-# For a maximized window the stored frame does not tell the height of its title row.
+# The stored frame does not tell the height of the title row of a closed or maximized window.
 _USUAL_TITLE_HEIGHT = 31
 
 
@@ -42,9 +42,8 @@ def read_placement(data: bytes) -> Placement | None:
         return None
     if minor < _TITLE_INSIDE:
         # The window keeps its outer size, and its content gets the title row.
-        known = not maximized and not full_screen
-        title = max(0, normal.top() - frame.top()) if known else _USUAL_TITLE_HEIGHT
-        normal.setTop(normal.top() - title)
+        title = 0 if maximized or full_screen else normal.top() - frame.top()
+        normal.setTop(normal.top() - (title if title > 0 else _USUAL_TITLE_HEIGHT))
     return Placement(normal, bool(maximized), bool(full_screen))
 
 

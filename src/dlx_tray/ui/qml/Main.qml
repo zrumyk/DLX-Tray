@@ -42,6 +42,14 @@ ApplicationWindow {
         if (page !== Main.Settings || target === page || shell.leave_settings(target))
             page = target;
     }
+    // For a page that no click on its entry opened. Otherwise keys would still reach the hidden text.
+    function show(target: int): void {
+        page = target;
+        if (target === Main.Text)
+            text.takeFocus();
+        else
+            bar.takeFocus();
+    }
     onClosing: close => close.accepted = shell.close_requested()
 
     Connections {
@@ -54,16 +62,16 @@ ApplicationWindow {
                 root.page = Main.Text;
                 text.focusTranslate();
             } else if (name === "settings") {
-                root.page = Main.Settings;
+                root.show(Main.Settings);
             } else if (name === "files") {
-                root.page = Main.Files;
+                root.show(Main.Files);
             } else if (name === "images") {
                 root.page = Main.Images;
                 images.content.takeFocus();
             }
         }
         function onSettings_left(target: int): void {
-            root.page = target;
+            root.show(target);
         }
     }
     Binding {
@@ -123,7 +131,12 @@ ApplicationWindow {
 
             sequence: "Ctrl+" + (modelData + 1)
             enabled: !root.shell.dialog_open
-            onActivated: root.open(modelData)
+            onActivated: {
+                const before = root.page;
+                root.open(modelData);
+                if (root.page !== before)
+                    root.show(root.page);
+            }
         }
     }
     DropArea {
@@ -136,7 +149,7 @@ ApplicationWindow {
             if (root.shell.are_images(drop.urls)) {
                 root.shell.open_images(drop.urls);
             } else {
-                root.page = Main.Files;
+                root.show(Main.Files);
                 root.shell.open_file(drop.urls[0]);
             }
             drop.accept(Qt.CopyAction);
@@ -147,6 +160,7 @@ ApplicationWindow {
         spacing: 0
 
         WindowBar {
+            id: bar
             objectName: "window_bar"
             Layout.fillWidth: true
             shell: root.shell

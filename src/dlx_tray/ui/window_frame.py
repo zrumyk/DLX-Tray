@@ -50,7 +50,7 @@ _CLIENT, _CAPTION, _TOP = 1, 2, 12
 # What Windows calls the buttons, with the names of the items that draw them.
 _BUTTONS = {8: "window_minimize", 9: "window_maximize", 20: "window_close"}
 _RESTORE, _MOVE, _SIZE, _MAXIMIZE = 0xF120, 0xF010, 0xF000, 0xF030
-_CAPTION_HEIGHT, _FRAME_HEIGHT, _FRAME_PADDING = 4, 33, 92
+_FRAME_HEIGHT, _FRAME_PADDING = 33, 92
 # Keep the place, the size and the order, and do not activate. Only the frame is new.
 _FRAME_CHANGED = 0x37
 _GET_TASKBAR_STATE, _GET_TASKBAR_PLACE, _HIDES_ITSELF = 4, 5, 1
@@ -80,12 +80,6 @@ class _AppBar(ctypes.Structure):
         ("rect", wintypes.RECT),
         ("param", wintypes.LPARAM),
     )
-
-
-def title_height() -> int:
-    """The height of a normal title row in the units of Qt."""
-    parts = (_CAPTION_HEIGHT, _FRAME_HEIGHT, _FRAME_PADDING)
-    return sum(_user32.GetSystemMetricsForDpi(part, 96) for part in parts)
 
 
 def _hidden_taskbar_edge() -> int | None:

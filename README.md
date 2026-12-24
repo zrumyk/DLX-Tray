@@ -164,7 +164,7 @@ Clear the checkbox and save to remove the startup entry. Windows can also disabl
 ## Cloud AI and philological translation
 
 > **Coming soon.** AI is unavailable from version 3.1.1 until its running cost is reduced. The app
-> shows a disabled **AI** switch and sends no Cloud AI requests. Your saved server URL, token,
+> names it only in **Settings → Cloud AI** and sends no Cloud AI requests. Your saved server URL, token,
 > glossaries, and annotated history are kept. The rest of this section describes AI mode as it
 > works in version 3.1.0.
 

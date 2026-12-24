@@ -8,8 +8,9 @@ AbstractButton {
     property string version
     property bool collapsed: false
     readonly property bool framed: activeFocus && Theme.showsFocus
-    // The room that the entry takes with its number. A version has at most about eight characters.
     readonly property real fullWidth: number.advanceWidth + 58
+    // Never less than for a long number, so an update that appears changes nothing in the bar.
+    readonly property real reservedWidth: Math.max(fullWidth, longNumber.advanceWidth + 58)
 
     text: qsTr("%1 available").arg(version)
     implicitWidth: collapsed ? 40 : fullWidth
@@ -35,7 +36,12 @@ AbstractButton {
         font.family: Theme.textFont
         font.pixelSize: Theme.bodyText
         font.weight: Font.DemiBold
-        text: entry.version || "10.10.10"
+        text: entry.version
+    }
+    TextMetrics {
+        id: longNumber
+        font: number.font
+        text: "10.10.10"
     }
     contentItem: Item {
         Row {

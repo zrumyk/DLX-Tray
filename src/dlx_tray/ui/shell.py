@@ -118,6 +118,11 @@ class FocusFrames(QObject):
     def shown(self) -> bool:
         return self._shown
 
+    @Slot()
+    def show(self) -> None:
+        """For keys that move the focus in a control of several parts."""
+        self._show(True)
+
     def _show(self, shown: bool) -> None:
         if shown is not self._shown:
             self._shown = shown

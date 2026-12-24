@@ -13,7 +13,7 @@ ModalDialog {
     title: qsTr("Review document terms")
     glyph: ""
     maximumWidth: 900
-    height: Math.min(640, parent.height - 2 * Theme.gapLarge)
+    height: Math.min(640, room - 2 * Theme.gapMedium)
     safeControl: brief
     onEscaped: review.cancel()
     onReviewChanged: if (review) brief.text = review.brief

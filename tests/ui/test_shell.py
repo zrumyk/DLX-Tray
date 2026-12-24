@@ -16,9 +16,10 @@ from pytestqt.qtbot import QtBot
 from tests.ui.qml_view import click, item
 
 from dlx_tray import __version__, app, config
-from dlx_tray.config import Settings
+from dlx_tray.config import Settings, UiLanguage
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import JobResult
+from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.window_placement import Placement, fit_to_screen, read_placement, write_placement
@@ -94,7 +95,8 @@ def test_bar_opens_pages_with_mouse_and_keyboard(shell: Shell, qtbot: QtBot) -> 
     assert __version__ in item(shell, "version").property("text")
     assert not item(shell, "source_languages").isVisible()
     # The entries are one stop, and the arrows move only the focus.
-    item(shell, "nav_about").forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    assert item(shell, "nav_about").hasActiveFocus()
+    assert not item(shell, "nav_about").property("framed")
     for key, name in (
         (Qt.Key.Key_Left, "nav_settings"),
         (Qt.Key.Key_Left, "nav_glossaries"),
@@ -107,7 +109,7 @@ def test_bar_opens_pages_with_mouse_and_keyboard(shell: Shell, qtbot: QtBot) -> 
         (Qt.Key.Key_Right, "nav_files"),
     ):
         QTest.keyClick(window, key)
-        assert item(shell, name).hasActiveFocus(), name
+        assert item(shell, name).hasActiveFocus() and item(shell, name).property("framed"), name
     assert item(shell, "nav_about").property("checked")
     QTest.keyClick(window, Qt.Key.Key_Return)
     assert item(shell, "nav_files").property("checked")
@@ -120,30 +122,59 @@ def test_bar_opens_pages_with_mouse_and_keyboard(shell: Shell, qtbot: QtBot) -> 
 def test_page_shortcuts_wait_for_an_answer(shell: Shell) -> None:
     control = Qt.KeyboardModifier.ControlModifier
     names = ("text", "files", "images", "history", "saved", "glossaries")
+    source = shell.translation.source_document
+    assert item(shell, "source_text").hasActiveFocus()
     for number, name in reversed(list(enumerate(names, 1))):
         QTest.keyClick(shell.window, Qt.Key(ord(str(number))), control)
         assert item(shell, f"nav_{name}").property("checked")
+        # The keys must not reach the text of the page that is gone.
+        assert shell.window.activeFocusItem().isVisible(), name
+        assert not source.toPlainText()
+        QTest.keyClick(shell.window, Qt.Key.Key_X)
+    assert source.toPlainText() == "x"
     shell._ask("Question", "Text", "Accept", lambda _accepted, _option: None)
     QTest.keyClick(shell.window, Qt.Key.Key_2, control)
     assert item(shell, "nav_text").property("checked")
 
 
-def test_bar_keeps_room_to_move_the_window(shell: Shell, qtbot: QtBot) -> None:
+@pytest.mark.parametrize("language", ["en", "uk"])
+def test_bar_keeps_room_to_move_the_window(
+    qapp: QApplication, shell: Shell, qtbot: QtBot, language: UiLanguage
+) -> None:
     bar = item(shell, "window_bar")
 
     def free() -> float:
         pages, side = item(shell, "page_entries"), item(shell, "side_entries")
         return side.x() - pages.x() - pages.width()
 
-    needed = bar.property("textsWidth")
-    for width, collapsed in ((round(needed) + 1, False), (round(needed) - 1, True), (640, True)):
-        shell.window.setWidth(width)
-        qtbot.waitUntil(lambda width=width: bar.width() == width)
-        assert item(shell, "nav_text").property("collapsed") is collapsed
-        # The offscreen platform has only wide placeholder glyphs, but the rule is the same.
-        qtbot.waitUntil(lambda: free() >= 96)
+    with interface_language(qapp, language):
+        shell._engine.retranslate()
+        needed = bar.property("textsWidth")
+        for version in ("", "4.7.0"):
+            # A new version must not change the entries, only take free room.
+            item(shell, "nav_update").setProperty("version", version)
+            assert bar.property("textsWidth") == needed
+            for width, collapsed in ((needed + 1, False), (needed - 1, True), (640, True)):
+                shell.window.setWidth(round(width))
+                qtbot.waitUntil(lambda width=width: bar.width() == round(width))
+                assert item(shell, "nav_text").property("collapsed") is collapsed
+                qtbot.waitUntil(lambda: free() >= 96)
         files = QAccessible.queryAccessibleInterface(item(shell, "nav_files"))
-        assert files.text(QAccessible.Text.Name) == "Files"
+        assert files.text(QAccessible.Text.Name) == ("Files" if language == "en" else "Файли")
+
+
+def test_dialogs_leave_the_window_buttons_free(shell: Shell, qtbot: QtBot) -> None:
+    shell.window.resize(640, 480)
+    shell.glossaries.create()
+    name = item(shell, "glossary_name")
+    qtbot.waitUntil(name.isVisible)
+    click(shell, "add_term")
+    dialog = shell.window.findChild(QObject, "glossary_dialog")
+    assert dialog is not None
+    bar = item(shell, "window_bar").height()
+    qtbot.waitUntil(lambda: dialog.property("height") > 300)
+    assert dialog.property("y") >= bar
+    assert dialog.property("y") + dialog.property("height") <= 480
 
 
 def test_language_bar_follows_the_controller(shell: Shell) -> None:
@@ -280,6 +311,7 @@ def test_placement_is_compatible_with_widgets(qtbot: QtBot, shell: Shell) -> Non
     saved = widget.saveGeometry()
     # Up to v4.5.0 the title row stood above the stored place. The outer size stays the same.
     title = widget.geometry().top() - widget.frameGeometry().top()
+    assert title > 0
     expected = QRect(40, 50 - title, 700, 500 + title)
     assert read_placement(bytes(saved.data())) == Placement(expected)
     assert shell.restoreGeometry(saved)
@@ -302,6 +334,20 @@ def test_placement_is_compatible_with_widgets(qtbot: QtBot, shell: Shell) -> Non
     assert area.contains(fit_to_screen(distant))
     data = write_placement(Placement(distant), distant, distant, screen)
     assert len(data) == len(saved.data())
+
+
+def test_closed_window_of_an_older_version_keeps_its_outer_size(shell: Shell) -> None:
+    normal, usual_title = QRect(40, 60, 700, 500), 31
+    for maximized in (False, True):
+        # v4.5.0 saved after closing, so the frame has the size of the content.
+        data = bytearray(
+            write_placement(Placement(normal, maximized), normal, normal, shell.window.screen())
+        )
+        assert data[4:8] == b"\0\3\0\1"
+        assert read_placement(bytes(data)) == Placement(normal, maximized)
+        data[7] = 0
+        older = read_placement(bytes(data))
+        assert older == Placement(normal.adjusted(0, -usual_title, 0, 0), maximized)
 
 
 def test_app_runs_with_the_shell(
