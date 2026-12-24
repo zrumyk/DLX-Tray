@@ -15,7 +15,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from dlx_tray.core.models import Language
-from dlx_tray.services import ocr
+from dlx_tray.services import ocr, picture_parts
 from dlx_tray.services.ocr import (
     Fragment,
     Line,
@@ -452,3 +452,12 @@ def test_a_slow_second_reading_does_not_hold_the_review_up(
     assert monotonic() - started < 4
     ended.set()
     assert row_text(7) in result.text and len(result.fragments) == 8
+
+
+def test_a_slightly_smaller_screen_gets_as_many_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One part less would leave a part that is twice as large, and all wait for it."""
+    counts: list[int] = []
+    monkeypatch.setattr(picture_parts, "divide", lambda _ink, count: counts.append(count) or [])
+    for width, height in ((3840, 2160), (3832, 2036), (2600, 1800)):
+        ocr._parts(Pixels(bytes(width * height), width, height, width))
+    assert counts == [5, 4, 3]
