@@ -18,6 +18,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **R reads the same place again**, for example after a subtitle has changed. While you select an area, R takes the last one. It works in every
   keyboard layout. If the monitor is gone or has changed, the app says so.
 
+### Changed
+- A large area of the screen is read about three times as fast. A line that runs under two columns is no longer cut off.
+
 ## [4.4.0] - 2026-12-24
 
 ### Added
