@@ -18,6 +18,9 @@ _INK = [255 if value < 220 else 0 for value in range(256)]
 # The mean of a row that only a thin border crosses.
 _EMPTY = 1
 # All sizes below are in reduced pixels.
+# So many are not white in a picture with 2,000 to 3,000 letters. Less text is read fast enough as
+# a whole, and the engine makes fewer mistakes with it, for example in a chat.
+_LITTLE_TEXT = 35_000
 _BORDER = 2
 # The engine reads one or two lines alone badly.
 _LEAST_SIDE = 40
@@ -57,6 +60,8 @@ def divide(ink: Image.Image, count: int) -> list[Part]:
     """
     small = ink.point(_INK).reduce(_REDUCTION)
     whole = Part(0, 0, small.width, small.height)
+    if whole.area - small.histogram()[0] < _LITTLE_TEXT:
+        return [Part(0, 0, *ink.size)]
     return [
         Part(
             part.left * _REDUCTION,
