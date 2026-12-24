@@ -9,6 +9,8 @@ Button {
     property bool opensList: false
     property bool primary: false
     property bool quiet: false
+    // On a coloured sheet a button without a border brings its own ground.
+    property bool raised: false
     property bool dangerous: false
     // One of several quiet buttons can stand for what is shown.
     property bool current: false
@@ -66,8 +68,8 @@ Button {
     }
     background: Rectangle {
         radius: Theme.radius
-        color: button.primary ? Theme.accent : button.hovered || button.down || button.current ? Theme.hover : button.quiet ? "transparent" : Theme.surface
-        border.width: button.primary || button.quiet ? 0 : 1
+        color: button.primary ? Theme.accent : button.hovered || button.down || button.current ? Theme.hover : button.quiet && !button.raised ? "transparent" : Theme.surface
+        border.width: button.primary || ((button.quiet || button.raised) && !Theme.contrast) ? 0 : 1
         border.color: Theme.control
 
         Rectangle {

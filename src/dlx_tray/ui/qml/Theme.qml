@@ -21,6 +21,8 @@ QtObject {
     readonly property color accentSoft: contrast ? system.window : dark ? "#1C3F38" : "#D3EAE3"
     readonly property color warn: contrast ? system.windowText : dark ? "#F2C063" : "#8A5300"
     readonly property color warnSoft: contrast ? system.window : dark ? "#372E1E" : "#FBEFD9"
+    // The sheet under a translation.
+    readonly property color result: contrast ? system.window : dark ? "#16302B" : "#E4F2ED"
     // The bar with the pages. It is dimmed while another window is in front.
     readonly property color bar: contrast ? system.window : dark ? "#0B2A26" : "#0E3B35"
     readonly property color barInk: contrast ? system.windowText : dark ? "#E7F3EF" : "#FFFFFF"
@@ -56,8 +58,17 @@ QtObject {
     readonly property int gapMedium: 12
     readonly property int gapLarge: 16
     readonly property int gapHuge: 24
-    readonly property int radius: 6
-    readonly property int panelRadius: 8
+    readonly property int radius: 8
+    readonly property int panelRadius: 14
+    readonly property int sheetGap: 10
+    // The switch and Translate fit side by side in it, in both languages.
+    readonly property int leastSheetWidth: 303
+    // With notes beside the sheets. A narrower page puts them below.
+    readonly property int notesBesideWidth: 2 * leastSheetWidth + sheetGap + gapMedium + 200
+    // What the head and the foot of a sheet take.
+    readonly property int sheetHead: 56
+    // The swap button reaches into the sheet of the result.
+    readonly property int resultMargin: 24
     readonly property int focusWidth: 2
     readonly property int controlHeight: 34
     readonly property int barHeight: 48
@@ -77,7 +88,9 @@ QtObject {
     readonly property int smallText: 12
     readonly property int noteText: 13
     readonly property int bodyText: 14
-    readonly property int readingText: 16
+    readonly property int readingText: 18
+    // For texts beside a list.
+    readonly property int previewText: 16
     readonly property int headingText: 16
     readonly property int titleText: 20
     readonly property real disabledOpacity: 0.5
@@ -89,5 +102,6 @@ QtObject {
     // Windows 10 has neither of the first fonts.
     readonly property list<string> families: Qt.fontFamilies()
     readonly property string textFont: families.includes("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI"
+    readonly property string displayFont: families.includes("Segoe UI Variable Display") ? "Segoe UI Variable Display" : "Segoe UI"
     readonly property string iconFont: families.includes("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets"
 }

@@ -427,6 +427,17 @@ class Shell(QObject):
         return True
 
     @Slot()
+    def clear_source(self) -> None:
+        """Empty the text page. Undo brings the source back, also a long one."""
+        if self.translation.is_loading or not self.translation.can_choose_languages:
+            return
+        self.finish_input()
+        cursor = QTextCursor(self._source_text)
+        cursor.select(QTextCursor.SelectionType.Document)
+        cursor.removeSelectedText()
+        self._result_text.clear()
+
+    @Slot()
     def finish_input(self) -> None:
         QGuiApplication.inputMethod().commit()
 

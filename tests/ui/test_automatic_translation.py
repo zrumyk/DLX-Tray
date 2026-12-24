@@ -121,14 +121,14 @@ def test_fast_typing_sends_one_request_after_the_pause(
     assert typing.requests == [["one two"]]
     assert result(shell) == "[UK] one two"
     assert shell.translation.detected_source == Language.EN and shell.translation.can_swap
-    assert item(shell, "typing_note").property("text") == "The translation matches the text"
+    assert item(shell, "typing_state").property("note") == "The translation matches the text"
     assert shell.status.details == "Provider: DLX"
     # Only the button records history.
     store = HistoryStore(tmp_path / "history.sqlite3", 5)
     assert store.list() == []
     click(shell, "translate")
     assert item(shell, "cancel").isVisible()
-    assert not item(shell, "translate_while_typing").isVisible()
+    assert not item(shell, "translate_while_typing").isEnabled()
     qtbot.waitUntil(lambda: not shell.is_busy)
     assert len(store.list()) == 1 and typing.state == "current"
 
@@ -208,7 +208,7 @@ def test_other_actions_drop_the_running_answer(
         expected = "[UK] one"
     elif action == "mode":
         shell.automatic.set_connection(None, unavailable="Official")
-        assert item(shell, "typing_note").property("text") == "Official"
+        assert item(shell, "typing_state").property("note") == "Official"
         assert not item(shell, "translate_while_typing").isEnabled()
         expected = "[UK] one"
     else:
@@ -332,7 +332,7 @@ def test_unfinished_manual_translation_does_not_match(
     shell.answer_failure(action)
     qtbot.waitUntil(lambda: not shell.is_busy)
     assert typing.state == "outdated"
-    assert item(shell, "typing_note").property("text") == "Change the text or press Translate."
+    assert item(shell, "typing_state").property("note") == "Change the text or press Translate."
     outcome = shell.status.text
     write(shell, "two")
     _wait(qtbot, typing)
@@ -471,7 +471,7 @@ def test_app_uses_only_dlx_and_remembers_the_option(
             edit_settings(shell, lambda page: page.edit("dlx_mode", "official_only"))
             option = item(shell, "translate_while_typing")
             assert not option.isEnabled() and not option.property("checked")
-            assert "official DeepL API" in item(shell, "typing_note").property("text")
+            assert "official DeepL API" in item(shell, "typing_state").property("note")
             write(shell, "two")
             qtbot.wait(1000)
             assert result(shell) == "[UK] again"

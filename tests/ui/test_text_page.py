@@ -1,6 +1,8 @@
 """Translate a text on the QML page with a scripted DLX server."""
 
 from collections.abc import Callable
+from datetime import UTC, datetime
+from threading import Event
 from time import perf_counter
 
 import pytest
@@ -19,12 +21,16 @@ from pytestqt.qtbot import QtBot
 from tests.fakes.fake_dlx import FakeDLX, FakeDLXFactory
 from tests.ui.qml_view import click, drag, item
 
+from dlx_tray.config import UiLanguage
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import JobResult, TranslationJob
 from dlx_tray.core.retry import RetryPolicy
 from dlx_tray.providers.deeplx import DeeplxTranslator
+from dlx_tray.services.history import HistoryEntry
+from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.translation_controller import document_text
+from dlx_tray.ui.workers import FileIOWorker
 
 LONG = "\n".join(f"{number} " + "word\u00a0" * 40 for number in range(2_500))
 
@@ -64,7 +70,7 @@ def test_text_is_translated_and_copied(
         for letter in "ONE TWO":
             _press(shell, Qt.Key(ord(letter)))
         assert _source(shell) == "one two"
-        assert item(shell, "counter").property("text") == "7 characters · 1 chunks"
+        assert item(shell, "counter").property("text") == "Characters: 7"
         assert translate.isEnabled() and not item(shell, "cancel").isVisible()
         _press(shell, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
         assert item(shell, "cancel").isVisible() and not translate.isEnabled()
@@ -261,14 +267,18 @@ def test_text_drop_menu_and_tab_order(shell: Shell, qtbot: QtBot) -> None:
     assert source.property("selectedText") == "dropped"
 
     source.forceActiveFocus()
-    _press(shell, Qt.Key.Key_Tab)
+    # The swap is off without a known language.
+    order = ("translate_while_typing", "translate", "target_languages", "result_text")
+    for name in order:
+        _press(shell, Qt.Key.Key_Tab)
+        assert item(shell, name).hasActiveFocus(), name
     assert _source(shell) == "dropped"
-    assert item(shell, "translate").hasActiveFocus()
-    _press(shell, Qt.Key.Key_Tab)
-    assert item(shell, "result_text").hasActiveFocus()
-    _press(shell, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
-    _press(shell, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
+    for _ in order:
+        _press(shell, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
     assert source.hasActiveFocus()
+    for name in ("clear_source", "source_languages"):
+        _press(shell, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
+        assert item(shell, name).hasActiveFocus(), name
 
 
 def _count_requests(server: FakeDLX) -> list[str]:
@@ -445,7 +455,8 @@ def test_border_between_the_texts_can_be_dragged(shell: Shell) -> None:
     source, result = item(shell, "source_pane"), item(shell, "result_pane")
     QTest.qWait(50)
     before, total = source.width(), source.width() + result.width()
-    assert abs(before - result.width()) <= 1
+    # The border of the source sheet is drawn beside its text.
+    assert abs(before - result.width()) <= 3
     divider = item(shell, "divider")
     # The scroll bar of the source stays free.
     assert divider.mapToItem(source, 0.0, 0.0).x() >= before
@@ -454,7 +465,7 @@ def test_border_between_the_texts_can_be_dragged(shell: Shell) -> None:
     assert source.width() + result.width() == total
     # Both texts keep room for their buttons, and the part survives a resize.
     drag(shell, "divider", 600)
-    assert result.width() == 260
+    assert result.width() == 303
     # A drag past the limit is not remembered for a wider window.
     window_width = shell.window.width()
     shell.window.resize(window_width + 400, shell.window.height())
@@ -467,3 +478,137 @@ def test_border_between_the_texts_can_be_dragged(shell: Shell) -> None:
     shell.window.resize(shell.window.width() + 200, shell.window.height())
     QTest.qWait(50)
     assert source.width() / (source.width() + result.width()) == pytest.approx(share, abs=0.01)
+
+
+@pytest.mark.parametrize("text", ["short text", "One line of a long text.\n" * 4_000])
+def test_cross_clears_both_texts_and_undo_brings_the_source_back(
+    shell: Shell, qtbot: QtBot, text: str
+) -> None:
+    clear = item(shell, "clear_source")
+    assert not clear.isVisible()
+    QGuiApplication.clipboard().setText(text)
+    item(shell, "source_text").forceActiveFocus()
+    _press(shell, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+    qtbot.waitUntil(lambda: _loaded(shell) and clear.isVisible())
+    shell.translation._show_finished(JobResult("Result", Language.EN))
+    shell.translation.result_document.setPlainText("Result")
+    click(shell, "clear_source")
+    assert _source(shell) == "" and _result(shell) == ""
+    assert item(shell, "source_text").hasActiveFocus() and not clear.isVisible()
+    _press(shell, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert _source(shell) == text
+
+
+@pytest.mark.parametrize("state", ["paused", "stopped", "too_long", "failed"])
+def test_notes_while_typing_can_be_read_in_a_narrow_window(
+    shell: Shell, qtbot: QtBot, state: str
+) -> None:
+    shell.window.resize(640, 700)
+    shell.automatic.set_enabled(True)
+    shell.translation.replace_text(shell.translation.source_document, "One")
+    shell.automatic._state = state  # type: ignore[assignment]
+    shell.automatic.changed.emit()
+    counter = item(shell, "counter")
+    qtbot.waitUntil(lambda: shell.automatic.note in counter.property("text"))
+    assert counter.property("text").startswith("Characters: 3 · ")
+    qtbot.waitUntil(lambda: counter.property("paintedHeight") <= counter.height())
+    assert not counter.property("truncated")
+
+
+@pytest.mark.parametrize("language", ["en", "uk"])
+@pytest.mark.parametrize("width", [640, 1100])
+def test_an_operation_shows_its_progress_and_locks_the_page(
+    qapp: QApplication, shell: Shell, qtbot: QtBot, language: UiLanguage, width: int
+) -> None:
+    shell.window.resize(width, 600)
+    with interface_language(qapp, language):
+        shell._engine.retranslate()
+        release = Event()
+
+        def wait() -> None:
+            release.wait(20)
+
+        worker = FileIOWorker(wait)
+        # The text belongs to a file on the other page.
+        shell.operations.start(worker, shell.tr("Opening file…"), cancellable=True)
+        text, switch = item(shell, "progress_text"), item(shell, "translate_while_typing")
+        qtbot.waitUntil(text.isVisible)
+        assert item(shell, "cancel").isVisible() and not switch.isEnabled()
+        assert not item(shell, "copy_result").isVisible()
+        sentence = shell.translation.tr(
+            "File translation · Segments completed {processed} of {total}"
+        )
+        shell.operations._text = sentence.format(processed=1_234, total=5_678)
+        shell.operations.progress_changed.emit()
+        qtbot.waitUntil(lambda: "1234" in text.property("text"))
+        # Beside Cancel the text has the whole width, on two lines if needed.
+        cancel, pane = item(shell, "cancel"), item(shell, "result_pane")
+        qtbot.waitUntil(lambda: text.width() + cancel.width() >= pane.width() - 60)
+        release.set()
+        qtbot.waitUntil(lambda: not shell.is_busy)
+    assert item(shell, "copy_result").isVisible()
+
+
+def test_heading_keeps_the_language_while_an_answer_is_expected(shell: Shell, qtbot: QtBot) -> None:
+    heading = item(shell, "source_languages")
+    shell.automatic.set_enabled(True)
+    shell.translation.replace_text(shell.translation.source_document, "One")
+    shell.translation._show_finished(JobResult("Один", Language.EN))
+    assert heading.property("detected") == "English"
+    _press(shell, Qt.Key.Key_A)
+    assert not shell.translation.detected_code and heading.property("detected") == "English"
+    assert not item(shell, "swap").isEnabled()
+    shell.automatic._set_state("failed")
+    assert not heading.property("detected")
+    shell.automatic._set_state("")
+    shell.clear_source()
+    _press(shell, Qt.Key.Key_B)
+    assert not heading.property("detected")
+
+
+def test_heading_never_names_the_language_of_another_text(shell: Shell, qtbot: QtBot) -> None:
+    heading, translation = item(shell, "source_languages"), shell.translation
+    shell.automatic.set_enabled(True)
+
+    def translated(detected: Language | None) -> None:
+        translation.replace_text(translation.source_document, "One")
+        translation._show_finished(JobResult("Один", detected))
+        _press(shell, Qt.Key.Key_A)
+
+    translated(Language.EN)
+    assert heading.property("detected") == "English"
+    # An answer without a language is newer than one with it.
+    translated(None)
+    assert not heading.property("detected")
+
+    translated(Language.EN)
+    entry = HistoryEntry(
+        source_lang=Language.AUTO,
+        target_lang=Language.UK,
+        source_text="Привіт",
+        target_text="Привіт",
+        provider="dlx",
+        id=1,
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    translation.show_entry(entry)
+    _press(shell, Qt.Key.Key_A)
+    assert not heading.property("detected")
+
+    translated(Language.EN)
+    # Nothing is on its way after a cancelled translation.
+    shell.automatic._drop()
+    shell.automatic.changed.emit()
+    assert shell.automatic.state == "outdated" and not heading.property("detected")
+
+
+def test_smallest_sheet_has_room_for_the_switch_and_its_button(
+    qapp: QApplication, shell: Shell, qtbot: QtBot
+) -> None:
+    with interface_language(qapp, "uk"):
+        shell._engine.retranslate()
+        QTest.qWait(50)
+        drag(shell, "divider", -600)
+        source = item(shell, "source_pane")
+        qtbot.waitUntil(lambda: source.width() <= 303)
+        assert source.width() >= 300

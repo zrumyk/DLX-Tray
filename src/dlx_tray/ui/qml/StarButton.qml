@@ -7,7 +7,7 @@ ActionButton {
     property bool saved: false
     // Only the star, for a narrow place.
     property bool bare: false
-    readonly property string label: saved ? qsTr("Saved") : qsTr("Save")
+    readonly property string label: saved ? qsTr("In Saved") : qsTr("Add to Saved")
 
     glyph: saved ? "\uE735" : "\uE734"
     glyphColor: saved ? Theme.accent : Theme.ink
@@ -25,11 +25,11 @@ ActionButton {
         id: savedWidth
         font.family: Theme.textFont
         font.pixelSize: Theme.bodyText
-        text: qsTr("Saved")
+        text: qsTr("In Saved")
     }
     TextMetrics {
         id: saveWidth
         font: savedWidth.font
-        text: qsTr("Save")
+        text: qsTr("Add to Saved")
     }
 }

@@ -7,6 +7,7 @@ ComboBox {
 
     property string label
     property string code
+    property real listWidth: width
     readonly property bool framed: activeFocus && Theme.showsFocus
 
     signal chosen(string code)
@@ -68,7 +69,7 @@ ComboBox {
     }
     popup: Popup {
         y: picker.height + 2
-        width: picker.width
+        width: picker.listWidth
         height: Math.min(contentItem.implicitHeight + 2 * padding, 380)
         padding: Theme.gapSmall
 

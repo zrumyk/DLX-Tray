@@ -1,0 +1,58 @@
+import QtQuick
+import QtQuick.Controls.Basic
+
+// The place of the knob and the tick show the state, not only the colour.
+Switch {
+    id: toggle
+
+    implicitHeight: Theme.controlHeight
+    padding: 0
+    spacing: 10
+    opacity: enabled ? 1 : Theme.disabledOpacity
+    Accessible.name: text
+
+    indicator: Rectangle {
+        anchors.verticalCenter: parent.verticalCenter
+        width: 40
+        height: 22
+        radius: height / 2
+        color: toggle.checked ? Theme.accent : "transparent"
+        border.width: toggle.checked ? 0 : 1.5
+        border.color: Theme.control
+
+        Rectangle {
+            x: toggle.checked ? parent.width - width - 3 : 4
+            anchors.verticalCenter: parent.verticalCenter
+            width: toggle.checked ? 16 : 13
+            height: width
+            radius: width / 2
+            color: toggle.checked ? Theme.accentInk : Theme.control
+
+            Icon {
+                anchors.centerIn: parent
+                visible: toggle.checked
+                text: "\uE73E"
+                size: 10
+                color: Theme.accent
+            }
+        }
+        Rectangle {
+            visible: toggle.activeFocus && Theme.showsFocus
+            anchors.fill: parent
+            anchors.margins: -4
+            radius: height / 2
+            color: "transparent"
+            border.width: Theme.focusWidth
+            border.color: Theme.ink
+        }
+    }
+    contentItem: ThemedText {
+        leftPadding: toggle.indicator.width + toggle.spacing
+        text: toggle.text
+        font.pixelSize: Theme.noteText
+        lineHeight: 0.95
+        wrapMode: Text.Wrap
+        maximumLineCount: 2
+        Accessible.ignored: true
+    }
+}

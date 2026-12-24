@@ -28,8 +28,9 @@ def _status(shell: Shell) -> str:
     return item(shell, "status_text").property("text")
 
 
-def _counter(shell: Shell) -> str:
-    return item(shell, "counter").property("text")
+def _counter(shell: Shell) -> tuple[str, int]:
+    """The shown count, and the pieces that decide whether there is something to translate."""
+    return item(shell, "counter").property("text"), shell.translation._pieces
 
 
 def test_history_write_failure_preserves_the_translation(
@@ -89,7 +90,7 @@ def test_auto_detect_swap_uses_only_the_current_translation(
     qtbot: QtBot, shell: Shell, fake_dlx: FakeDLXFactory, action: str
 ) -> None:
     translation = shell.translation
-    detected, swap = item(shell, "detected_language"), item(shell, "swap")
+    detected, swap = item(shell, "source_languages"), item(shell, "swap")
     with (
         fake_dlx(["ok", "401"]) as server,
         DeeplxTranslator(server.url, server.token) as translator,
@@ -97,10 +98,10 @@ def test_auto_detect_swap_uses_only_the_current_translation(
         shell.set_dlx_connection("", TranslationJob(translator=translator, request_delay=0))
         translation.choose_target("PT-BR")
         write(shell, "Hello")
-        assert not detected.property("text") and not swap.isEnabled()
+        assert not detected.property("detected") and not swap.isEnabled()
         translate(shell, qtbot)
         assert shell.selected_languages == (Language.AUTO, Language.PT_BR)
-        assert detected.property("text") and swap.isEnabled()
+        assert detected.property("detected") and swap.isEnabled()
         assert detected.property("sentence") == "Detected: English"
 
         if action == "swap":
@@ -119,7 +120,7 @@ def test_auto_detect_swap_uses_only_the_current_translation(
             translation.choose_target("UK")
         else:
             click(shell, "translate")
-            assert not detected.property("text") and not swap.isEnabled()
+            assert not detected.property("detected") and not swap.isEnabled()
             qtbot.waitUntil(lambda: bool(shell.failure))
             assert "DLX authentication failed (HTTP 401)." in shell.failure["reason"]
             shell.answer_failure("cancel")
@@ -127,7 +128,7 @@ def test_auto_detect_swap_uses_only_the_current_translation(
             assert _status(shell) == "Translation cancelled."
 
     assert shell.selected_languages[0] == (Language.PT if action == "swap" else Language.AUTO)
-    assert not detected.property("text")
+    assert not detected.property("detected")
     assert swap.isEnabled() == (action == "swap")
 
 
@@ -150,7 +151,7 @@ def test_large_translation_with_loopback_server(
             expected += paragraph.separator
         translate(shell, qtbot)
     assert _status(shell) == "Translation complete."
-    assert not item(shell, "detected_language").property("text")
+    assert not item(shell, "source_languages").property("detected")
     assert shell.operations.value == len(paragraphs)
     assert result(shell) == expected
 
@@ -287,11 +288,11 @@ def test_close_waits_for_in_flight_request_without_blocking_gui(
 def test_counter_counts_utf16_units_and_translatable_chunks(shell: Shell) -> None:
     shell.set_dlx_connection("", TranslationJob(translator=_BrokenTranslator(), max_units=200))
     button = item(shell, "translate")
-    assert _counter(shell) == "0 characters · 0 chunks" and not button.isEnabled()
+    assert _counter(shell) == ("Characters: 0", 0) and not button.isEnabled()
     write(shell, " \n\t")
-    assert _counter(shell) == "3 characters · 0 chunks" and not button.isEnabled()
+    assert _counter(shell) == ("Characters: 3", 0) and not button.isEnabled()
     write(shell, "  " + "a" * 199 + "\U0001f600")
-    assert _counter(shell) == "203 characters · 2 chunks" and button.isEnabled()
+    assert _counter(shell) == ("Characters: 203", 2) and button.isEnabled()
 
 
 def test_long_text_is_counted_after_a_pause(
@@ -305,18 +306,18 @@ def test_long_text_is_counted_after_a_pause(
     write(shell, "\n\n".join(["a" * 199] * 200))
     # The text can be translated before its chunks are counted.
     assert button.isEnabled()
-    assert _counter(shell) == "0 characters · 0 chunks"
+    assert _counter(shell) == ("Characters: 0", 0)
     cursor = QTextCursor(shell.translation.source_document)
     cursor.setPosition(1000)
     for _ in range(3):
         cursor.insertText("b")
     split.assert_not_called()
-    qtbot.waitUntil(lambda: _counter(shell) == "40201 characters · 201 chunks")
+    qtbot.waitUntil(lambda: _counter(shell) == ("Characters: 40201", 201))
     write(shell, "short")
-    assert _counter(shell) == "5 characters · 1 chunks"
+    assert _counter(shell) == ("Characters: 5", 1)
     write(shell, "\n" * 30_000)
     qtbot.waitUntil(lambda: not button.isEnabled())
-    assert _counter(shell) == "30000 characters · 0 chunks"
+    assert _counter(shell) == ("Characters: 30000", 0)
 
 
 def test_translation_starts_with_the_current_total(shell: Shell, fake_dlx: FakeDLXFactory) -> None:
@@ -336,7 +337,7 @@ def test_translation_starts_with_the_current_total(shell: Shell, fake_dlx: FakeD
             write(shell, f"{text}\n\nlast")
             click(shell, "translate")
             assert shell.operations.maximum == 16
-            assert "16 chunks" in _counter(shell)
+            assert _counter(shell)[1] == 16
         finally:
             release.set()
             shell.stop_translation()

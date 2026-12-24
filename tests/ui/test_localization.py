@@ -70,7 +70,7 @@ def _check_language_lists(shell: Shell, ukrainian: bool) -> None:
     source = {choice["code"]: choice["name"] for choice in shell.source_languages}
     target = {choice["code"]: choice["name"] for choice in shell.target_languages}
     assert next(iter(source)) == Language.AUTO
-    assert source[Language.AUTO] == ("Визначити автоматично" if ukrainian else "Auto-detect")
+    assert source[Language.AUTO] == ("Автовизначення" if ukrainian else "Auto-detect")
     portuguese = "Португальська (бразильська)" if ukrainian else "Portuguese (Brazilian)"
     assert target[Language.PT_BR] == portuguese
     assert item(shell, "target_languages").property("displayText") == portuguese
@@ -86,7 +86,7 @@ def _check_language_lists(shell: Shell, ukrainian: bool) -> None:
             assert czech < indonesian < korean
 
     shell.translation._show_finished(JobResult("Translated", Language.EN))
-    assert item(shell, "detected_language").property("sentence") == (
+    assert item(shell, "source_languages").property("sentence") == (
         "Визначено мову: Англійська" if ukrainian else "Detected: English"
     )
 

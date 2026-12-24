@@ -226,6 +226,7 @@ Item {
             label: preview.heading
             placeholder: ""
             readOnly: true
+            textSize: Theme.previewText
         }
     }
 }
