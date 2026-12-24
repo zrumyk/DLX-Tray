@@ -33,8 +33,19 @@ Popup {
         safeControl.Accessible.announce([title, message].filter(text => text).join(". "), Accessible.Assertive);
     }
 
-    Overlay.modal: Rectangle {
-        color: Theme.scrim
+    // The window buttons stay clear, because the window can still be moved and minimized.
+    Overlay.modal: Item {
+        Rectangle {
+            width: parent.width - 3 * Theme.windowButtonWidth
+            height: Theme.barHeight
+            color: Theme.scrim
+        }
+        Rectangle {
+            y: Theme.barHeight
+            width: parent.width
+            height: parent.height - y
+            color: Theme.scrim
+        }
     }
     background: Rectangle {
         radius: Theme.panelRadius

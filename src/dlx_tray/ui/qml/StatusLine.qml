@@ -8,13 +8,8 @@ Rectangle {
     required property var translation
 
     implicitHeight: Theme.statusHeight
-    color: Theme.surface
+    color: Theme.canvas
 
-    Rectangle {
-        width: parent.width
-        height: 1
-        color: Theme.line
-    }
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 20

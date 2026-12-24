@@ -9,7 +9,6 @@ ApplicationWindow {
     required property var shell
     property int page: Main.Text
     readonly property QtObject theme: Theme
-    readonly property bool narrow: width < Theme.narrowWidth
 
     enum Page {
         Text,
@@ -44,14 +43,6 @@ ApplicationWindow {
             page = target;
     }
     onClosing: close => close.accepted = shell.close_requested()
-
-    component PageButton: NavButton {
-        required property int target
-
-        collapsed: root.narrow
-        checked: root.page === target
-        onClicked: root.open(target)
-    }
 
     Connections {
         target: root.shell
@@ -125,6 +116,16 @@ ApplicationWindow {
         enabled: (root.page === Main.Text || root.page === Main.Files) && root.shell.translation_controller.can_translate && !root.shell.dialog_open
         onActivated: root.shell.translate()
     }
+    Instantiator {
+        model: [Main.Text, Main.Files, Main.Images, Main.History, Main.Saved, Main.Glossaries]
+        delegate: Shortcut {
+            required property int modelData
+
+            sequence: "Ctrl+" + (modelData + 1)
+            enabled: !root.shell.dialog_open
+            onActivated: root.open(modelData)
+        }
+    }
     DropArea {
         objectName: "file_drop"
         anchors.fill: parent
@@ -145,198 +146,116 @@ ApplicationWindow {
         anchors.fill: parent
         spacing: 0
 
-        RowLayout {
+        WindowBar {
+            objectName: "window_bar"
+            Layout.fillWidth: true
+            shell: root.shell
+            page: root.page
+            onOpened: target => root.open(target)
+        }
+        // The AI tools and the notes can need more height than a small window has.
+        Flickable {
+            id: view
+            objectName: "page_view"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
             Layout.margins: Theme.gapMedium
-            Layout.rightMargin: Theme.gapLarge
-            spacing: Theme.gapMedium
+            Layout.bottomMargin: Theme.gapSmall
+            clip: contentHeight > height
+            interactive: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
+            contentHeight: sheet.height
+            ScrollBar.vertical: ScrollBar {
+                Accessible.name: qsTr("Page")
+            }
+
+            function reveal(item: Item): void {
+                let target = null;
+                for (let parent = item; parent; parent = parent.parent) {
+                    if (parent === sheet)
+                        break;
+                    // A text scrolls inside its own view.
+                    if (!target || parent instanceof Flickable)
+                        target = parent;
+                    if (!parent.parent)
+                        return;
+                }
+                if (!target || contentHeight <= height)
+                    return;
+                const top = target.mapToItem(sheet, 0, 0).y;
+                if (top < contentY)
+                    contentY = top;
+                else if (top + target.height > contentY + height)
+                    contentY = Math.min(top, top + target.height - height);
+            }
 
             ColumnLayout {
-                id: rail
-                Layout.fillHeight: true
-                spacing: 2
-                Accessible.role: Accessible.PageTabList
-                Accessible.name: qsTr("Pages")
+                id: sheet
+                width: view.width
+                height: Math.max(view.height, needed)
+                spacing: Theme.gapMedium
 
-                PageButton {
-                    objectName: "nav_text"
-                    target: Main.Text
-                    glyph: "\uE8D2"
-                    text: qsTr("Text")
-                }
-                PageButton {
-                    objectName: "nav_files"
-                    target: Main.Files
-                    glyph: "\uE8A5"
-                    text: qsTr("Files")
-                }
-                PageButton {
-                    objectName: "nav_images"
-                    target: Main.Images
-                    glyph: "\uEB9F"
-                    text: qsTr("Images")
-                }
-                PageButton {
-                    objectName: "nav_history"
-                    target: Main.History
-                    glyph: "\uE81C"
-                    text: qsTr("History")
-                }
-                PageButton {
-                    objectName: "nav_saved"
-                    target: Main.Saved
-                    glyph: "\uE734"
-                    text: qsTr("Saved")
-                }
-                PageButton {
-                    objectName: "nav_glossaries"
-                    target: Main.Glossaries
-                    glyph: "\uE82D"
-                    text: qsTr("Glossaries")
-                }
-                NavButton {
-                    objectName: "nav_ai"
-                    collapsed: root.narrow
-                    glyph: "\uE945"
-                    text: qsTr("AI")
-                    badge: !tools.available ? qsTr("Coming soon") : tools.ai_mode ? qsTr("On") : qsTr("Off")
-                    enabled: tools.available && tools.can_change
-                    // It switches a mode and opens no page.
-                    Accessible.role: Accessible.Button
-                    onClicked: tools.set_ai_mode(!tools.ai_mode)
-
-                    readonly property var tools: root.shell.ai_tools
-                }
-                Item {
-                    Layout.fillHeight: true
-                }
-                NavButton {
-                    objectName: "nav_update"
-                    visible: version
-                    collapsed: root.narrow
-                    highlighted: true
-                    glyph: "\uE896"
-                    text: qsTr("%1 available").arg(version)
-                    // It opens a dialog and no page.
-                    Accessible.role: Accessible.Button
-                    onClicked: root.shell.show_update()
-
-                    readonly property string version: root.shell.update_controller.available
-                }
-                PageButton {
-                    objectName: "nav_settings"
-                    target: Main.Settings
-                    glyph: "\uE713"
-                    text: qsTr("Settings")
-                }
-                PageButton {
-                    objectName: "nav_about"
-                    target: Main.About
-                    glyph: "\uE946"
-                    text: qsTr("About")
-                }
-            }
-            // The AI tools and the notes can need more height than a small window has.
-            Flickable {
-                id: view
-                objectName: "page_view"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: contentHeight > height
-                interactive: contentHeight > height
-                boundsBehavior: Flickable.StopAtBounds
-                contentHeight: sheet.height
-                ScrollBar.vertical: ScrollBar {
-                    Accessible.name: qsTr("Page")
+                readonly property real needed: {
+                    if (root.page === Main.Images)
+                        return images.content?.neededHeight ?? 0;
+                    if (!languages.visible)
+                        return 0;
+                    const tools = aiTools.visible ? aiTools.implicitHeight + spacing : 0;
+                    const page = root.page === Main.Text ? text.neededHeight : files.neededHeight;
+                    return languages.implicitHeight + spacing + tools + page;
                 }
 
-                function reveal(item: Item): void {
-                    let target = null;
-                    for (let parent = item; parent; parent = parent.parent) {
-                        if (parent === sheet)
-                            break;
-                        // A text scrolls inside its own view.
-                        if (!target || parent instanceof Flickable)
-                            target = parent;
-                        if (!parent.parent)
-                            return;
-                    }
-                    if (!target || contentHeight <= height)
-                        return;
-                    const top = target.mapToItem(sheet, 0, 0).y;
-                    if (top < contentY)
-                        contentY = top;
-                    else if (top + target.height > contentY + height)
-                        contentY = Math.min(top, top + target.height - height);
+                LanguageBar {
+                    id: languages
+                    Layout.fillWidth: true
+                    visible: root.page === Main.Text || root.page === Main.Files
+                    shell: root.shell
                 }
+                AiToolsPanel {
+                    id: aiTools
+                    Layout.fillWidth: true
+                    visible: tools.ai_mode && (root.page === Main.Text || root.page === Main.Files)
+                    tools: root.shell.ai_tools
+                    onGlossaryRequested: root.open(Main.Glossaries)
+                }
+                StackLayout {
+                    currentIndex: root.page
 
-                ColumnLayout {
-                    id: sheet
-                    width: view.width
-                    height: Math.max(view.height, needed)
-                    spacing: Theme.gapMedium
-
-                    readonly property real needed: {
-                        if (root.page === Main.Images)
-                            return images.content?.neededHeight ?? 0;
-                        if (!languages.visible)
-                            return 0;
-                        const tools = aiTools.visible ? aiTools.implicitHeight + spacing : 0;
-                        const page = root.page === Main.Text ? text.neededHeight : files.neededHeight;
-                        return languages.implicitHeight + spacing + tools + page;
-                    }
-
-                    LanguageBar {
-                        id: languages
-                        Layout.fillWidth: true
-                        visible: root.page === Main.Text || root.page === Main.Files
+                    TextPage {
+                        id: text
                         shell: root.shell
                     }
-                    AiToolsPanel {
-                        id: aiTools
-                        Layout.fillWidth: true
-                        visible: tools.ai_mode && (root.page === Main.Text || root.page === Main.Files)
-                        tools: root.shell.ai_tools
-                        onGlossaryRequested: root.open(Main.Glossaries)
+                    FilesPage {
+                        id: files
+                        shell: root.shell
+                        onOpening: root.page = Main.Files
                     }
-                    StackLayout {
-                        currentIndex: root.page
+                    // Most starts never need it, so it is created with the first visit.
+                    Loader {
+                        id: images
 
-                        TextPage {
-                            id: text
-                            shell: root.shell
-                        }
-                        FilesPage {
-                            id: files
-                            shell: root.shell
-                            onOpening: root.page = Main.Files
-                        }
-                        // Most starts never need it, so it is created with the first visit.
-                        Loader {
-                            id: images
+                        readonly property ImagesPage content: item as ImagesPage
 
-                            readonly property ImagesPage content: item as ImagesPage
-
-                            active: false
-                            sourceComponent: ImagesPage {
-                                shell: root.shell
-                            }
-                            onLoaded: root.shell.attach_images()
-                        }
-                        HistoryPage {
+                        active: false
+                        sourceComponent: ImagesPage {
                             shell: root.shell
                         }
-                        SavedPage {
-                            shell: root.shell
-                        }
-                        GlossariesPage {
-                            shell: root.shell
-                        }
-                        SettingsPage {
-                            shell: root.shell
-                        }
-                        AboutPage {
-                            shell: root.shell
-                        }
+                        onLoaded: root.shell.attach_images()
+                    }
+                    HistoryPage {
+                        shell: root.shell
+                    }
+                    SavedPage {
+                        shell: root.shell
+                    }
+                    GlossariesPage {
+                        shell: root.shell
+                    }
+                    SettingsPage {
+                        shell: root.shell
+                    }
+                    AboutPage {
+                        shell: root.shell
                     }
                 }
             }

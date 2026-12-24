@@ -8,19 +8,31 @@ QtObject {
     property bool contrast: Application.styleHints.accessibility.contrastPreference === Qt.HighContrast
     readonly property SystemPalette system: SystemPalette {}
 
-    readonly property color canvas: contrast ? system.window : dark ? "#131A24" : "#EDF1F4"
-    readonly property color surface: contrast ? system.window : dark ? "#1B2430" : "#FFFFFF"
-    readonly property color sunken: contrast ? system.window : dark ? "#161E28" : "#F6F8FA"
-    readonly property color hover: contrast ? system.window : dark ? "#263241" : "#E2E8ED"
-    readonly property color line: contrast ? system.windowText : dark ? "#303D4D" : "#D3DBE2"
-    readonly property color control: contrast ? system.windowText : dark ? "#71839A" : "#7D8A99"
-    readonly property color ink: contrast ? system.windowText : dark ? "#E8EDF3" : "#16202E"
-    readonly property color muted: contrast ? system.windowText : dark ? "#A3B1C2" : "#526173"
-    readonly property color accent: contrast ? system.highlight : dark ? "#4FD8B2" : "#0B7560"
-    readonly property color accentInk: contrast ? system.highlightedText : dark ? "#0B1F1A" : "#FFFFFF"
-    readonly property color accentSoft: contrast ? system.window : dark ? "#1D3B39" : "#D8EFE9"
+    readonly property color canvas: contrast ? system.window : dark ? "#0F1514" : "#F1F4F3"
+    readonly property color surface: contrast ? system.window : dark ? "#171F1E" : "#FFFFFF"
+    readonly property color sunken: contrast ? system.window : dark ? "#131A19" : "#F6F9F8"
+    readonly property color hover: contrast ? system.window : dark ? "#22302D" : "#E1EAE7"
+    readonly property color line: contrast ? system.windowText : dark ? "#2B3836" : "#D3DDDA"
+    readonly property color control: contrast ? system.windowText : dark ? "#728781" : "#6F827C"
+    readonly property color ink: contrast ? system.windowText : dark ? "#E7EFEC" : "#12201D"
+    readonly property color muted: contrast ? system.windowText : dark ? "#A2B4AE" : "#4C5F5A"
+    readonly property color accent: contrast ? system.highlight : dark ? "#5FE0BC" : "#0B6B58"
+    readonly property color accentInk: contrast ? system.highlightedText : dark ? "#08211C" : "#FFFFFF"
+    readonly property color accentSoft: contrast ? system.window : dark ? "#1C3F38" : "#D3EAE3"
     readonly property color warn: contrast ? system.windowText : dark ? "#F2C063" : "#8A5300"
-    readonly property color warnSoft: contrast ? system.window : dark ? "#3A3021" : "#FBEFD9"
+    readonly property color warnSoft: contrast ? system.window : dark ? "#372E1E" : "#FBEFD9"
+    // The bar with the pages. It is dimmed while another window is in front.
+    readonly property color bar: contrast ? system.window : dark ? "#0B2A26" : "#0E3B35"
+    readonly property color barInk: contrast ? system.windowText : dark ? "#E7F3EF" : "#FFFFFF"
+    readonly property color barMuted: contrast ? system.windowText : dark ? "#A5C2BA" : "#BAD5CD"
+    readonly property color barHover: contrast ? system.window : dark ? "#173F39" : "#1C5048"
+    readonly property color barMark: contrast ? system.highlight : dark ? "#5FE0BC" : "#7CE8C8"
+    readonly property color barMarkInk: contrast ? system.highlightedText : "#08211C"
+    readonly property color barAway: contrast ? system.window : dark ? "#12201E" : "#2B4F49"
+    readonly property color barAwayInk: contrast ? system.windowText : dark ? "#8FA69F" : "#C9DAD5"
+    // As in every window of Windows.
+    readonly property color closeHover: contrast ? system.highlight : "#C42B1C"
+    readonly property color closeInk: contrast ? system.highlightedText : "#FFFFFF"
     // The shade and the frame lie over a picture of the screen, whatever the theme is.
     readonly property color captureShade: "#99000000"
     readonly property color captureFrame: "#4FD8B2"
@@ -34,8 +46,8 @@ QtObject {
     readonly property int currentFrame: contrast ? focusWidth : 0
 
     // The theme choices show both themes whatever the current one is.
-    readonly property color sampleLight: "#EDF1F4"
-    readonly property color sampleDark: "#131A24"
+    readonly property color sampleLight: "#F1F4F3"
+    readonly property color sampleDark: "#0F1514"
     readonly property color sampleText: "#7D8A99"
     readonly property color sampleAccent: "#2FA98B"
 
@@ -48,15 +60,16 @@ QtObject {
     readonly property int panelRadius: 8
     readonly property int focusWidth: 2
     readonly property int controlHeight: 34
-    readonly property int railItemHeight: 40
-    readonly property int railWidth: 184
-    readonly property int railCollapsedWidth: 44
+    readonly property int barHeight: 48
+    readonly property int entryWidth: 42
+    readonly property int sideEntryWidth: 38
+    readonly property int windowButtonWidth: 46
+    // What stays free in the bar to move the window.
+    readonly property int leastFreeWidth: 96
     readonly property int statusHeight: 32
     // The places of two keys on the keyboard, in any layout.
     readonly property int scanCodeR: 0x13
     readonly property int scanCodeL: 0x26
-    // Below this width the rail shows only icons.
-    readonly property int narrowWidth: 900
 
     readonly property int smallText: 12
     readonly property int noteText: 13
@@ -65,6 +78,10 @@ QtObject {
     readonly property int headingText: 16
     readonly property int titleText: 20
     readonly property real disabledOpacity: 0.5
+
+    function barText(active: bool, current: bool): color {
+        return !active ? barAwayInk : current ? barInk : barMuted;
+    }
 
     // Windows 10 has neither of the first fonts.
     readonly property list<string> families: Qt.fontFamilies()

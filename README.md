@@ -173,7 +173,7 @@ check your remaining quota with **Test Cloud AI token**. Teams can deploy their 
 the [Cloud AI service guide](cloud/README.md). Update your proxy to v3.1.0 before using document
 briefs, AI Word hyperlink handling, or **Editorial check**.
 
-- **AI mode.** Select **AI** in the sidebar to use Cloud AI for text or documents and show
+- **AI mode.** Select **AI** at the top to use Cloud AI for text or documents and show
   the register, glossary, notes, and analysis controls.
 - **Context blocks.** The standard tier uses blocks of up to 12,000 UTF-16 units across up to
   three workers. Deep analysis uses up to 10,000 units across two workers, with an 8,000-unit

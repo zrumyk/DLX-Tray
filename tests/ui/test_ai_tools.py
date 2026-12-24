@@ -110,7 +110,7 @@ def test_ai_entry_switches_the_mode_and_its_tools(
 ) -> None:
     entry = item(shell, "nav_ai")
     names = ("ai_register", "ai_glossary", "ai_extract", "ai_notes", "ai_deep", "ai_context")
-    assert shell.ai_mode and entry.property("badge") == "On"
+    assert shell.ai_mode and entry.property("text") == "AI: on"
     assert all(item(shell, name).isVisible() for name in names)
     assert not item(shell, "ai_extract").isEnabled()
     click(shell, "nav_history")
@@ -119,7 +119,7 @@ def test_ai_entry_switches_the_mode_and_its_tools(
     assert item(shell, "ai_register").isVisible()
     with qtbot.waitSignal(shell.mode_changed):
         click(shell, "nav_ai")
-    assert not shell.ai_mode and entry.property("badge") == "Off"
+    assert not shell.ai_mode and entry.property("text") == "AI: off"
     assert not any(item(shell, name).isVisible() for name in names)
 
 

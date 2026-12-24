@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QByteArray, QObject, QPoint, QRect, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPixmap
+from PySide6.QtGui import QAccessible, QColor, QGuiApplication, QIcon, QPixmap
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QWidget
 from pytestqt.qtbot import QtBot
@@ -69,9 +69,11 @@ def test_theme_colours_have_enough_contrast(shell: Shell) -> None:
         for back in ("canvas", "surface", "sunken", "accentSoft", "hover")
     ]
     text += [("accentInk", "accent"), ("danger", "surface"), ("warn", "surface")]
-    text += [("ink", "warnSoft")]
+    text += [("ink", "warnSoft"), ("barInk", "bar"), ("barInk", "barHover"), ("barMuted", "bar")]
+    text += [("barMuted", "barHover"), ("barAwayInk", "barAway"), ("barMarkInk", "barMark")]
+    text += [("closeInk", "closeHover")]
     shapes = [("accent", "surface"), ("accent", "accentSoft"), ("control", "surface")]
-    shapes += [("control", "canvas"), ("warn", "warnSoft")]
+    shapes += [("control", "canvas"), ("warn", "warnSoft"), ("barMark", "bar")]
     theme = shell.window.property("theme")
     # The offscreen platform has no colour scheme to follow.
     for dark in (False, True):
@@ -81,27 +83,67 @@ def test_theme_colours_have_enough_contrast(shell: Shell) -> None:
                 assert contrast(front, back) >= limit, (dark, front, back)
 
 
-def test_rail_opens_pages_with_mouse_and_keyboard(shell: Shell, qtbot: QtBot) -> None:
+def test_bar_opens_pages_with_mouse_and_keyboard(shell: Shell, qtbot: QtBot) -> None:
     window = shell.window
-    assert not item(shell, "nav_ai").isEnabled()
+    # Until AI returns, only the settings name it.
+    assert not item(shell, "nav_ai").isVisible()
     assert not item(shell, "ai_register").isVisible()
     assert item(shell, "source_languages").isVisible()
     click(shell, "nav_about")
     assert item(shell, "nav_about").property("checked")
     assert __version__ in item(shell, "version").property("text")
     assert not item(shell, "source_languages").isVisible()
-    item(shell, "nav_text").forceActiveFocus(Qt.FocusReason.TabFocusReason)
-    QTest.keyClick(window, Qt.Key.Key_Tab)
-    assert item(shell, "nav_files").hasActiveFocus()
+    # The entries are one stop, and the arrows move only the focus.
+    item(shell, "nav_about").forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    for key, name in (
+        (Qt.Key.Key_Left, "nav_settings"),
+        (Qt.Key.Key_Left, "nav_glossaries"),
+        (Qt.Key.Key_Home, "nav_text"),
+        (Qt.Key.Key_Left, "nav_text"),
+        (Qt.Key.Key_Right, "nav_files"),
+        (Qt.Key.Key_End, "nav_about"),
+        (Qt.Key.Key_Right, "nav_about"),
+        (Qt.Key.Key_Home, "nav_text"),
+        (Qt.Key.Key_Right, "nav_files"),
+    ):
+        QTest.keyClick(window, key)
+        assert item(shell, name).hasActiveFocus(), name
+    assert item(shell, "nav_about").property("checked")
     QTest.keyClick(window, Qt.Key.Key_Return)
     assert item(shell, "nav_files").property("checked")
-    # The disabled AI entry is skipped.
-    for _ in range(5):
-        QTest.keyClick(window, Qt.Key.Key_Tab)
-    assert item(shell, "nav_settings").hasActiveFocus()
-    wide = item(shell, "nav_text").width()
-    window.setWidth(700)
-    qtbot.waitUntil(lambda: item(shell, "nav_text").width() < wide / 2)
+    QTest.keyClick(window, Qt.Key.Key_Tab)
+    assert window.activeFocusItem().objectName() == "source_languages"
+    QTest.keyClick(window, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+    assert item(shell, "nav_files").hasActiveFocus()
+
+
+def test_page_shortcuts_wait_for_an_answer(shell: Shell) -> None:
+    control = Qt.KeyboardModifier.ControlModifier
+    names = ("text", "files", "images", "history", "saved", "glossaries")
+    for number, name in reversed(list(enumerate(names, 1))):
+        QTest.keyClick(shell.window, Qt.Key(ord(str(number))), control)
+        assert item(shell, f"nav_{name}").property("checked")
+    shell._ask("Question", "Text", "Accept", lambda _accepted, _option: None)
+    QTest.keyClick(shell.window, Qt.Key.Key_2, control)
+    assert item(shell, "nav_text").property("checked")
+
+
+def test_bar_keeps_room_to_move_the_window(shell: Shell, qtbot: QtBot) -> None:
+    bar = item(shell, "window_bar")
+
+    def free() -> float:
+        pages, side = item(shell, "page_entries"), item(shell, "side_entries")
+        return side.x() - pages.x() - pages.width()
+
+    needed = bar.property("textsWidth")
+    for width, collapsed in ((round(needed) + 1, False), (round(needed) - 1, True), (640, True)):
+        shell.window.setWidth(width)
+        qtbot.waitUntil(lambda width=width: bar.width() == width)
+        assert item(shell, "nav_text").property("collapsed") is collapsed
+        # The offscreen platform has only wide placeholder glyphs, but the rule is the same.
+        qtbot.waitUntil(lambda: free() >= 96)
+        files = QAccessible.queryAccessibleInterface(item(shell, "nav_files"))
+        assert files.text(QAccessible.Text.Name) == "Files"
 
 
 def test_language_bar_follows_the_controller(shell: Shell) -> None:
@@ -236,9 +278,12 @@ def test_placement_is_compatible_with_widgets(qtbot: QtBot, shell: Shell) -> Non
     widget.setGeometry(40, 50, 700, 500)
     widget.show()
     saved = widget.saveGeometry()
-    assert read_placement(bytes(saved.data())) == Placement(QRect(40, 50, 700, 500))
+    # Up to v4.5.0 the title row stood above the stored place. The outer size stays the same.
+    title = widget.geometry().top() - widget.frameGeometry().top()
+    expected = QRect(40, 50 - title, 700, 500 + title)
+    assert read_placement(bytes(saved.data())) == Placement(expected)
     assert shell.restoreGeometry(saved)
-    assert shell.normalGeometry() == QRect(40, 50, 700, 500)
+    assert shell.normalGeometry() == expected
     shell.window.setGeometry(30, 60, 720, 510)
     restored = QWidget()
     qtbot.addWidget(restored)
@@ -254,7 +299,7 @@ def test_placement_is_compatible_with_widgets(qtbot: QtBot, shell: Shell) -> Non
     screen = QGuiApplication.primaryScreen()
     area = screen.availableGeometry()
     distant = QRect(QPoint(90_000, 90_000), area.size() * 2)
-    assert area.contains(fit_to_screen(distant, title_height=32))
+    assert area.contains(fit_to_screen(distant))
     data = write_placement(Placement(distant), distant, distant, screen)
     assert len(data) == len(saved.data())
 
