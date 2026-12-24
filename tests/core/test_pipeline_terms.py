@@ -67,7 +67,7 @@ class Desk:
             cache=self.cache,
             flights=SingleFlight(),
             retry_policy=RetryPolicy(max_attempts=2),
-            sleep=lambda _delay, _cancel: True,
+            sleep=lambda seconds, cancel: not cancel.is_set(),
         )
 
     def run(self, text: str, source: Language, *glossaries: TermGlossary) -> JobResult:
