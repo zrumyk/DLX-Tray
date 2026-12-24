@@ -36,7 +36,7 @@ _LITERAL = re.compile(r"@|://|www\.|[\\=<>]")
 _JOINING = frozenset("-\u2011@/_&#")
 # German nouns with these endings can look the same in the plural.
 _UNCLEAR_NUMBER = re.compile(
-    r"(?:er|el|en|chen|lein|ge[^\W\d_]{2,}e|ende|amte|ellte|ndte|annte|ierte|nete)$"
+    r"(?:er|el|en|chen|lein|ge[^\W\d_]{2,}e|ende|amte|ellte|ndte|annte|ierte|nete|sene)$"
 )
 _GENITIVE = frozenset(("des", "eines", "dieses", "jenes", "jedes", "keines")).union(
     ("meines", "deines", "seines", "ihres", "unseres", "eures")
@@ -44,6 +44,10 @@ _GENITIVE = frozenset(("des", "eines", "dieses", "jenes", "jedes", "keines")).un
 _SINGULAR = _GENITIVE.union(
     ("das", "dem", "ein", "eine", "einen", "einem", "einer"), ("im", "am", "zum", "vom", "beim")
 )
+# The ending of an adjective between such a word and the noun, "en" after all others.
+_ADJECTIVE = {"das": ("e",), "eine": ("e",), "ein": ("er", "es")}
+# "Das hatte Fenster" has no adjective.
+_VERBS = frozenset(("hatte", "hätte", "wurde", "würde", "wäre", "sollte", "könnte", "brauchte"))
 _WORDS_BEFORE = re.compile(rf"(?:(\w+)\s+)?(\w+)\s+[{_MARKS}]?$")
 
 
@@ -136,8 +140,9 @@ class InsertedTerms:
             pairs = sorted({pair for target in ours for pair in _marks_around(target, answer)})
             if self._own_marks:
                 # DLX can drop one of two nested pairs. The rest is what the user wrote.
-                added = (len(_ANY_MARK.findall(answer)) - self._own_marks) // 2
-                pairs = pairs[: max(0, added)]
+                added = max(0, (len(_ANY_MARK.findall(answer)) - self._own_marks) // 2)
+                double = [pair for pair in pairs if answer[pair[0]] in _MARKS]
+                pairs = [pair for pair in pairs if pair not in double[added:]]
         for position in sorted({edge for start, end in pairs for edge in (start, end - 1)})[::-1]:
             answer = answer[:position] + answer[position + 1 :]
         return answer
@@ -194,9 +199,14 @@ def _has_dictionary_form(
     near = set[str]()
     if before is not None:
         near.add(before[2].casefold())
-        # "Ein altes Fenster", but neither "ein paar Fenster" nor "im Sommer Fenster".
-        if before[1] and before[2].islower() and before[2] != "paar":
-            near.add(before[1].casefold())
+        # "Ein altes Fenster", but not "ein paar Fenster", "das sind Fenster", "im Sommer Fenster".
+        first, second = (before[1] or "").casefold(), before[2]
+        if (
+            second.islower()
+            and second.endswith(_ADJECTIVE.get(first, ("en",)))
+            and second not in _VERBS
+        ):
+            near.add(first)
     last, term = canonical_term(words[-1]), canonical_term(terms[-1])
     if last == term:
         return not _UNCLEAR_NUMBER.search(term) or bool(near & _SINGULAR)

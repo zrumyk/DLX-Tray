@@ -132,6 +132,8 @@ class _Segment:
     # What DLX gets in place of glossary terms, and whether its answers belong to that text.
     inserted: tuple[tuple[str, str], ...] = ()
     has_terms: set[bool] = field(default_factory=set)
+    # What DLX found where the terms did not belong.
+    foreign: Language | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -600,7 +602,8 @@ class TranslationJob:
                     yield Work(_Piece(segment, group, first=True, last=True, cached=hit))
                     continue
                 requested.add(segment.text)
-                if cache is not None and group.inserted and len(provider_names) > 1:
+                sent = [chunk.text for chunk in chunks or () if chunk.translatable]
+                if cache is not None and group.inserted and len(provider_names) > 1 == len(sent):
                     answer = self._cached_segment(
                         segment.text,
                         source,
@@ -613,7 +616,8 @@ class TranslationJob:
                         group.preceding_source,
                     )
                     if answer is not None:
-                        known_answers[segment.text] = answer
+                        # The space around the text comes back later.
+                        known_answers[sent[0]] = replace(answer, text=answer.text.strip())
                 # Let a serial job store this segment before looking up a later copy.
                 next_segment_can_hit_cache = (
                     batch_size > 1
@@ -751,6 +755,8 @@ class TranslationJob:
                             if True in group.has_terms and not terms.fits(detected):
                                 # Only some parts have the language of the glossary.
                                 detected = terms.language
+                            elif group.has_terms == {False} and terms.fits(detected):
+                                detected = group.foreign or detected
                             cache.store(
                                 key, TranslationResult(translated, detected, provider, notes)
                             )
@@ -807,6 +813,8 @@ class TranslationJob:
                             group.notes.extend(result.notes)
                             if piece.inserted is not None:
                                 group.has_terms.add(result.has_terms)
+                                if not result.has_terms:
+                                    group.foreign = result.detected_source
                             if group.cache_options is None:
                                 group.glossary.update(dict.fromkeys(piece.glossary))
                         if piece.cached is not None and on_provider is not None:

@@ -152,24 +152,25 @@ def test_official_api_gets_the_original_text(desk: Desk) -> None:
     options = TranslationOptions(term_glossaries=(ENGLISH,))
     desk.steps = ["503"]
     job = desk.job(FallbackTranslator(desk.dlx, official))
-    result = job.run(TEXT, EN, UK, options=options)
+    result = job.run(TEXT + " ", EN, UK, options=options)
     assert desk.requests == [[SENT]] and official.translate.call_args.args[0] == [TEXT]
     assert result.missing_terms == (MissingTerm("boathouse", "елінг"),)
     # DLX is asked again, and its failure does not use the quota of that API twice.
     desk.steps = ["503"]
     names: list[str] = []
     again = desk.job(FallbackTranslator(desk.dlx, official)).run(
-        TEXT, EN, UK, options=options, on_provider=names.append
+        TEXT + " ", EN, UK, options=options, on_provider=names.append
     )
-    assert again.text == "Сарай старий." and names == ["dlx", "deepl"]
+    assert again.text == "Сарай старий. " and names == ["dlx", "deepl"]
     assert len(desk.requests) == 2 and official.translate.call_count == 1
     job = desk.job(FallbackTranslator(desk.dlx, official))
-    assert job.run(TEXT, EN, UK, options=options).text == "Елінг старий."
+    assert job.run(TEXT + " ", EN, UK, options=options).text == "Елінг старий. "
 
 
-def test_paragraph_in_two_languages_is_stored(desk: Desk) -> None:
+@pytest.mark.parametrize("noun", ["Depot", "Haus"])
+def test_paragraph_in_two_languages_is_stored(desk: Desk, noun: str) -> None:
     """The first part has the language of the glossary, the second one has not."""
-    first, second = "Das Depot. " + "x " * 740 + "y.", "Vom Depot. " + "z " * 700 + "w."
+    first, second = f"Das {noun}. " + "x " * 740 + "y.", "Vom Depot. " + "z " * 700 + "w."
     detected = iter(["DE", "EN", "EN"])
 
     def receive(texts: list[str], step: str) -> str:

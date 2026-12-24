@@ -143,6 +143,13 @@ def test_these_texts_stay_as_they_are(source: Language, target: Language, text: 
         ("Wir brauchen ein paar Fenster.", False),
         ("Er putzt im Sommer Fenster.", False),
         ("Viele Beamte warten.", False),
+        ("Viele Erwachsene warten.", False),
+        ("Das sind Fenster.", False),
+        ("Das waren Fenster.", False),
+        ("Das hatte Fenster.", False),
+        ("Das alte Fenster klemmt.", True),
+        ("Ein altes Fenster klemmt.", True),
+        ("Vor dem alten Fenster", True),
         ("Ein Beamter wartet.", False),
         ("Der Brief eines Beamte", True),
     ],
@@ -154,6 +161,7 @@ def test_german_number_has_to_be_clear(text: str, inserted: bool) -> None:
         ("Auto", "c"),
         ("Tag der Arbeit", "d"),
         ("Beamte", "e"),
+        ("Erwachsene", "f"),
     )
     assert (_one(DE, UK, *pairs).insert(text) is not None) is inserted
 
@@ -197,6 +205,7 @@ def test_places_and_capitals(text: str, sent: str | None) -> None:
         # Without marks in the text, all of them come from the app.
         ("in the office", "у «конторці»", "у конторці"),
         ("the office", "the ‘бюро’.", "the бюро."),
+        ("The “old” office", "«Старе» ‘бюро’", "«Старе» бюро"),
         ("“The office” twice", "«Бюро» двічі", "«Бюро» двічі"),
         ("the 'office'", "у 'бюро'", "у 'бюро'"),
         # DLX can drop them.
