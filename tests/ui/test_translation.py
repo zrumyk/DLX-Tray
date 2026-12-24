@@ -288,7 +288,8 @@ def test_close_waits_for_in_flight_request_without_blocking_gui(
 def test_counter_counts_utf16_units_and_translatable_chunks(shell: Shell) -> None:
     shell.set_dlx_connection("", TranslationJob(translator=_BrokenTranslator(), max_units=200))
     button = item(shell, "translate")
-    assert _counter(shell) == ("Characters: 0", 0) and not button.isEnabled()
+    # An empty sheet shows its hint and no count.
+    assert _counter(shell) == ("", 0) and not button.isEnabled()
     write(shell, " \n\t")
     assert _counter(shell) == ("Characters: 3", 0) and not button.isEnabled()
     write(shell, "  " + "a" * 199 + "\U0001f600")
