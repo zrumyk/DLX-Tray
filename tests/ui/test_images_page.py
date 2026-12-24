@@ -673,6 +673,10 @@ def test_a_new_reading_keeps_the_old_text_until_it_succeeds(
         finish(shell, qtbot)
         assert shell.images.notice["title"].startswith(title)
         assert shell.images.text == "Hafen" and shell.image_result.stage == "done"
+    # The next choice makes the notice old.
+    shell.images.choose_language("auto")
+    assert not shell.images.notice and not shell.images.needs_reading
+    shell.images.choose_language("PL")
     shell.images.read_text()
     finish(shell, qtbot)
     assert not shell.images.needs_reading and not shell.image_result.stage
@@ -683,7 +687,7 @@ def test_a_new_reading_keeps_the_old_text_until_it_succeeds(
     assert shell.images.text == "Other"
 
 
-def test_translate_waits_for_the_work_of_another_page(
+def test_a_translation_that_cannot_start_is_explained(
     shell: Shell, qtbot: QtBot, engine: FakeOcr
 ) -> None:
     gate = Event()
@@ -707,11 +711,17 @@ def test_translate_waits_for_the_work_of_another_page(
     engine.held.set()
     finish(shell, qtbot)
     open_page(shell, "images")
-    assert shell.image_result.is_waiting
-    assert text(shell, "image_state") == "Waiting until the current operation ends…"
+    assert shell.images.notice["title"] == "The text was not translated"
+    assert item(shell, "image_notice").isVisible()
     gate.set()
+    qtbot.waitUntil(lambda: not shell.is_busy)
+    QTest.qWait(50)
+    # Nothing is sent later by itself.
+    assert [call[0] for call in slow.calls] == [["draft"]]
+    click(shell, "image_translate")
     qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
     assert [call[0] for call in slow.calls] == [["draft"], ["Hafen"]]
+    assert not shell.images.notice
 
 
 def test_the_glossary_panel_follows_the_language_of_the_image(

@@ -916,6 +916,14 @@
 <context>
     <name>ImageTranslation</name>
     <message>
+        <source>The text was not translated</source>
+        <translation>Текст не перекладено</translation>
+    </message>
+    <message>
+        <source>Another task is running. Press Translate when it has ended.</source>
+        <translation>Триває інше завдання. Натисніть «Перекласти», коли воно завершиться.</translation>
+    </message>
+    <message>
         <source>{name}-translated{extension}</source>
         <translation>{name}-переклад{extension}</translation>
     </message>
@@ -1177,10 +1185,6 @@
     <message>
         <source>Translation: %1</source>
         <translation>Переклад: %1</translation>
-    </message>
-    <message>
-        <source>Waiting until the current operation ends…</source>
-        <translation>Чекаю, доки завершиться поточна операція…</translation>
     </message>
     <message>
         <source>If it is in another language, choose it above.</source>

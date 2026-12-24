@@ -760,7 +760,7 @@ class Shell(QObject):
         if self.translation.requires_settings:
             self.settings_requested.emit()
             return
-        self.images.read(lambda: self.image_result.start(lambda: self.term_options))
+        self.images.read(lambda: self.image_result.start(self.term_options))
 
     @Slot(result="QStringList")
     def image_filters(self) -> list[str]:

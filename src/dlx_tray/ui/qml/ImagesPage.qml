@@ -15,7 +15,7 @@ Item {
     readonly property var translation: shell.image_translation
     readonly property bool empty: images.stage === "empty"
     readonly property bool reading: images.stage === "reading"
-    readonly property bool working: reading || translation.is_waiting || translation.stage === "translating"
+    readonly property bool working: reading || translation.stage === "translating"
     readonly property bool finished: translation.stage === "done"
     readonly property bool hasText: images.stage === "text" && !images.needs_reading
     readonly property bool canTranslate: shell.translation_controller.can_start && !working && (images.needs_reading || images.has_text)
@@ -67,6 +67,8 @@ Item {
         saveDialog.nameFilters = shell.image_filters();
         saveDialog.selectedFile = shell.suggested_image_url();
         saveDialog.selectedNameFilter.index = 0;
+        // Windows changes it, and the extension of the name, together with the filter.
+        saveDialog.defaultSuffix = saveDialog.selectedFile.toString().split(".").pop();
         saveDialog.open();
     }
 
@@ -125,8 +127,6 @@ Item {
         objectName: "image_save_dialog"
         fileMode: FileDialog.SaveFile
         title: qsTr("Save the translated image")
-        // Windows changes the extension of the name together with the filter.
-        defaultSuffix: selectedNameFilter.extensions[0] ?? "png"
         onVisibleChanged: page.shell.set_file_dialog_open(visible)
         onAccepted: page.shell.save_image(selectedFile, selectedNameFilter.index)
     }
@@ -386,7 +386,7 @@ Item {
                         operations: page.shell.operations_controller
                         label: page.reading ? qsTr("Reading the text…") : qsTr("Translation progress")
                         // The reading has no steps, and the operation can be the one of another page.
-                        indeterminate: page.reading || page.translation.is_waiting || operations.maximum === 0
+                        indeterminate: page.reading || operations.maximum === 0
                     }
                     ActionButton {
                         objectName: "image_original"
@@ -593,8 +593,6 @@ Item {
                     text: {
                         if (page.reading)
                             return qsTr("Reading the text…");
-                        if (page.translation.is_waiting)
-                            return qsTr("Waiting until the current operation ends…");
                         if (page.translation.stage === "translating")
                             return page.shell.operations_controller.text || qsTr("Translating…");
                         if (page.outdated === "language")
@@ -606,10 +604,10 @@ Item {
                         const doubt = page.images.doubtful ? qsTr("The text is uncertain. Compare it with the image.") : "";
                         if (page.finished && page.translation.note)
                             return [page.translation.note, doubt].filter(Boolean).join(" ");
+                        if (!page.finished && !page.shell.translation_controller.can_start && page.shell.translation_controller.unavailable_text)
+                            return page.shell.translation_controller.unavailable_text;
                         if (doubt)
                             return doubt + (page.finished || !page.images.is_automatic ? "" : " " + qsTr("If it is in another language, choose it above."));
-                        if (!page.finished && !page.shell.translation_controller.can_start)
-                            return page.shell.translation_controller.unavailable_text;
                         return "";
                     }
                     wrapMode: Text.Wrap

@@ -359,6 +359,7 @@ class ImagesPage(QObject):
     def choose_language(self, code: str) -> None:
         """The next reading uses it. Only one that is running begins again at once."""
         self.language = Language(code)
+        self.clear_notice()
         if self._stage == "reading":
             self._start_reading()
         self.changed.emit()
@@ -461,6 +462,12 @@ class ImagesPage(QObject):
         self._notice = {"title": title, "text": text}
         self.changed.emit()
         self.notice_changed.emit()
+
+    def clear_notice(self) -> None:
+        # Without a text the notice is all that explains the page.
+        if self._notice and self._stage in ("text", "ready"):
+            self._notice = {}
+            self.changed.emit()
 
     def show_clipboard_empty(self) -> None:
         self.show_notice(
