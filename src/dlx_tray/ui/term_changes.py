@@ -57,7 +57,11 @@ class _Comparison(QThread):
                 self.differs = True
                 break
         chosen = ChosenTerms(self.now.glossaries, source, target)
-        self.missing = chosen.missing(self._until_cancelled(texts), translation, detected)
+        self.missing = chosen.missing(
+            self._until_cancelled(texts),
+            self._until_cancelled(translation.split("\n")),
+            detected,
+        )
 
     def _until_cancelled(self, texts: Sequence[str]) -> Iterator[str]:
         for text in texts:
@@ -86,9 +90,9 @@ class TermChanges(QObject):
         self._differs = False
         # The translation, its language and the glossaries that `differs` is about.
         self._compared: tuple[object, Language | None, MadeWith] | None = None
+        # Only one at a time, because every thread slows down the interface.
         self._running: _Comparison | None = None
-        # Also the ones whose result nobody waits for.
-        self._threads: set[_Comparison] = set()
+        self._is_closed = False
         shown_changed.connect(self._update)
         glossary.changed.connect(self._update)
 
@@ -106,7 +110,7 @@ class TermChanges(QObject):
     def _update(self) -> None:
         shown = self._shown()
         if shown is None:
-            self._stop()
+            self._cancel()
             self._compared = None
             self._set_differs(False)
             return
@@ -116,35 +120,40 @@ class TermChanges(QObject):
         if last is not None and last[0] is shown.identity and last[1:] == key[1:]:
             return
         self._compared = key
-        self._stop()
+        if self._cancel():
+            return
         if now == shown.made_with and shown.hinted == now.glossaries:
             # The hint came with the answer, or from the last comparison.
             self._set_differs(False)
             return
-        self._running = comparison = _Comparison(shown, now, self)
-        self._threads.add(comparison)
-        comparison.finished.connect(self._finished, Qt.ConnectionType.QueuedConnection)
-        comparison.start()
+        self._running = _Comparison(shown, now, self)
+        self._running.finished.connect(self._finished, Qt.ConnectionType.QueuedConnection)
+        self._running.start()
 
-    def _stop(self) -> None:
-        """Forget the running comparison. The interface never waits for its end."""
-        if self._running is not None:
-            self._running.cancel.set()
-            self._running = None
+    def _cancel(self) -> bool:
+        """Forget a running comparison. Its end starts the next one, and nobody waits for it."""
+        if self._running is None:
+            return False
+        self._running.cancel.set()
+        return True
 
     def wait(self) -> None:
-        """Join every thread before the app ends."""
-        self._stop()
-        for thread in self._threads:
-            thread.wait()
+        """Join the thread before the app ends."""
+        self._is_closed = True
+        if self._cancel() and self._running is not None:
+            self._running.wait()
 
     @Slot()
     def _finished(self) -> None:
-        for comparison in [thread for thread in self._threads if thread.isFinished()]:
-            self._threads.discard(comparison)
-            comparison.wait()
-            comparison.deleteLater()
-            if comparison is self._running:
-                self._running = None
-                self._set_differs(comparison.differs)
-                self._show_missing(comparison.missing, comparison.now.glossaries)
+        comparison, self._running = self._running, None
+        assert comparison is not None
+        comparison.wait()
+        comparison.deleteLater()
+        if self._is_closed:
+            return
+        if comparison.cancel.is_set():
+            self._compared = None
+            self._update()
+            return
+        self._set_differs(comparison.differs)
+        self._show_missing(comparison.missing, comparison.now.glossaries)

@@ -313,9 +313,9 @@ class ChosenTerms:
         )
 
     def missing(
-        self, sources: Iterable[str], answer: str, detected: Language | None
+        self, sources: Iterable[str], answer: str | Iterable[str], detected: Language | None
     ) -> tuple[MissingTerm, ...]:
-        """Return the terms of the source that the answer has in no known form."""
+        """Return the terms of the source that the answer, or its parts, have in no known form."""
         glossary = self._for(
             detected or Language.AUTO if self._source is Language.AUTO else self._source
         )
@@ -328,7 +328,11 @@ class ChosenTerms:
             for _, entry in entries.find(text)
         )
         targets = {term: canonical_term(term.target_term) for term in found}
-        present = {place.term for place in TermFinder(targets.values()).places(answer)}
+        if not targets:
+            return ()
+        finder = TermFinder(targets.values())
+        parts = (answer,) if isinstance(answer, str) else answer
+        present = {place.term for part in parts for place in finder.places(part)}
         return tuple(term for term, target in targets.items() if target not in present)
 
 

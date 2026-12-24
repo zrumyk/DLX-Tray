@@ -497,6 +497,10 @@
         <translation>Використовується як підказка</translation>
     </message>
     <message>
+        <source>No terms yet</source>
+        <translation>Ще немає термінів</translation>
+    </message>
+    <message>
         <source>“{name}” is in use for these languages. This glossary would replace it.</source>
         <translation>Для цієї пари мов діє «{name}». Вибір цього глосарія замінить його.</translation>
     </message>
@@ -511,6 +515,14 @@
     <message>
         <source>They are off everywhere. The choice is kept.</source>
         <translation>Їх вимкнено всюди. Вибір збережено.</translation>
+    </message>
+    <message>
+        <source>Add terms, and they will be used at once.</source>
+        <translation>Додайте терміни, і вони відразу почнуть діяти.</translation>
+    </message>
+    <message>
+        <source>The official DeepL API gets no terms, so there is only a hint.</source>
+        <translation>Офіційний DeepL API не отримує термінів, тож буде лише підказка.</translation>
     </message>
     <message>
         <source>Terms are put into the text. If one is not used, a hint appears under the translation.</source>

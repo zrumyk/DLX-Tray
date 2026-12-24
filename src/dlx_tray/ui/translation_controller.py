@@ -64,9 +64,17 @@ class MadeWith:
     glossaries: tuple[TermGlossary, ...]
     # Translation while typing puts no terms into a text whose language it has to detect.
     typing: bool = False
+    # Whether DLX alone has translated. The DeepL API gets no terms, only the hint is for it.
+    inserted: bool = True
+
+    @classmethod
+    def by(cls, result: JobResult, glossaries: tuple[TermGlossary, ...]) -> MadeWith:
+        return cls(glossaries, inserted=not set(result.chunk_providers) - {DLX_NAME, None})
 
     def sent(self, source: Language) -> tuple[TermGlossary, ...]:
-        return () if self.typing and source is Language.AUTO else self.glossaries
+        if not self.inserted or (self.typing and source is Language.AUTO):
+            return ()
+        return self.glossaries
 
 
 class TranslationController(QObject):
@@ -685,7 +693,9 @@ class TranslationController(QObject):
         self.operations.start(worker, self.tr("Starting translation…"), cancellable=True)
         return worker
 
-    def show_translation(self, shown: Translation, result: JobResult) -> None:
+    def show_translation(
+        self, shown: Translation, result: JobResult, glossaries: tuple[TermGlossary, ...]
+    ) -> None:
         """Put a finished translation of another page into the text documents."""
         self.source_language, self.target_language = shown.source_lang, shown.target_lang
         self.languages_changed.emit()
@@ -711,6 +721,7 @@ class TranslationController(QObject):
                 shown.target_text,
                 shown.provider,
                 missing_terms=result.missing_terms,
+                made_with=MadeWith.by(result, glossaries) if not self.ai_mode else None,
             )
         self.state_changed.emit()
         self.message_changed.emit(self.tr("Translation complete."))
@@ -786,10 +797,10 @@ class TranslationController(QObject):
             )
 
     def glossaries_of(self, result: JobResult) -> MadeWith | None:
-        """The glossaries behind the last translation. Only DLX gets their terms."""
-        if self._running_glossaries is None or set(result.chunk_providers) - {DLX_NAME, None}:
+        """The glossaries behind the last translation. The AI mode has its own."""
+        if self._running_glossaries is None:
             return None
-        return MadeWith(self._running_glossaries)
+        return MadeWith.by(result, self._running_glossaries)
 
     @Slot()
     def _show_failure(self) -> None:
