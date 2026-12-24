@@ -498,13 +498,6 @@
     </message>
 </context>
 <context>
-    <name>GlossaryButton</name>
-    <message>
-        <source>Glossaries: %1</source>
-        <translation>Глосарії: %1</translation>
-    </message>
-</context>
-<context>
     <name>GlossaryController</name>
     <message>
         <source>Extracting document terms…</source>
@@ -603,12 +596,28 @@
         <translation>Глосарії: {count}</translation>
     </message>
     <message>
+        <source>Glossary: none in use</source>
+        <translation>Глосарій: жодного не вибрано</translation>
+    </message>
+    <message>
+        <source>Glossary: {name}</source>
+        <translation>Глосарій: {name}</translation>
+    </message>
+    <message>
         <source>Off everywhere. The choice is kept.</source>
         <translation>Вимкнено всюди. Вибір збережено.</translation>
     </message>
     <message>
+        <source>Only a hint: the official DeepL API gets no terms.</source>
+        <translation>Лише підказка: офіційний DeepL API не отримує термінів.</translation>
+    </message>
+    <message>
         <source>No terms are used for these languages.</source>
         <translation>Для цих мов терміни не використовуються.</translation>
+    </message>
+    <message>
+        <source>The glossary has no terms yet.</source>
+        <translation>У глосарії ще немає термінів.</translation>
     </message>
     <message>
         <source>Terms are put into the translation.</source>
@@ -671,6 +680,18 @@
         <translation>Новий глосарій: «{name}»</translation>
     </message>
     <message>
+        <source>Together with “{name}”, Auto-detect would then only hint at terms.</source>
+        <translation>Разом із «{name}» автовизначення тоді лише підказуватиме терміни.</translation>
+    </message>
+    <message>
+        <source>Term · {language}</source>
+        <translation>Термін · {language}</translation>
+    </message>
+    <message>
+        <source>Equivalent · {language}</source>
+        <translation>Відповідник · {language}</translation>
+    </message>
+    <message>
         <source>Enter the term and its equivalent.</source>
         <translation>Введіть термін і його відповідник.</translation>
     </message>
@@ -713,10 +734,6 @@
     <message>
         <source>Term</source>
         <translation>Термін</translation>
-    </message>
-    <message>
-        <source>Equivalent</source>
-        <translation>Відповідник</translation>
     </message>
     <message>
         <source>Cancel</source>

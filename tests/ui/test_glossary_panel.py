@@ -2,10 +2,14 @@
 
 from collections.abc import Iterator
 from pathlib import Path
+from threading import Event
+from time import perf_counter
+from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import QObject, Qt
+from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtGui import QAccessible
+from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
@@ -13,9 +17,11 @@ from tests.fakes.fake_dlx import FakeDLXFactory
 from tests.ui.qml_view import click, click_item, item, list_item
 
 from dlx_tray.config import UiLanguage
+from dlx_tray.core.glossary_terms import ChosenTerms
 from dlx_tray.core.models import GlossaryEntry, Language, TermGlossary
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.single_request import SingleRequest
+from dlx_tray.providers.deepl_official import DeepLOfficialTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.ui.glossary_controller import GlossaryController, Use
@@ -60,7 +66,13 @@ def requests(ids: dict[str, int], shell: Shell, fake_dlx: FakeDLXFactory) -> Ite
 
 def _idle(shell: Shell, qtbot: QtBot) -> None:
     qtbot.waitUntil(lambda: not shell.is_busy and not shell.panel._library.is_busy)
-    qtbot.waitUntil(lambda: shell._term_changes._running is None)
+    qtbot.waitUntil(lambda: shell._term_changes._threads == set())
+
+
+def _spoken(target: QQuickItem) -> str:
+    interface = QAccessible.queryAccessibleInterface(target)
+    assert interface is not None
+    return interface.text(QAccessible.Text.Name)
 
 
 def _open(shell: Shell, qtbot: QtBot) -> QObject:
@@ -105,8 +117,7 @@ def test_choice_and_switch_send_nothing_and_offer_a_new_translation(
     assert item(shell, "glossary_switch").hasActiveFocus()
     _tick(shell, qtbot, ids["Sea"])
     assert shell.panel.label == "Sea" and shell.panel.state == "on"
-    name = QAccessible.queryAccessibleInterface(button).text(QAccessible.Text.Name)
-    assert name == "Glossaries: Sea"
+    assert _spoken(button) == "Glossary: Sea"
     qtbot.waitUntil(line.isVisible)
     QTest.keyClick(shell.window, Qt.Key.Key_Escape)
     assert len(requests) == 1
@@ -141,13 +152,13 @@ def test_only_the_hint_changes_when_the_text_would_stay(
     shell.translation.choose_source("UK")
     shell.translation.choose_target("EN-GB")
     _translate(shell, qtbot, "Це мій дім.")
-    assert not shell.text_hint.text
+    assert not shell._text_hint.text
     glossary = Glossary("Home", UK, Language.EN_GB, id=99)
     shell.glossary.use((glossary, (GlossaryEntry("дім", "cottage"),)))
-    qtbot.waitUntil(lambda: "cottage" in shell.text_hint.text)
+    qtbot.waitUntil(lambda: "cottage" in shell._text_hint.text)
     assert not shell._term_changes.differs and len(requests) == 1
     shell.glossary.set_paused(True)
-    qtbot.waitUntil(lambda: not shell.text_hint.text)
+    qtbot.waitUntil(lambda: not shell._text_hint.text)
     assert not shell._term_changes.differs
 
 
@@ -162,7 +173,7 @@ def test_typing_is_not_asked_to_translate_again(
     # With "Auto-detect" the next edit would send the same text.
     assert not shell._term_changes.differs and len(requests) == 1
     assert shell.panel.state == "hint" and "While typing" in shell.panel.explanation
-    qtbot.waitUntil(lambda: "гавань" in shell.text_hint.text)
+    qtbot.waitUntil(lambda: "гавань" in shell._text_hint.text)
     shell.automatic.set_enabled(False)
     assert shell.panel.state == "on"
 
@@ -290,6 +301,7 @@ def test_a_new_glossary_is_used_unless_it_would_weaken_another(
         ([(EN, UK)], AUTO, True, Use.TYPING),
         ([(EN, UK), (DE, UK)], AUTO, False, Use.SEVERAL),
         ([(AUTO, UK)], AUTO, False, Use.ANY_LANGUAGE),
+        ([(EN, FR)], EN, False, Use.UNUSED),
         ([(FR, UK)], FR, False, Use.UNCHECKED),
         ([(FR, UK)], AUTO, False, Use.UNCHECKED),
         ([(AUTO, UK)], FR, False, Use.UNCHECKED),
@@ -329,3 +341,201 @@ def test_button_gives_way_to_the_language(
             heading, button = item(shell, "target_languages"), item(shell, "glossary_button")
             assert heading.x() + heading.width() <= button.x()
             assert button.x() + button.width() <= item(shell, "result_pane").width() + 1
+
+
+def test_empty_glossaries_have_no_part_in_the_explanation(qapp: QApplication) -> None:
+    controller = GlossaryController(Operations(), None)
+    empty, sea = Glossary("Empty", DE, UK, id=1), Glossary("Sea", EN, UK, id=2)
+    museum = Glossary("Museum", AUTO, UK, id=3)
+    terms = (GlossaryEntry("harbour", "гавань"),)
+    # An empty one is not used by itself, because its first terms could end the insertion.
+    controller.adopt((empty, ()))
+    assert controller.chosen == ()
+    controller.use((empty, ()))
+    assert controller.explain(DE, UK, typing=False) is Use.EMPTY
+    controller.use((sea, terms))
+    assert controller.explain(AUTO, UK, typing=False) is Use.INSERTED
+    assert controller.chosen_into(UK) == [sea]
+    controller.use((museum, terms))
+    chosen = controller.chosen_for(DE, UK)
+    assert chosen is not None and chosen[0] is museum
+
+
+def test_first_terms_bring_a_glossary_into_use_or_a_question(
+    shell: Shell, qtbot: QtBot, ids: dict[str, int]
+) -> None:
+    library = shell.glossaries.library
+    library.save(Glossary("Trains", DE, UK), ())
+    qtbot.waitUntil(lambda: not library.is_busy and bool(library.glossaries))
+    assert shell.glossary.chosen == ()
+    trains = next(item for item in library.glossaries if item.name == "Trains")
+    library.save(trains, (GlossaryEntry("Zug", "потяг"),))
+    qtbot.waitUntil(lambda: not library.is_busy)
+    assert [item.name for item in shell.glossary.chosen] == ["Trains"]
+
+
+def test_new_glossary_waits_for_the_remembered_ones(
+    qapp: QApplication, qtbot: QtBot, ids: dict[str, int], tmp_path: Path
+) -> None:
+    controller = GlossaryController(Operations(), tmp_path / "glossaries.sqlite3")
+    controller.restore([ids["Sea"]])
+    controller.adopt((Glossary("New", EN, UK, id=99), (GlossaryEntry("a", "b"),)))
+    qtbot.waitUntil(lambda: controller._reading is None)
+    assert [item.name for item in controller.chosen] == ["Sea"]
+
+
+def test_keyboard_stays_on_the_chosen_row(
+    shell: Shell, qtbot: QtBot, requests: Requests, ids: dict[str, int]
+) -> None:
+    for source, chosen in (("EN", [ids["Food"]]), ("auto", [])):
+        shell.translation.choose_source(source)
+        _open(shell, qtbot)
+        QTest.keyClick(shell.window, Qt.Key.Key_Tab)
+        row = list_item(shell, "glossary_choices", f"glossary_choice_{ids['Food']}")
+        assert row.hasActiveFocus()
+        QTest.keyClick(shell.window, Qt.Key.Key_Space)
+        _idle(shell, qtbot)
+        QTest.qWait(30)
+        assert row.hasActiveFocus() and shell.panel.chosen == chosen
+        QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+        qtbot.waitUntil(lambda: not item(shell, "glossary_switch").isVisible())
+
+
+def test_deepl_api_gets_no_terms(shell: Shell, qtbot: QtBot, ids: dict[str, int]) -> None:
+    official = Mock(spec=DeepLOfficialTranslator)
+    official.name = "deepl"
+    shell.set_dlx_connection("", TranslationJob(translator=official))
+    _choose(shell, qtbot, ids["Sea"])
+    assert shell.panel.state == "hint" and "DeepL API" in shell.panel.explanation
+    shell.glossary.set_paused(True)
+    assert shell.panel.state == "off"
+
+
+def test_terms_of_another_language_offer_nothing(
+    shell: Shell, qtbot: QtBot, requests: Requests, ids: dict[str, int]
+) -> None:
+    _translate(shell, qtbot, "The Gleis is old.")
+    assert shell.translation.detected_source is EN
+    _choose(shell, qtbot, ids["Rail"])
+    # DLX would find English again, and the app would throw the answer away.
+    assert not shell._term_changes.differs
+
+
+def test_hint_returns_with_the_languages(
+    shell: Shell, qtbot: QtBot, requests: Requests, ids: dict[str, int]
+) -> None:
+    shell.translation.choose_source("UK")
+    shell.translation.choose_target("EN-GB")
+    glossary = Glossary("Home", UK, Language.EN_GB, id=99), (GlossaryEntry("дім", "cottage"),)
+    shell.glossary.use(glossary)
+    _translate(shell, qtbot, "Це мій дім.")
+    assert "cottage" in shell._text_hint.text
+    shell.glossary.set_paused(True)
+    qtbot.waitUntil(lambda: not shell._text_hint.text)
+    shell.translation.choose_target("DE")
+    shell.glossary.set_paused(False)
+    shell.translation.choose_target("EN-GB")
+    qtbot.waitUntil(lambda: "cottage" in shell._text_hint.text)
+
+
+def test_a_long_comparison_never_stops_the_window(
+    shell: Shell, qtbot: QtBot, requests: Requests, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reached, release = Event(), Event()
+
+    def missing(*_args: object) -> tuple[()]:
+        reached.set()
+        assert release.wait(10)
+        return ()
+
+    monkeypatch.setattr(ChosenTerms, "missing", missing)
+    changes = shell._term_changes
+    glossary = Glossary("Sea", EN, UK, id=1), (GlossaryEntry("harbour", "гавань"),)
+    shell.translation.choose_source("EN")
+    release.set()
+    _translate(shell, qtbot, "The harbour is old.")
+    release.clear()
+    reached.clear()
+    try:
+        shell.glossary.use(glossary)
+        assert reached.wait(5)
+        started = perf_counter()
+        shell.glossary.set_paused(True)
+        shell.translation.source_document.setPlainText("Another text.")
+        assert perf_counter() - started < 1 and changes._running is None
+    finally:
+        release.set()
+    qtbot.waitUntil(lambda: changes._threads == set())
+    assert not changes.differs
+
+
+def test_a_term_without_a_glossary_in_use(
+    shell: Shell, qtbot: QtBot, requests: Requests, ids: dict[str, int], tmp_path: Path
+) -> None:
+    store = GlossaryStore(tmp_path / "glossaries.sqlite3")
+    _choose(shell, qtbot, ids["Rail"])
+    _translate(shell, qtbot, "The harbour is old.")
+    _open(shell, qtbot)
+    click(shell, "glossary_add_term")
+    QTest.qWait(30)
+    # The text is English, and the glossary in use is for German.
+    assert shell.panel.receiver == "New glossary: “English → Ukrainian”"
+    assert "Together with “Rail”" in item(shell, "receiver_note").property("text")
+    assert _spoken(item(shell, "new_term")) == "Term · English"
+    assert _spoken(item(shell, "new_equivalent")) == "Equivalent · Ukrainian"
+    shell.panel.add_term("harbour", "гавань")
+    _idle(shell, qtbot)
+    created = next(item for item in store.list() if item.name == "English → Ukrainian")
+    shell.glossary.stop_using(created)
+    # The next term goes into the same glossary, which comes back into use.
+    assert shell.panel.receiver == "Glossary: “English → Ukrainian”"
+    shell.panel.add_term("quay", "набережна")
+    _idle(shell, qtbot)
+    assert len(store.entries(created.id or 0)) == 2 and shell.glossary.is_chosen(created)
+    assert [item.name for item in store.list()].count("English → Ukrainian") == 1
+
+
+def test_panel_leaves_the_glossaries_page_alone(
+    shell: Shell, qtbot: QtBot, requests: Requests, ids: dict[str, int]
+) -> None:
+    page = shell.glossaries
+    click(shell, "nav_glossaries")
+    qtbot.waitUntil(lambda: page.can_change)
+    page.select(next(i for i, item in enumerate(page.library.glossaries) if item.name == "Rail"))
+    qtbot.waitUntil(lambda: page.can_use)
+    click(shell, "nav_text")
+    _open(shell, qtbot)
+    qtbot.waitUntil(lambda: page.can_use)
+    assert page.name == "Rail"
+
+
+def test_files_do_not_follow_the_rule_for_typing(
+    shell: Shell, qtbot: QtBot, requests: Requests, ids: dict[str, int]
+) -> None:
+    _choose(shell, qtbot, ids["Sea"])
+    shell.automatic.set_enabled(True)
+    assert shell.panel.state == "hint"
+    click(shell, "nav_files")
+    assert shell.panel.state == "on"
+
+
+@pytest.mark.parametrize("language", ["en", "uk"])
+def test_panel_fits_the_smallest_window(
+    qapp: QApplication,
+    shell: Shell,
+    qtbot: QtBot,
+    requests: Requests,
+    ids: dict[str, int],
+    language: UiLanguage,
+) -> None:
+    shell.window.resize(640, 480)
+    with interface_language(qapp, language):
+        shell._engine.retranslate()
+        shell.translation.choose_source("EN")
+        _choose(shell, qtbot, ids["Sea"])
+        _choose(shell, qtbot, ids["Museum"])
+        _open(shell, qtbot)
+        button = item(shell, "glossary_all")
+        lower = button.mapToScene(QPointF(0, button.height())).y()
+        assert button.isVisible() and lower <= shell.window.height() - 8
+        assert item(shell, "glossary_choices").height() >= 75

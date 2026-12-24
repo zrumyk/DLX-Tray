@@ -119,7 +119,7 @@ class _Entries:
 
 
 @lru_cache(maxsize=8)
-def _prepared(entries: tuple[GlossaryEntry, ...]) -> _Entries:
+def _shared(entries: tuple[GlossaryEntry, ...]) -> _Entries:
     return _Entries(entries)
 
 
@@ -234,6 +234,14 @@ class ChosenTerms:
         language = source if source is not Language.AUTO or glossary is None else glossary.source
         self._inserting = glossary if glossary and _inserts(language, target) else None
         self._language = language
+        # The cache reads every entry to find them, which is too slow for each paragraph.
+        self._ready: dict[int, _Entries] = {}
+
+    def _prepared(self, glossary: TermGlossary) -> _Entries:
+        ready = self._ready.get(id(glossary))
+        if ready is None:
+            ready = self._ready[id(glossary)] = _shared(glossary.entries)
+        return ready
 
     def __bool__(self) -> bool:
         return bool(self._glossaries)
@@ -267,7 +275,7 @@ class ChosenTerms:
         pairs: list[tuple[str, str]] = []
         quoted: set[str] = set()
         marked = offset = 0
-        for place, entry in _prepared(self._inserting.entries).find(text):
+        for place, entry in self._prepared(self._inserting).find(text):
             if _is_literal(text, place) or not _has_dictionary_form(
                 self._language, entry, text, place
             ):
@@ -313,7 +321,7 @@ class ChosenTerms:
         )
         if glossary is None:
             return ()
-        entries = _prepared(glossary.entries)
+        entries = self._prepared(glossary)
         found = dict.fromkeys(
             MissingTerm(entry.source_term.strip(), entry.target_term.strip())
             for text in sources

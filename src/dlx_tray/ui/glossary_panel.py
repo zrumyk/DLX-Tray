@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 
 from PySide6.QtCore import QObject, Signal, Slot
 
 from dlx_tray.core.models import GlossaryEntry, Language
 from dlx_tray.services.glossary import Glossary
-from dlx_tray.ui.automatic_translation import AutomaticTranslation
 from dlx_tray.ui.glossary_controller import (
     GlossaryController,
     GlossaryLibrary,
@@ -24,6 +23,8 @@ class GlossaryPanel(QObject):
     """The state of the button and the list behind it. The list is read only when it opens."""
 
     changed = Signal()
+    # Other glossaries fit. A new choice alone keeps the rows, and with them the focus.
+    rows_changed = Signal()
     # A term reached its glossary, so the panel can go back to the list.
     term_added = Signal()
 
@@ -33,7 +34,7 @@ class GlossaryPanel(QObject):
         translation: TranslationController,
         glossary: GlossaryController,
         library: GlossaryLibrary,
-        automatic: AutomaticTranslation,
+        is_typing: Callable[[], bool],
         parent: QObject,
     ) -> None:
         super().__init__(parent)
@@ -41,7 +42,7 @@ class GlossaryPanel(QObject):
         self._translation = translation
         self._glossary = glossary
         self._library = library
-        self._automatic = automatic
+        self._is_typing = is_typing
         self._error = ""
         # A glossary that this panel creates for a new term.
         self._new: Glossary | None = None
@@ -51,21 +52,22 @@ class GlossaryPanel(QObject):
         glossary.changed.connect(self.changed)
         library.changed.connect(self.changed)
         library.listed.connect(self.changed)
-        automatic.changed.connect(self.changed)
+        self._rows: list[dict[str, object]] = []
+        self.changed.connect(self._update_rows)
 
     # The button
 
     @property
     def _use(self) -> Use:
         source, target = self._translation.languages
-        return self._glossary.explain(source, target, typing=self._automatic.enabled)
+        return self._glossary.explain(source, target, typing=self._is_typing())
 
     @property
     def _in_use(self) -> list[Glossary]:
         """The glossaries that count for the languages of the text."""
         source, target = self._translation.languages
         if source is Language.AUTO:
-            return [item for item in self._glossary.chosen if item.target == target]
+            return self._glossary.chosen_into(target)
         chosen = self._glossary.chosen_for(source, target)
         return [chosen[0]] if chosen is not None else []
 
@@ -78,14 +80,16 @@ class GlossaryPanel(QObject):
         """What the sign on the button says: off, none, hint or on."""
         if self._glossary.paused:
             return "off"
-        if self._use is Use.UNUSED:
+        if self._use in (Use.UNUSED, Use.EMPTY):
             return "none"
+        if not self._translation.gives_terms:
+            return "hint"
         return "on" if self._use in (Use.INSERTED, Use.INSERTED_IF_CHOSEN) else "hint"
 
     @qt_property(bool, notify=changed)
     def inserts(self) -> bool:
         """Whether terms go into the text, also under automatic detection."""
-        return not self._glossary.paused and self._use is Use.INSERTED
+        return self.state == "on" and self._use is Use.INSERTED
 
     @qt_property(str, notify=changed)
     def label(self) -> str:
@@ -101,12 +105,26 @@ class GlossaryPanel(QObject):
         )
 
     @qt_property(str, notify=changed)
+    def spoken(self) -> str:
+        """The name of the button for a screen reader."""
+        used = self._in_use
+        if self._glossary.paused or len(used) > 1:
+            return self.label
+        if not used:
+            return self.tr("Glossary: none in use")
+        return self.tr("Glossary: {name}").format(name=used[0].name)
+
+    @qt_property(str, notify=changed)
     def explanation(self) -> str:
         """What happens to the terms, or why there is only a hint."""
         if self._glossary.paused:
             return self.tr("Off everywhere. The choice is kept.")
+        use = self._use
+        if use not in (Use.UNUSED, Use.EMPTY) and not self._translation.gives_terms:
+            return self.tr("Only a hint: the official DeepL API gets no terms.")
         return {
             Use.UNUSED: self.tr("No terms are used for these languages."),
+            Use.EMPTY: self.tr("The glossary has no terms yet."),
             Use.INSERTED: self.tr("Terms are put into the translation."),
             Use.INSERTED_IF_CHOSEN: self.tr(
                 "Terms are put in. With Auto-detect there is only a hint, "
@@ -123,7 +141,7 @@ class GlossaryPanel(QObject):
             ),
             Use.UKRAINIAN: self.tr("Only a hint: DLX changes the form of Ukrainian terms."),
             Use.UNCHECKED: self.tr("Only a hint: for these languages terms are not put in."),
-        }[self._use]
+        }[use]
 
     # The list
 
@@ -157,9 +175,24 @@ class GlossaryPanel(QObject):
         text = self.tr("For {source} → {target}")
         return text.format(source=self._names[source], target=self._names[target])
 
-    @qt_property("QVariantList", notify=changed)
+    @qt_property("QVariantList", notify=rows_changed)
     def rows(self) -> list[dict[str, object]]:
         """The glossaries that fit the languages. Those for any language come last."""
+        return self._rows
+
+    @qt_property("QVariantList", notify=changed)
+    def chosen(self) -> list[int]:
+        """The numbers of the glossaries in use."""
+        return [glossary.id for glossary in self._glossary.chosen if glossary.id is not None]
+
+    @Slot()
+    def _update_rows(self) -> None:
+        rows = self._fitting_rows()
+        if rows != self._rows:
+            self._rows = rows
+            self.rows_changed.emit()
+
+    def _fitting_rows(self) -> list[dict[str, object]]:
         source, target = self._translation.languages
         fitting = [
             item
@@ -172,7 +205,6 @@ class GlossaryPanel(QObject):
                 "id": item.id,
                 "name": item.name,
                 "details": self._details(item, source),
-                "chosen": self._glossary.is_chosen(item),
                 "any_language": item.source is Language.AUTO,
             }
             for item in sorted(fitting, key=lambda item: item.source is Language.AUTO)
@@ -224,13 +256,22 @@ class GlossaryPanel(QObject):
         return self._translation.detected_source or source, target
 
     def _receiver(self) -> Glossary | None:
-        """The glossary in use for the text, which gets a new term."""
+        """The glossary in use for the text, or an old one of this panel, gets a new term."""
         source, target = self._pair
         chosen = self._glossary.chosen_for(source, target)
         if chosen is not None:
             return chosen[0]
         used = self._in_use
-        return used[0] if source is Language.AUTO and len(used) == 1 else None
+        if source is Language.AUTO and len(used) == 1:
+            return used[0]
+        return next(
+            (
+                item
+                for item in self._library.glossaries
+                if item.languages == self._pair and item.name == self._new_name()
+            ),
+            None,
+        )
 
     def _new_name(self) -> str:
         source, target = self._pair
@@ -246,6 +287,29 @@ class GlossaryPanel(QObject):
             return self.tr("Glossary: “{name}”").format(name=glossary.name)
         return self.tr("New glossary: “{name}”").format(name=self._new_name())
 
+    @qt_property(str, notify=changed)
+    def receiver_note(self) -> str:
+        """What the use of another glossary would end."""
+        glossary = self._receiver() or Glossary(self._new_name(), *self._pair)
+        if self._glossary.is_chosen(glossary):
+            return ""
+        other = self._glossary.ends_insertion((glossary, (GlossaryEntry("a", "a"),)))
+        if not other:
+            return ""
+        text = self.tr("Together with “{name}”, Auto-detect would then only hint at terms.")
+        return text.format(name=other)
+
+    @qt_property(str, notify=changed)
+    def term_label(self) -> str:
+        source = self._pair[0]
+        if source is Language.AUTO:
+            return self.tr("Term")
+        return self.tr("Term · {language}").format(language=self._names[source])
+
+    @qt_property(str, notify=changed)
+    def equivalent_label(self) -> str:
+        return self.tr("Equivalent · {language}").format(language=self._names[self._pair[1]])
+
     @Slot(str, str)
     def add_term(self, source_term: str, target_term: str) -> None:
         source_term, target_term = source_term.strip(), target_term.strip()
@@ -257,8 +321,10 @@ class GlossaryPanel(QObject):
         self._show_error("")
         entry = GlossaryEntry(source_term, target_term)
         glossary = self._receiver()
-        if glossary is not None:
+        if glossary is not None and self._glossary.is_chosen(glossary):
             self._library.merge(glossary, (entry,), self._finish_adding)
+        elif glossary is not None:
+            self._library.merge(glossary, (entry,), lambda: self._use_old(glossary))
         else:
             new = Glossary(self._new_name(), *self._pair)
             self._new = new
@@ -270,6 +336,13 @@ class GlossaryPanel(QObject):
         if self._new is not None and replace(selection[0], id=None) == self._new:
             self._glossary.use(selection)
         self._new = None
+
+    def _use_old(self, glossary: Glossary) -> None:
+        def use(entries: tuple[GlossaryEntry, ...]) -> None:
+            self._glossary.use((glossary, entries))
+            self._finish_adding()
+
+        self._library.load_entries(glossary, use)
 
     def _finish_adding(self) -> None:
         self.term_added.emit()

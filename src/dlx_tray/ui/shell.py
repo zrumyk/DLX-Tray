@@ -252,9 +252,10 @@ class Shell(QObject):
             self.translation,
             self.glossary,
             self.glossaries.library,
-            self.automatic,
+            self._types_with_terms,
             self,
         )
+        self.automatic.changed.connect(self.panel.changed)
         self._term_changes = TermChanges(self._source_text, self.translation, self.glossary, self)
         self.glossaries.delete_requested.connect(self._ask_to_delete_glossary)
         self.glossaries.editor_changed.connect(self.dialog_changed)
@@ -828,6 +829,11 @@ class Shell(QObject):
     @qt_property(QObject)
     def glossaries_page(self) -> QObject:
         return self.glossaries
+
+    def _types_with_terms(self) -> bool:
+        """Whether translation while typing is on for the page with the panel."""
+        shows_text = self.translation.source_document is self._source_text
+        return self.automatic.enabled and shows_text
 
     @qt_property(QObject)
     def glossary_panel(self) -> QObject:
@@ -1545,7 +1551,7 @@ class Shell(QObject):
         self.settings.controller.wait()
         self.glossaries.library.wait()
         self.glossary.wait()
-        self._term_changes.stop()
+        self._term_changes.wait()
         if self._frame is not None:
             self._frame.release()
         shiboken6.delete(self._engine)

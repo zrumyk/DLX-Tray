@@ -17,16 +17,29 @@ Popup {
 
     signal allRequested
 
+    // Where the panel begins in the window, which limits its height. A longer list scrolls.
+    property real upperEdge: 0
+    readonly property real room: (Overlay.overlay?.height ?? Infinity) - upperEdge - Theme.gap
+
     width: 348
+    height: Math.min(implicitHeight, room)
     padding: 12
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
     onAboutToShow: {
+        measure();
         adding = added = false;
         glossaries.open();
     }
-    onOpened: pause.forceActiveFocus(Qt.PopupFocusReason)
+    onOpened: {
+        // A small window can scroll the page to the focused button first.
+        measure();
+        pause.forceActiveFocus(Qt.PopupFocusReason);
+    }
 
+    function measure(): void {
+        upperEdge = parent.mapToItem(null, 0, y).y;
+    }
     function startAdding(): void {
         adding = true;
         added = false;
@@ -41,6 +54,10 @@ Popup {
     function add(): void {
         glossaries.add_term(term.text, equivalent.text);
     }
+
+    // A choice changes what happens to the terms, and the eyes of the user can be elsewhere.
+    readonly property string explanation: glossaries.explanation
+    onExplanationChanged: if (opened) contentItem.Accessible.announce(explanation)
 
     Connections {
         target: panel.glossaries
@@ -118,7 +135,10 @@ Popup {
                 id: list
                 objectName: "glossary_choices"
                 Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: Math.min(choices.height, 75)
                 Layout.preferredHeight: Math.min(choices.height, 4.5 * 50)
+                Layout.maximumHeight: Layout.preferredHeight
                 visible: panel.rows.length > 0
                 contentHeight: choices.height
                 clip: true
@@ -141,7 +161,7 @@ Popup {
                         width: choices.width
                         name: modelData.name
                         details: modelData.details
-                        chosen: modelData.chosen
+                        chosen: panel.glossaries.chosen.includes(modelData.id)
                         locked: panel.glossaries.paused
                         onActiveFocusChanged: if (activeFocus) list.reveal(this)
                     }
@@ -160,7 +180,7 @@ Popup {
                         width: choices.width
                         name: qsTr("None of these")
                         details: qsTr("Only for this pair")
-                        chosen: !panel.pairRows.some(row => row.chosen)
+                        chosen: !panel.pairRows.some(row => panel.glossaries.chosen.includes(row.id))
                         locked: panel.glossaries.paused
                         onActiveFocusChanged: if (activeFocus) list.reveal(this)
                         onClicked: panel.glossaries.choose_none()
@@ -261,7 +281,7 @@ Popup {
                 Accessible.role: Accessible.Heading
             }
             ThemedText {
-                text: qsTr("Term")
+                text: panel.glossaries.term_label
                 color: Theme.muted
                 font.pixelSize: Theme.noteText
                 Accessible.ignored: true
@@ -270,11 +290,11 @@ Popup {
                 id: term
                 objectName: "new_term"
                 Layout.fillWidth: true
-                Accessible.name: qsTr("Term")
+                Accessible.name: panel.glossaries.term_label
                 onAccepted: equivalent.forceActiveFocus(Qt.TabFocusReason)
             }
             ThemedText {
-                text: qsTr("Equivalent")
+                text: panel.glossaries.equivalent_label
                 color: Theme.muted
                 font.pixelSize: Theme.noteText
                 Accessible.ignored: true
@@ -283,7 +303,7 @@ Popup {
                 id: equivalent
                 objectName: "new_equivalent"
                 Layout.fillWidth: true
-                Accessible.name: qsTr("Equivalent")
+                Accessible.name: panel.glossaries.equivalent_label
                 onAccepted: panel.add()
             }
             ElidedText {
@@ -292,6 +312,18 @@ Popup {
                 textFormat: Text.PlainText
                 color: Theme.muted
                 font.pixelSize: Theme.noteText
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+            ThemedText {
+                objectName: "receiver_note"
+                Layout.fillWidth: true
+                visible: text
+                text: panel.glossaries.receiver_note
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.noteText
+                color: Theme.warn
                 Accessible.role: Accessible.StaticText
                 Accessible.name: text
             }
