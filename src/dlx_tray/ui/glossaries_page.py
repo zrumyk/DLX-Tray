@@ -256,6 +256,8 @@ class GlossariesPage(QObject):
 
     def _select(self, row: int) -> None:
         self._row = row
+        selected = self._selected()
+        self.library.selected_id = selected.id if selected is not None else None
         self._entries = None
         self._loaded = None
         self._terms.replace(())

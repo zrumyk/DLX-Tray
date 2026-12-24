@@ -17,7 +17,7 @@ Button {
     implicitWidth: collapsed ? 52 : fullWidth
     implicitHeight: Theme.controlHeight
     padding: 0
-    Accessible.name: qsTr("Glossaries: %1").arg(glossaries.label)
+    Accessible.name: glossaries.spoken
     Accessible.description: glossaries.explanation
     Keys.onReturnPressed: event => press(event)
     Keys.onEnterPressed: event => press(event)

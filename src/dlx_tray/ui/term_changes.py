@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from threading import Event
 
 from PySide6.QtCore import QObject, Qt, QThread, Signal, SignalInstance, Slot
 
 from dlx_tray.core.glossary_terms import ChosenTerms
-from dlx_tray.core.models import Language, MissingTerm
+from dlx_tray.core.models import Language, MissingTerm, TermGlossary
 from dlx_tray.ui.glossary_controller import GlossaryController
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.translation_controller import MadeWith
@@ -25,6 +25,8 @@ class Shown:
     target: Language
     detected: Language | None
     made_with: MadeWith
+    # The glossaries that the present hint about missing terms belongs to.
+    hinted: tuple[TermGlossary, ...]
     # The parts of the source and the whole translation. A thread asks for them.
     read: Callable[[], tuple[Sequence[str], str]]
 
@@ -34,27 +36,34 @@ class _Comparison(QThread):
 
     def __init__(self, shown: Shown, now: MadeWith, parent: QObject) -> None:
         super().__init__(parent)
-        self.shown = shown
-        self._now = now
+        self._shown = shown
+        self.now = now
         self.cancel = Event()
         self.differs = False
         self.missing: tuple[MissingTerm, ...] = ()
 
     def run(self) -> None:
-        shown = self.shown
-        source, target = shown.source, shown.target
+        shown = self._shown
+        source, target, detected = shown.source, shown.target, shown.detected
         before = ChosenTerms(shown.made_with.sent(source), source, target)
-        now = ChosenTerms(self._now.sent(source), source, target)
+        now = ChosenTerms(self.now.sent(source), source, target)
         texts, translation = shown.read()
-        for text in texts:
-            if self.cancel.is_set():
-                return
-            old, new = before.insert(text), now.insert(text)
+        # An answer in another language than the terms is thrown away for one without them.
+        had_terms, has_terms = before.fits(detected), now.fits(detected)
+        for text in self._until_cancelled(texts):
+            old = before.insert(text) if had_terms else None
+            new = now.insert(text) if has_terms else None
             if (old and old.text) != (new and new.text):
                 self.differs = True
                 break
-        chosen = ChosenTerms(self._now.glossaries, source, target)
-        self.missing = chosen.missing(texts, translation, shown.detected)
+        chosen = ChosenTerms(self.now.glossaries, source, target)
+        self.missing = chosen.missing(self._until_cancelled(texts), translation, detected)
+
+    def _until_cancelled(self, texts: Sequence[str]) -> Iterator[str]:
+        for text in texts:
+            if self.cancel.is_set():
+                return
+            yield text
 
 
 class TermChanges(QObject):
@@ -65,7 +74,7 @@ class TermChanges(QObject):
     def __init__(
         self,
         shown: Callable[[], Shown | None],
-        show_missing: Callable[[tuple[MissingTerm, ...]], None],
+        show_missing: Callable[[tuple[MissingTerm, ...], tuple[TermGlossary, ...]], None],
         shown_changed: SignalInstance,
         glossary: GlossaryController,
         parent: QObject,
@@ -75,9 +84,11 @@ class TermChanges(QObject):
         self._show_missing = show_missing
         self._glossary = glossary
         self._differs = False
-        # The translation and the glossaries that `differs` is about.
-        self._compared: tuple[object, MadeWith] | None = None
+        # The translation, its language and the glossaries that `differs` is about.
+        self._compared: tuple[object, Language | None, MadeWith] | None = None
         self._running: _Comparison | None = None
+        # Also the ones whose result nobody waits for.
+        self._threads: set[_Comparison] = set()
         shown_changed.connect(self._update)
         glossary.changed.connect(self._update)
 
@@ -95,42 +106,45 @@ class TermChanges(QObject):
     def _update(self) -> None:
         shown = self._shown()
         if shown is None:
-            self.stop()
+            self._stop()
             self._compared = None
             self._set_differs(False)
             return
         now = replace(shown.made_with, glossaries=self._glossary.term_glossaries)
+        key = shown.identity, shown.detected, now
         last = self._compared
-        if last is not None and last[0] is shown.identity and last[1] == now:
+        if last is not None and last[0] is shown.identity and last[1:] == key[1:]:
             return
-        self._compared = shown.identity, now
-        self.stop()
-        if (last is None or last[0] is not shown.identity) and now == shown.made_with:
-            # Made just now, and the hint came with the answer.
+        self._compared = key
+        self._stop()
+        if now == shown.made_with and shown.hinted == now.glossaries:
+            # The hint came with the answer, or from the last comparison.
             self._set_differs(False)
             return
-        self._running = _Comparison(shown, now, self)
-        self._running.finished.connect(self._finished, Qt.ConnectionType.QueuedConnection)
-        self._running.start()
+        self._running = comparison = _Comparison(shown, now, self)
+        self._threads.add(comparison)
+        comparison.finished.connect(self._finished, Qt.ConnectionType.QueuedConnection)
+        comparison.start()
 
-    def stop(self) -> None:
-        """Forget a running comparison. It looks at the event after each part."""
-        running, self._running = self._running, None
-        if running is not None:
-            running.cancel.set()
-            running.wait()
-            running.deleteLater()
+    def _stop(self) -> None:
+        """Forget the running comparison. The interface never waits for its end."""
+        if self._running is not None:
+            self._running.cancel.set()
+            self._running = None
+
+    def wait(self) -> None:
+        """Join every thread before the app ends."""
+        self._stop()
+        for thread in self._threads:
+            thread.wait()
 
     @Slot()
     def _finished(self) -> None:
-        # The signal of a forgotten comparison can still arrive.
-        comparison = self._running
-        if comparison is None or not comparison.isFinished():
-            return
-        self._running = None
-        comparison.wait()
-        comparison.deleteLater()
-        shown = self._shown()
-        if shown is not None and shown.identity is comparison.shown.identity:
-            self._set_differs(comparison.differs)
-            self._show_missing(comparison.missing)
+        for comparison in [thread for thread in self._threads if thread.isFinished()]:
+            self._threads.discard(comparison)
+            comparison.wait()
+            comparison.deleteLater()
+            if comparison is self._running:
+                self._running = None
+                self._set_differs(comparison.differs)
+                self._show_missing(comparison.missing, comparison.now.glossaries)

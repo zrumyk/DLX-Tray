@@ -36,6 +36,7 @@ class Use(StrEnum):
     """What glossaries do for a pair of languages. All after INSERTED_IF_CHOSEN is only a hint."""
 
     UNUSED = "unused"
+    EMPTY = "empty"
     INSERTED = "inserted"
     # With "Auto-detect" there would be only a hint, because several glossaries fit.
     INSERTED_IF_CHOSEN = "inserted_if_chosen"
@@ -81,7 +82,7 @@ class GlossaryLibrary(QObject):
     listed = Signal(int)
     # A glossary got new contents, or None after deletion.
     glossary_changed = Signal(int, object)
-    # A new or imported glossary with its entries.
+    # A new or imported glossary, or one that has got its first terms.
     added = Signal(object)
 
     def __init__(self, path: Path, parent: QObject | None = None) -> None:
@@ -90,6 +91,8 @@ class GlossaryLibrary(QObject):
         self._task: QThread | None = None
         self.glossaries: tuple[Glossary, ...] = ()
         self.sizes: dict[int, int] = {}
+        # What the Glossaries page shows. Another reader of the list must not change it.
+        self.selected_id: int | None = None
         self.message = ""
         application = QCoreApplication.instance()
         assert application is not None
@@ -141,7 +144,8 @@ class GlossaryLibrary(QObject):
             glossaries, self.sizes = content
             self.glossaries = glossaries
             ids = [glossary.id for glossary in glossaries]
-            row = ids.index(selected_id) if selected_id in ids else 0
+            wanted = self.selected_id if selected_id is None else selected_id
+            row = ids.index(wanted) if wanted in ids else 0
             self.listed.emit(row if glossaries else -1)
 
         self._run(read, update)
@@ -162,14 +166,20 @@ class GlossaryLibrary(QObject):
 
         def finished(updated: Glossary) -> None:
             self.glossary_changed.emit(_saved_id(updated), (updated, entries))
-            if glossary.id is None:
-                self.added.emit((updated, entries))
+            self._announce((updated, entries))
             if saved is not None:
                 saved()
             else:
                 self.refresh(updated.id)
 
         self._run(lambda: self._store().save(glossary, entries), finished)
+
+    def _announce(self, selection: GlossarySelection) -> None:
+        glossary_id, entries = _saved_id(selection[0]), selection[1]
+        is_first = not self.sizes.get(glossary_id)
+        self.sizes[glossary_id] = len(entries)
+        if entries and is_first:
+            self.added.emit(selection)
 
     def delete(self, glossary: Glossary) -> None:
         glossary_id = _saved_id(glossary)
@@ -187,7 +197,7 @@ class GlossaryLibrary(QObject):
             return saved, store.entries(_saved_id(saved))
 
         def finished(selection: GlossarySelection) -> None:
-            self.added.emit(selection)
+            self._announce(selection)
             self.refresh(selection[0].id)
 
         self._run(read, finished)
@@ -216,6 +226,7 @@ class GlossaryLibrary(QObject):
 
         def finished(entries: tuple[GlossaryEntry, ...]) -> None:
             self.glossary_changed.emit(glossary_id, (glossary, entries))
+            self._announce((glossary, entries))
             merged()
 
         self._run(merge, finished)
@@ -243,6 +254,8 @@ class GlossaryController(QObject):
         # Remembered glossaries that were not read yet.
         self._unread: tuple[int, ...] = ()
         self._reading: _StoreTask[list[GlossarySelection]] | None = None
+        # New glossaries that wait until the remembered ones are known.
+        self._waiting: list[GlossarySelection] = []
         # The switch for all glossaries. It keeps the choice.
         self.paused = False
         self._cloud: CloudAiTranslator | None = None
@@ -279,12 +292,15 @@ class GlossaryController(QObject):
 
     def chosen_for(self, source: Language, target: Language) -> GlossarySelection | None:
         """The glossary in use for these languages. The exact source language goes first."""
-        return next(
-            (item for item in self._chosen.values() if item[0].languages == (source, target)),
-            next(
-                (item for item in self._chosen.values() if item[0].supports(source, target)), None
-            ),
-        )
+        fitting = [item for item in self._chosen.values() if item[0].supports(source, target)]
+        # One without terms leaves its place to another one.
+        fitting.sort(key=lambda item: (not item[1], item[0].source is not source))
+        return fitting[0] if fitting else None
+
+    def chosen_into(self, target: Language) -> list[Glossary]:
+        """The glossaries in use for a target language. Those without terms do nothing."""
+        fitting = [item for item in self._chosen.values() if item[0].target == target]
+        return [item[0] for item in ([item for item in fitting if item[1]] or fitting[:1])]
 
     def terms(self, source: Language, target: Language) -> tuple[GlossaryEntry, ...]:
         chosen = None if self.paused else self.chosen_for(source, target)
@@ -306,6 +322,9 @@ class GlossaryController(QObject):
         ]
         if not fitting:
             return Use.UNUSED
+        fitting = [item for item in fitting if item[1]]
+        if not fitting:
+            return Use.EMPTY
         chosen = _term_glossaries(self._chosen.values())
         detects = ChosenTerms(chosen, Language.AUTO, target)
         if source is not Language.AUTO:
@@ -339,7 +358,12 @@ class GlossaryController(QObject):
 
     def adopt(self, selection: GlossarySelection) -> None:
         """Use a new glossary at once, unless that would replace or weaken another one."""
-        if self._chosen_exactly(selection[0]) is None and not self.ends_insertion(selection):
+        if not selection[1]:
+            # Its first terms would change something without a question.
+            return
+        if self._unread:
+            self._waiting.append(selection)
+        elif self._chosen_exactly(selection[0]) is None and not self.ends_insertion(selection):
             self.use(selection)
 
     def _choose(self, selection: GlossarySelection) -> None:
@@ -432,6 +456,9 @@ class GlossaryController(QObject):
         self.changed.emit()
         if self.chosen_ids != remembered:
             self.choice_changed.emit()
+        added, self._waiting = self._waiting, []
+        for selection in added:
+            self.adopt(selection)
 
     def _chosen_exactly(self, glossary: Glossary) -> GlossarySelection | None:
         return next(

@@ -13,7 +13,7 @@ from PySide6.QtCore import QLocale, QObject, Signal, Slot
 from PySide6.QtGui import QTextDocument
 
 from dlx_tray.core import chunker
-from dlx_tray.core.models import Language, MissingTerm, PhilologicalNote
+from dlx_tray.core.models import Language, MissingTerm, PhilologicalNote, TermGlossary
 from dlx_tray.fileio.pdf_io import NoTextLayerError
 from dlx_tray.fileio.translation import EmptyFileError, SourceFile, SourceOverwriteError
 from dlx_tray.ui.operations import Operations
@@ -86,6 +86,8 @@ class FileController(QObject):
         self._details = ""
         self._translated: _Translated | None = None
         self._lacks_terms = False
+        # The glossaries that `lacks_terms` is about.
+        self._hinted: tuple[TermGlossary, ...] = ()
         self._translating = False
         self._opening = ""
         self._format = ""
@@ -372,13 +374,15 @@ class FileController(QObject):
         self._translating = False
         if result.translations is not None:
             translation = self._translation
+            made_with = translation.glossaries_of(result.preview)
             self._translated = _Translated(
                 result,
                 result.translations,
                 *translation.languages,
                 result.preview.detected_source,
-                translation.glossaries_of(result.preview),
+                made_with,
             )
+            self._hinted = made_with.glossaries if made_with is not None else ()
             self._lacks_terms = bool(result.preview.missing_terms)
             self.unsaved = True
         self.changed.emit()
@@ -395,11 +399,15 @@ class FileController(QObject):
             done.target,
             done.detected,
             done.made_with,
+            self._hinted,
             lambda: (file.segments, done.result.preview.text),
         )
 
-    def show_missing_terms(self, terms: tuple[MissingTerm, ...]) -> None:
+    def show_missing_terms(
+        self, terms: tuple[MissingTerm, ...], glossaries: tuple[TermGlossary, ...]
+    ) -> None:
         self._lacks_terms = bool(terms)
+        self._hinted = glossaries
         self.changed.emit()
 
     # Save

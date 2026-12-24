@@ -68,7 +68,18 @@ AbstractButton {
     background: Rectangle {
         radius: Theme.radius
         color: choice.chosen ? (choice.locked ? Theme.sunken : Theme.accentSoft) : choice.hovered ? Theme.hover : "transparent"
-        border.width: choice.activeFocus && Theme.showsFocus ? Theme.focusWidth : choice.chosen ? Theme.currentFrame : 0
-        border.color: Theme.ink
+        border.width: choice.chosen ? Theme.currentFrame : 0
+        border.color: Theme.accent
+
+        // Inside the frame of a chosen row, so a contrast theme shows both.
+        Rectangle {
+            visible: choice.activeFocus && Theme.showsFocus
+            anchors.fill: parent
+            anchors.margins: 2 * Theme.currentFrame
+            radius: Theme.radius
+            color: "transparent"
+            border.width: Theme.focusWidth
+            border.color: Theme.ink
+        }
     }
 }

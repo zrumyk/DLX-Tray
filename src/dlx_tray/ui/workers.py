@@ -46,7 +46,7 @@ class FileIOWorker(QObject):
     finished = Signal(object)
     failed = Signal(object)
 
-    def __init__(self, operation: Callable[[], SourceFile | None]) -> None:
+    def __init__(self, operation: Callable[[], object]) -> None:
         super().__init__()
         self._operation = operation
 

@@ -119,6 +119,8 @@ class TranslationController(QObject):
         # The translation next to each source. An edit removes its entry.
         self._translated: dict[QTextDocument, Translation] = {}
         self._missing_terms: dict[QTextDocument, tuple[MissingTerm, ...]] = {}
+        # The glossaries that these terms come from.
+        self._hinted: dict[QTextDocument, tuple[TermGlossary, ...]] = {}
         # How the shown translation got its terms, or None if nobody knows.
         self._made_with: dict[QTextDocument, MadeWith | None] = {}
         self._running_glossaries: tuple[TermGlossary, ...] | None = None
@@ -211,10 +213,19 @@ class TranslationController(QObject):
             return ()
         return self._missing_terms.get(document, ())
 
-    def set_missing_terms(self, document: QTextDocument, terms: tuple[MissingTerm, ...]) -> None:
+    def set_missing_terms(
+        self,
+        document: QTextDocument,
+        terms: tuple[MissingTerm, ...],
+        glossaries: tuple[TermGlossary, ...],
+    ) -> None:
         """Take the terms of other glossaries for the same translation."""
         self._missing_terms[document] = terms
+        self._hinted[document] = glossaries
         self.state_changed.emit()
+
+    def hinted_glossaries(self, document: QTextDocument) -> tuple[TermGlossary, ...]:
+        return self._hinted.get(document, ())
 
     def made_with(self, document: QTextDocument) -> MadeWith | None:
         """The glossaries behind the present translation of a source, if they are known."""
@@ -327,6 +338,11 @@ class TranslationController(QObject):
             self.source_language = language
             self._clear_detected()
 
+    @property
+    def gives_terms(self) -> bool:
+        """Whether the chosen service gets glossary terms. The DeepL API does not."""
+        return self.job is None or self.job.translator.name != DEEPL_NAME
+
     def set_target_language(self, language: Language) -> None:
         if language != self.target_language:
             self.target_language = language
@@ -395,6 +411,7 @@ class TranslationController(QObject):
         document = self.source_document if document is None else document
         self._missing_terms[document] = missing_terms
         self._made_with[document] = made_with
+        self._hinted[document] = made_with.glossaries if made_with is not None else ()
         self._translated[document] = Translation(
             source_lang=source,
             target_lang=target,
