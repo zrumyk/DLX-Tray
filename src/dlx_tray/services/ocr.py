@@ -120,7 +120,7 @@ class OcrTimeoutError(OcrError):
     """The image needs too much time."""
 
 
-class _NotNeededError(OcrError):
+class OcrNotNeededError(OcrError):
     """Other engines have done the work while this one waited for its turn."""
 
 
@@ -217,7 +217,7 @@ def _engine(
     """Start an engine with the models of a language as soon as there is room for it."""
     while not _FREE_ENGINES.acquire(timeout=0.02):
         if not needed():
-            raise _NotNeededError
+            raise OcrNotNeededError
         if cancel.is_set():
             raise OcrCancelledError
         if monotonic() >= deadline:
@@ -226,7 +226,7 @@ def _engine(
         if cancel.is_set():
             raise OcrCancelledError
         if not needed():
-            raise _NotNeededError
+            raise OcrNotNeededError
         with _started_engine(language, models) as api:
             yield api
     finally:
@@ -562,7 +562,7 @@ def _read_parts(
                     piece = Pixels(content.tobytes(), *content.size, content.width)
                     reading = _read(api, piece, modes[kind], cancel, deadline)
                     readings[kind, index] = _moved(reading, part, index)
-        except _NotNeededError:
+        except OcrNotNeededError:
             return
         except BaseException:
             # The others need not finish what nobody will use.
