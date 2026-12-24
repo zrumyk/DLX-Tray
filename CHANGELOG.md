@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Glossaries work without AI.** From English and German to English, German, or Ukrainian, DLX gets your terms and puts them into the
+  right form. This works for texts, translation while typing, the selection, files, and the screen.
+- A hint under the translation names the glossary terms that are not in it, with a button that copies them. For other languages and for terms in the plural
+  you only get the hint. Files and the screen say that some terms were not used.
+
 ## [4.4.0] - 2026-12-24
 
 ### Added
