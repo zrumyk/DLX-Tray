@@ -24,7 +24,7 @@ Switch {
             x: toggle.checked ? parent.width - width - 3 : 4
             Behavior on x {
                 // Not when a page or a list first shows it.
-                enabled: toggle.pressed || toggle.activeFocus
+                enabled: toggle.hovered || toggle.pressed || toggle.activeFocus
                 NumberAnimation {
                     duration: Theme.quick
                     easing.type: Easing.OutCubic

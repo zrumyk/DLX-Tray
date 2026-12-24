@@ -19,7 +19,7 @@ Item {
     required property string emptyText
     readonly property string situation: entries.situation
     // Without any entry there is nothing to search for either.
-    readonly property bool bare: ["empty", "off", "failed"].includes(situation)
+    readonly property bool bare: ["empty", "off"].includes(situation) || (situation === "failed" && !search.text)
     // Buttons under the list and before those of the preview.
     property alias listActions: listBar.data
     property alias entryActions: actions.data
@@ -28,8 +28,8 @@ Item {
     signal textRequested
     signal settingsRequested
 
-    // The last entry can be gone with the button that deleted it.
-    onBareChanged: if (visible && bare) Qt.callLater(keepFocus)
+    // The button or the list that had the focus can be gone.
+    onSituationChanged: if (visible) Qt.callLater(keepFocus)
 
     function keepFocus(): void {
         const focused = Window.activeFocusItem;
@@ -37,8 +37,12 @@ Item {
         let isLost = !focused?.visible;
         for (let item = page as Item; item && !isLost; item = item.parent)
             isLost = item === focused;
-        if (bare && isLost)
+        if (!isLost)
+            return;
+        if (bare)
             firstStep.forceActiveFocus(Qt.OtherFocusReason);
+        else if (situation === "list")
+            list.takeFocus();
     }
 
     EmptyState {

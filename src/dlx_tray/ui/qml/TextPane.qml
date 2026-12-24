@@ -33,12 +33,15 @@ Item {
     // The colour behind the text, for the cover of a new part.
     property color ground: Theme.surface
     readonly property bool covered: uncover.running
+    readonly property alias coveredFrom: cover.y
 
     // Lets a new part of the text appear. The text itself is not touched.
     function reveal(position: int): void {
         if (!Theme.animated || !visible || position >= area.length || area.length > smoothResizeLength)
             return;
-        cover.y = area.positionToRectangle(position).y;
+        const start = area.positionToRectangle(position);
+        // The words that already stand in the first line stay visible.
+        cover.y = start.x > area.leftPadding + 1 ? start.y + start.height : start.y;
         // What is out of sight needs no animation, and would only cost time.
         if (cover.y < flick.contentY + flick.height)
             uncover.restart();

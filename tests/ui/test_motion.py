@@ -4,14 +4,15 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, QPoint, Qt
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.ui.qml_view import choose_file, click, item, write
 
-from dlx_tray.core.models import Language
+from dlx_tray.core.models import GlossaryEntry, Language
 from dlx_tray.core.pipeline import JobResult
+from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.ui import motion
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.workers import FileJobResult
@@ -129,3 +130,111 @@ def test_the_setting_of_windows_is_read_again(
     QTest.qWait(1)
     # Everything is at its end at once.
     assert _mark(shell).x() == _place(shell, "nav_about")
+
+
+@pytest.fixture
+def panel(moving: Shell, qtbot: QtBot, tmp_path: Path) -> QObject:
+    """The glossary panel right after the click that opens it."""
+    store = GlossaryStore(tmp_path / "glossaries.sqlite3")
+    store.save(Glossary("Sea", Language.EN, Language.UK), [GlossaryEntry("tide", "приплив")])
+    write(moving, "One")
+    click(moving, "glossary_button")
+    panel = moving.window.findChild(QObject, "glossary_panel")
+    assert isinstance(panel, QObject) and panel.property("visible")
+    return panel
+
+
+def test_a_closing_panel_leaves_the_focus_where_the_user_goes(
+    moving: Shell, panel: QObject, qtbot: QtBot
+) -> None:
+    shell, source = moving, item(moving, "source_text")
+    # A key counts from the first moment, also while the panel is opening.
+    assert item(shell, "glossary_switch").hasActiveFocus()
+    QTest.qWait(250)
+    click(shell, "source_text")
+    QTest.qWait(200)
+    assert not panel.property("visible") and source.hasActiveFocus()
+    click(shell, "glossary_button")
+    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    assert not panel.property("visible")
+    # The button opens the panel again at once.
+    click(shell, "glossary_button")
+    assert panel.property("visible")
+    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    QTest.keyClick(shell.window, Qt.Key.Key_4, Qt.KeyboardModifier.ControlModifier)
+    assert shell.window.property("page") == 3
+    QTest.qWait(200)
+    focused = shell.window.activeFocusItem()
+    assert focused is None or focused.isVisible()
+
+
+def test_a_term_can_be_added_while_the_panel_opens(
+    moving: Shell, panel: QObject, qtbot: QtBot
+) -> None:
+    click(moving, "glossary_add_term")
+    term = item(moving, "new_term")
+    assert term.hasActiveFocus()
+    QTest.qWait(250)
+    assert term.hasActiveFocus()
+
+
+def test_typing_goes_on_right_after_the_context_menu(moving: Shell, qtbot: QtBot) -> None:
+    shell, source = moving, item(moving, "source_text")
+    write(shell, "One")
+    source.forceActiveFocus()
+    place = source.mapToScene(source.boundingRect().topLeft()).toPoint() + QPoint(20, 20)
+    QTest.mouseClick(shell.window, Qt.MouseButton.RightButton, pos=place)
+    QTest.qWait(30)
+    assert not source.hasActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    QTest.keyClick(shell.window, Qt.Key.Key_A)
+    assert "a" in shell.translation.source_document.toPlainText()
+
+
+def test_a_list_opens_again_right_after_a_choice(moving: Shell, qtbot: QtBot) -> None:
+    shell, picker = moving, item(moving, "target_languages")
+    picker.forceActiveFocus()
+    before = picker.property("currentIndex")
+    QTest.keyClick(shell.window, Qt.Key.Key_Space)
+    QTest.keyClick(shell.window, Qt.Key.Key_Up)
+    QTest.keyClick(shell.window, Qt.Key.Key_Return)
+    chosen = picker.property("currentIndex")
+    assert chosen != before
+    QTest.keyClick(shell.window, Qt.Key.Key_Space)
+    # It stays pressed while its list is open.
+    assert picker.property("down")
+    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    assert picker.property("currentIndex") == chosen
+
+
+def test_a_second_file_of_the_same_kind_appears_too(
+    moving: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    shell = moving
+    for name in ("one.txt", "two.txt"):
+        (tmp_path / name).write_text("One", encoding="utf-8")
+    choose_file(shell, "open_dialog", tmp_path / "one.txt")
+    qtbot.waitUntil(lambda: item(shell, "file_name").property("text") == "one.txt")
+    card = item(shell, "file_name").parentItem().parentItem()
+    art = next(c for c in card.childItems() if c.metaObject().className() == "QQuickLoader")
+    QTest.qWait(400)
+    assert art.opacity() == 1
+    shades: list[float] = []
+    art.opacityChanged.connect(lambda: shades.append(art.opacity()))
+    choose_file(shell, "open_dialog", tmp_path / "two.txt")
+    qtbot.waitUntil(lambda: item(shell, "file_name").property("text") == "two.txt")
+    QTest.qWait(400)
+    assert min(shades) < 1 and art.opacity() == 1
+
+
+def test_a_part_that_goes_on_in_a_line_hides_no_old_words(moving: Shell, qtbot: QtBot) -> None:
+    shell, pane = moving, item(moving, "result_pane")
+    write(shell, "One")
+    shell.translation._append_result("First")
+    qtbot.waitUntil(lambda: pane.property("covered"))
+    qtbot.waitUntil(lambda: not pane.property("covered"))
+    shell.translation._append_result("First and more\n\nSecond")
+    qtbot.waitUntil(lambda: pane.property("covered"))
+    text = item(shell, "result_text")
+    line = text.property("cursorRectangle").height()
+    assert pane.property("coveredFrom") >= line

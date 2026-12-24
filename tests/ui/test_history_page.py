@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from pathlib import Path
 from threading import Event
+from unittest.mock import Mock
 
 import pytest
 from PySide6.QtCore import QPointF, Qt
@@ -274,3 +275,43 @@ def test_a_search_without_matches_can_be_cleared(
     click(shell, "history_delete")
     qtbot.waitUntil(lambda: shell.history.situation == "empty")
     qtbot.waitUntil(item(shell, "history_first_step").hasActiveFocus)
+
+
+def test_a_search_goes_on_after_a_word_without_matches(
+    shell: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    path = tmp_path / "history.sqlite3"
+    shell.set_history(path, enabled=True, limit=5)
+    _add(HistoryStore(path, 5), "alpha", "ALPHA")
+    click(shell, "nav_history")
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+    search = item(shell, "history_search")
+    search.forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Q)
+    qtbot.waitUntil(lambda: shell.history.situation == "nothing")
+    for key in (Qt.Key.Key_W, Qt.Key.Key_E):
+        QTest.keyClick(shell.window, key)
+        QTest.qWait(5)
+        assert search.isVisible() and search.hasActiveFocus()
+    assert search.property("text") == "qwe"
+
+
+def test_trying_again_leads_to_the_list(
+    shell: Shell, qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "history.sqlite3"
+    shell.set_history(path, enabled=True, limit=5)
+    _add(HistoryStore(path, 5), "alpha", "ALPHA")
+    with monkeypatch.context() as patch:
+        patch.setattr(HistoryStore, "list", Mock(side_effect=OSError))
+        patch.setattr(HistoryStore, "search", Mock(side_effect=OSError), raising=False)
+        click(shell, "nav_history")
+        qtbot.waitUntil(lambda: shell.history.situation == "failed")
+        assert text_of(shell, "history_first_step") == "Try again"
+    click(shell, "history_first_step")
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+    qtbot.waitUntil(item(shell, "history_list_view").hasActiveFocus)
+
+
+def text_of(shell: Shell, name: str) -> str:
+    return item(shell, name).property("text")

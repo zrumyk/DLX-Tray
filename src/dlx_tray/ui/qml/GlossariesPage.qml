@@ -10,6 +10,23 @@ ColumnLayout {
     required property var shell
     readonly property var glossaries: shell.glossaries_page
 
+    // The button or the list that had the focus can be gone with the first or the last glossary.
+    readonly property bool empty: glossaries.is_empty
+    onEmptyChanged: if (visible) Qt.callLater(keepFocus)
+
+    function keepFocus(): void {
+        const focused = Window.activeFocusItem;
+        let isLost = !focused?.visible;
+        for (let item = page as Item; item && !isLost; item = item.parent)
+            isLost = item === focused;
+        if (!isLost)
+            return;
+        if (empty)
+            firstStep.forceActiveFocus(Qt.OtherFocusReason);
+        else
+            list.takeFocus();
+    }
+
     spacing: Theme.gapMedium
 
     FileDialog {
@@ -40,6 +57,7 @@ ColumnLayout {
         note: qsTr("CSV and TSV files can be imported.")
 
         ActionButton {
+            id: firstStep
             objectName: "glossary_first"
             primary: true
             enabled: page.glossaries.can_create
@@ -148,7 +166,7 @@ ColumnLayout {
                         // The list has the focus, and Space does the same there.
                         focusPolicy: Qt.NoFocus
                         activeFocusOnTab: false
-                        enabled: !page.glossaries.paused && page.glossaries.can_create
+                        enabled: !page.glossaries.paused
                         checked: entry.in_use
                         Accessible.name: qsTr("Use “%1”").arg(entry.name)
                         Accessible.description: entry.warning
@@ -298,12 +316,15 @@ ColumnLayout {
                     border.color: Theme.line
                     readonly property string kind: page.glossaries.usage_kind
 
-                    RowLayout {
+                    GridLayout {
                         id: usageRow
                         anchors.fill: parent
                         anchors.leftMargin: 14
                         anchors.rightMargin: 6
-                        spacing: Theme.gapMedium
+                        // Without room the button stands below the text.
+                        columns: sheet.narrow ? 2 : 3
+                        columnSpacing: Theme.gapMedium
+                        rowSpacing: 0
 
                         Icon {
                             size: 14
@@ -337,10 +358,13 @@ ColumnLayout {
                         }
                         ActionButton {
                             objectName: "glossary_use"
+                            Layout.columnSpan: sheet.narrow ? 2 : 1
+                            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                            Layout.bottomMargin: sheet.narrow ? 6 : 0
                             visible: text
                             quiet: true
                             raised: true
-                            enabled: page.glossaries.usage_kind === "off" || page.glossaries.can_use
+                            enabled: page.glossaries.paused || page.glossaries.can_use
                             text: page.glossaries.usage_action
                             onClicked: {
                                 page.glossaries.act();

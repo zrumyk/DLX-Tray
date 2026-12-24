@@ -20,6 +20,14 @@ Rectangle {
     // Distinguishes the object names of the two files.
     property string prefix
 
+    // Another file of the same kind keeps its drawing, so its name starts the animation.
+    onNameChanged: if (name && art.item) present()
+
+    function present(): void {
+        if (Theme.animated && visible)
+            appear.restart();
+    }
+
     radius: 10
     color: vague ? "transparent" : Theme.fileGrounds[kind] ?? Theme.sunken
     border.width: Theme.contrast || vague ? 1 : 0
@@ -35,7 +43,7 @@ Rectangle {
         y: Theme.gapLarge + Math.max(0, Math.min(card.room, card.otherRoom) - height) / 2
         width: parent.width - 2 * x
         height: Math.min(card.room, card.otherRoom, 300)
-        onLoaded: if (Theme.animated && card.visible) appear.restart()
+        onLoaded: card.present()
 
         ParallelAnimation {
             id: appear

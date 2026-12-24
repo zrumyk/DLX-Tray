@@ -7,7 +7,6 @@ Menu {
     padding: Theme.gapSmall
     transformOrigin: Menu.TopLeft
     enter: PopupIn {}
-    exit: PopupOut {}
     background: Rectangle {
         implicitWidth: 200
         radius: Theme.radius

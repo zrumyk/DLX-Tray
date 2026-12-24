@@ -24,6 +24,7 @@ from dlx_tray.core.single_request import SingleRequest
 from dlx_tray.providers.deepl_official import DeepLOfficialTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services.glossary import Glossary, GlossaryStore
+from dlx_tray.ui import motion
 from dlx_tray.ui.glossary_controller import GlossaryController, Use
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.operations import Operations
@@ -33,6 +34,12 @@ from dlx_tray.ui.translation_controller import document_text
 type Requests = list[list[str]]
 
 EN, DE, FR, UK, AUTO = Language.EN, Language.DE, Language.FR, Language.UK, Language.AUTO
+
+
+@pytest.fixture(autouse=True, params=[False, True], ids=["still", "animated"])
+def still(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    """The panel takes keys and clicks also while it is opening."""
+    monkeypatch.setattr(motion, "animations_enabled", lambda: request.param)
 
 
 @pytest.fixture

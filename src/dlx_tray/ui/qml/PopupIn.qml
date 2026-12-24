@@ -1,6 +1,8 @@
 import QtQuick
 
 // How panels and lists open. Without animations they are there at once.
+// They close at once, because Qt gives the focus back only after a closing animation,
+// which would take it from the place where the user already types.
 Transition {
     NumberAnimation {
         property: "opacity"

@@ -24,7 +24,6 @@ Popup {
     width: 348
     transformOrigin: Popup.TopRight
     enter: PopupIn {}
-    exit: PopupOut {}
     height: Math.min(implicitHeight, room)
     padding: 12
     focus: true
@@ -34,11 +33,10 @@ Popup {
         adding = added = false;
         glossaries.open();
     }
-    onOpened: {
-        // A small window can scroll the page to the focused button first.
-        measure();
-        pause.forceActiveFocus(Qt.PopupFocusReason);
-    }
+    // Keys work from the first moment, not only after the opening animation.
+    onVisibleChanged: if (visible) pause.forceActiveFocus(Qt.PopupFocusReason)
+    // A small window can scroll the page to the focused button first.
+    onOpened: measure()
 
     function measure(): void {
         upperEdge = parent.mapToItem(null, 0, y).y;
