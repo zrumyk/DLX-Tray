@@ -1305,6 +1305,10 @@
         <translation>Монітор змінився. Виділіть ділянку знову.</translation>
     </message>
     <message>
+        <source>Translation</source>
+        <translation>Переклад</translation>
+    </message>
+    <message>
         <source>Reading takes too long. Select a smaller area.</source>
         <translation>Читання триває задовго. Виділіть меншу ділянку.</translation>
     </message>

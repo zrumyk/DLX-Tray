@@ -355,14 +355,14 @@ class ScreenTranslation(QObject):
         if self._drawn:
             self._original = not self._original
             self._change()
-            # The message can be about the next translation.
-            names = f"{self._names[self._detected or Language.AUTO]} → {self._names[self._target]}"
-            self.announced.emit(self.tr("Original") if self._original else names)
+            # The message can be about the next translation and its language.
+            self.announced.emit(self.tr("Original") if self._original else self.tr("Translation"))
 
     def _begin_action(self) -> None:
         """Whatever the user does next closes the list and answers the warning."""
-        self._lost_monitor = False
-        self.show_languages(False)
+        if self._lost_monitor or self._choosing:
+            self._lost_monitor = self._choosing = False
+            self.changed.emit()
 
     @Slot()
     def copy(self) -> None:
