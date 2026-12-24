@@ -113,6 +113,9 @@ markers = [
     "live: hits the real DLX/DeepL network (run with -m live)",
 ]
 qt_api = "pyside6"
+# A hung test ends the run and shows where each thread waits. After a failure only the CI job limit applies.
+faulthandler_timeout = 180
+faulthandler_exit_on_timeout = true
 
 # ---------------------------------------------------------------- coverage
 # The gate covers the Qt-free layers only; ui/ and app.py are exercised by pytest-qt smoke
