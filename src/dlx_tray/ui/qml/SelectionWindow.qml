@@ -136,14 +136,12 @@ Window {
                 focus: !root.controller.translates
                 onClicked: root.controller.close()
             }
-            ActionButton {
+            CopyButton {
                 objectName: "selection_copy"
                 visible: root.controller.translates
                 enabled: root.controller.can_copy
                 primary: true
-                glyph: "\uE8C8"
-                text: qsTr("Copy")
-                onClicked: root.controller.copy()
+                onCopyRequested: root.controller.copy()
             }
         }
     }

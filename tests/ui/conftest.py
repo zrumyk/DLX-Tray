@@ -11,10 +11,17 @@ from pytestqt.qtbot import QtBot
 from dlx_tray import app, config, secrets
 from dlx_tray.config import Settings
 from dlx_tray.core.models import Language
+from dlx_tray.ui import motion
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.shell import Shell
 
 type RunShell = Callable[[Settings, Callable[[Shell], None]], None]
+
+
+@pytest.fixture(autouse=True)
+def still(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tests look at the end of every change, whatever this Windows is set to."""
+    monkeypatch.setattr(motion, "animations_enabled", lambda: False)
 
 
 @pytest.fixture

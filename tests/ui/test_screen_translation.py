@@ -35,7 +35,7 @@ from dlx_tray.providers.base import Translator
 from dlx_tray.services import ocr
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.services.ocr import Fragment
-from dlx_tray.ui import overlay_window, screen_capture
+from dlx_tray.ui import motion, screen_capture
 from dlx_tray.ui.overlay_text import text_font
 from dlx_tray.ui.overlay_window import arrange
 from dlx_tray.ui.screen_capture import LastRegion
@@ -153,7 +153,7 @@ def desk(shell: Shell, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, tmp_path: 
         return image
 
     monkeypatch.setattr(screen_capture, "grab", grab)
-    monkeypatch.setattr(overlay_window, "animations_enabled", lambda: False)
+    monkeypatch.setattr(motion, "animations_enabled", lambda: False)
     read(monkeypatch)
     return Desk(shell, qtbot, tmp_path / "history.sqlite3")
 
@@ -384,7 +384,7 @@ def test_the_appearance_is_animated_only_when_windows_allows_it(
     assert desk.view.property("elapsed") == 260
     desk.shell.cancel_capture()
 
-    monkeypatch.setattr(overlay_window, "animations_enabled", lambda: True)
+    monkeypatch.setattr(motion, "animations_enabled", lambda: True)
     desk.capture()
     assert desk.view.property("elapsed") < 260
     desk.qtbot.waitUntil(lambda: desk.view.property("elapsed") == 260)

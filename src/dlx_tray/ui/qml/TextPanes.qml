@@ -54,6 +54,14 @@ Item {
     // The user went to another place in the source or in the result.
     signal inspected(position: int, inSource: bool)
 
+    Connections {
+        target: panes.translation
+        function onResult_added(position: int): void {
+            // The document tells the view about its new text first.
+            if (panes.active)
+                Qt.callLater(result.reveal, position);
+        }
+    }
     function takeFocus(): void {
         source.takeFocus();
     }
@@ -219,6 +227,7 @@ Item {
             TextPane {
                 id: result
                 objectName: "result_pane"
+                ground: Theme.result
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 upperMargin: Theme.gapSmall
@@ -277,13 +286,11 @@ Item {
                 // Its own width would follow the buttons.
                 readonly property bool tight: resultSheet.width < 380
 
-                ActionButton {
+                CopyButton {
                     objectName: "copy_result"
                     enabled: result.length > 0 && !panes.translation.is_loading
                     raised: true
-                    glyph: "\uE8C8"
-                    text: qsTr("Copy")
-                    onClicked: panes.copyRequested()
+                    onCopyRequested: panes.copyRequested()
                 }
                 StarButton {
                     objectName: "star"

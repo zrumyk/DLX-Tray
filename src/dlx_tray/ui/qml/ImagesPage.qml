@@ -637,15 +637,14 @@ Item {
                     hint: text ? "" : label
                     onClicked: page.toggleText()
                 }
-                ActionButton {
+                CopyButton {
                     objectName: "image_copy"
                     visible: page.finished && !page.working
                     raised: true
                     quiet: true
-                    glyph: "\uE8C8"
-                    text: page.width < 860 ? "" : qsTr("Copy text")
-                    hint: text ? "" : qsTr("Copy text")
-                    onClicked: page.translation.copy()
+                    label: qsTr("Copy text")
+                    bare: page.width < 860
+                    onCopyRequested: page.translation.copy()
                 }
                 HintArea {
                     visible: page.finished && !page.working

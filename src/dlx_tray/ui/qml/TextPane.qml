@@ -30,6 +30,22 @@ Item {
 
     signal cursorMoved(position: int)
 
+    // The colour behind the text, for the cover of a new part.
+    property color ground: Theme.surface
+    readonly property bool covered: uncover.running
+    readonly property alias coveredFrom: cover.y
+
+    // Lets a new part of the text appear. The text itself is not touched.
+    function reveal(position: int): void {
+        if (!Theme.animated || !visible || position >= area.length || area.length > smoothResizeLength)
+            return;
+        const start = area.positionToRectangle(position);
+        // The words that already stand in the first line stay visible.
+        cover.y = start.x > area.leftPadding + 1 ? start.y + start.height : start.y;
+        // What is out of sight needs no animation, and would only cost time.
+        if (cover.y < flick.contentY + flick.height)
+            uncover.restart();
+    }
     function showStart(): void {
         area.cursorPosition = 0;
         flick.contentY = 0;
@@ -84,6 +100,24 @@ Item {
                 contentY = bottom - height;
         }
 
+        Rectangle {
+            id: cover
+            z: 1
+            width: flick.width
+            height: Math.max(0, area.height - y)
+            color: pane.ground
+            opacity: 0
+            visible: uncover.running
+
+            OpacityAnimator on opacity {
+                id: uncover
+                running: false
+                from: 1
+                to: 0
+                duration: Theme.medium
+                easing.type: Easing.OutCubic
+            }
+        }
         Timer {
             id: rewrap
             interval: 150

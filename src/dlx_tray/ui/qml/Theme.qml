@@ -69,6 +69,12 @@ QtObject {
     readonly property color scrim: dark ? "#99000000" : "#66101820"
     readonly property color danger: contrast ? system.windowText : dark ? "#FF9C93" : "#B3261E"
 
+    // Whether Windows shows animations. Main sets this. Without them everything changes at once.
+    property bool animated: false
+    readonly property int quick: animated ? 120 : 0
+    readonly property int medium: animated ? 160 : 0
+    readonly property int slow: animated ? 200 : 0
+
     // As in Windows, Tab shows the frame of the focused control and a click hides it. Main sets this.
     property bool showsFocus: true
 

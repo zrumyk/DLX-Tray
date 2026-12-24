@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import ctypes
 import math
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,6 +11,8 @@ from PySide6.QtCore import QObject, QRect, QRectF
 from PySide6.QtGui import QColor, QRegion, QScreen
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickItem, QQuickWindow
+
+from dlx_tray.ui import motion
 
 _WINDOW = Path(__file__).with_name("qml") / "OverlayWindow.qml"
 _FRAME = 2
@@ -78,18 +78,6 @@ def arrange(area: QRect, scale: float, available: QRect) -> Layout:
     )
 
 
-def animations_enabled() -> bool:
-    """Follow the setting of Windows for animations."""
-    if sys.platform != "win32":
-        return True
-    enabled = ctypes.c_int(1)
-    get_client_area_animation = 0x1042
-    ctypes.windll.user32.SystemParametersInfoW(
-        get_client_area_animation, 0, ctypes.byref(enabled), 0
-    )
-    return bool(enabled.value)
-
-
 class OverlayWindow:
     def __init__(self, engine: QQmlEngine, view: QObject) -> None:
         self._engine = engine
@@ -128,7 +116,7 @@ class OverlayWindow:
                 "noteArea": QRectF(layout.note),
                 "choicesArea": QRectF(layout.choices),
                 "pixelScale": self.scale,
-                "animated": animations_enabled(),
+                "animated": motion.animations_enabled(),
             }
         )
         if not isinstance(window, QQuickWindow):

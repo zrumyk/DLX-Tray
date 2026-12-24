@@ -26,18 +26,34 @@ ProgressBar {
 
         Rectangle {
             id: chunk
+            readonly property real still: bar.indeterminate ? (parent.width - width) / 2 : 0
+            onStillChanged: if (!waiting.running) x = still
             width: bar.indeterminate ? parent.width / 4 : parent.width * bar.position
             height: parent.height
             radius: 2
             color: Theme.accent
 
-            XAnimator on x {
-                running: bar.indeterminate && bar.visible
-                from: -chunk.width
-                to: bar.width
-                duration: 1400
+            // Without animations the part stands in the middle, and the text beside it tells the rest.
+            SequentialAnimation {
+                id: waiting
+                running: bar.indeterminate && bar.visible && Theme.animated
                 loops: Animation.Infinite
-                onRunningChanged: if (!running) chunk.x = 0
+                onRunningChanged: if (!running) chunk.x = chunk.still
+
+                XAnimator {
+                    target: chunk
+                    from: 0
+                    to: bar.width - chunk.width
+                    duration: 700
+                    easing.type: Easing.InOutSine
+                }
+                XAnimator {
+                    target: chunk
+                    from: bar.width - chunk.width
+                    to: 0
+                    duration: 700
+                    easing.type: Easing.InOutSine
+                }
             }
         }
     }

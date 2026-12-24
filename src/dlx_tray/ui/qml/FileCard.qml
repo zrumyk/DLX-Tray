@@ -20,6 +20,12 @@ Rectangle {
     // Distinguishes the object names of the two files.
     property string prefix
 
+    // Lets the drawing appear, also for another file of the same kind.
+    function present(): void {
+        if (Theme.animated && visible && art.item)
+            appear.restart();
+    }
+
     radius: 10
     color: vague ? "transparent" : Theme.fileGrounds[kind] ?? Theme.sunken
     border.width: Theme.contrast || vague ? 1 : 0
@@ -27,6 +33,7 @@ Rectangle {
 
     // A start without a file does not need its many shapes.
     Loader {
+        id: art
         active: card.kind
         visible: height >= 40
         x: Theme.gapHuge
@@ -34,6 +41,28 @@ Rectangle {
         y: Theme.gapLarge + Math.max(0, Math.min(card.room, card.otherRoom) - height) / 2
         width: parent.width - 2 * x
         height: Math.min(card.room, card.otherRoom, 300)
+        onLoaded: card.present()
+
+        ParallelAnimation {
+            id: appear
+
+            NumberAnimation {
+                target: art
+                property: "opacity"
+                from: 0
+                to: 1
+                duration: Theme.slow
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                target: art
+                property: "scale"
+                from: 0.94
+                to: 1
+                duration: Theme.slow
+                easing.type: Easing.OutCubic
+            }
+        }
         sourceComponent: FileArt {
             kind: card.kind
             filled: card.filled

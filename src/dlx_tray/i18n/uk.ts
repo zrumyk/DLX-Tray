@@ -142,6 +142,17 @@
     </message>
 </context>
 <context>
+    <name>CopyButton</name>
+    <message>
+        <source>Copy</source>
+        <translation>Копіювати</translation>
+    </message>
+    <message>
+        <source>Copied</source>
+        <translation>Скопійовано</translation>
+    </message>
+</context>
+<context>
     <name>Diagnostics</name>
     <message>
         <source>Could not copy diagnostics.</source>
@@ -1889,10 +1900,6 @@
         <source>Close</source>
         <translation>Закрити</translation>
     </message>
-    <message>
-        <source>Copy</source>
-        <translation>Копіювати</translation>
-    </message>
 </context>
 <context>
     <name>SettingsController</name>
@@ -2682,10 +2689,6 @@
     <message>
         <source>Translate again</source>
         <translation>Перекласти знову</translation>
-    </message>
-    <message>
-        <source>Copy</source>
-        <translation>Копіювати</translation>
     </message>
 </context>
 <context>

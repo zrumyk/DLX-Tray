@@ -32,8 +32,9 @@ ApplicationWindow {
     palette.toolTipText: Theme.tipInk
     palette.dark: Theme.contrast ? Theme.ink : Theme.tip
     onPageChanged: {
-        if (page === Main.Images)
-            images.active = true;
+        const holder = pages.children[page] as LazyPage;
+        if (holder)
+            holder.active = true;
         if (page === Main.Text || page === Main.Files)
             shell.show_file(page === Main.Files);
         else if (page === Main.Images)
@@ -42,6 +43,11 @@ ApplicationWindow {
         shell.saved_page.show(page === Main.Saved);
         shell.glossaries_page.show(page === Main.Glossaries);
         shell.settings_page.show(page === Main.Settings);
+    }
+
+    // Most starts never need these pages, so each one is created with its first visit.
+    component LazyPage: Loader {
+        active: false
     }
 
     function open(target: int): void {
@@ -84,6 +90,11 @@ ApplicationWindow {
         target: Theme
         property: "showsFocus"
         value: root.shell.focus_frames.shown
+    }
+    Binding {
+        target: Theme
+        property: "animated"
+        value: root.shell.animated
     }
     onActiveFocusItemChanged: if (activeFocusItem) view.reveal(activeFocusItem)
 
@@ -234,7 +245,19 @@ ApplicationWindow {
                     onGlossaryRequested: root.open(Main.Glossaries)
                 }
                 StackLayout {
+                    id: pages
                     currentIndex: root.page
+                    // The old page goes at once, and the new one appears.
+                    onCurrentIndexChanged: if (Theme.animated) appear.restart()
+
+                    OpacityAnimator on opacity {
+                        id: appear
+                        running: false
+                        from: 0
+                        to: 1
+                        duration: Theme.quick
+                        easing.type: Easing.OutCubic
+                    }
 
                     TextPage {
                         id: text
@@ -248,13 +271,11 @@ ApplicationWindow {
                         onOpening: root.page = Main.Files
                         onGlossariesRequested: root.show(Main.Glossaries)
                     }
-                    // Most starts never need it, so it is created with the first visit.
-                    Loader {
+                    LazyPage {
                         id: images
 
                         readonly property ImagesPage content: item as ImagesPage
 
-                        active: false
                         sourceComponent: ImagesPage {
                             shell: root.shell
                             dropping: drop.containsDrag
@@ -262,23 +283,35 @@ ApplicationWindow {
                         }
                         onLoaded: root.shell.attach_images()
                     }
-                    HistoryPage {
-                        shell: root.shell
-                        onTextRequested: root.show(Main.Text)
-                        onSettingsRequested: root.show(Main.Settings)
+                    LazyPage {
+                        sourceComponent: HistoryPage {
+                            shell: root.shell
+                            onTextRequested: root.show(Main.Text)
+                            onSettingsRequested: root.show(Main.Settings)
+                        }
+                        onLoaded: root.shell.attach_history()
                     }
-                    SavedPage {
-                        shell: root.shell
-                        onTextRequested: root.show(Main.Text)
+                    LazyPage {
+                        sourceComponent: SavedPage {
+                            shell: root.shell
+                            onTextRequested: root.show(Main.Text)
+                        }
+                        onLoaded: root.shell.attach_saved()
                     }
-                    GlossariesPage {
-                        shell: root.shell
+                    LazyPage {
+                        sourceComponent: GlossariesPage {
+                            shell: root.shell
+                        }
                     }
-                    SettingsPage {
-                        shell: root.shell
+                    LazyPage {
+                        sourceComponent: SettingsPage {
+                            shell: root.shell
+                        }
                     }
-                    AboutPage {
-                        shell: root.shell
+                    LazyPage {
+                        sourceComponent: AboutPage {
+                            shell: root.shell
+                        }
                     }
                 }
             }

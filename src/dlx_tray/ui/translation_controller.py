@@ -91,6 +91,8 @@ class TranslationController(QObject):
     # A new translation replaces the previous result.
     started = Signal()
     file_finished = Signal(object)
+    # Where a new part of the translation begins in the result.
+    result_added = Signal(int)
     # Annotations, the source and result they describe, and whether they come from history.
     annotated = Signal(object, str, str, bool)
     failure_raised = Signal(object)
@@ -760,8 +762,10 @@ class TranslationController(QObject):
         if len(text) > self._rendered_chars:
             cursor = QTextCursor(self.result_document)
             cursor.movePosition(QTextCursor.MoveOperation.End)
+            position = cursor.position()
             cursor.insertText(text[self._rendered_chars :])
             self._rendered_chars = len(text)
+            self.result_added.emit(position)
 
     @Slot(object)
     def _show_finished(self, result: JobResult | FileJobResult) -> None:

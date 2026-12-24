@@ -68,15 +68,5 @@ AbstractButton {
             border.width: entry.framed ? Theme.focusWidth : entry.hovered && Theme.contrast ? 1 : 0
             border.color: Theme.barInk
         }
-        Rectangle {
-            visible: entry.checked
-            x: 10
-            y: parent.height - height
-            width: parent.width - 20
-            height: 3
-            topLeftRadius: 2
-            topRightRadius: 2
-            color: entry.Window.active ? Theme.barMark : Theme.barAwayInk
-        }
     }
 }
