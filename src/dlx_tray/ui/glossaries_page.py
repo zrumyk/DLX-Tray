@@ -327,9 +327,13 @@ class GlossariesPage(QObject):
 
     @property
     def active_id(self) -> int | None:
-        """The glossary in use for the languages of the translation."""
-        chosen = self._glossary.chosen_for(*self._translation.languages)
-        return chosen[0].id if chosen is not None else None
+        """The glossary to show first: one in use, if possible for the present languages."""
+        source, target = self._translation.languages
+        chosen = self._glossary.chosen_for(source, target)
+        if chosen is not None:
+            return chosen[0].id
+        used = sorted(self._glossary.chosen, key=lambda item: item.target != target)
+        return used[0].id if used else None
 
     @Slot()
     def use(self) -> None:

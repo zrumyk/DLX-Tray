@@ -22,7 +22,11 @@ from dlx_tray.core.models import (
 )
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.services.glossary import Glossary, GlossaryStore
-from dlx_tray.ui.glossary_controller import GlossaryController, GlossaryLibrary
+from dlx_tray.ui.glossary_controller import (
+    GlossaryController,
+    GlossaryLibrary,
+    GlossarySelection,
+)
 from dlx_tray.ui.notes_controller import NotesController
 from dlx_tray.ui.operations import Operations
 
@@ -138,6 +142,92 @@ def test_unreadable_glossaries_stay_remembered(qtbot: QtBot, tmp_path: Path) -> 
     qtbot.waitUntil(lambda: controller._reading is None)
     assert controller.chosen_ids == (3, 5) and controller.term_glossaries == ()
     controller.wait()
+
+
+def _saved(path: Path, *names: str) -> list[GlossarySelection]:
+    store = GlossaryStore(path)
+    glossaries = [
+        store.save(Glossary(name, Language.EN, Language.UK), [GlossaryEntry("tide", name)])
+        for name in names
+    ]
+    return [(glossary, store.entries(glossary.id or 0)) for glossary in glossaries]
+
+
+def _term(controller: GlossaryController) -> str:
+    return "".join(entry.target_term for entry in controller.terms(Language.EN, Language.UK))
+
+
+def test_a_newer_choice_wins_after_a_failed_read(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "glossaries.sqlite3"
+    old, new = _saved(path, "A old", "B new")
+    assert old[0].id and new[0].id
+
+    def restart(ids: tuple[int, ...], *, fails: bool = False) -> GlossaryController:
+        controller = GlossaryController(Operations(), path)
+        with monkeypatch.context() as patch:
+            if fails:
+                patch.setattr(GlossaryStore, "list", Mock(side_effect=OSError))
+            controller.restore(ids)
+            qtbot.waitUntil(lambda: controller._reading is None)
+        return controller
+
+    controller = restart((old[0].id,), fails=True)
+    controller.use(new)
+    assert controller.chosen_ids == (old[0].id, new[0].id)
+    controller = restart(controller.chosen_ids)
+    assert _term(controller) == "B new" and controller.chosen_ids == (new[0].id,)
+
+    controller = restart((old[0].id,), fails=True)
+    controller.use(old)
+    assert controller.chosen_ids == (old[0].id,)
+    controller.stop_using(old[0])
+    assert controller.chosen_ids == ()
+    controller = restart((old[0].id,), fails=True)
+    controller.stop_using(old[0])
+    assert controller.chosen_ids == ()
+
+
+@pytest.mark.parametrize("change", ["delete", "edit", "use another"])
+def test_a_change_during_the_read_wins(qtbot: QtBot, tmp_path: Path, change: str) -> None:
+    path = tmp_path / "glossaries.sqlite3"
+    old, new = _saved(path, "A old", "B new")
+    assert old[0].id and new[0].id
+    controller = GlossaryController(Operations(), path)
+    choices: list[tuple[int, ...]] = []
+    controller.choice_changed.connect(lambda: choices.append(controller.chosen_ids))
+    controller.restore((old[0].id,))
+    controller.wait()
+    # The result is there, but the interface has not taken it yet.
+    if change == "delete":
+        controller.update_saved(old[0].id, None)
+    elif change == "edit":
+        controller.update_saved(old[0].id, (old[0], (GlossaryEntry("tide", "edited"),)))
+    else:
+        controller.use(new)
+    qtbot.waitUntil(lambda: controller._reading is None)
+    expected = {"delete": ("", ()), "edit": ("edited", (old[0].id,))}
+    term, ids = expected.get(change, ("B new", (new[0].id,)))
+    assert (_term(controller), controller.chosen_ids) == (term, ids)
+    assert choices[-1] == ids
+
+
+def test_a_glossary_deleted_during_the_read_does_not_stop_it(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "glossaries.sqlite3"
+    ((first, _),) = _saved(path, "A old")
+    store = GlossaryStore(path)
+    german = store.save(Glossary("German", Language.DE, Language.UK), [GlossaryEntry("Tor", "x")])
+    listed = store.list()
+    assert first.id and german.id
+    store.delete(first.id)
+    monkeypatch.setattr(GlossaryStore, "list", lambda _store: listed)
+    controller = GlossaryController(Operations(), path)
+    controller.restore((first.id, german.id))
+    qtbot.waitUntil(lambda: controller._reading is None)
+    assert controller.chosen_ids == (german.id,)
 
 
 def test_library_can_be_destroyed_right_after_an_operation(qtbot: QtBot, tmp_path: Path) -> None:

@@ -252,7 +252,10 @@ ColumnLayout {
                         text: qsTr("Stop using")
                         onClicked: {
                             page.glossaries.stop_using();
-                            useButton.forceActiveFocus(Qt.OtherFocusReason);
+                            if (useButton.enabled)
+                                useButton.forceActiveFocus(Qt.OtherFocusReason);
+                            else
+                                list.takeFocus();
                         }
                     }
                 }

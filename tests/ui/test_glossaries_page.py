@@ -191,6 +191,19 @@ def test_the_page_says_how_a_glossary_is_used(
     assert [model.data(model.index(row), _Role.IN_USE) for row in range(2)] == [False, True]
 
 
+def test_the_page_opens_on_a_glossary_in_use(
+    shell: Shell, store: GlossaryStore, idle: Callable[[], None]
+) -> None:
+    for name, target in (("A", Language.UK), ("B", Language.DE), ("C", Language.UK)):
+        store.save(Glossary(name, Language.EN, target), [GlossaryEntry("tide", name)])
+    for glossary in store.list()[1:]:
+        shell.glossary.use((glossary, store.entries(glossary.id or 0)))
+    # The source is detected, so none of them fits exactly.
+    click(shell, "nav_glossaries")
+    idle()
+    assert _text(shell, "glossary_title") == "C"
+
+
 def test_unreadable_database_is_reported(
     qtbot: QtBot, shell: Shell, tmp_path: Path, idle: Callable[[], None]
 ) -> None:
