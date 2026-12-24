@@ -25,7 +25,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 - The translation of an image no longer replaces the text on the **Text** page. Press **To “Text”** to open it there.
 - Buttons and text on coloured areas of an image are found more often. Reading a photo can take about 2 seconds longer.
-- A large area of the screen with much text is read about three times as fast, and needs more memory for that moment. A line that runs under two columns is no longer cut off.
+- A large area of the screen with much text is read more than twice as fast, and needs more memory for that moment. A line that runs under two columns is no longer cut off.
 
 ## [4.4.0] - 2026-12-24
 
