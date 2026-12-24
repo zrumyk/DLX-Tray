@@ -1131,6 +1131,10 @@
         <translation>Оригінал зображення</translation>
     </message>
     <message>
+        <source>Translation progress</source>
+        <translation>Хід перекладу</translation>
+    </message>
+    <message>
         <source>Show translation</source>
         <translation>Показати переклад</translation>
     </message>
@@ -1173,6 +1177,14 @@
     <message>
         <source>Translation: %1</source>
         <translation>Переклад: %1</translation>
+    </message>
+    <message>
+        <source>Waiting until the current operation ends…</source>
+        <translation>Чекаю, доки завершиться поточна операція…</translation>
+    </message>
+    <message>
+        <source>If it is in another language, choose it above.</source>
+        <translation>Якщо він іншою мовою, виберіть її вгорі.</translation>
     </message>
     <message>
         <source>Read the text</source>

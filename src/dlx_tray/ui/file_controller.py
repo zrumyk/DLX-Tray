@@ -245,6 +245,11 @@ class FileController(QObject):
         if not self._operations.is_busy:
             self._select_documents()
 
+    @property
+    def is_aside(self) -> bool:
+        """Whether another page than Text and Files has the languages."""
+        return self._aside
+
     def show_neither(self) -> None:
         """Another page has the languages, so its choice must not change or send the draft."""
         self._aside = True

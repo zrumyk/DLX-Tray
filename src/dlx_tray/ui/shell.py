@@ -254,6 +254,8 @@ class Shell(QObject):
             self.glossary,
             self.glossaries.library,
             self._types_with_terms,
+            self._page_languages,
+            self._page_detected,
             self,
         )
         self.automatic.changed.connect(self.panel.changed)
@@ -319,6 +321,7 @@ class Shell(QObject):
             self.images, self.translation, self._pictures, dict(names), self
         )
         self.image_result.saved.connect(self._show_image_saved)
+        self.image_result.changed.connect(self._image_changed)
         self._image_term_changes = TermChanges(
             lambda: self.image_result.shown,
             self.image_result.show_missing_terms,
@@ -520,10 +523,12 @@ class Shell(QObject):
     @Slot(bool)
     def show_file(self, shown: bool) -> None:
         self.files.show_file(shown)
+        self.panel.changed.emit()
 
     @Slot()
     def show_neither(self) -> None:
         self.files.show_neither()
+        self.panel.changed.emit()
 
     @Slot("QVariantList", result=bool)
     def can_drop(self, urls: list[QUrl]) -> bool:
@@ -755,7 +760,7 @@ class Shell(QObject):
         if self.translation.requires_settings:
             self.settings_requested.emit()
             return
-        self.images.read(lambda: self.image_result.start(self.term_options))
+        self.images.read(lambda: self.image_result.start(lambda: self.term_options))
 
     @Slot(result="QStringList")
     def image_filters(self) -> list[str]:
@@ -770,11 +775,18 @@ class Shell(QObject):
     @Slot(QUrl, int)
     def save_image(self, url: QUrl, selected_filter: int) -> None:
         path = Path(url.toLocalFile())
-        if path.suffix.lower() in (".png", ".jpg", ".jpeg"):
+        kinds = [(".jpg", ".jpeg"), (".png",)]
+        if "png" in self.image_filters()[0]:
+            kinds.reverse()
+        chosen = int(selected_filter == 1)
+        wanted, suffix = kinds[chosen], path.suffix.lower()
+        if suffix in wanted or (suffix in kinds[1] and not chosen):
+            # A name with another known extension goes before a filter that nobody touched.
             self.image_result.save(path)
             return
-        suffix = ".jpg" if "jpg" in self.image_filters()[max(0, selected_filter)] else ".png"
-        path = path.with_name(path.name + suffix)
+        # The suggested name keeps its extension when the user takes the other filter.
+        known = suffix in kinds[0]
+        path = path.with_suffix(wanted[0]) if known else path.with_name(path.name + wanted[0])
 
         def answer(accepted: bool, _option: bool) -> None:
             if accepted:
@@ -883,6 +895,20 @@ class Shell(QObject):
     @qt_property(QObject)
     def glossaries_page(self) -> QObject:
         return self.glossaries
+
+    def _page_languages(self) -> tuple[Language, Language]:
+        source, target = self.translation.languages
+        return (self.images.language if self.files.is_aside else source), target
+
+    def _page_detected(self) -> Language | None:
+        if self.files.is_aside:
+            return self.image_result.detected_source
+        return self.translation.detected_source
+
+    @Slot()
+    def _image_changed(self) -> None:
+        if self.files.is_aside:
+            self.panel.changed.emit()
 
     def _types_with_terms(self) -> bool:
         """Whether translation while typing is on for the page with the panel."""

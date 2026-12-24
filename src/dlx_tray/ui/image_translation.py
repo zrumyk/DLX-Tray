@@ -166,13 +166,15 @@ class ImageTranslation(QObject):
         self._running: set[_Drawing] = set()
         self._saving: _Saving | None = None
         self._hinted: tuple[TermGlossary, ...] = ()
+        # A translation that starts when the running operation ends.
+        self._waiting: Callable[[], TranslationOptions] | None = None
         self._answer: JobResult | None = None
         self._note = ""
         self._original = False
         self._revision = 0
         self._colours = QColor("white"), QColor("black")
         # Another image or another reading ends the translation of this one.
-        page.stage_changed.connect(self.leave)
+        page.text_replaced.connect(self.leave)
         page.changed.connect(self.changed)
         translation.languages_changed.connect(self.changed)
         translation.operations.stopped.connect(self._stopped)
@@ -208,6 +210,18 @@ class ImageTranslation(QObject):
         ):
             return "language"
         return "text" if request.paragraphs != tuple(self._page.paragraphs) else ""
+
+    @qt_property(bool, notify=changed)
+    def is_waiting(self) -> bool:
+        return self._waiting is not None
+
+    @property
+    def detected_source(self) -> Language | None:
+        """What the service found in the text that was not changed since then."""
+        if self._answer is None or self.outdated:
+            return None
+        detected = self._answer.detected_source
+        return detected if detected is not None and detected.can_be_target else None
 
     @qt_property(bool, notify=changed)
     def is_saving(self) -> bool:
@@ -258,6 +272,11 @@ class ImageTranslation(QObject):
     @Slot()
     def back(self) -> None:
         """Cancel, or return to the image without the translation. The corrections stay."""
+        if self._waiting is not None:
+            # The last translation stays.
+            self._waiting = None
+            self.changed.emit()
+            return
         self.leave()
 
     # Interface for the shell
@@ -277,10 +296,17 @@ class ImageTranslation(QObject):
         )
         return shown, self._answer, self._request.glossaries
 
-    def start(self, options: TranslationOptions) -> None:
+    def start(self, make_options: Callable[[], TranslationOptions]) -> None:
         paragraphs = tuple(self._page.paragraphs)
-        if self._stage == "translating" or not paragraphs or not self._translation.can_start:
+        if self._stage == "translating" or not paragraphs:
             return
+        if not self._translation.can_start:
+            # Another page began something while the image was read.
+            self._waiting = make_options
+            self.changed.emit()
+            return
+        self._waiting = None
+        options = make_options()
         # The last translation goes away only when the next one surely starts.
         self._forget()
         request = _Request(
@@ -305,6 +331,7 @@ class ImageTranslation(QObject):
     @Slot()
     def leave(self) -> None:
         """Forget the translation. A request that was sent ends in the background."""
+        self._waiting = None
         operations = self._translation.operations
         if self._worker is not None and self._worker is operations.worker:
             operations.cancel()
@@ -359,7 +386,10 @@ class ImageTranslation(QObject):
 
     def save(self, path: Path) -> None:
         picture = self._provider.images.get(_PICTURE)
-        if picture is None or self._saving is not None:
+        if self._saving is not None:
+            return
+        if picture is None:
+            self.saved.emit(False)
             return
         self._saving = _Saving(self._provider.large.get(_LARGE, lambda: picture), path, self)
         # A slot of this object runs in the thread of the interface.
@@ -396,6 +426,8 @@ class ImageTranslation(QObject):
         # A translation that failed or was cancelled leaves the text to the user.
         if worker is self._worker and self._stage == "translating" and self._drawing is None:
             self.leave()
+        if self._waiting is not None and self._page.stage == "text":
+            self.start(self._waiting)
 
     @Slot(object)
     def _finished(self, result: JobResult) -> None:

@@ -82,8 +82,19 @@ FocusScope {
         boundsBehavior: Flickable.StopAtBounds
         contentWidth: Math.max(width, view.naturalWidth * view.magnification)
         contentHeight: Math.max(height, view.naturalHeight * view.magnification)
-        ScrollBar.vertical: ScrollBar {}
-        ScrollBar.horizontal: ScrollBar {}
+        // Above the area that moves the picture.
+        ScrollBar.vertical: ScrollBar {
+            parent: view
+            z: 1
+            anchors.right: parent.right
+            height: parent.height
+        }
+        ScrollBar.horizontal: ScrollBar {
+            parent: view
+            z: 1
+            anchors.bottom: parent.bottom
+            width: parent.width
+        }
 
         Image {
             id: picture
