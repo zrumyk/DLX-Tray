@@ -138,6 +138,7 @@ def _run_window(
         ),
         translate_while_typing=settings.translate_while_typing,
         image_language=settings.image_lang,
+        screen_language=settings.screen_lang,
     )
     history_path = data_dir / "history.sqlite3"
     cache = TranslationCache(history_path.with_name("cache.db"))
@@ -208,7 +209,8 @@ def _run_window(
     window.dialog_changed.connect(lambda: hotkey.set_paused(window.dialog_open))
     capture_hotkey = CaptureHotkey(window)
     capture_hotkey.requested.connect(window.capture_from_hotkey)
-    capture_hotkey.cancelled.connect(window.cancel_capture)
+    capture_hotkey.cancelled.connect(window.escape_pressed)
+    capture_hotkey.repeated.connect(window.capture.select_last)
     capture_hotkey.accepted.connect(window.capture.select_monitor)
     window.dialog_changed.connect(lambda: capture_hotkey.set_paused(window.dialog_open))
     window.dialog_changed.connect(
@@ -481,6 +483,16 @@ def _run_window(
         settings.chosen_glossaries = chosen
 
     window.glossary.choice_changed.connect(save_glossary_choice)
+
+    def save_screen_language(language: Language) -> None:
+        updated = settings.model_copy(update={"screen_lang": language})
+        try:
+            updated.save(changes_from=settings)
+        except (OSError, ValueError) as exc:
+            log.warning("Could not save the language of the screen (%s)", type(exc).__name__)
+        settings.screen_lang = language
+
+    window.screen_translation.target_chosen.connect(save_screen_language)
     window.glossary.restore(settings.chosen_glossaries)
     if settings.is_overridden("translate_while_typing"):
         window.automatic.lock(

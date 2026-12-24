@@ -52,6 +52,9 @@ QtObject {
     readonly property int railWidth: 184
     readonly property int railCollapsedWidth: 44
     readonly property int statusHeight: 32
+    // The places of two keys on the keyboard, in any layout.
+    readonly property int scanCodeR: 0x13
+    readonly property int scanCodeL: 0x26
     // Below this width the rail shows only icons.
     readonly property int narrowWidth: 900
 

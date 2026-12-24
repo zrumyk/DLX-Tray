@@ -162,6 +162,7 @@ class Shell(QObject):
         philology_options: TranslationOptions = DEFAULT_TRANSLATION_OPTIONS,
         translate_while_typing: bool = False,
         image_language: Language = Language.AUTO,
+        screen_language: Language | None = None,
     ) -> None:
         super().__init__()
         self.operations = Operations(self)
@@ -301,7 +302,11 @@ class Shell(QObject):
         self.capture.captured.connect(self._show_capture)
         self.capture.failed.connect(self._capture_failed)
         self._capture_waits = False
-        self.screen_translation = ScreenTranslation(self._engine, self._pictures, dict(names), self)
+        self.screen_translation = ScreenTranslation(
+            self._engine, self._pictures, dict(names), self, target=screen_language
+        )
+        self.screen_translation.repeat_requested.connect(self._repeat_region)
+        self._repeats_region = False
         self.screen_translation.edit_requested.connect(self._edit_screen_text)
         # The shortcut translates in place, the button opens the page.
         self._capture_translates = False
@@ -580,9 +585,28 @@ class Shell(QObject):
         return self._capture_waits
 
     @Slot()
+    def escape_pressed(self) -> None:
+        """The hook takes Escape before a window gets it."""
+        if self.screen_translation.choosing:
+            self.screen_translation.escape()
+        else:
+            self.cancel_capture()
+
+    @Slot()
+    def _repeat_region(self) -> None:
+        if not self.capture.can_repeat:
+            self.screen_translation.show_lost_monitor()
+            return
+        # The new picture must not contain the old translation.
+        self.screen_translation.dismiss()
+        self._capture_translates = self._repeats_region = self._capture_waits = True
+        self.dialog_changed.emit()
+        self._capture_timer.start()
+
+    @Slot()
     def cancel_capture(self) -> None:
         if self._capture_waits:
-            self._capture_waits = False
+            self._capture_waits = self._repeats_region = False
             self._capture_timer.stop()
             self.window.setOpacity(1)
             self.dialog_changed.emit()
@@ -592,8 +616,12 @@ class Shell(QObject):
     @Slot()
     def _start_hidden_capture(self) -> None:
         self._capture_waits = False
+        repeats, self._repeats_region = self._repeats_region, False
         try:
-            self.capture.start()
+            if repeats:
+                self.capture.capture_last()
+            else:
+                self.capture.start()
         finally:
             self.window.setOpacity(1)
             self.dialog_changed.emit()
@@ -626,7 +654,7 @@ class Shell(QObject):
     @Slot(QImage, QScreen, QRect)
     def _show_capture(self, image: QImage, screen: QScreen, area: QRect) -> None:
         if self._capture_translates and self.screen_translation.translator is not None:
-            _, target = self.selected_languages
+            target = self.screen_translation.chosen_target or self.selected_languages[1]
             self.screen_translation.start(image, screen, area, self.images.language, target)
             return
         self._show_images(partial(self.images.open_image, image))

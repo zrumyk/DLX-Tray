@@ -18,8 +18,10 @@ _WINDOW = Path(__file__).with_name("qml") / "OverlayWindow.qml"
 _FRAME = 2
 _GAP = 8
 _BAR_HEIGHT = 46
-_WIDEST_BAR = 760
+_WIDEST_BAR = 1000
 _NOTE_HEIGHT = 34
+_LIST_HEIGHT = 300
+_LIST_GAP = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +33,8 @@ class Layout:
     bar: QRect
     # A line about the translation beside the bar.
     note: QRect
+    # The list of languages can stand here.
+    choices: QRect
 
 
 def arrange(area: QRect, scale: float, available: QRect) -> Layout:
@@ -49,15 +53,29 @@ def arrange(area: QRect, scale: float, available: QRect) -> Layout:
     if note_y + _NOTE_HEIGHT > available.bottom() + 1:
         note_y = bar_y - _GAP - _NOTE_HEIGHT
     note = QRect(bar_x, note_y, bar_width, _NOTE_HEIGHT)
+    below = available.bottom() + 1 - (bar_y + _BAR_HEIGHT + _LIST_GAP)
+    above = bar_y - _LIST_GAP - available.top()
+    if below >= min(_LIST_HEIGHT, above):
+        height = min(_LIST_HEIGHT, below)
+        choices = QRect(bar_x, bar_y + _BAR_HEIGHT + _LIST_GAP, bar_width, height)
+    else:
+        height = min(_LIST_HEIGHT, above)
+        choices = QRect(bar_x, bar_y - _LIST_GAP - height, bar_width, height)
     region = QRectF(left, top, right - left, bottom - top)
     frame = region.adjusted(-_FRAME, -_FRAME, _FRAME, _FRAME).toAlignedRect()
-    window = frame.united(bar).united(note)
+    window = frame.united(bar).united(note).united(choices)
     # Windows puts the window on a whole pixel, so the picture makes up for the difference.
     shift_x = area.x() - round(window.x() * scale)
     shift_y = area.y() - round(window.y() * scale)
     picture = QRectF(shift_x / scale, shift_y / scale, region.width(), region.height())
     origin = -window.topLeft()
-    return Layout(window, picture, bar.translated(origin), note.translated(origin))
+    return Layout(
+        window,
+        picture,
+        bar.translated(origin),
+        note.translated(origin),
+        choices.translated(origin),
+    )
 
 
 def animations_enabled() -> bool:
@@ -108,6 +126,7 @@ class OverlayWindow:
                 "pictureArea": layout.picture,
                 "barArea": QRectF(layout.bar),
                 "noteArea": QRectF(layout.note),
+                "choicesArea": QRectF(layout.choices),
                 "pixelScale": self.scale,
                 "animated": animations_enabled(),
             }
@@ -117,11 +136,14 @@ class OverlayWindow:
         self.window = window
         window.setScreen(screen)
         window.setGeometry(layout.window.translated(origin))
-        for name in ("overlay_bar", "overlay_note"):
+        for name in ("overlay_bar", "overlay_note", "overlay_languages"):
             control = window.findChild(QQuickItem, name)
             assert control is not None
             self._controls.append(control)
+            control.xChanged.connect(self._mask)
+            control.yChanged.connect(self._mask)
             control.widthChanged.connect(self._mask)
+            control.heightChanged.connect(self._mask)
             control.visibleChanged.connect(self._mask)
         self._mask()
         window.setVisible(True)

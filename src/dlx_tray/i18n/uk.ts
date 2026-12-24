@@ -128,10 +128,6 @@
         <source>Screen capture</source>
         <translation>Знімок екрана</translation>
     </message>
-    <message>
-        <source>Select the text. Enter takes the whole screen, Esc cancels.</source>
-        <translation>Виділіть текст. Enter — увесь екран, Esc — скасувати.</translation>
-    </message>
 </context>
 <context>
     <name>Diagnostics</name>
@@ -1098,6 +1094,10 @@
         <translation>Частину термінів глосарія не використано</translation>
     </message>
     <message>
+        <source>Translate into: %1</source>
+        <translation>Мова перекладу: %1</translation>
+    </message>
+    <message>
         <source>Try again</source>
         <translation>Повторити</translation>
     </message>
@@ -1122,8 +1122,16 @@
         <translation>Правити</translation>
     </message>
     <message>
+        <source>Again (R)</source>
+        <translation>Ще раз (R)</translation>
+    </message>
+    <message>
         <source>Close (Esc)</source>
         <translation>Закрити (Esc)</translation>
+    </message>
+    <message>
+        <source>Translate into</source>
+        <translation>Мова перекладу</translation>
     </message>
 </context>
 <context>
@@ -1256,6 +1264,21 @@
     </message>
 </context>
 <context>
+    <name>ScreenCapture</name>
+    <message>
+        <source>The monitor of the last area is gone or has changed. Select the text again.</source>
+        <translation>Монітор з останньою ділянкою від’єднано або змінено. Виділіть текст знову.</translation>
+    </message>
+    <message>
+        <source>Select the text. Enter takes the whole screen, R the last area, Esc cancels.</source>
+        <translation>Виділіть текст. Enter – весь екран, R – остання ділянка, Esc – скасувати.</translation>
+    </message>
+    <message>
+        <source>Select the text. Enter takes the whole screen, Esc cancels.</source>
+        <translation>Виділіть текст. Enter – весь екран, Esc – скасувати.</translation>
+    </message>
+</context>
+<context>
     <name>ScreenTranslation</name>
     <message>
         <source>Reading the text…</source>
@@ -1276,6 +1299,10 @@
     <message>
         <source>Possible errors</source>
         <translation>Можливі помилки</translation>
+    </message>
+    <message>
+        <source>The monitor has changed. Select the area again.</source>
+        <translation>Монітор змінився, виділіть ділянку знову</translation>
     </message>
     <message>
         <source>Reading takes too long. Select a smaller area.</source>

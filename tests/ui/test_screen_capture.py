@@ -218,6 +218,13 @@ def test_the_hook_keeps_only_its_own_keys(monkeypatch: pytest.MonkeyPatch) -> No
     assert key(escape) and key(escape, native._KEY_UP)
     assert key(enter) and key(enter, native._KEY_UP)
     assert [call.args[0] for call in report.call_args_list] == ["capture", "cancel", "accept"]
+    # The shortcut is still held, so this R is no key of its own.
+    assert not key(ord("R"))
+    held.clear()
+    assert key(ord("R")) and key(ord("R"), native._KEY_UP)
+    assert report.call_args.args == ("repeat",)
+    held.update({native._CTRL, native._SHIFT})
+    report.reset_mock()
     hook.capturing = False
 
     # A translation over the screen leaves Enter to other apps, and the shortcut starts anew.
@@ -225,9 +232,10 @@ def test_the_hook_keeps_only_its_own_keys(monkeypatch: pytest.MonkeyPatch) -> No
     assert not key(escape)
     held.clear()
     assert key(escape) and key(escape, native._KEY_UP) and not key(enter)
+    assert not key(ord("R")) and not key(ord("L"))
     held.update({native._CTRL, native._SHIFT})
     assert key(ord("Y")) and key(ord("Y"), native._KEY_UP)
-    assert [call.args[0] for call in report.call_args_list][3:] == ["cancel", "capture"]
+    assert [call.args[0] for call in report.call_args_list] == ["cancel", "capture"]
     hook.showing = False
 
     held.add(native._ALT)
@@ -247,20 +255,21 @@ def test_the_hotkey_starts_and_stops_its_hook(qtbot: QtBot) -> None:
     hotkey.requested.connect(lambda: received.append("requested"))
     hotkey.cancelled.connect(lambda: received.append("cancelled"))
     hotkey.accepted.connect(lambda: received.append("accepted"))
+    hotkey.repeated.connect(lambda: received.append("repeated"))
     assert hotkey.configure("Ctrl+Shift+Y")
     hook = hotkey._hook
     assert hook is not None and hook._thread.is_alive()
-    for action in ("capture", "cancel", "accept"):
+    for action in ("capture", "cancel", "accept", "repeat"):
         hook._report(action)
-    qtbot.waitUntil(lambda: len(received) == 3)
-    assert received == ["requested", "cancelled", "accepted"]
+    qtbot.waitUntil(lambda: len(received) == 4)
+    assert received == ["requested", "cancelled", "accepted", "repeated"]
 
     hook._report("capture")
     hotkey.set_paused(True)
     QTest.qWait(20)
     hotkey.configure("")
     assert not hook._thread.is_alive()
-    assert len(received) == 3
+    assert len(received) == 4
 
 
 def test_the_language_of_images_survives_a_restart(run_shell: RunShell) -> None:

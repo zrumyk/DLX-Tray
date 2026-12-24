@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 
 import shiboken6
@@ -12,6 +13,7 @@ from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 
 from dlx_tray.ui.images_page import PictureProvider
+from dlx_tray.ui.qt_property import qt_property
 
 log = logging.getLogger(__name__)
 
@@ -36,8 +38,30 @@ def region(size: tuple[int, int], x: float, y: float, width: float, height: floa
     return QRect(*first, last[0] - first[0], last[1] - first[1])
 
 
+@dataclass(frozen=True, slots=True)
+class LastRegion:
+    """A region and the monitor that it belongs to."""
+
+    monitor: str
+    size: tuple[int, int]
+    scale: float
+    area: QRect
+
+    @classmethod
+    def of(cls, screen: QScreen, area: QRect) -> LastRegion:
+        size = screen.geometry().size()
+        return cls(screen.name(), (size.width(), size.height()), screen.devicePixelRatio(), area)
+
+    def screen(self) -> QScreen | None:
+        """The same monitor, unless it is gone or has another size."""
+        return next(
+            (item for item in QGuiApplication.screens() if self.of(item, self.area) == self), None
+        )
+
+
 class ScreenCapture(QObject):
     changed = Signal()
+    hint_changed = Signal()
     # The picture of the region, its monitor and its place there in physical pixels.
     captured = Signal(QImage, QScreen, QRect)
     cancelled = Signal()
@@ -54,6 +78,25 @@ class ScreenCapture(QObject):
         self.windows: list[QQuickWindow] = []
         self._revision = 0
         self._dragging = False
+        # Forgotten with the end of the app.
+        self._last: LastRegion | None = None
+        self._lost_monitor = False
+
+    @qt_property(str, notify=hint_changed)
+    def hint(self) -> str:
+        if self._lost_monitor:
+            return self.tr(
+                "The monitor of the last area is gone or has changed. Select the text again."
+            )
+        if self._last is not None:
+            return self.tr(
+                "Select the text. Enter takes the whole screen, R the last area, Esc cancels."
+            )
+        return self.tr("Select the text. Enter takes the whole screen, Esc cancels.")
+
+    @qt_property(bool, notify=hint_changed)
+    def lost_monitor(self) -> bool:
+        return self._lost_monitor
 
     @property
     def is_active(self) -> bool:
@@ -74,6 +117,8 @@ class ScreenCapture(QObject):
         # A right click reports its press only after it has closed the last capture.
         self._dragging = False
         self._screens = screens
+        self._lost_monitor = False
+        self.hint_changed.emit()
         try:
             self._cover(screens, pictures)
         except Exception:
@@ -126,9 +171,40 @@ class ScreenCapture(QObject):
         area = region((picture.width(), picture.height()), x, y, width, height)
         if min(area.width(), area.height()) < _SMALLEST_SIDE:
             return
+        self._take(monitor, area)
+
+    def _take(self, monitor: int, area: QRect) -> None:
+        picture = self._provider.images[f"screen{monitor}"]
         image, screen = picture.copy(area), self._screens[monitor]
+        self._last = LastRegion.of(screen, area)
         self._close()
         self.captured.emit(image, screen, area)
+
+    @Slot()
+    def select_last(self) -> None:
+        """Take the last region instead of a new selection."""
+        if not self.is_active or self._dragging or self._last is None:
+            return
+        screen = self._last.screen()
+        if screen in self._screens:
+            self._take(self._screens.index(screen), self._last.area)
+        else:
+            self._lost_monitor = True
+            self.hint_changed.emit()
+
+    @property
+    def can_repeat(self) -> bool:
+        return self._last is not None and self._last.screen() is not None
+
+    def capture_last(self) -> None:
+        """Take a new picture of the last region without a selection."""
+        screen = self._last.screen() if self._last is not None else None
+        picture = grab(screen) if screen is not None else QImage()
+        if self._last is None or screen is None or picture.isNull():
+            log.warning("Could not capture the last region")
+            self.failed.emit()
+            return
+        self.captured.emit(picture.copy(self._last.area), screen, self._last.area)
 
     @Slot(bool)
     def set_dragging(self, dragging: bool) -> None:
