@@ -65,6 +65,10 @@ class EntryController[S: EntryStore](QObject):
         self._debounce.timeout.connect(self.load)
 
     @property
+    def is_loading(self) -> bool:
+        return self._worker is not None or self._debounce.isActive()
+
+    @property
     def can_search(self) -> bool:
         return not self._stopping and (self._worker is None or not self._worker.changes)
 
@@ -76,8 +80,9 @@ class EntryController[S: EntryStore](QObject):
     def search(self, query: str) -> None:
         self.query = query
         self.is_current = False
-        self.changed.emit()
+        # A search that waits is no failure.
         self._debounce.start()
+        self.changed.emit()
 
     @Slot()
     def load(self) -> None:

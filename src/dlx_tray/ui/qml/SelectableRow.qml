@@ -12,9 +12,10 @@ Rectangle {
 
     width: ListView.view?.width ?? 0
     height: owner.rowHeight
-    color: current ? Theme.accentSoft : pointer.hovered ? Theme.hover : "transparent"
-    border.width: current ? Theme.currentFrame : 0
-    border.color: Theme.ink
+    radius: Theme.radius
+    color: current ? Theme.surface : pointer.hovered ? Theme.hover : "transparent"
+    border.width: current ? Math.max(1, Theme.currentFrame) : 0
+    border.color: Theme.contrast ? Theme.ink : Theme.line
     Accessible.role: Accessible.ListItem
     Accessible.name: label
     Accessible.selectable: true
@@ -40,9 +41,11 @@ Rectangle {
         width: parent.width - 2 * Theme.gapLarge
     }
     Rectangle {
-        anchors.bottom: parent.bottom
-        width: parent.width
-        height: 1
-        color: Theme.line
+        visible: entry.current
+        anchors.verticalCenter: parent.verticalCenter
+        width: 3
+        height: Math.round(parent.height / 2)
+        radius: 2
+        color: Theme.accent
     }
 }

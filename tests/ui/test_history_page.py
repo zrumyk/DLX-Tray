@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from pathlib import Path
 from threading import Event
+from unittest.mock import Mock
 
 import pytest
 from PySide6.QtCore import QPointF, Qt
@@ -127,7 +128,7 @@ def test_deleting_and_clearing(
     click(shell, "history_clear")
     qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
     click(shell, "question_accept")
-    qtbot.waitUntil(lambda: _message(shell) == "No matching translations.")
+    qtbot.waitUntil(lambda: _message(shell) == "Matches: 0")
     assert not store.list()
     assert not item(shell, "history_open").isVisible()
 
@@ -225,3 +226,135 @@ def test_refused_close_keeps_history_working(
     shell.set_file_dialog_open(True)
     qtbot.waitUntil(lambda: item(shell, "history_list_view").property("count") == 1)
     assert item(shell, "history_search").isEnabled() and not shell.is_closed
+
+
+def test_pages_without_entries_offer_the_first_step(
+    shell: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    path = tmp_path / "history.sqlite3"
+    shell.set_history(path, enabled=True, limit=5)
+    click(shell, "nav_history")
+    qtbot.waitUntil(lambda: shell.history.situation == "empty")
+    assert item(shell, "history_empty").property("title") == "History is still empty"
+    assert not item(shell, "history_search").isVisible()
+    click(shell, "history_first_step")
+    assert item(shell, "nav_text").property("checked")
+    assert item(shell, "source_text").hasActiveFocus()
+
+    shell.set_history(path, enabled=False, limit=5)
+    click(shell, "nav_history")
+    qtbot.waitUntil(lambda: shell.history.situation == "off")
+    assert item(shell, "history_empty").property("title") == "History is off"
+    click(shell, "history_first_step")
+    assert item(shell, "nav_settings").property("checked")
+
+    click(shell, "nav_saved")
+    qtbot.waitUntil(lambda: shell.saved_entries.situation == "empty")
+    assert "Press the star" in item(shell, "saved_empty").property("text")
+    click(shell, "saved_first_step")
+    assert item(shell, "nav_text").property("checked")
+
+
+def test_a_search_without_matches_can_be_cleared(
+    shell: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    path = tmp_path / "history.sqlite3"
+    shell.set_history(path, enabled=True, limit=5)
+    _add(HistoryStore(path, 5), "alpha", "ALPHA")
+    click(shell, "nav_history")
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+    item(shell, "history_search").setProperty("text", "none")
+    qtbot.waitUntil(lambda: shell.history.situation == "nothing")
+    assert item(shell, "history_search").isVisible()
+    click(shell, "history_clear_search")
+    qtbot.waitUntil(item(shell, "history_search").hasActiveFocus)
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+
+    # The button that deleted the last entry is gone, so the first step gets the focus.
+    item(shell, "history_delete").forceActiveFocus()
+    click(shell, "history_delete")
+    qtbot.waitUntil(lambda: shell.history.situation == "empty")
+    qtbot.waitUntil(item(shell, "history_first_step").hasActiveFocus)
+
+
+def test_a_search_goes_on_after_a_word_without_matches(
+    shell: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    path = tmp_path / "history.sqlite3"
+    shell.set_history(path, enabled=True, limit=5)
+    _add(HistoryStore(path, 5), "alpha", "ALPHA")
+    click(shell, "nav_history")
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+    search = item(shell, "history_search")
+    search.forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Q)
+    qtbot.waitUntil(lambda: shell.history.situation == "nothing")
+    for key in (Qt.Key.Key_W, Qt.Key.Key_E):
+        QTest.keyClick(shell.window, key)
+        QTest.qWait(5)
+        assert search.isVisible() and search.hasActiveFocus()
+    assert search.property("text") == "qwe"
+
+
+def test_trying_again_leads_to_the_list(
+    shell: Shell, qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "history.sqlite3"
+    shell.set_history(path, enabled=True, limit=5)
+    _add(HistoryStore(path, 5), "alpha", "ALPHA")
+    with monkeypatch.context() as patch:
+        patch.setattr(HistoryStore, "list", Mock(side_effect=OSError))
+        patch.setattr(HistoryStore, "search", Mock(side_effect=OSError), raising=False)
+        click(shell, "nav_history")
+        qtbot.waitUntil(lambda: shell.history.situation == "failed")
+        assert text_of(shell, "history_first_step") == "Try again"
+    click(shell, "history_first_step")
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+    qtbot.waitUntil(item(shell, "history_list_view").hasActiveFocus)
+
+
+def text_of(shell: Shell, name: str) -> str:
+    return item(shell, name).property("text")
+
+
+def test_a_failed_search_can_be_tried_again(
+    shell: Shell, qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "history.sqlite3"
+    shell.set_history(path, enabled=True, limit=5)
+    _add(HistoryStore(path, 5), "alpha", "ALPHA")
+    click(shell, "nav_history")
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+    with monkeypatch.context() as patch:
+        patch.setattr(HistoryStore, "list", Mock(side_effect=OSError))
+        patch.setattr(HistoryStore, "search", Mock(side_effect=OSError), raising=False)
+        item(shell, "history_search").forceActiveFocus()
+        QTest.keyClick(shell.window, Qt.Key.Key_A)
+        qtbot.waitUntil(lambda: shell.history.situation == "failed")
+        assert item(shell, "history_search").hasActiveFocus()
+    click(shell, "history_first_step")
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+    assert item(shell, "history_search").property("text") == "a"
+
+
+def test_a_question_keeps_the_focus_when_the_list_changes(
+    shell: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    path = tmp_path / "history.sqlite3"
+    shell.set_history(path, enabled=True, limit=5)
+    _add(HistoryStore(path, 5), "alpha", "ALPHA")
+    click(shell, "nav_history")
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+    item(shell, "history_search").setProperty("text", "none")
+    qtbot.waitUntil(lambda: shell.history.situation == "nothing")
+    click(shell, "history_clear")
+    qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
+    shell.history.search("")
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+    QTest.qWait(50)
+    assert item(shell, "question_cancel").hasActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    qtbot.waitUntil(lambda: not shell.dialog_open)
+    QTest.qWait(50)
+    focused = shell.window.activeFocusItem()
+    assert focused is None or focused.isVisible()

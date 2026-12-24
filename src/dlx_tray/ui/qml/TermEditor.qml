@@ -10,6 +10,9 @@ ColumnLayout {
     // The control before the table.
     property Item previous
 
+    function add(): void {
+        terms.add();
+    }
     function takeFocus(): void {
         terms.focusCell(0, -1);
     }

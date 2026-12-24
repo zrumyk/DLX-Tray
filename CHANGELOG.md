@@ -20,6 +20,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Files** shows a file as a large drawing of its kind instead of its text. The drawing of the translation fills with the real progress. With the history on, the text can still be read and copied there.
 - **Images** shows the picture on the whole page. A new picture is not read by itself: **Translate** reads and translates it, and **Read the text** only shows its text, which can be corrected.
 - Why a file could not be opened or saved, skipped parts and formulas stand on the page.
+- **History**, **Saved** and **Glossaries** have clearer lists. A page without entries offers the first step, and a search without matches can be cleared.
+- Every glossary has its own switch in the list, and `Space` does the same there. A row that would replace another glossary says so before the click.
+- The table on **Glossaries** shows the term, its equivalent and the note. The part of speech and the priority are in the editor.
 - A new or imported glossary is used at once, unless another one is in use for its languages or **Auto-detect** would then only hint at terms.
 
 ### Added

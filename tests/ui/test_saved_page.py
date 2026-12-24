@@ -179,7 +179,7 @@ def test_saved_entries_are_searched_opened_and_deleted(
     click(shell, "saved_delete")
     qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
     click(shell, "question_accept")
-    qtbot.waitUntil(lambda: _text(shell, "saved_message") == "No matching translations.")
+    qtbot.waitUntil(lambda: _text(shell, "saved_message") == "Matches: 0")
     assert _sources(path) == ["gamma", "alpha"]
     open_page(shell, "text")
     qtbot.waitUntil(lambda: not item(shell, "star").property("saved"))

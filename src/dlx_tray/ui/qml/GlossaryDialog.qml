@@ -28,6 +28,8 @@ ModalDialog {
         source.code = editor.source;
         target.code = editor.target;
     }
+    // After the name got the focus.
+    onOpened: if (editor?.adds) Qt.callLater(terms.add)
 
     GridLayout {
         columns: 4

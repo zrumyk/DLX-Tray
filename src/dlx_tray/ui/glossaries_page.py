@@ -35,19 +35,25 @@ class _Role(IntEnum):
     NAME = Qt.ItemDataRole.UserRole
     LANGUAGES = Qt.ItemDataRole.UserRole + 1
     IN_USE = Qt.ItemDataRole.UserRole + 2
+    # How many terms it has.
+    SIZE = Qt.ItemDataRole.UserRole + 3
+    # The name of the glossary that this one would replace.
+    REPLACES = Qt.ItemDataRole.UserRole + 4
 
 
 class GlossaryModel(QAbstractListModel):
     def __init__(
-        self, names: dict[Language, str], is_used: Callable[[Glossary], bool], parent: QObject
+        self, names: dict[Language, str], glossary: GlossaryController, parent: QObject
     ) -> None:
         super().__init__(parent)
-        self._names = names
-        self._is_used = is_used
+        self._names = names | {Language.AUTO: self.tr("Any language")}
+        self._glossary = glossary
+        self._sizes: dict[int, int] = {}
         self.glossaries: tuple[Glossary, ...] = ()
 
-    def replace(self, glossaries: tuple[Glossary, ...]) -> None:
+    def replace(self, glossaries: tuple[Glossary, ...], sizes: dict[int, int]) -> None:
         self.beginResetModel()
+        self._sizes = sizes
         self.glossaries = glossaries
         self.endResetModel()
 
@@ -55,7 +61,7 @@ class GlossaryModel(QAbstractListModel):
     def update_use(self) -> None:
         if self.glossaries:
             last = self.index(len(self.glossaries) - 1)
-            self.dataChanged.emit(self.index(0), last, [_Role.IN_USE])
+            self.dataChanged.emit(self.index(0), last, [_Role.IN_USE, _Role.REPLACES])
 
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
         return 0 if parent.isValid() else len(self.glossaries)
@@ -65,14 +71,18 @@ class GlossaryModel(QAbstractListModel):
 
     def data(
         self, index: QModelIndex | QPersistentModelIndex, role: int = Qt.ItemDataRole.DisplayRole
-    ) -> str | bool | None:
+    ) -> str | bool | int | None:
         if not index.isValid():
             return None
         glossary = self.glossaries[index.row()]
         if role == _Role.NAME:
             return glossary.name
         if role == _Role.IN_USE:
-            return self._is_used(glossary)
+            return self._glossary.is_chosen(glossary)
+        if role == _Role.SIZE:
+            return self._sizes.get(glossary.id or 0, 0)
+        if role == _Role.REPLACES:
+            return self._glossary.replaced_by(glossary)
         return self.languages(glossary) if role == _Role.LANGUAGES else None
 
     def languages(self, glossary: Glossary) -> str:
@@ -96,10 +106,12 @@ class GlossaryEditor(QObject):
         parent: QObject,
         *,
         metadata_only: bool = False,
+        adds: bool = False,
     ) -> None:
         super().__init__(parent)
         self._glossary = glossary
         self._save = save
+        self._adds = adds
         self._metadata_only = metadata_only
         self._terms = TermModel(entries, self)
         self._error = ""
@@ -124,6 +136,11 @@ class GlossaryEditor(QObject):
     def has_terms(self) -> bool:
         """An imported file brings its own terms."""
         return not self._metadata_only
+
+    @qt_property(bool)
+    def adds(self) -> bool:
+        """Whether the user wants to add a term, so the editor begins with an empty one."""
+        return self._adds
 
     @qt_property(QObject)
     def terms(self) -> QObject:
@@ -186,9 +203,14 @@ class GlossariesPage(QObject):
         self._operations = operations
         self._translation = translation
         self._visited = False
+        # The switches that the library has no time for yet, and the one whose terms it reads.
+        self._wanted: dict[int, bool] = {}
+        self._adding: int | None = None
+        # Whether the list has been read, so an empty one is really empty.
+        self._listed = False
         self._glossary = glossary
         self.library = GlossaryLibrary(path, self)
-        self._model = GlossaryModel(names, glossary.is_chosen, self)
+        self._model = GlossaryModel(names, glossary, self)
         self._terms = TermModel((), self)
         self._visible = False
         self._row = -1
@@ -207,6 +229,7 @@ class GlossariesPage(QObject):
         self.library.added.connect(glossary.adopt)
         # The library announces its state before it hands over a result.
         self.library.changed.connect(self._load_entries, Qt.ConnectionType.QueuedConnection)
+        self.library.changed.connect(self._toggle_wanted, Qt.ConnectionType.QueuedConnection)
         glossary.changed.connect(self.changed)
         glossary.changed.connect(self.usage_changed)
         glossary.changed.connect(self._model.update_use)
@@ -235,13 +258,17 @@ class GlossariesPage(QObject):
     def message(self) -> str:
         if self.library.is_busy and self._loading:
             return ""
-        if not self.library.message and not self._model.glossaries and not self.library.is_busy:
-            return self.tr("No glossaries yet.")
         return self.library.message
+
+    @qt_property(bool, notify=changed)
+    def is_empty(self) -> bool:
+        failed = bool(self.library.message) and not self.library.is_busy
+        return self._listed and not self._model.glossaries and not failed
 
     @Slot(int)
     def _show_glossaries(self, row: int) -> None:
-        self._model.replace(self.library.glossaries)
+        self._model.replace(self.library.glossaries, self.library.sizes)
+        self._listed = True
         self._loaded = None
         self._row = -1
         self._select(row)
@@ -361,6 +388,101 @@ class GlossariesPage(QObject):
         glossary = self._selected()
         return glossary is not None and self._glossary.is_chosen(glossary)
 
+    @qt_property(bool, notify=usage_changed)
+    def paused(self) -> bool:
+        """Whether all glossaries are off."""
+        return self._glossary.paused
+
+    @Slot(bool)
+    def set_paused(self, paused: bool) -> None:
+        self._glossary.set_paused(paused)
+
+    @qt_property(str, notify=usage_changed)
+    def usage_kind(self) -> str:
+        """What the sign beside the usage says: `on`, `hint`, `off`, `asks` or `unused`."""
+        glossary = self._selected()
+        if glossary is None or self._entries is None:
+            return "unused"
+        if self.is_used:
+            if self._glossary.paused:
+                return "off"
+            inserting = inserting_sources(glossary.target)
+            inserts = glossary.source in inserting or (
+                glossary.source is Language.AUTO and bool(inserting)
+            )
+            return "on" if inserts and self._entries and self._translation.gives_terms else "hint"
+        replaces = self._glossary.replaced_by(glossary)
+        if not replaces and self._glossary.ends_insertion((glossary, self._entries)):
+            return "asks"
+        return "unused"
+
+    @qt_property(str, notify=usage_changed)
+    def usage_action(self) -> str:
+        """The button beside the usage, or nothing."""
+        glossary, kind = self._selected(), self.usage_kind
+        if glossary is None:
+            return ""
+        if self._glossary.paused:
+            # While everything is off the choice can only be read.
+            return self.tr("Turn on") if self.is_used else ""
+        if self.is_used:
+            return ""
+        if kind == "asks":
+            return self.tr("Use anyway")
+        return self.tr("Replace") if self._glossary.replaced_by(glossary) else self.tr("Use")
+
+    @Slot()
+    def act(self) -> None:
+        """Do what the button beside the usage says."""
+        if self._glossary.paused:
+            self._glossary.set_paused(False)
+        else:
+            self.use()
+
+    @Slot(int)
+    def toggle(self, row: int) -> None:
+        """Use a glossary of the list, or stop using it."""
+        if self._glossary.paused or not 0 <= row < len(self._model.glossaries):
+            return
+        glossary = self._model.glossaries[row]
+        assert glossary.id is not None
+        self._wanted[glossary.id] = not self._wanted.get(
+            glossary.id, self._glossary.is_chosen(glossary)
+        )
+        self._toggle_wanted()
+
+    @Slot()
+    def _toggle_wanted(self) -> None:
+        """Do one after another what the user wanted while the library was busy."""
+        if self.library.is_busy:
+            return
+        if self._adding is not None:
+            # Its terms could not be read. The library shows why, and nothing tries again by itself.
+            self._wanted.pop(self._adding, None)
+            self._adding = None
+        if self._glossary.paused:
+            self._wanted.clear()
+        listed = {glossary.id: glossary for glossary in self._model.glossaries}
+        while self._wanted:
+            glossary_id, use = next(iter(self._wanted.items()))
+            glossary = listed.get(glossary_id)
+            if glossary is not None and use and not self._glossary.is_chosen(glossary):
+                self._adding = glossary_id
+                self.library.load_entries(
+                    glossary, lambda entries, glossary=glossary: self._add(glossary, entries)
+                )
+                return
+            del self._wanted[glossary_id]
+            if glossary is not None and not use and self._glossary.is_chosen(glossary):
+                self._glossary.stop_using(glossary)
+
+    def _add(self, glossary: Glossary, entries: tuple[GlossaryEntry, ...]) -> None:
+        self._adding = None
+        # The switch can be off again, or all glossaries.
+        wanted = glossary.id is not None and self._wanted.pop(glossary.id, False)
+        if wanted and not self._glossary.paused:
+            self._glossary.use((glossary, entries))
+
     @property
     def _is_empty(self) -> bool:
         # While the entries are loading nothing is known.
@@ -444,6 +566,7 @@ class GlossariesPage(QObject):
         save: _Save,
         *,
         metadata_only: bool = False,
+        adds: bool = False,
         saved: Callable[[], None] | None = None,
     ) -> None:
         def save_when_idle(updated: Glossary, terms: tuple[GlossaryEntry, ...]) -> None:
@@ -453,7 +576,7 @@ class GlossariesPage(QObject):
 
         self._saved = saved
         self._editor = GlossaryEditor(
-            glossary, entries, save_when_idle, self, metadata_only=metadata_only
+            glossary, entries, save_when_idle, self, metadata_only=metadata_only, adds=adds
         )
         self._editor.cancelled.connect(self._cancel_editing)
         self.editor_changed.emit()
@@ -496,13 +619,20 @@ class GlossariesPage(QObject):
 
     @Slot()
     def edit(self) -> None:
+        self._load_editor(adds=False)
+
+    @Slot()
+    def add_term(self) -> None:
+        self._load_editor(adds=True)
+
+    def _load_editor(self, *, adds: bool) -> None:
         glossary = self._selected()
         if self.can_change and glossary is not None:
 
             def loaded(entries: tuple[GlossaryEntry, ...]) -> None:
                 # The user can have moved on while the terms were loading.
                 if self._visible and self.can_change and self._selected() is glossary:
-                    self._edit(glossary, entries, self.library.save)
+                    self._edit(glossary, entries, self.library.save, adds=adds)
 
             # The shown terms can be missing after a failed load, and saving them would delete all.
             self.library.load_entries(glossary, loaded)

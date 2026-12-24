@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
-// A framed list with one selected row. The owner decides which row that is.
+// A list with one selected row. The owner decides which row that is.
 Rectangle {
     id: frame
 
@@ -15,6 +15,7 @@ Rectangle {
     signal selected(int row)
     signal opened
     signal deletePressed
+    signal spacePressed
 
     function takeFocus(): void {
         view.forceActiveFocus();
@@ -27,16 +28,18 @@ Rectangle {
     readonly property bool focused: view.activeFocus
 
     radius: Theme.panelRadius
-    color: Theme.surface
-    border.width: focused && Theme.showsFocus ? Theme.focusWidth : 1
-    border.color: focused && Theme.showsFocus ? Theme.ink : Theme.line
+    color: "transparent"
+    border.width: focused && Theme.showsFocus ? Theme.focusWidth : 0
+    border.color: Theme.ink
     onRowChanged: Qt.callLater(showRow)
 
     ListView {
         id: view
         objectName: frame.objectName + "_view"
         anchors.fill: parent
+        // The frame of the focus stands around the rows.
         anchors.margins: Theme.focusWidth
+        spacing: Theme.gapSmall
         clip: true
         activeFocusOnTab: true
         keyNavigationEnabled: false
@@ -50,7 +53,7 @@ Rectangle {
             Accessible.name: frame.label
         }
 
-        readonly property int pageRows: Math.max(1, Math.floor(height / frame.rowHeight) - 1)
+        readonly property int pageRows: Math.max(1, Math.floor(height / (frame.rowHeight + spacing)) - 1)
 
         Keys.onPressed: event => {
             const last = count - 1;
@@ -64,6 +67,8 @@ Rectangle {
             };
             if (event.key in targets)
                 frame.selected(Math.max(0, Math.min(last, targets[event.key])));
+            else if (event.key === Qt.Key_Space && !event.isAutoRepeat)
+                frame.spacePressed();
             else if (event.key === Qt.Key_Delete && !event.isAutoRepeat)
                 frame.deletePressed();
             else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat)

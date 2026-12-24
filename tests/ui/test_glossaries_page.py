@@ -5,14 +5,17 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
-from tests.ui.qml_view import choose_file, click, item, type_text
+from tests.ui.qml_view import choose_file, click, click_item, item, list_item, type_text
 
+from dlx_tray.config import UiLanguage
 from dlx_tray.core.models import GlossaryEntry, Language
 from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.ui.glossaries_page import GlossaryEditor, _Role
+from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.term_model import TermModel
 
@@ -47,8 +50,9 @@ def test_create_export_import_and_delete(
 ) -> None:
     click(shell, "nav_glossaries")
     idle()
-    assert _text(shell, "glossary_message") == "No glossaries yet."
-    click(shell, "glossary_create")
+    assert item(shell, "glossaries_empty").isVisible()
+    assert not item(shell, "glossary_list").isVisible()
+    click(shell, "glossary_first")
     name = item(shell, "glossary_name")
     qtbot.waitUntil(name.hasActiveFocus)
     # The dialog blocks the window until it gets an answer.
@@ -75,7 +79,7 @@ def test_create_export_import_and_delete(
     idle()
     assert not shell.dialog_open
     assert _text(shell, "glossary_title") == "Created glossary"
-    assert _text(shell, "glossary_details") == "Auto-detect → Ukrainian · Terms: 1"
+    assert _text(shell, "glossary_details") == "Any language → Ukrainian · Terms: 1"
 
     path = tmp_path / "Imported"
     choose_file(shell, "export_dialog", path)
@@ -146,9 +150,12 @@ def test_browse_edit_and_lock(
     assert len(shell.glossary.terms(Language.EN, Language.UK)) == 300
     assert _text(shell, "glossary_usage") == "Used for translation"
     QTest.qWait(50)
-    assert item(shell, "glossary_clear").hasActiveFocus()
-    click(shell, "glossary_clear")
-    assert not shell.glossary.chosen_ids and not item(shell, "glossary_clear").isVisible()
+    assert not item(shell, "glossary_use").isVisible()
+    # The list has the focus now, and Space there does the same as the switch of the row.
+    assert item(shell, "glossary_list_view").hasActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Space)
+    idle()
+    assert not shell.glossary.chosen_ids and _text(shell, "glossary_use") == "Use"
 
 
 @pytest.mark.parametrize(
@@ -314,3 +321,180 @@ def test_keyboard_reaches_every_term(
     assert shell.window.activeFocusItem().property("text") == "t00"
     press(Qt.Key.Key_Backtab, 2)
     assert item(shell, "glossary_description").hasActiveFocus()
+
+
+def test_switches_of_the_rows_choose_and_warn(
+    shell: Shell, qtbot: QtBot, store: GlossaryStore, idle: Callable[[], None]
+) -> None:
+    for name, source in (("A", Language.EN), ("B", Language.EN), ("C", Language.DE)):
+        store.save(Glossary(name, source, Language.UK), [GlossaryEntry("tide", name)])
+    click(shell, "nav_glossaries")
+    idle()
+    view = item(shell, "glossary_list_view")
+    rows = [list_item(shell, "glossary_list_view", f"glossary_toggle_{n}") for n in range(3)]
+    click_item(shell, rows[1])
+    idle()
+    assert [bool(row.property("checked")) for row in rows] == [False, True, False]
+    model = shell.glossaries._model
+    assert model.data(model.index(0), _Role.REPLACES) == "B"
+    # The switch chooses, and the row that the page shows stays the same.
+    assert _text(shell, "glossary_title") == "A"
+    assert _text(shell, "glossary_use") == "Replace"
+    click(shell, "glossary_use")
+    idle()
+    assert [bool(row.property("checked")) for row in rows] == [True, False, False]
+    assert view.hasActiveFocus()
+
+    shell.glossaries.select(2)
+    idle()
+    assert shell.glossaries.usage_kind == "asks"
+    assert "Together with “A”" in _text(shell, "glossary_usage_details")
+    assert _text(shell, "glossary_use") == "Use anyway"
+    click(shell, "glossary_use")
+    assert len(shell.glossary.chosen) == 2 and shell.glossaries.usage_kind == "on"
+
+    click(shell, "glossaries_switch")
+    assert shell.glossary.paused and not rows[0].isEnabled()
+    assert _text(shell, "glossary_use") == "Turn on"
+    # While everything is off, the choice can only be read.
+    view.forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Space)
+    idle()
+    assert len(shell.glossary.chosen) == 2
+    click(shell, "glossary_use")
+    assert not shell.glossary.paused and len(shell.glossary.chosen) == 2
+
+
+def test_a_term_is_added_in_the_editor(
+    shell: Shell, qtbot: QtBot, store: GlossaryStore, idle: Callable[[], None]
+) -> None:
+    store.save(Glossary("A", Language.EN, Language.UK), [GlossaryEntry("tide", "приплив")])
+    click(shell, "nav_glossaries")
+    idle()
+    click(shell, "glossary_new_term")
+    idle()
+    editor = shell.glossaries.editor
+    assert isinstance(editor, GlossaryEditor)
+    terms = editor.terms
+    assert isinstance(terms, TermModel) and terms.count == 2
+    QTest.qWait(50)
+    QTest.keyClick(shell.window, Qt.Key.Key_X)
+    terms.edit(1, 1, "y")
+    click(shell, "glossary_save")
+    idle()
+    (glossary,) = store.list()
+    assert GlossaryEntry("x", "y") in store.entries(glossary.id or 0)
+
+
+def test_the_focus_follows_the_first_and_the_last_glossary(
+    shell: Shell, qtbot: QtBot, store: GlossaryStore, idle: Callable[[], None]
+) -> None:
+    click(shell, "nav_glossaries")
+    idle()
+    click(shell, "glossary_first")
+    qtbot.waitUntil(item(shell, "glossary_name").hasActiveFocus)
+    type_text(shell, "glossary_name", "A")
+    click(shell, "glossary_save")
+    idle()
+    qtbot.waitUntil(item(shell, "glossary_list_view").hasActiveFocus)
+    QTest.keyClick(shell.window, Qt.Key.Key_Delete)
+    qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
+    click(shell, "question_accept")
+    idle()
+    qtbot.waitUntil(item(shell, "glossary_first").hasActiveFocus)
+
+
+def test_space_right_after_an_arrow_counts(
+    shell: Shell, qtbot: QtBot, store: GlossaryStore, idle: Callable[[], None]
+) -> None:
+    for name, target in (("A", Language.UK), ("B", Language.DE)):
+        store.save(Glossary(name, Language.EN, target), [GlossaryEntry("tide", name)])
+    click(shell, "nav_glossaries")
+    idle()
+    item(shell, "glossary_list_view").forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Down)
+    QTest.keyClick(shell.window, Qt.Key.Key_Space)
+    idle()
+    qtbot.waitUntil(lambda: [item.name for item in shell.glossary.chosen] == ["B"])
+    # While the terms are loading, a used glossary offers nothing.
+    page, actions = shell.glossaries, []
+    page.usage_changed.connect(lambda: actions.append(page.usage_action if page.is_used else ""))
+    page.select(0)
+    page.select(1)
+    idle()
+    assert not any(actions)
+    shell.glossary.set_paused(True)
+    page.select(0)
+    idle()
+    assert not page.is_used and page.usage_action == ""
+
+
+def test_every_quick_switch_counts(
+    shell: Shell,
+    store: GlossaryStore,
+    idle: Callable[[], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name, target in (("A", Language.UK), ("B", Language.DE), ("C", Language.FR)):
+        store.save(Glossary(name, Language.EN, target), [GlossaryEntry("tide", name)])
+    click(shell, "nav_glossaries")
+    idle()
+    page = shell.glossaries
+
+    def used() -> list[str]:
+        return sorted(glossary.name for glossary in shell.glossary.chosen)
+
+    for row in range(3):
+        page.toggle(row)
+    idle()
+    assert used() == ["A", "B", "C"]
+    # On and off again while its terms are loading.
+    page.toggle(0)
+    idle()
+    page.toggle(0)
+    page.toggle(0)
+    idle()
+    assert used() == ["B", "C"]
+    # The switch for all glossaries comes last.
+    page.toggle(0)
+    shell.glossary.set_paused(True)
+    idle()
+    assert used() == ["B", "C"]
+    shell.glossary.set_paused(False)
+    with monkeypatch.context() as patch:
+        patch.setattr(GlossaryStore, "entries", Mock(side_effect=OSError))
+        page.toggle(0)
+        idle()
+    page.select(1)
+    idle()
+    # What could not be read is not tried again by itself.
+    assert used() == ["B", "C"]
+
+
+@pytest.mark.parametrize("language", ["en", "uk"])
+def test_the_usage_fits_the_smallest_window(
+    qapp: QApplication,
+    shell: Shell,
+    store: GlossaryStore,
+    idle: Callable[[], None],
+    language: UiLanguage,
+) -> None:
+    for name, source in (("A", Language.EN), ("B", Language.DE)):
+        store.save(Glossary(name, source, Language.UK), [GlossaryEntry("tide", name)])
+    first = store.list()[0]
+    shell.glossary.use((first, store.entries(first.id or 0)))
+    shell.window.resize(640, 480)
+    with interface_language(qapp, language):
+        shell._engine.retranslate()
+        click(shell, "nav_glossaries")
+        idle()
+        shell.glossaries.select(1)
+        idle()
+        QTest.qWait(50)
+        assert shell.glossaries.usage_kind == "asks"
+        details, button = item(shell, "glossary_usage_details"), item(shell, "glossary_use")
+        lower = button.mapToScene(QPointF(0, button.height())).y()
+        assert details.width() > 180 and button.width() < details.width() + 60
+        assert lower < item(shell, "shown_terms").mapToScene(QPointF(0, 0)).y()
+        new = item(shell, "glossary_new_term")
+        assert new.mapToScene(QPointF(0, new.height())).y() <= shell.window.height() - 32

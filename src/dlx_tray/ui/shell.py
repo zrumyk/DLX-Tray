@@ -1419,7 +1419,7 @@ class Shell(QObject):
 
     def set_history(self, path: Path, *, enabled: bool, limit: int) -> None:
         self.translation.set_history(path, enabled=enabled, limit=limit)
-        self.history.set_store(path, limit)
+        self.history.set_store(path, limit, enabled=enabled)
         self.saved_entries.set_store(path)
         self.saved.set_path(path)
 

@@ -17,7 +17,9 @@ Rectangle {
     readonly property int count: model?.count ?? 0
     readonly property int lastColumn: Math.min(shares.length, 5) - 1
     // A narrow table shows only the terms and their equivalents, unless they are edited.
-    readonly property var shares: candidates ? [0.18, 0.18, 0.15, 0.17, 0.11, 0.1, 0.11] : editable || width > 480 ? [0.23, 0.22, 0.21, 0.2, 0.14] : [0.5, 0.5]
+    readonly property var shares: candidates ? [0.18, 0.18, 0.15, 0.17, 0.11, 0.1, 0.11] : editable ? [0.23, 0.22, 0.21, 0.2, 0.14] : width > 480 ? [0.34, 0.34, 0.32] : [0.5, 0.5]
+    // Which values stand in the columns. The priority and the part of speech are seen in the editor.
+    readonly property var fields: candidates || editable ? [0, 1, 2, 3, 4, 5, 6] : [0, 1, 3]
     readonly property var titles: [qsTr("Source term"), qsTr("Equivalent"), qsTr("Part of speech"), qsTr("Notes"), qsTr("Priority"), qsTr("Category"), qsTr("Occurrences")]
     readonly property int checkWidth: editable ? 36 : 0
     readonly property int rowHeight: editable ? 46 : 38
@@ -82,7 +84,7 @@ Rectangle {
                     width: table.cellWidth(index)
                     height: table.rowHeight
                     rightPadding: Theme.gap
-                    text: table.titles[index]
+                    text: table.titles[table.fields[index]]
                     color: Theme.muted
                     font.pixelSize: Theme.noteText
                 }
@@ -176,8 +178,8 @@ Rectangle {
                     width: table.cellWidth(index)
                     height: table.rowHeight
                     editable: table.editable && index <= table.lastColumn
-                    label: table.titles[index]
-                    value: term.values[index]
+                    label: table.titles[table.fields[index]]
+                    value: term.values[table.fields[index]]
                     onEdited: text => table.model.edit(term.index, index, text)
                     onKeyPressed: event => table.move(event, term.index, index)
                 }

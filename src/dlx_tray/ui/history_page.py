@@ -143,6 +143,8 @@ class EntriesPage[S: EntryStore](QObject):
         self._operations = operations
         self._store: Callable[[], S] | None = None
         self._visible = False
+        # Whether new entries are added.
+        self._is_off = False
         self._history = make_controller(self._open_store)
         self._history.setParent(self)
         self._model = HistoryModel(names, saved, self)
@@ -197,6 +199,19 @@ class EntriesPage[S: EntryStore](QObject):
     @qt_property(str, notify=changed)
     def message(self) -> str:
         return self._history.message
+
+    @qt_property(str, notify=changed)
+    def situation(self) -> str:
+        """What the page shows: `list`, `loading`, `failed`, `nothing`, `off` or `empty`."""
+        if self._model.entries:
+            return "list"
+        if self._history.is_loading:
+            return "loading"
+        if not self._history.is_current:
+            return "failed"
+        if self._history.query:
+            return "nothing"
+        return "off" if self._is_off else "empty"
 
     @qt_property(int, notify=changed)
     def count(self) -> int:
@@ -316,7 +331,8 @@ class HistoryPage(EntriesPage[HistoryStore]):
         self._recent = HistoryController(open_store)
         return self._recent
 
-    def set_store(self, path: Path, limit: int) -> None:
+    def set_store(self, path: Path, limit: int, *, enabled: bool) -> None:
+        self._is_off = not enabled
         self._set_store(partial(HistoryStore, path, limit))
 
     def _can_clear(self) -> bool:
