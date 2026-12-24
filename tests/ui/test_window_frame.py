@@ -33,7 +33,7 @@ def test_windows_knows_the_parts_of_the_bar(tmp_path: Path) -> None:
         "source_text": client,
         "free": caption,
         "top edge": top,
-        "size": [1100, 700],
+        "size": [960, 640],
         "title above the content": 0,
         "free with a question": caption,
         "open with a question": True,
