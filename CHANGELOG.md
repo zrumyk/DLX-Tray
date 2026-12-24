@@ -17,8 +17,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The star is named **Add to Saved**.
 - **AI** is named only in the settings until it returns.
 - The cursor in the text is as high as the letters and no longer crosses the hint of an empty field.
+- A new or imported glossary is used at once, unless another one is in use for its languages or **Auto-detect** would then only hint at terms.
 
 ### Added
+- **The glossary stands beside the language** of the translation. Its button shows which one is in use. There you can choose another one, add a term,
+  and see whether the terms are put into the text or why there is only a hint.
+- **Use glossaries** switches all of them off and on everywhere. The choice is kept, also after a restart.
+- **Translated with other terms** appears under a translation when the glossaries in use would now give another text. Nothing is sent until you press **Translate again**.
 - A cross clears the text and its translation. `Ctrl+Z` brings the text back.
 - `Ctrl+1` to `Ctrl+6` open the pages. In the row of the pages Tab stops once, and the arrow keys, Home and End move between the entries.
 

@@ -213,6 +213,15 @@ class GlossaryStore:
                 for name, source, target, description, glossary_id in rows
             )
 
+    def sizes(self) -> dict[int, int]:
+        """The number of terms of each glossary that has any."""
+        with self._connect() as connection:
+            return dict(
+                connection.execute(
+                    "SELECT glossary_id, COUNT(*) FROM glossary_entries GROUP BY glossary_id"
+                )
+            )
+
     @staticmethod
     def _read_entries(
         connection: sqlite3.Connection, glossary_id: int

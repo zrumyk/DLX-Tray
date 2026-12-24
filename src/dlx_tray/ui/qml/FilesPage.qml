@@ -17,6 +17,7 @@ Item {
     }
 
     signal opening
+    signal glossariesRequested
 
     Connections {
         target: page.file
@@ -236,6 +237,7 @@ Item {
                 editable: false
                 translateFirst: page.file.progress === "new"
                 onCopyRequested: page.shell.copy_file_result()
+                onGlossariesRequested: page.glossariesRequested()
                 onInspected: (position, inSource) => page.shell.file_notes.inspect(position, inSource)
             }
             NotesPanel {

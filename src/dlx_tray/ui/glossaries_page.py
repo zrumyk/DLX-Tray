@@ -185,6 +185,7 @@ class GlossariesPage(QObject):
         super().__init__(parent)
         self._operations = operations
         self._translation = translation
+        self._visited = False
         self._glossary = glossary
         self.library = GlossaryLibrary(path, self)
         self._model = GlossaryModel(names, glossary.is_chosen, self)
@@ -203,6 +204,7 @@ class GlossariesPage(QObject):
         self.library.changed.connect(self.changed)
         self.library.listed.connect(self._show_glossaries)
         self.library.glossary_changed.connect(glossary.update_saved)
+        self.library.added.connect(glossary.adopt)
         # The library announces its state before it hands over a result.
         self.library.changed.connect(self._load_entries, Qt.ConnectionType.QueuedConnection)
         glossary.changed.connect(self.changed)
@@ -211,13 +213,16 @@ class GlossariesPage(QObject):
         self.selection_changed.connect(self.usage_changed)
         translation.languages_changed.connect(self.changed)
         translation.state_changed.connect(self.changed)
+        translation.status_changed.connect(self.usage_changed)
         operations.busy_changed.connect(self.changed)
 
     @Slot(bool)
     def show(self, visible: bool) -> None:
         self._visible = visible
         if visible and not self.library.is_busy:
-            selected = self._selected()
+            # Before the first visit only the panel beside a text has read the list.
+            selected = self._selected() if self._visited else None
+            self._visited = True
             self.library.refresh(selected.id if selected is not None else self.active_id)
 
     # List
@@ -255,6 +260,8 @@ class GlossariesPage(QObject):
 
     def _select(self, row: int) -> None:
         self._row = row
+        selected = self._selected()
+        self.library.selected_id = selected.id if selected is not None else None
         self._entries = None
         self._loaded = None
         self._terms.replace(())
@@ -354,12 +361,23 @@ class GlossariesPage(QObject):
         glossary = self._selected()
         return glossary is not None and self._glossary.is_chosen(glossary)
 
+    @property
+    def _is_empty(self) -> bool:
+        # While the entries are loading nothing is known.
+        return self._entries is not None and not self._entries
+
     @qt_property(str, notify=usage_changed)
     def usage(self) -> str:
         if not self.is_used:
             return self.tr("Not used")
+        if self._glossary.paused:
+            return self.tr("Glossaries are off")
         glossary = self._selected()
         assert glossary is not None
+        if self._is_empty:
+            return self.tr("No terms yet")
+        if not self._translation.gives_terms:
+            return self.tr("Used as a hint")
         inserting = inserting_sources(glossary.target)
         if glossary.source in inserting or (glossary.source is Language.AUTO and inserting):
             return self.tr("Used for translation")
@@ -376,7 +394,21 @@ class GlossariesPage(QObject):
                     "“{name}” is in use for these languages. This glossary would replace it."
                 )
                 return text.format(name=other)
+            if self._entries is not None and (
+                other := self._glossary.ends_insertion((glossary, self._entries))
+            ):
+                text = self.tr(
+                    "Together with “{name}”, Auto-detect would only hint at terms "
+                    "and not put them into the text."
+                )
+                return text.format(name=other)
             return self.tr("Its terms have no effect on translations yet.")
+        if self._glossary.paused:
+            return self.tr("They are off everywhere. The choice is kept.")
+        if self._is_empty:
+            return self.tr("Add terms, and they will be used at once.")
+        if not self._translation.gives_terms:
+            return self.tr("The official DeepL API gets no terms, so there is only a hint.")
         inserting = inserting_sources(glossary.target)
         if glossary.source in inserting:
             return self.tr(

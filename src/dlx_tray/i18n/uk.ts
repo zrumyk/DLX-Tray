@@ -389,6 +389,10 @@
         <translation>Не використовується</translation>
     </message>
     <message>
+        <source>Glossaries are off</source>
+        <translation>Глосарії вимкнено</translation>
+    </message>
+    <message>
         <source>Used for translation</source>
         <translation>Використовується для перекладу</translation>
     </message>
@@ -397,12 +401,32 @@
         <translation>Використовується як підказка</translation>
     </message>
     <message>
+        <source>No terms yet</source>
+        <translation>Ще немає термінів</translation>
+    </message>
+    <message>
         <source>“{name}” is in use for these languages. This glossary would replace it.</source>
         <translation>Для цієї пари мов діє «{name}». Вибір цього глосарія замінить його.</translation>
     </message>
     <message>
+        <source>Together with “{name}”, Auto-detect would only hint at terms and not put them into the text.</source>
+        <translation>Разом із «{name}» автовизначення лише підказуватиме терміни, а не вставлятиме їх у текст.</translation>
+    </message>
+    <message>
         <source>Its terms have no effect on translations yet.</source>
         <translation>Його терміни поки не впливають на переклад.</translation>
+    </message>
+    <message>
+        <source>They are off everywhere. The choice is kept.</source>
+        <translation>Їх вимкнено всюди. Вибір збережено.</translation>
+    </message>
+    <message>
+        <source>Add terms, and they will be used at once.</source>
+        <translation>Додайте терміни, і вони відразу почнуть діяти.</translation>
+    </message>
+    <message>
+        <source>The official DeepL API gets no terms, so there is only a hint.</source>
+        <translation>Офіційний DeepL API не отримує термінів, тож буде лише підказка.</translation>
     </message>
     <message>
         <source>Terms are put into the text. If one is not used, a hint appears under the translation.</source>
@@ -567,6 +591,169 @@
     <message>
         <source>Could not complete the glossary operation.</source>
         <translation>Не вдалося виконати операцію з глосарієм.</translation>
+    </message>
+</context>
+<context>
+    <name>GlossaryPanel</name>
+    <message>
+        <source>Glossaries off</source>
+        <translation>Глосарії вимкнено</translation>
+    </message>
+    <message>
+        <source>Glossary</source>
+        <translation>Глосарій</translation>
+    </message>
+    <message>
+        <source>Glossaries: {count}</source>
+        <translation>Глосарії: {count}</translation>
+    </message>
+    <message>
+        <source>Glossary: none in use</source>
+        <translation>Глосарій: жодного не вибрано</translation>
+    </message>
+    <message>
+        <source>Glossary: {name}</source>
+        <translation>Глосарій: {name}</translation>
+    </message>
+    <message>
+        <source>Off everywhere. The choice is kept.</source>
+        <translation>Вимкнено всюди. Вибір збережено.</translation>
+    </message>
+    <message>
+        <source>Only a hint: the official DeepL API gets no terms.</source>
+        <translation>Лише підказка: офіційний DeepL API не отримує термінів.</translation>
+    </message>
+    <message>
+        <source>No terms are used for these languages.</source>
+        <translation>Для цих мов терміни не використовуються.</translation>
+    </message>
+    <message>
+        <source>The glossary has no terms yet.</source>
+        <translation>У глосарії ще немає термінів.</translation>
+    </message>
+    <message>
+        <source>Terms are put into the translation.</source>
+        <translation>Терміни вставляються в переклад.</translation>
+    </message>
+    <message>
+        <source>Terms are put in. With Auto-detect there is only a hint, because several glossaries are on.</source>
+        <translation>Терміни вставляються. З автовизначенням буде лише підказка, бо ввімкнено кілька глосаріїв.</translation>
+    </message>
+    <message>
+        <source>Only a hint. To put terms in, choose the language of the text or one glossary.</source>
+        <translation>Лише підказка: щоб вставляти терміни, виберіть мову тексту або один глосарій.</translation>
+    </message>
+    <message>
+        <source>While typing only a hint. To put terms in, choose the language of the text.</source>
+        <translation>Під час набору лише підказка: щоб вставляти терміни, виберіть мову тексту.</translation>
+    </message>
+    <message>
+        <source>Only a hint. To put terms in, choose the language of the text.</source>
+        <translation>Лише підказка: щоб вставляти терміни, виберіть мову тексту.</translation>
+    </message>
+    <message>
+        <source>Only a hint: DLX changes the form of Ukrainian terms.</source>
+        <translation>Лише підказка: DLX міняє форму українських термінів.</translation>
+    </message>
+    <message>
+        <source>Only a hint: for these languages terms are not put in.</source>
+        <translation>Лише підказка: для цих мов терміни не вставляються.</translation>
+    </message>
+    <message>
+        <source>For translations into: {target}</source>
+        <translation>Мова перекладу: {target}</translation>
+    </message>
+    <message>
+        <source>For {source} → {target}</source>
+        <translation>Для пари {source} → {target}</translation>
+    </message>
+    <message>
+        <source>From any language, if the pair has none</source>
+        <translation>З будь-якої мови, якщо пара не має свого</translation>
+    </message>
+    <message>
+        <source>{language} · terms: {count}</source>
+        <translation>{language} · термінів: {count}</translation>
+    </message>
+    <message>
+        <source>Terms: {count}</source>
+        <translation>Термінів: {count}</translation>
+    </message>
+    <message>
+        <source>Any language → {target}</source>
+        <translation>Будь-яка мова → {target}</translation>
+    </message>
+    <message>
+        <source>Glossary: “{name}”</source>
+        <translation>Глосарій: «{name}»</translation>
+    </message>
+    <message>
+        <source>New glossary: “{name}”</source>
+        <translation>Новий глосарій: «{name}»</translation>
+    </message>
+    <message>
+        <source>Together with “{name}”, Auto-detect would then only hint at terms.</source>
+        <translation>Разом із «{name}» автовизначення тоді лише підказуватиме терміни.</translation>
+    </message>
+    <message>
+        <source>Term · {language}</source>
+        <translation>Термін · {language}</translation>
+    </message>
+    <message>
+        <source>Equivalent · {language}</source>
+        <translation>Відповідник · {language}</translation>
+    </message>
+    <message>
+        <source>Enter the term and its equivalent.</source>
+        <translation>Введіть термін і його відповідник.</translation>
+    </message>
+    <message>
+        <source>Term added.</source>
+        <translation>Термін додано.</translation>
+    </message>
+    <message>
+        <source>Glossaries</source>
+        <translation>Глосарії</translation>
+    </message>
+    <message>
+        <source>Use glossaries</source>
+        <translation>Використовувати глосарії</translation>
+    </message>
+    <message>
+        <source>No glossary for these languages yet. Add a term, and the app creates one.</source>
+        <translation>Глосаріїв для цих мов ще немає. Додайте термін, і програма створить глосарій.</translation>
+    </message>
+    <message>
+        <source>None of these</source>
+        <translation>Жоден із них</translation>
+    </message>
+    <message>
+        <source>Only for this pair</source>
+        <translation>Лише для цієї пари</translation>
+    </message>
+    <message>
+        <source>Add term…</source>
+        <translation>Додати термін…</translation>
+    </message>
+    <message>
+        <source>All glossaries…</source>
+        <translation>Усі глосарії…</translation>
+    </message>
+    <message>
+        <source>New term</source>
+        <translation>Новий термін</translation>
+    </message>
+    <message>
+        <source>Term</source>
+        <translation>Термін</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Скасувати</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Додати</translation>
     </message>
 </context>
 <context>
@@ -2201,6 +2388,14 @@
     <message>
         <source>Translate to detect the source language, or choose it to swap.</source>
         <translation>Перекладіть текст, щоб визначити його мову, або виберіть її вручну, щоб поміняти мови місцями.</translation>
+    </message>
+    <message>
+        <source>Translated with other terms.</source>
+        <translation>Перекладено з іншими термінами.</translation>
+    </message>
+    <message>
+        <source>Translate again</source>
+        <translation>Перекласти знову</translation>
     </message>
     <message>
         <source>Copy</source>

@@ -119,7 +119,7 @@ class _Entries:
 
 
 @lru_cache(maxsize=8)
-def _prepared(entries: tuple[GlossaryEntry, ...]) -> _Entries:
+def _shared(entries: tuple[GlossaryEntry, ...]) -> _Entries:
     return _Entries(entries)
 
 
@@ -234,9 +234,22 @@ class ChosenTerms:
         language = source if source is not Language.AUTO or glossary is None else glossary.source
         self._inserting = glossary if glossary and _inserts(language, target) else None
         self._language = language
+        # The cache reads every entry to find them, which is too slow for each paragraph.
+        self._ready: dict[int, _Entries] = {}
+
+    def _prepared(self, glossary: TermGlossary) -> _Entries:
+        ready = self._ready.get(id(glossary))
+        if ready is None:
+            ready = self._ready[id(glossary)] = _shared(glossary.entries)
+        return ready
 
     def __bool__(self) -> bool:
         return bool(self._glossaries)
+
+    @property
+    def inserts(self) -> bool:
+        """Whether terms go into the text. Otherwise there is only the hint."""
+        return self._inserting is not None
 
     def _for(self, source: Language) -> TermGlossary | None:
         """An exact source language wins over any language."""
@@ -262,7 +275,7 @@ class ChosenTerms:
         pairs: list[tuple[str, str]] = []
         quoted: set[str] = set()
         marked = offset = 0
-        for place, entry in _prepared(self._inserting.entries).find(text):
+        for place, entry in self._prepared(self._inserting).find(text):
             if _is_literal(text, place) or not _has_dictionary_form(
                 self._language, entry, text, place
             ):
@@ -300,22 +313,26 @@ class ChosenTerms:
         )
 
     def missing(
-        self, sources: Iterable[str], answer: str, detected: Language | None
+        self, sources: Iterable[str], answer: str | Iterable[str], detected: Language | None
     ) -> tuple[MissingTerm, ...]:
-        """Return the terms of the source that the answer has in no known form."""
+        """Return the terms of the source that the answer, or its parts, have in no known form."""
         glossary = self._for(
             detected or Language.AUTO if self._source is Language.AUTO else self._source
         )
         if glossary is None:
             return ()
-        entries = _prepared(glossary.entries)
+        entries = self._prepared(glossary)
         found = dict.fromkeys(
             MissingTerm(entry.source_term.strip(), entry.target_term.strip())
             for text in sources
             for _, entry in entries.find(text)
         )
         targets = {term: canonical_term(term.target_term) for term in found}
-        present = {place.term for place in TermFinder(targets.values()).places(answer)}
+        if not targets:
+            return ()
+        finder = TermFinder(targets.values())
+        parts = (answer,) if isinstance(answer, str) else answer
+        present = {place.term for part in parts for place in finder.places(part)}
         return tuple(term for term, target in targets.items() if target not in present)
 
 

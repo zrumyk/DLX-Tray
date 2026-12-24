@@ -60,6 +60,7 @@ from dlx_tray.ui.failure_text import describe_failure
 from dlx_tray.ui.file_controller import Confirmation, FileController
 from dlx_tray.ui.glossaries_page import GlossariesPage
 from dlx_tray.ui.glossary_controller import GlossaryController, TranslationSnapshot
+from dlx_tray.ui.glossary_panel import GlossaryPanel
 from dlx_tray.ui.history_page import HistoryPage, SavedPage
 from dlx_tray.ui.image_translation import ImageTranslation
 from dlx_tray.ui.images_page import IMAGE_SUFFIXES, ImagesPage, PictureProvider
@@ -74,6 +75,7 @@ from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_window import SelectionWindow
 from dlx_tray.ui.settings_page import MakeController, SettingsPage
 from dlx_tray.ui.status_controller import StatusController
+from dlx_tray.ui.term_changes import TermChanges
 from dlx_tray.ui.term_hint import TermHint
 from dlx_tray.ui.term_review import TermReview
 from dlx_tray.ui.text_loader import IMMEDIATE_CHARS, TextLoader
@@ -245,6 +247,16 @@ class Shell(QObject):
         self.glossaries = GlossariesPage(
             glossary_path, dict(names), self.operations, self.translation, self.glossary, self
         )
+        self.panel = GlossaryPanel(
+            dict(names),
+            self.translation,
+            self.glossary,
+            self.glossaries.library,
+            self._types_with_terms,
+            self,
+        )
+        self.automatic.changed.connect(self.panel.changed)
+        self._term_changes = TermChanges(self._source_text, self.translation, self.glossary, self)
         self.glossaries.delete_requested.connect(self._ask_to_delete_glossary)
         self.glossaries.editor_changed.connect(self.dialog_changed)
         self.settings = SettingsPage(self.operations, self)
@@ -817,6 +829,19 @@ class Shell(QObject):
     @qt_property(QObject)
     def glossaries_page(self) -> QObject:
         return self.glossaries
+
+    def _types_with_terms(self) -> bool:
+        """Whether translation while typing is on for the page with the panel."""
+        shows_text = self.translation.source_document is self._source_text
+        return self.automatic.enabled and shows_text
+
+    @qt_property(QObject)
+    def glossary_panel(self) -> QObject:
+        return self.panel
+
+    @qt_property(QObject)
+    def term_changes(self) -> QObject:
+        return self._term_changes
 
     @qt_property(QObject)
     def text_hint(self) -> QObject:
@@ -1526,6 +1551,7 @@ class Shell(QObject):
         self.settings.controller.wait()
         self.glossaries.library.wait()
         self.glossary.wait()
+        self._term_changes.wait()
         if self._frame is not None:
             self._frame.release()
         shiboken6.delete(self._engine)

@@ -268,7 +268,13 @@ def test_text_drop_menu_and_tab_order(shell: Shell, qtbot: QtBot) -> None:
 
     source.forceActiveFocus()
     # The swap is off without a known language.
-    order = ("translate_while_typing", "translate", "target_languages", "result_text")
+    order = (
+        "translate_while_typing",
+        "translate",
+        "target_languages",
+        "glossary_button",
+        "result_text",
+    )
     for name in order:
         _press(shell, Qt.Key.Key_Tab)
         assert item(shell, name).hasActiveFocus(), name

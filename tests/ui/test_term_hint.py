@@ -132,6 +132,71 @@ def test_every_route_uses_the_glossary(
     assert "елінг" not in caplog.text.casefold() and "boathouse" not in caplog.text
 
 
+def test_no_route_uses_a_paused_glossary(
+    run_shell: RunShell,
+    hotkey: SelectionHotkey,
+    fake_dlx: FakeDLXFactory,
+    qtbot: QtBot,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(overlay_window, "animations_enabled", lambda: False)
+    fragment = Fragment(TEXT, 20, 25, 260, 42, 52, 95)
+    monkeypatch.setattr(ocr, "read_fragments", lambda *_args, **_options: [fragment])
+    document = tmp_path / "plan.txt"
+    document.write_text(TEXT, "utf-8")
+    plain = "Човновий сарай біля пірсів."
+
+    with fake_dlx([]) as server:
+        requests: list[list[str]] = []
+        server.on_request = lambda texts, step: requests.append(texts) or step
+        server.answers = {TEXT: plain}
+
+        def check(shell: Shell) -> None:
+            shell.glossary.use((Glossary("Harbor", Language.EN, Language.UK, id=1), ENTRIES))
+            shell.glossary.set_paused(True)
+            write(shell, TEXT)
+            translate(shell, qtbot)
+            assert result(shell) == plain and not shell._text_hint.terms
+            # The selection
+            hotkey.selection_ready.emit(TEXT)
+            popup = shell._selection
+            assert popup is not None
+            qtbot.waitUntil(lambda: popup.controller.tone == "done")
+            assert popup.controller.document.toPlainText() == plain
+            shown = popup.window.findChild(QQuickItem, "selection_hint_text")
+            assert shown is None or not shown.isVisible()
+            popup.controller.close()
+            qtbot.waitUntil(lambda: shell._selection is None)
+            # A file
+            open_page(shell, "files")
+            choose_file(shell, "open_dialog", document)
+            qtbot.waitUntil(lambda: not shell.is_busy)
+            translate(shell, qtbot, "file_translate")
+            assert result(shell) == plain
+            assert not item(shell, "file_terms").isVisible()
+            # The screen and an image
+            picture = QImage(400, 60, QImage.Format.Format_RGB32)
+            picture.fill(Qt.GlobalColor.white)
+            view = shell.screen_translation
+            screen = QGuiApplication.primaryScreen()
+            view.start(picture, screen, QRect(50, 50, 400, 60), Language.EN, Language.UK)
+            qtbot.waitUntil(lambda: view.stage == "done")
+            assert view.text == plain
+            view.dismiss()
+            assert shell.term_options.term_glossaries == ()
+            # Typing
+            open_page(shell, "text")
+            shell.automatic._typing.setInterval(20)
+            shell.automatic.set_enabled(True)
+            write(shell, TEXT + " ")
+            write(shell, TEXT)
+            qtbot.waitUntil(lambda: shell.automatic.state == "current")
+            assert requests == [[TEXT]] * 5 and not shell._text_hint.terms
+
+        run_shell(_settings(server.url, Language.EN), check)
+
+
 def test_the_choice_survives_a_restart(
     run_shell: RunShell, fake_dlx: FakeDLXFactory, qtbot: QtBot, tmp_path: Path
 ) -> None:
@@ -151,6 +216,7 @@ def test_the_choice_survives_a_restart(
             settings = _settings(server.url, Language.AUTO)
             settings.cache_enabled = True
             settings.chosen_glossaries = stored.chosen_glossaries if stored else ()
+            settings.glossaries_paused = stored.glossaries_paused if stored else False
             return settings
 
         def first(shell: Shell) -> None:
@@ -172,10 +238,19 @@ def test_the_choice_survives_a_restart(
             assert requests == [[SENT], [TEXT]]
             shell.glossaries.library.delete(saved)
             qtbot.waitUntil(lambda: not shell.glossaries.library.is_busy)
+            shell.glossary.set_paused(True)
+
+        def third(shell: Shell) -> None:
+            # The switch keeps the choice, and both outlast the app.
+            qtbot.waitUntil(lambda: bool(shell.glossary.chosen))
+            assert shell.glossary.paused and shell.glossary.term_glossaries == ()
+            assert shell.panel.state == "off"
 
         run_shell(start(), first)
         run_shell(start(), second)
-    assert Settings.load(settings_file, env_file=None).chosen_glossaries == (other.id,)
+        run_shell(start(), third)
+    kept = Settings.load(settings_file, env_file=None)
+    assert kept.chosen_glossaries == (other.id,) and kept.glossaries_paused
 
 
 def test_the_list_opens_copies_and_closes(shell: Shell, qtbot: QtBot) -> None:
