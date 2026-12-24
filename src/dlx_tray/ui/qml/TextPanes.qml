@@ -22,6 +22,9 @@ Item {
     property bool savable: false
     // Glossary terms that the result does not have.
     property var termHint: null
+    // Whether other glossaries than those of the translation are in use now.
+    property var termChanges: null
+    readonly property bool termsDiffer: termChanges?.differs ?? false
     // Distinguishes the object names of the two pages.
     property string prefix
     // The part of the width that the source takes. The user can drag the border.
@@ -56,6 +59,7 @@ Item {
     }
 
     signal copyRequested
+    signal glossariesRequested
     // The user went to another place in the source or in the result.
     signal inspected(position: int, inSource: bool)
 
@@ -220,15 +224,36 @@ Item {
         border.color: Theme.line
 
         LanguageHeading {
+            id: targetHeading
             objectName: "target_languages"
             x: Theme.resultMargin - Theme.gap
             y: 8
-            most: parent.width - x - 14
+            most: parent.width - x - 14 - Theme.gap - glossaryButton.width
             label: qsTr("Target language")
             model: panes.shell.target_languages
             code: panes.translation.target_code
             enabled: panes.translation.can_choose_languages
             onChosen: code => panes.translation.choose_target(code)
+        }
+        GlossaryButton {
+            id: glossaryButton
+            objectName: "glossary_button"
+            anchors.right: parent.right
+            anchors.rightMargin: 14
+            y: 10
+            glossaries: panes.shell.glossary_panel
+            // The name of the language goes first.
+            collapsed: targetHeading.x + targetHeading.wanted + Theme.gap + fullWidth + 14 > parent.width
+            onClicked: glossaryPanel.visible ? glossaryPanel.close() : glossaryPanel.open()
+
+            GlossaryPanel {
+                id: glossaryPanel
+                objectName: "glossary_panel"
+                x: glossaryButton.width - width
+                y: glossaryButton.height + 6
+                glossaries: panes.shell.glossary_panel
+                onAllRequested: panes.glossariesRequested()
+            }
         }
         ColumnLayout {
             anchors.fill: parent
@@ -251,7 +276,7 @@ Item {
             }
             Loader {
                 // Most translations have no hint.
-                active: panes.termHint !== null && panes.termHint.text
+                active: panes.termHint !== null && panes.termHint.text && !panes.termsDiffer
                 visible: active
                 Layout.fillWidth: true
                 Layout.margins: 14
@@ -262,6 +287,48 @@ Item {
                     hint: panes.termHint
                     prefix: panes.prefix
                     visibleRows: panes.height < 420 ? 2 : 4
+                }
+            }
+            // It replaces the hint, which belonged to the other terms.
+            Rectangle {
+                objectName: panes.prefix + "terms_differ"
+                visible: panes.termsDiffer && !panes.working
+                Layout.fillWidth: true
+                Layout.leftMargin: 14
+                Layout.rightMargin: 14
+                implicitHeight: Math.max(44, differText.implicitHeight + 2 * Theme.gap)
+                radius: Theme.radius
+                color: Theme.surface
+                border.width: Theme.contrast ? 1 : 0
+                border.color: Theme.line
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 5
+                    spacing: Theme.gap
+
+                    Icon {
+                        size: 14
+                        text: "\uE82D"
+                        color: Theme.accent
+                    }
+                    ThemedText {
+                        id: differText
+                        Layout.fillWidth: true
+                        text: qsTr("Translated with other terms.")
+                        wrapMode: Text.Wrap
+                        font.pixelSize: Theme.noteText
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                    }
+                    ActionButton {
+                        objectName: panes.prefix + "translate_again"
+                        quiet: true
+                        enabled: panes.translation.can_translate
+                        text: qsTr("Translate again")
+                        onClicked: panes.shell.translate()
+                    }
                 }
             }
             // The progress takes the place of the buttons, so nothing jumps.

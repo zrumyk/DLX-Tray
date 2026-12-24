@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import suppress
+from enum import StrEnum
 from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QObject, Qt, QThread, Signal, Slot
 
 from dlx_tray.contracts.cloud_v1 import EXTRACT_TERMS_MAX_UNITS, ExtractTermsResponse
+from dlx_tray.core.glossary_terms import ChosenTerms
 from dlx_tray.core.models import (
     CloudAuthError,
     CloudQuotaExceededError,
@@ -28,6 +30,26 @@ log = logging.getLogger(__name__)
 
 type GlossarySelection = tuple[Glossary, tuple[GlossaryEntry, ...]]
 type TranslationSnapshot = tuple[str | SourceFile, Language, Language]
+
+
+class Use(StrEnum):
+    """What glossaries do for a pair of languages. All after INSERTED_IF_CHOSEN is only a hint."""
+
+    UNUSED = "unused"
+    INSERTED = "inserted"
+    # With "Auto-detect" there would be only a hint, because several glossaries fit.
+    INSERTED_IF_CHOSEN = "inserted_if_chosen"
+    SEVERAL = "several"
+    TYPING = "typing"
+    ANY_LANGUAGE = "any_language"
+    UKRAINIAN = "ukrainian"
+    UNCHECKED = "unchecked"
+
+
+def _term_glossaries(selections: Iterable[GlossarySelection]) -> tuple[TermGlossary, ...]:
+    return tuple(
+        TermGlossary(glossary.source, glossary.target, entries) for glossary, entries in selections
+    )
 
 
 class _StoreTask[T](QThread):
@@ -59,12 +81,15 @@ class GlossaryLibrary(QObject):
     listed = Signal(int)
     # A glossary got new contents, or None after deletion.
     glossary_changed = Signal(int, object)
+    # A new or imported glossary with its entries.
+    added = Signal(object)
 
     def __init__(self, path: Path, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._store = partial(GlossaryStore, path)
         self._task: QThread | None = None
         self.glossaries: tuple[Glossary, ...] = ()
+        self.sizes: dict[int, int] = {}
         self.message = ""
         application = QCoreApplication.instance()
         assert application is not None
@@ -108,13 +133,18 @@ class GlossaryLibrary(QObject):
         task.start()
 
     def refresh(self, selected_id: int | None = None) -> None:
-        def update(glossaries: tuple[Glossary, ...]) -> None:
+        def read() -> tuple[tuple[Glossary, ...], dict[int, int]]:
+            store = self._store()
+            return store.list(), store.sizes()
+
+        def update(content: tuple[tuple[Glossary, ...], dict[int, int]]) -> None:
+            glossaries, self.sizes = content
             self.glossaries = glossaries
             ids = [glossary.id for glossary in glossaries]
             row = ids.index(selected_id) if selected_id in ids else 0
             self.listed.emit(row if glossaries else -1)
 
-        self._run(lambda: self._store().list(), update)
+        self._run(read, update)
 
     def load_entries(
         self, glossary: Glossary, loaded: Callable[[tuple[GlossaryEntry, ...]], None]
@@ -132,6 +162,8 @@ class GlossaryLibrary(QObject):
 
         def finished(updated: Glossary) -> None:
             self.glossary_changed.emit(_saved_id(updated), (updated, entries))
+            if glossary.id is None:
+                self.added.emit((updated, entries))
             if saved is not None:
                 saved()
             else:
@@ -149,10 +181,16 @@ class GlossaryLibrary(QObject):
         self._run(lambda: self._store().delete(glossary_id), deleted)
 
     def import_file(self, path: Path, glossary: Glossary) -> None:
-        self._run(
-            lambda: self._store().import_file(path, glossary),
-            lambda saved: self.refresh(saved.id),
-        )
+        def read() -> GlossarySelection:
+            store = self._store()
+            saved = store.import_file(path, glossary)
+            return saved, store.entries(_saved_id(saved))
+
+        def finished(selection: GlossarySelection) -> None:
+            self.added.emit(selection)
+            self.refresh(selection[0].id)
+
+        self._run(read, finished)
 
     def export_file(self, glossary: Glossary, path: Path) -> None:
         glossary_id = _saved_id(glossary)
@@ -205,6 +243,8 @@ class GlossaryController(QObject):
         # Remembered glossaries that were not read yet.
         self._unread: tuple[int, ...] = ()
         self._reading: _StoreTask[list[GlossarySelection]] | None = None
+        # The switch for all glossaries. It keeps the choice.
+        self.paused = False
         self._cloud: CloudAiTranslator | None = None
         self._budget = EXTRACT_TERMS_MAX_UNITS
         self._snapshot: TranslationSnapshot | None = None
@@ -228,6 +268,12 @@ class GlossaryController(QObject):
     def chosen(self) -> tuple[Glossary, ...]:
         return tuple(glossary for glossary, _ in self._chosen.values())
 
+    def set_paused(self, paused: bool) -> None:
+        if paused != self.paused:
+            self.paused = paused
+            self.changed.emit()
+            self.choice_changed.emit()
+
     def is_chosen(self, glossary: Glossary) -> bool:
         return glossary.id in self._chosen
 
@@ -241,16 +287,60 @@ class GlossaryController(QObject):
         )
 
     def terms(self, source: Language, target: Language) -> tuple[GlossaryEntry, ...]:
-        chosen = self.chosen_for(source, target)
+        chosen = None if self.paused else self.chosen_for(source, target)
         return chosen[1] if chosen is not None else ()
 
     @property
     def term_glossaries(self) -> tuple[TermGlossary, ...]:
         """What the user chose, for a translation outside the AI mode."""
-        return tuple(
-            TermGlossary(glossary.source, glossary.target, entries)
-            for glossary, entries in self._chosen.values()
-        )
+        return () if self.paused else _term_glossaries(self._chosen.values())
+
+    def explain(self, source: Language, target: Language, *, typing: bool) -> Use:
+        """What the chosen glossaries do for these languages while nothing is paused."""
+        # With "Auto-detect" the text can have the language of any of them.
+        fitting = [
+            item
+            for item in self._chosen.values()
+            if item[0].target == target
+            and (source is Language.AUTO or item[0].supports(source, target))
+        ]
+        if not fitting:
+            return Use.UNUSED
+        chosen = _term_glossaries(self._chosen.values())
+        detects = ChosenTerms(chosen, Language.AUTO, target)
+        if source is not Language.AUTO:
+            if ChosenTerms(chosen, source, target).inserts:
+                others = [item for item in chosen if item.target == target and item.entries]
+                return Use.INSERTED if len(others) < 2 else Use.INSERTED_IF_CHOSEN
+            return Use.UKRAINIAN if source is Language.UK else Use.UNCHECKED
+        if len(fitting) > 1:
+            return Use.SEVERAL
+        language = fitting[0][0].source
+        if language is Language.AUTO:
+            return Use.ANY_LANGUAGE
+        if not detects.inserts:
+            return Use.UKRAINIAN if language is Language.UK else Use.UNCHECKED
+        # Translation while typing sends one request, so it cannot correct a wrong language.
+        return Use.TYPING if typing else Use.INSERTED
+
+    def ends_insertion(self, selection: GlossarySelection) -> str:
+        """The name of a glossary whose terms automatic detection would then only hint at."""
+        glossary = selection[0]
+        others = [
+            item
+            for item in self._chosen.values()
+            if item[0].id != glossary.id and item[0].languages != glossary.languages
+        ]
+        before = ChosenTerms(_term_glossaries(others), Language.AUTO, glossary.target)
+        after = ChosenTerms(_term_glossaries([*others, selection]), Language.AUTO, glossary.target)
+        if not before.inserts or after.inserts:
+            return ""
+        return next(item[0].name for item in others if item[0].target == glossary.target)
+
+    def adopt(self, selection: GlossarySelection) -> None:
+        """Use a new glossary at once, unless that would replace or weaken another one."""
+        if self._chosen_exactly(selection[0]) is None and not self.ends_insertion(selection):
+            self.use(selection)
 
     def _choose(self, selection: GlossarySelection) -> None:
         """Put a glossary in use, instead of another one for the same languages."""
@@ -295,8 +385,11 @@ class GlossaryController(QObject):
             # New languages can meet those of another chosen glossary.
             self.use(selection)
 
-    def restore(self, ids: Sequence[int]) -> None:
+    def restore(self, ids: Sequence[int], *, paused: bool = False) -> None:
         """Read the remembered glossaries in the background. Deleted ones are forgotten."""
+        # This is no choice of the user, so nothing has to be saved.
+        self.paused = paused
+        self.changed.emit()
         path = self.path
         if not ids or path is None or self._reading is not None:
             return

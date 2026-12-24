@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from threading import Event
 from time import monotonic
 from typing import Literal
@@ -34,6 +35,18 @@ _COOLDOWN_TICK_MS = 200
 _MAX_CHARS = 10_000
 
 type _Input = tuple[str, Language, Language]
+
+
+@dataclass(frozen=True, slots=True)
+class _Answer:
+    """A translation with what was asked for. The glossaries can change on its way."""
+
+    content: _Input
+    glossaries: tuple[TermGlossary, ...]
+    result: TranslationResult
+    missing_terms: tuple[MissingTerm, ...]
+
+
 type _State = Literal["", "translating", "paused", "stopped", "too_long", "failed"]
 
 
@@ -53,7 +66,7 @@ class _Request(QThread):
         self.missing_terms: tuple[MissingTerm, ...] = ()
         # The text fits one request only without its glossary terms.
         self.too_long = False
-        self._glossaries = glossaries
+        self.glossaries = glossaries
         self.error: Exception | None = None
         self._request = request
         self._formality = formality
@@ -61,13 +74,13 @@ class _Request(QThread):
     def run(self) -> None:
         try:
             text, source, target = self.content
-            terms = _insertable_terms(self._glossaries, source, target)
+            terms = _insertable_terms(self.glossaries, source, target)
             # The search for many terms takes too long for the thread of the interface.
             if terms and not self._request.fits(text, terms):
                 self.too_long = True
                 return
             result = self._request.translate(*self.content, self._formality, self.cancel, terms)
-            self.missing_terms = ChosenTerms(self._glossaries, source, target).missing(
+            self.missing_terms = ChosenTerms(self.glossaries, source, target).missing(
                 (text,), result.text, result.detected_source
             )
             self.result = result
@@ -130,7 +143,7 @@ class AutomaticTranslation(QObject):
         # A problem is announced once and not after every pause.
         self._announced: _State = ""
         # Undoing an edit brings this back without a request.
-        self._last: tuple[_Input, TranslationResult, tuple[MissingTerm, ...]] | None = None
+        self._last: _Answer | None = None
         self._glossaries: tuple[TermGlossary, ...] = ()
         self._typing = QTimer(self)
         self._typing.setSingleShot(True)
@@ -244,7 +257,6 @@ class AutomaticTranslation(QObject):
         """Use these glossaries for the next text. The shown translation stays."""
         if glossaries != self._glossaries:
             self._glossaries = glossaries
-            self._last = None
 
     # Workflow
 
@@ -318,8 +330,11 @@ class AutomaticTranslation(QObject):
             self._set_state("")
         elif not self._make_request.fits(text):
             self._set_state("too_long")
-        elif self._last is not None and self._last[0] == content:
-            self._show(*self._last)
+        elif (last := self._last) and (last.content, last.glossaries) == (
+            content,
+            self._glossaries,
+        ):
+            self._show(last)
         else:
             request = _Request(self._make_request, content, self._formality, self._glossaries, self)
             self._request = request
@@ -328,13 +343,17 @@ class AutomaticTranslation(QObject):
                 self._set_state("translating")
             request.start()
 
-    def _show(
-        self, content: _Input, result: TranslationResult, missing_terms: tuple[MissingTerm, ...]
-    ) -> None:
-        self._last = content, result, missing_terms
+    def _show(self, answer: _Answer) -> None:
+        self._last = answer
         self._announced = ""
         self._limited = False
-        self._translation.show_automatic(self._source, self._result, result, missing_terms)
+        self._translation.show_automatic(
+            self._source,
+            self._result,
+            answer.result,
+            answer.missing_terms,
+            answer.glossaries,
+        )
         self.translated.emit()
         self._set_state("")
 
@@ -347,7 +366,11 @@ class AutomaticTranslation(QObject):
         request.deleteLater()
         if not request.cancel.is_set():
             if request.result is not None:
-                self._show(request.content, request.result, request.missing_terms)
+                self._show(
+                    _Answer(
+                        request.content, request.glossaries, request.result, request.missing_terms
+                    )
+                )
             elif request.too_long:
                 self._set_state("too_long")
             elif isinstance(request.error, RateLimitedError):

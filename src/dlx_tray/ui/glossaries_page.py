@@ -203,6 +203,7 @@ class GlossariesPage(QObject):
         self.library.changed.connect(self.changed)
         self.library.listed.connect(self._show_glossaries)
         self.library.glossary_changed.connect(glossary.update_saved)
+        self.library.added.connect(glossary.adopt)
         # The library announces its state before it hands over a result.
         self.library.changed.connect(self._load_entries, Qt.ConnectionType.QueuedConnection)
         glossary.changed.connect(self.changed)
@@ -358,6 +359,8 @@ class GlossariesPage(QObject):
     def usage(self) -> str:
         if not self.is_used:
             return self.tr("Not used")
+        if self._glossary.paused:
+            return self.tr("Glossaries are off")
         glossary = self._selected()
         assert glossary is not None
         inserting = inserting_sources(glossary.target)
@@ -376,7 +379,17 @@ class GlossariesPage(QObject):
                     "“{name}” is in use for these languages. This glossary would replace it."
                 )
                 return text.format(name=other)
+            if self._entries is not None and (
+                other := self._glossary.ends_insertion((glossary, self._entries))
+            ):
+                text = self.tr(
+                    "Together with “{name}”, Auto-detect would only hint at terms "
+                    "and not put them into the text."
+                )
+                return text.format(name=other)
             return self.tr("Its terms have no effect on translations yet.")
+        if self._glossary.paused:
+            return self.tr("They are off everywhere. The choice is kept.")
         inserting = inserting_sources(glossary.target)
         if glossary.source in inserting:
             return self.tr(

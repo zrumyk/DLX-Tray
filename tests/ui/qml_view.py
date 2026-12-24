@@ -1,6 +1,6 @@
 """Find and use the objects of the QML interface."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from PySide6.QtCore import QMetaObject, QObject, QPoint, QPointF, Qt, QUrl
@@ -25,6 +25,24 @@ def click(shell: Shell, name: str, button: Qt.MouseButton = Qt.MouseButton.LeftB
     assert target.isVisible() and target.isEnabled(), name
     center = target.mapToScene(QPointF(target.width() / 2, target.height() / 2)).toPoint()
     QTest.mouseClick(shell.window, button, Qt.KeyboardModifier.NoModifier, center)
+
+
+def list_item(shell: Shell, view: str, name: str) -> QQuickItem:
+    """Find a part of a row. A Repeater owns its rows only visually."""
+
+    def search(parent: QQuickItem) -> Iterator[QQuickItem]:
+        for child in parent.childItems():
+            if child.objectName() == name:
+                yield child
+            yield from search(child)
+
+    return next(search(item(shell, view)))
+
+
+def click_item(shell: Shell, target: QQuickItem) -> None:
+    assert target.isVisible() and target.isEnabled()
+    center = target.mapToScene(QPointF(target.width() / 2, target.height() / 2)).toPoint()
+    QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, pos=center)
 
 
 def drag(shell: Shell, name: str, distance: int) -> None:

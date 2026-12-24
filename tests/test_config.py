@@ -409,3 +409,10 @@ def test_chosen_glossaries_survive_a_damaged_list(
     assert settings.chosen_glossaries == expected
     settings.save(path)
     assert Settings.load(path, env_file=None).chosen_glossaries == expected
+
+
+@pytest.mark.parametrize(("saved", "expected"), [(True, True), (False, False), ("yes?", False)])
+def test_paused_glossaries_survive_damage(tmp_path: Path, saved: object, expected: bool) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"settings_version": 3, "glossaries_paused": saved}), "utf-8")
+    assert Settings.load(path, env_file=None).glossaries_paused is expected

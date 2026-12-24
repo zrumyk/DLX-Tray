@@ -471,16 +471,18 @@ def _run_window(
 
     def save_glossary_choice() -> None:
         # Like the typing option, the choice must last even if Windows ends the app.
-        chosen = window.chosen_glossaries
-        if chosen == settings.chosen_glossaries:
+        chosen, paused = window.chosen_glossaries, window.glossary.paused
+        if (chosen, paused) == (settings.chosen_glossaries, settings.glossaries_paused):
             return
-        updated = settings.model_copy(update={"chosen_glossaries": chosen})
+        updated = settings.model_copy(
+            update={"chosen_glossaries": chosen, "glossaries_paused": paused}
+        )
         try:
             updated.save(changes_from=settings)
         except (OSError, ValueError) as exc:
             log.warning("Could not save the chosen glossaries (%s)", type(exc).__name__)
             window.show_message(QCoreApplication.translate("Startup", "Could not save settings."))
-        settings.chosen_glossaries = chosen
+        settings.chosen_glossaries, settings.glossaries_paused = chosen, paused
 
     window.glossary.choice_changed.connect(save_glossary_choice)
 
@@ -494,7 +496,7 @@ def _run_window(
         settings.screen_lang = language
 
     window.screen_translation.target_chosen.connect(save_screen_language)
-    window.glossary.restore(settings.chosen_glossaries)
+    window.glossary.restore(settings.chosen_glossaries, paused=settings.glossaries_paused)
     if settings.is_overridden("translate_while_typing"):
         window.automatic.lock(
             QCoreApplication.translate(

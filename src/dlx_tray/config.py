@@ -12,7 +12,16 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Literal, Self
 
-from pydantic import AnyHttpUrl, Field, PrivateAttr, SecretStr, field_validator, model_validator
+from pydantic import (
+    AnyHttpUrl,
+    Field,
+    PrivateAttr,
+    SecretStr,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import (
     BaseSettings,
     DotEnvSettingsSource,
@@ -166,6 +175,8 @@ class Settings(BaseSettings):
     screen_lang: Language | None = None
     # The saved glossaries in use, one for each pair of languages.
     chosen_glossaries: tuple[int, ...] = ()
+    # One switch for all of them. The choice stays.
+    glossaries_paused: bool = False
 
     deepl_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
     cloud_api_token: SecretStr | None = Field(default=None, exclude=True, repr=False)
@@ -298,6 +309,15 @@ class Settings(BaseSettings):
         if not isinstance(value, list | tuple):
             return ()
         return tuple(item for item in value if type(item) is int and item > 0)
+
+    @field_validator("glossaries_paused", mode="wrap")
+    @classmethod
+    def _optional_pause(cls, value: object, read: ValidatorFunctionWrapHandler) -> bool:
+        # A damaged value must not keep the app from starting.
+        try:
+            return read(value)
+        except ValidationError:
+            return False
 
     @field_validator("window_geometry", mode="before")
     @classmethod

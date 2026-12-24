@@ -238,6 +238,11 @@ class ChosenTerms:
     def __bool__(self) -> bool:
         return bool(self._glossaries)
 
+    @property
+    def inserts(self) -> bool:
+        """Whether terms go into the text. Otherwise there is only the hint."""
+        return self._inserting is not None
+
     def _for(self, source: Language) -> TermGlossary | None:
         """An exact source language wins over any language."""
         return next(

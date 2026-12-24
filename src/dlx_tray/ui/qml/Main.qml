@@ -239,11 +239,13 @@ ApplicationWindow {
                     TextPage {
                         id: text
                         shell: root.shell
+                        onGlossariesRequested: root.show(Main.Glossaries)
                     }
                     FilesPage {
                         id: files
                         shell: root.shell
                         onOpening: root.page = Main.Files
+                        onGlossariesRequested: root.show(Main.Glossaries)
                     }
                     // Most starts never need it, so it is created with the first visit.
                     Loader {

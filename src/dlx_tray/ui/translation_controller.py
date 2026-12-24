@@ -19,6 +19,7 @@ from dlx_tray.core.models import (
     LocalCooldownError,
     MissingTerm,
     RateLimitedError,
+    TermGlossary,
     TranslationAnnotations,
     TranslationError,
     TranslationOptions,
@@ -54,6 +55,18 @@ class ChunkFailure:
     error: TranslationError
     in_file: bool
     count: int
+
+
+@dataclass(frozen=True, slots=True)
+class MadeWith:
+    """The glossaries that were in use for a translation."""
+
+    glossaries: tuple[TermGlossary, ...]
+    # Translation while typing puts no terms into a text whose language it has to detect.
+    typing: bool = False
+
+    def sent(self, source: Language) -> tuple[TermGlossary, ...]:
+        return () if self.typing and source is Language.AUTO else self.glossaries
 
 
 class TranslationController(QObject):
@@ -106,6 +119,9 @@ class TranslationController(QObject):
         # The translation next to each source. An edit removes its entry.
         self._translated: dict[QTextDocument, Translation] = {}
         self._missing_terms: dict[QTextDocument, tuple[MissingTerm, ...]] = {}
+        # How the shown translation got its terms, or None if nobody knows.
+        self._made_with: dict[QTextDocument, MadeWith | None] = {}
+        self._running_glossaries: tuple[TermGlossary, ...] | None = None
         self.source_file: SourceFile | None = None
         self.ai_mode = False
         self.job = job
@@ -194,6 +210,25 @@ class TranslationController(QObject):
         if self._current(document) is None:
             return ()
         return self._missing_terms.get(document, ())
+
+    def set_missing_terms(self, document: QTextDocument, terms: tuple[MissingTerm, ...]) -> None:
+        """Take the terms of other glossaries for the same translation."""
+        self._missing_terms[document] = terms
+        self.state_changed.emit()
+
+    def made_with(self, document: QTextDocument) -> MadeWith | None:
+        """The glossaries behind the present translation of a source, if they are known."""
+        return self._made_with.get(document) if self._current(document) is not None else None
+
+    def detected_for(self, document: QTextDocument) -> Language | None:
+        if document is self.source_document:
+            return self.detected_source
+        languages, detected = self._detected.get(document, (None, None))
+        return detected if languages == self.languages else None
+
+    def present(self, document: QTextDocument) -> Translation | None:
+        """The present translation of a source."""
+        return self._current(document)
 
     @property
     def has_source(self) -> bool:
@@ -350,10 +385,12 @@ class TranslationController(QObject):
         annotations: TranslationAnnotations | None = None,
         document: QTextDocument | None = None,
         missing_terms: tuple[MissingTerm, ...] = (),
+        made_with: MadeWith | None = None,
     ) -> None:
         source, target = self.languages
         document = self.source_document if document is None else document
         self._missing_terms[document] = missing_terms
+        self._made_with[document] = made_with
         self._translated[document] = Translation(
             source_lang=source,
             target_lang=target,
@@ -370,6 +407,7 @@ class TranslationController(QObject):
         result_document: QTextDocument,
         result: TranslationResult,
         missing_terms: tuple[MissingTerm, ...] = (),
+        glossaries: tuple[TermGlossary, ...] = (),
     ) -> None:
         """Show a translation that nobody asked for with the button.
 
@@ -383,6 +421,7 @@ class TranslationController(QObject):
             result.provider,
             document=source_document,
             missing_terms=missing_terms,
+            made_with=MadeWith(glossaries, typing=True),
         )
         detected = result.detected_source
         if self.source_language != Language.AUTO or detected is None or not detected.can_be_target:
@@ -549,6 +588,7 @@ class TranslationController(QObject):
             return
         worker.progress.connect(self._show_progress)
         worker.finished.connect(self._show_finished)
+        self._running_glossaries = None if self.ai_mode else options.term_glossaries
         self.started.emit()
         self._translated.pop(self.source_document, None)
         self._rendered_chars = 0
@@ -714,6 +754,10 @@ class TranslationController(QObject):
                 ", ".join(providers),
                 result.annotations,
                 missing_terms=result.missing_terms,
+                # Only DLX gets the terms.
+                made_with=MadeWith(self._running_glossaries)
+                if self._running_glossaries is not None and set(providers) <= {DLX_NAME}
+                else None,
             )
         self.message_changed.emit(
             self.tr("Translation cancelled.")
