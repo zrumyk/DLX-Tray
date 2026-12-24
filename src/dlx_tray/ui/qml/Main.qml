@@ -32,6 +32,8 @@ ApplicationWindow {
             images.active = true;
         if (page === Main.Text || page === Main.Files)
             shell.show_file(page === Main.Files);
+        else if (page === Main.Images)
+            shell.show_neither();
         shell.history_page.show(page === Main.History);
         shell.saved_page.show(page === Main.Saved);
         shell.glossaries_page.show(page === Main.Glossaries);
@@ -251,6 +253,8 @@ ApplicationWindow {
                         active: false
                         sourceComponent: ImagesPage {
                             shell: root.shell
+                            dropping: drop.containsDrag
+                            onGlossariesRequested: root.show(Main.Glossaries)
                         }
                         onLoaded: root.shell.attach_images()
                     }

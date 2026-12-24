@@ -363,7 +363,7 @@ def test_the_button_of_the_page_keeps_the_review(
     desk.qtbot.waitUntil(desk.shell.capture.windows[0].isExposed)
     select(desk.shell, (100, 80), (400, 230))
 
-    desk.qtbot.waitUntil(lambda: desk.shell.images.stage == "text")
+    desk.qtbot.waitUntil(lambda: desk.shell.images.stage == "ready")
 
     assert not desk.provider.requests
     assert not desk.shell.screen_translation.is_active
@@ -675,7 +675,7 @@ def test_the_button_of_the_page_reviews_the_last_region(
     desk.shell.capture_screen()
     desk.qtbot.waitUntil(lambda: desk.shell.capture.is_active)
     desk.shell.capture.select_last()
-    desk.qtbot.waitUntil(lambda: desk.shell.images.stage == "text")
+    desk.qtbot.waitUntil(lambda: desk.shell.images.stage == "ready")
     assert desk.shell.images.picture_size.toTuple() == (300, 150)
     assert not desk.shell.screen_translation.is_active
 

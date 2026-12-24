@@ -4,38 +4,72 @@ import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import QtQuick.Layouts
 
+// The picture has the whole page. Its text appears beside it only when the user asks for it.
 Item {
     id: page
 
     required property var shell
+    // Whether a file is held over the window.
+    property bool dropping: false
     readonly property var images: shell.images_page
     readonly property var translation: shell.image_translation
-    readonly property bool checking: images.stage === "text" && !translation.stage
-    readonly property bool finished: images.stage === "text" && translation.stage === "done"
-    readonly property bool narrow: width < 700
     readonly property bool empty: images.stage === "empty"
-    readonly property real neededHeight: 360
+    readonly property bool reading: images.stage === "reading"
+    readonly property bool working: reading || translation.stage === "translating"
+    readonly property bool finished: translation.stage === "done"
+    readonly property bool hasText: images.stage === "text" && !images.needs_reading
+    readonly property bool canTranslate: shell.translation_controller.can_start && !working && (images.needs_reading || images.has_text)
+    // What the user changed after the translation.
+    readonly property string outdated: translation.outdated || (finished && shell.image_term_changes.differs ? "terms" : "")
+    property bool textWanted: false
+    readonly property bool textShown: textWanted && images.stage === "text"
+    readonly property bool narrow: width < 760
+    readonly property real neededHeight: 380
+
+    signal glossariesRequested
 
     function takeFocus(): void {
-        if (finished)
-            resultPane.takeFocus();
-        else if (checking)
-            pane.takeFocus();
-        else if (empty)
+        if (empty)
             capture.forceActiveFocus(Qt.OtherFocusReason);
+        else if (textShown)
+            pane.takeFocus();
+        else if (working)
+            cancel.forceActiveFocus(Qt.OtherFocusReason);
+        else if (finished && save.enabled)
+            save.forceActiveFocus(Qt.OtherFocusReason);
         else
-            closeButton.forceActiveFocus(Qt.OtherFocusReason);
+            translate.forceActiveFocus(Qt.OtherFocusReason);
     }
-
-    // The next step back: the open list, the translation, then the image.
+    // The next step back: the open list, the text, the running work, the translation, then the image.
     function stepBack(): void {
         const terms = hint.item as TermHint;
         if (terms?.open)
             terms.open = false;
+        else if (textShown)
+            textWanted = false;
+        else if (reading)
+            images.stop_reading();
         else if (translation.stage)
             translation.back();
         else
             images.close();
+    }
+    function toggleText(): void {
+        if (images.needs_reading) {
+            images.read_text();
+        } else {
+            textWanted = !textWanted;
+            if (textWanted)
+                pane.takeFocus();
+        }
+    }
+    function saveImage(): void {
+        saveDialog.nameFilters = shell.image_filters();
+        saveDialog.selectedFile = shell.suggested_image_url();
+        saveDialog.selectedNameFilter.index = 0;
+        // Windows changes it, and the extension of the name, together with the filter.
+        saveDialog.defaultSuffix = saveDialog.selectedFile.toString().split(".").pop();
+        saveDialog.open();
     }
 
     // For a text on a background that cannot be painted over.
@@ -53,7 +87,7 @@ Item {
                 page.Accessible.announce(qsTr("Translation complete.") + (page.translation.note ? " " + page.translation.note : ""));
             }
             if (page.visible)
-                page.takeFocus();
+                Qt.callLater(page.takeFocus);
         }
     }
     Connections {
@@ -61,11 +95,18 @@ Item {
         function onStage_changed(): void {
             if (page.images.stage === "text")
                 pane.showStart();
+            else if (["empty", "loading"].includes(page.images.stage))
+                page.textWanted = false;
             // The control that had the focus can be gone.
             if (page.visible)
-                page.takeFocus();
-            if (page.images.notice.title === undefined && page.images.stage === "text")
-                page.Accessible.announce(qsTr("Text recognised. Check it before translating."));
+                Qt.callLater(page.takeFocus);
+        }
+        function onText_wanted(): void {
+            page.textWanted = true;
+            if (page.visible) {
+                pane.takeFocus();
+                page.Accessible.announce(qsTr("Text recognised."));
+            }
         }
         function onNotice_changed(): void {
             const notice = page.images.notice;
@@ -81,464 +122,563 @@ Item {
         onVisibleChanged: page.shell.set_file_dialog_open(visible)
         onAccepted: page.shell.open_images([selectedFile])
     }
-    Shortcut {
+    FileDialog {
+        id: saveDialog
+        objectName: "image_save_dialog"
+        fileMode: FileDialog.SaveFile
+        title: qsTr("Save the translated image")
+        onVisibleChanged: page.shell.set_file_dialog_open(visible)
+        onAccepted: page.shell.save_image(selectedFile, selectedNameFilter.index)
+    }
+    component PageShortcut: Shortcut {
+        property bool possible: true
+
+        enabled: possible && page.visible && !page.shell.dialog_open
+    }
+    PageShortcut {
         sequences: [StandardKey.Open]
-        enabled: page.visible && !page.shell.dialog_open
         onActivated: openDialog.open()
     }
     // A focused editor handles the key itself.
-    Shortcut {
+    PageShortcut {
         sequences: [StandardKey.Paste]
-        enabled: page.visible && !page.shell.dialog_open
         onActivated: page.shell.paste_image()
     }
-    Shortcut {
+    PageShortcut {
+        sequences: [StandardKey.Save]
+        possible: page.finished && save.enabled
+        onActivated: page.saveImage()
+    }
+    PageShortcut {
         sequences: [StandardKey.Cancel]
-        enabled: page.visible && !page.empty && !page.shell.dialog_open
+        possible: !page.empty
         onActivated: page.stepBack()
     }
-    Shortcut {
+    PageShortcut {
         sequences: ["Ctrl+Return", "Ctrl+Enter"]
         autoRepeat: false
-        enabled: page.visible && translate.enabled && !page.shell.dialog_open
+        possible: translate.visible && page.canTranslate && !page.empty
         onActivated: page.shell.translate_image()
     }
+    PageShortcut {
+        sequences: [StandardKey.ZoomIn, "Ctrl+="]
+        possible: !page.empty
+        onActivated: view.step(1.25)
+    }
+    PageShortcut {
+        sequences: [StandardKey.ZoomOut]
+        possible: !page.empty
+        onActivated: view.step(0.8)
+    }
+    PageShortcut {
+        sequences: ["Ctrl+0"]
+        possible: !page.empty
+        onActivated: view.showAll()
+    }
 
-    ColumnLayout {
+    Rectangle {
         anchors.fill: parent
-        spacing: Theme.gapMedium
+        radius: Theme.panelRadius
+        color: page.finished ? Theme.result : Theme.surface
+        border.width: page.finished && !Theme.contrast ? 0 : 1
+        border.color: Theme.line
 
-        RowLayout {
-            spacing: Theme.gap
+        Row {
+            id: languages
+            x: Theme.gap
+            y: 8
+            readonly property real most: parent.width - tools.width - 46
 
-            ElidedText {
-                // A long label must not push the buttons out of the window.
-                id: languageLabel
-                Layout.fillWidth: true
-                Layout.preferredWidth: labelWidth.advanceWidth + 1
-                Layout.maximumWidth: labelWidth.advanceWidth + 1
-                text: page.narrow ? qsTr("Language:") : qsTr("Language of the text in the image:")
-                color: Theme.muted
-                Accessible.ignored: true
-
-                TextMetrics {
-                    id: labelWidth
-                    font: languageLabel.font
-                    text: languageLabel.text
-                }
-            }
-            OptionPicker {
+            LanguageHeading {
+                id: sourceLanguage
                 objectName: "image_languages"
-                Layout.preferredWidth: 258
+                // The target goes first when there is little room.
+                most: Math.max(110, languages.most - targetLanguage.wanted - 20)
                 label: qsTr("Language of the text in the image")
                 model: page.images.languages
                 code: page.images.language_code
-                onChosen: code => {
-                    page.images.choose_language(code);
-                    // The user can keep the present text and its language.
-                    currentIndex = Qt.binding(() => indexOfValue(page.images.language_code));
+                enabled: page.translation.stage !== "translating"
+                Accessible.description: page.images.is_automatic ? qsTr("Ukrainian, English, German") : ""
+                ToolTip.text: page.images.is_automatic ? qsTr("Automatic: Ukrainian, English, German") : shown
+                ToolTip.visible: hovered && !down && (page.images.is_automatic || width < wanted)
+                onChosen: code => page.images.choose_language(code)
+            }
+            Icon {
+                height: sourceLanguage.height
+                size: 13
+                text: "\uE72A"
+                color: Theme.muted
+            }
+            LanguageHeading {
+                id: targetLanguage
+                objectName: "image_target"
+                most: languages.most - sourceLanguage.width - 20
+                label: qsTr("Target language")
+                model: page.shell.target_languages
+                code: page.shell.translation_controller.target_code
+                enabled: page.shell.translation_controller.can_choose_languages && !page.working
+                onChosen: code => page.shell.translation_controller.choose_target(code)
+            }
+        }
+        Row {
+            id: tools
+            anchors.right: parent.right
+            anchors.rightMargin: 14
+            y: 10
+            readonly property bool roomy: page.width >= 1040
+
+            GlossaryButton {
+                id: glossaryButton
+                objectName: "glossary_button"
+                glossaries: page.shell.glossary_panel
+                collapsed: page.width < 860
+                onClicked: glossaryPanel.visible ? glossaryPanel.close() : glossaryPanel.open()
+
+                GlossaryPanel {
+                    id: glossaryPanel
+                    objectName: "glossary_panel"
+                    x: glossaryButton.width - width
+                    y: glossaryButton.height + 6
+                    glossaries: page.shell.glossary_panel
+                    onAllRequested: page.glossariesRequested()
                 }
             }
             Item {
-                Layout.fillWidth: true
-                Layout.horizontalStretchFactor: 0
+                width: 6
+                height: 1
             }
             ActionButton {
                 objectName: "image_capture_again"
                 visible: !page.empty
+                quiet: true
                 glyph: "\uE7A8"
-                text: page.narrow ? "" : qsTr("New capture")
-                hint: page.narrow ? qsTr("New capture") : ""
+                text: tools.roomy ? qsTr("New capture") : ""
+                hint: tools.roomy ? "" : qsTr("New capture")
                 onClicked: page.shell.capture_screen()
             }
             ActionButton {
                 objectName: "image_open_another"
                 visible: !page.empty
+                quiet: true
                 glyph: "\uE8E5"
-                text: page.narrow ? "" : qsTr("Open…")
-                hint: page.narrow ? qsTr("Open…") : ""
+                text: tools.roomy ? qsTr("Open…") : ""
+                hint: tools.roomy ? "" : qsTr("Open…")
                 onClicked: openDialog.open()
             }
             ActionButton {
-                id: closeButton
                 objectName: "image_close"
                 visible: !page.empty
+                quiet: true
                 glyph: "\uE711"
-                text: page.narrow ? "" : page.images.stage === "reading" ? qsTr("Cancel") : qsTr("Close")
-                hint: page.narrow ? (page.images.stage === "reading" ? qsTr("Cancel") : qsTr("Close")) : ""
+                glyphColor: Theme.muted
+                hint: qsTr("Close the image")
                 onClicked: page.images.close()
             }
         }
-        WarningNote {
-            objectName: "image_notice"
-            Layout.fillWidth: true
-            visible: page.images.stage !== "nothing" && title
-            title: page.images.notice.title ?? ""
-            text: page.images.notice.text ?? ""
-        }
-        Rectangle {
-            visible: page.empty
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            radius: Theme.panelRadius
-            color: Theme.sunken
-            border.color: Theme.control
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 14
+            anchors.topMargin: Theme.sheetHead
+            spacing: Theme.gap
 
-            ColumnLayout {
-                anchors.centerIn: parent
-                width: Math.min(parent.width - 2 * Theme.gapHuge, 560)
-                spacing: Theme.gapMedium
-
-                Icon {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: "\uEB9F"
-                    size: 34
-                    color: Theme.accent
-                }
-                ThemedText {
-                    Layout.fillWidth: true
-                    text: qsTr("Translate text from an image")
-                    font.pixelSize: Theme.titleText
-                    font.weight: Font.DemiBold
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                }
-                ThemedText {
-                    Layout.fillWidth: true
-                    text: qsTr("Capture an area of the screen, drop a PNG, JPG or BMP file here, or paste an image: Ctrl+V. You check the recognised text first.")
-                    color: Theme.muted
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                }
-                RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    spacing: Theme.gap
-
-                    ActionButton {
-                        id: capture
-                        objectName: "image_capture"
-                        primary: true
-                        glyph: "\uE7A8"
-                        text: qsTr("Capture the screen")
-                        onClicked: page.shell.capture_screen()
-                    }
-                    ActionButton {
-                        objectName: "image_open"
-                        glyph: "\uE8E5"
-                        text: qsTr("Open file…")
-                        onClicked: openDialog.open()
-                    }
-                }
-                ThemedText {
-                    objectName: "image_privacy"
-                    Layout.fillWidth: true
-                    text: (page.images.shortcut ? qsTr("Capture from any app: %1.").arg(page.images.shortcut) + " " : "") + qsTr("The image never leaves this computer and is not saved.")
-                    color: Theme.muted
-                    font.pixelSize: Theme.noteText
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                }
-            }
-        }
-        Rectangle {
-            visible: !page.empty
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            radius: Theme.panelRadius
-            color: Theme.surface
-            border.color: Theme.line
-
-            Rectangle {
-                id: pictureSide
-                x: 1
-                y: 1
-                width: Math.round(parent.width / 2) - 1
-                height: parent.height - 2
-                radius: Theme.panelRadius
-                color: Theme.sunken
-
-                ThemedText {
-                    id: pictureLabel
-                    x: Theme.gapLarge
-                    y: Theme.gapMedium
-                    text: page.translation.picture ? qsTr("Image with the translation") : qsTr("Image")
-                    color: Theme.muted
-                    font.pixelSize: Theme.noteText
-                    Accessible.ignored: true
-                }
-                Image {
-                    objectName: "image_preview"
-                    anchors.centerIn: parent
-                    // The same place before and after the translation, with room for the button.
-                    anchors.verticalCenterOffset: page.images.stage === "text" ? -12 : 12
-                    // A small capture is not enlarged.
-                    width: Math.min(parent.width - 2 * Theme.gapLarge, page.images.picture_size.width / Screen.devicePixelRatio)
-                    height: Math.min(parent.height - (page.images.stage === "text" ? 104 : 56), page.images.picture_size.height / Screen.devicePixelRatio)
-                    source: page.translation.picture || page.images.picture
-                    cache: false
-                    fillMode: Image.PreserveAspectFit
-                    mipmap: true
-                    Accessible.role: Accessible.Graphic
-                    Accessible.name: page.translation.picture ? qsTr("The image with the translation") : qsTr("The image that was read")
-                }
-                ActionButton {
-                    id: originalButton
-                    objectName: "image_original"
-                    visible: page.finished && page.translation.has_picture
-                    anchors.left: parent.left
-                    anchors.bottom: parent.bottom
-                    anchors.margins: 10
-                    glyph: "\uE7B3"
-                    text: page.translation.original ? qsTr("Show translation") : qsTr("Show original")
-                    onClicked: page.translation.show_original()
-                }
+            WarningNote {
+                objectName: "image_notice"
+                Layout.fillWidth: true
+                visible: title
+                title: page.images.notice.title ?? ""
+                text: page.images.notice.text ?? ""
             }
             Rectangle {
-                anchors.left: pictureSide.right
-                width: 1
-                height: parent.height
-                color: Theme.line
-            }
-            ColumnLayout {
-                anchors.left: pictureSide.right
-                anchors.leftMargin: 1
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                spacing: 0
+                visible: page.empty
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                radius: 10
+                color: page.dropping ? Theme.accentSoft : Theme.sunken
+                border.width: page.dropping ? 2 : 1
+                border.color: page.dropping ? Theme.accent : Theme.control
 
-                ThemedText {
-                    Layout.leftMargin: Theme.gapLarge
-                    Layout.topMargin: Theme.gapMedium
-                    text: page.finished ? qsTr("Translation: %1").arg(page.translation.target_name) : qsTr("Recognised text")
-                    color: Theme.muted
-                    font.pixelSize: Theme.noteText
-                    Accessible.ignored: true
-                }
-                WarningNote {
-                    objectName: "image_doubt"
-                    Layout.fillWidth: true
-                    Layout.margins: Theme.gapMedium
-                    Layout.bottomMargin: 0
-                    visible: page.images.doubtful && page.checking
-                    text: qsTr("The text is uncertain. Compare it with the image before you translate it.") + (page.images.is_automatic ? " " + qsTr("If it is in another language, choose it above.") : "")
-                }
-                WarningNote {
-                    objectName: "image_places_note"
-                    Layout.fillWidth: true
-                    Layout.margins: Theme.gapMedium
-                    Layout.bottomMargin: 0
-                    visible: page.finished && text
-                    text: page.translation.note
-                }
-                TextPane {
-                    id: resultPane
-                    objectName: "image_result_pane"
-                    visible: page.finished
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    label: qsTr("Translation")
-                    placeholder: ""
-                    editorName: "image_result_text"
-                    readOnly: true
-                }
-                Loader {
-                    id: hint
-                    active: page.finished && page.translation.term_hint.text
-                    visible: active
-                    Layout.fillWidth: true
-                    Layout.margins: Theme.gapMedium
-                    Layout.topMargin: 0
-                    sourceComponent: TermHint {
-                        hint: page.translation.term_hint
-                        prefix: "image_"
-                        visibleRows: page.height < 480 ? 2 : 4
-                    }
-                }
-                TextPane {
-                    id: pane
-                    objectName: "image_pane"
-                    visible: page.images.stage === "text" && !page.finished
-                    // The text on its way must stay the one that was sent.
-                    locked: page.translation.stage === "translating"
-                    opacity: locked ? 0.6 : 1
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    label: qsTr("Recognised text")
-                    placeholder: qsTr("The text is empty.")
-                    editorName: "image_text"
-                    paste: () => page.shell.paste_only_image()
-                    finishInput: () => page.shell.finish_input()
-                }
                 ColumnLayout {
-                    visible: page.images.stage === "reading"
-                    Layout.fillWidth: true
-                    Layout.margins: Theme.gapLarge
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - 2 * Theme.gapHuge, 520)
                     spacing: Theme.gapMedium
 
-                    BusyIndicator {
-                        id: busy
-                        Layout.alignment: Qt.AlignHCenter
-                        implicitWidth: 32
-                        implicitHeight: 32
-                        running: visible
-                        palette.dark: Theme.accent
-                        Accessible.ignored: true
-                    }
-                    ThemedText {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap
-                        text: qsTr("Reading the text… Esc cancels.")
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
-                    }
-                }
-                ColumnLayout {
-                    objectName: "image_nothing"
-                    visible: page.images.stage === "nothing"
-                    Layout.fillWidth: true
-                    Layout.margins: Theme.gapLarge
-                    spacing: Theme.gap
-
                     Icon {
-                        text: "\uE946"
-                        size: 24
+                        Layout.alignment: Qt.AlignHCenter
+                        text: "\uEB9F"
+                        size: 34
                         color: Theme.accent
                     }
                     ThemedText {
                         Layout.fillWidth: true
-                        text: page.images.notice.title ?? ""
-                        font.pixelSize: Theme.headingText
+                        text: page.dropping ? qsTr("Drop the image to open it") : qsTr("Translate the text in an image")
+                        font.family: Theme.displayFont
+                        font.pixelSize: 20
                         font.weight: Font.DemiBold
+                        horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
                     }
                     ThemedText {
                         Layout.fillWidth: true
-                        text: page.images.notice.text ?? ""
+                        text: qsTr("Capture an area of the screen, drop a PNG, JPG or BMP file here, or paste an image: Ctrl+V.")
                         color: Theme.muted
+                        horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
                     }
-                }
-                Item {
-                    visible: page.images.stage !== "text"
-                    Layout.fillHeight: true
-                }
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 1
-                    color: Theme.line
-                }
-                RowLayout {
-                    id: footer
-                    Layout.margins: 10
-                    Layout.leftMargin: Theme.gapLarge
-                    spacing: Theme.gap
+                    RowLayout {
+                        Layout.alignment: Qt.AlignHCenter
+                        spacing: Theme.gap
 
-                    // Whether the labels of all three buttons fit, each with its icon and margins.
-                    readonly property real labelsWidth: backLabel.advanceWidth + copyLabel.advanceWidth + openLabel.advanceWidth + 3 * (28 + 16 + Theme.gap) + 3 * Theme.gap
-                    readonly property bool roomy: pictureSide.width - 10 - Theme.gapLarge > labelsWidth
-
-                    LabelSize {
-                        id: backLabel
-                        text: qsTr("To the text")
+                        ActionButton {
+                            id: capture
+                            objectName: "image_capture"
+                            primary: true
+                            glyph: "\uE7A8"
+                            text: qsTr("Capture the screen")
+                            onClicked: page.shell.capture_screen()
+                        }
+                        ActionButton {
+                            objectName: "image_open"
+                            glyph: "\uE8E5"
+                            text: qsTr("Open file…")
+                            onClicked: openDialog.open()
+                        }
                     }
-                    LabelSize {
-                        id: copyLabel
-                        text: qsTr("Copy")
-                    }
-                    LabelSize {
-                        id: openLabel
-                        font.weight: Font.DemiBold
-                        text: qsTr("To “Text”")
-                    }
-
-                    ElidedText {
-                        objectName: "image_state"
-                        visible: page.checking || page.images.stage !== "text"
+                    ThemedText {
+                        objectName: "image_privacy"
                         Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        text: page.images.stage !== "text" ? "" : page.shell.translation_controller.can_start ? qsTr("Not sent yet · Translation: %1").arg(page.translation.target_name) : page.shell.translation_controller.unavailable_text || qsTr("Another task is running")
+                        text: (page.images.shortcut ? qsTr("Capture from any app: %1.").arg(page.images.shortcut) + " " : "") + qsTr("The image never leaves this computer. Only its text is sent, when you press Translate.")
                         color: Theme.muted
                         font.pixelSize: Theme.noteText
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
                     }
+                }
+            }
+            RowLayout {
+                visible: !page.empty
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: Theme.sheetGap
+
+                Rectangle {
+                    visible: !page.textShown || !page.narrow
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    radius: 10
+                    color: Theme.sunken
+                    border.width: Theme.contrast ? 1 : 0
+                    border.color: Theme.line
+
+                    PictureView {
+                        id: view
+                        objectName: "image_area"
+                        anchors.fill: parent
+                        anchors.margins: 1
+                        source: page.translation.picture || page.images.picture
+                        largeSource: page.translation.picture ? page.translation.large_picture : page.images.large_picture
+                        pixels: page.images.picture_size
+                        description: page.translation.picture ? qsTr("The image with the translation") : qsTr("The original image")
+                    }
+                    ProgressLine {
+                        objectName: "image_progress"
+                        visible: page.working
+                        width: parent.width
+                        operations: page.shell.operations_controller
+                        label: page.reading ? qsTr("Reading the text…") : qsTr("Translation progress")
+                        // The reading has no steps, and the operation can be the one of another page.
+                        indeterminate: page.reading || operations.maximum === 0
+                    }
+                    ActionButton {
+                        objectName: "image_original"
+                        visible: page.finished && page.translation.has_picture
+                        anchors.left: parent.left
+                        anchors.bottom: parent.bottom
+                        anchors.margins: 10
+                        glyph: "\uE7B3"
+                        text: parent.width < 460 ? "" : label
+                        hint: text ? "" : label
+                        readonly property string label: page.translation.original ? qsTr("Show translation") : qsTr("Show original")
+                        onClicked: page.translation.show_original()
+                    }
+                    Rectangle {
+                        visible: view.source
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.margins: 10
+                        width: zoom.width + 4
+                        height: Theme.controlHeight
+                        radius: Theme.radius
+                        color: Theme.surface
+                        border.color: Theme.control
+
+                        Row {
+                            id: zoom
+                            x: 2
+
+                            ActionButton {
+                                objectName: "zoom_out"
+                                quiet: true
+                                glyph: "\uE71F"
+                                enabled: view.canShrink
+                                hint: qsTr("Smaller (Ctrl+-)")
+                                onClicked: view.step(0.8)
+                            }
+                            ThemedText {
+                                objectName: "zoom_percent"
+                                width: 52
+                                height: Theme.controlHeight
+                                text: qsTr("%1%").arg(view.percent)
+                                horizontalAlignment: Text.AlignHCenter
+                                font.pixelSize: Theme.noteText
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: qsTr("Size of the image: %1%").arg(view.percent)
+                            }
+                            ActionButton {
+                                objectName: "zoom_in"
+                                quiet: true
+                                glyph: "\uE8A3"
+                                enabled: view.canGrow
+                                hint: qsTr("Larger (Ctrl++)")
+                                onClicked: view.step(1.25)
+                            }
+                            ActionButton {
+                                objectName: "zoom_all"
+                                quiet: true
+                                glyph: "\uE9A6"
+                                enabled: !view.fitted
+                                hint: qsTr("Show the whole image (Ctrl+0)")
+                                onClicked: view.showAll()
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    objectName: "image_text_panel"
+                    visible: page.textShown
+                    Layout.fillWidth: page.narrow
+                    Layout.preferredWidth: page.narrow ? -1 : Math.min(400, page.width * 0.4)
+                    Layout.fillHeight: true
+                    radius: 10
+                    color: Theme.surface
+                    border.color: Theme.line
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 1
+                        spacing: 0
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: Theme.gapLarge
+                            Layout.rightMargin: 6
+                            Layout.topMargin: 6
+
+                            ElidedText {
+                                Layout.fillWidth: true
+                                text: qsTr("Recognised text")
+                                font.weight: Font.DemiBold
+                                Accessible.ignored: true
+                            }
+                            ActionButton {
+                                objectName: "image_hide_text"
+                                quiet: true
+                                glyph: "\uE711"
+                                glyphColor: Theme.muted
+                                hint: qsTr("Hide text")
+                                onClicked: {
+                                    page.textWanted = false;
+                                    page.takeFocus();
+                                }
+                            }
+                        }
+                        TextPane {
+                            id: pane
+                            objectName: "image_pane"
+                            // The text on its way must stay the one that was sent.
+                            locked: page.translation.stage === "translating"
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            textSize: Theme.previewText
+                            label: qsTr("Recognised text")
+                            placeholder: qsTr("The text is empty.")
+                            editorName: "image_text"
+                            paste: () => page.shell.paste_only_image()
+                            finishInput: () => page.shell.finish_input()
+                        }
+                        ThemedText {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: Theme.gapLarge
+                            Layout.rightMargin: Theme.gapLarge
+                            Layout.bottomMargin: Theme.gap
+                            text: qsTr("You can correct a mistake here and translate again.")
+                            wrapMode: Text.Wrap
+                            color: Theme.muted
+                            font.pixelSize: Theme.noteText
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: text
+                        }
+                        Rectangle {
+                            visible: page.finished
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            color: Theme.line
+                        }
+                        ThemedText {
+                            visible: page.finished
+                            Layout.leftMargin: Theme.gapLarge
+                            Layout.topMargin: Theme.gapMedium
+                            text: qsTr("Translation: %1").arg(page.translation.target_name)
+                            font.weight: Font.DemiBold
+                            Accessible.ignored: true
+                        }
+                        TextPane {
+                            id: resultPane
+                            objectName: "image_result_pane"
+                            visible: page.finished
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            textSize: Theme.previewText
+                            label: qsTr("Translation")
+                            placeholder: ""
+                            editorName: "image_result_text"
+                            readOnly: true
+                        }
+                        ActionButton {
+                            objectName: "image_open_text"
+                            visible: page.finished
+                            Layout.alignment: Qt.AlignRight
+                            Layout.margins: 10
+                            Layout.topMargin: Theme.gapSmall
+                            enabled: page.shell.translation_controller.can_start
+                            glyph: "\uE8D2"
+                            text: qsTr("Open in “Text”")
+                            hint: qsTr("Open the text and the translation on the Text page")
+                            onClicked: page.shell.open_image_text()
+                        }
+                    }
+                }
+            }
+            Loader {
+                id: hint
+                active: page.finished && page.translation.term_hint.text && !page.outdated
+                visible: active
+                Layout.fillWidth: true
+                sourceComponent: TermHint {
+                    color: Theme.surface
+                    hint: page.translation.term_hint
+                    prefix: "image_"
+                    visibleRows: page.height < 480 ? 2 : 4
+                }
+            }
+            RowLayout {
+                visible: !page.empty
+                Layout.fillWidth: true
+                Layout.topMargin: 14 - Theme.gap
+                spacing: Theme.gap
+
+                readonly property bool warns: !page.working && !page.outdated && (page.images.doubtful || page.finished && page.translation.note)
+
+                Icon {
+                    visible: note.text
+                    size: 14
+                    text: page.working ? "\uE895" : parent.warns ? "\uE7BA" : page.outdated === "terms" ? "\uE82D" : page.outdated === "text" ? "\uE70F" : page.outdated ? "\uE774" : "\uE946"
+                    color: parent.warns ? Theme.warn : Theme.accent
+                }
+                ThemedText {
+                    id: note
+                    objectName: "image_state"
+                    Layout.fillWidth: true
+                    // The buttons keep their width.
+                    Layout.preferredWidth: 1
+                    text: {
+                        if (page.reading)
+                            return qsTr("Reading the text…");
+                        if (page.translation.stage === "translating")
+                            return page.shell.operations_controller.text || qsTr("Translating…");
+                        if (page.outdated === "language")
+                            return qsTr("Another language is chosen. This is the last translation.");
+                        if (page.outdated === "text")
+                            return qsTr("The text was corrected. This is the last translation.");
+                        if (page.outdated === "terms")
+                            return qsTr("Translated with other terms.");
+                        const doubt = page.images.doubtful ? qsTr("The text is uncertain. Compare it with the image.") : "";
+                        if (page.finished && page.translation.note)
+                            return [page.translation.note, doubt].filter(Boolean).join(" ");
+                        if (!page.finished && !page.shell.translation_controller.can_start && page.shell.translation_controller.unavailable_text)
+                            return page.shell.translation_controller.unavailable_text;
+                        if (doubt)
+                            return doubt + (page.finished || !page.images.is_automatic ? "" : " " + qsTr("If it is in another language, choose it above."));
+                        return "";
+                    }
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 3
+                    elide: Text.ElideRight
+                    color: parent.warns ? Theme.ink : Theme.muted
+                    font.pixelSize: Theme.noteText
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
+                ActionButton {
+                    id: cancel
+                    objectName: "image_cancel"
+                    visible: page.working
+                    raised: true
+                    text: qsTr("Cancel")
+                    onClicked: page.reading ? page.images.stop_reading() : page.translation.back()
+                }
+                ActionButton {
+                    objectName: "image_text_button"
+                    visible: !page.working && (page.images.needs_reading || page.images.stage === "text")
+                    raised: true
+                    quiet: page.finished
+                    glyph: "\uE8D2"
+                    readonly property string label: page.images.needs_reading ? qsTr("Read the text") : page.textShown ? qsTr("Hide text") : qsTr("Show text")
+                    text: page.finished && page.narrow ? "" : label
+                    hint: text ? "" : label
+                    onClicked: page.toggleText()
+                }
+                ActionButton {
+                    objectName: "image_copy"
+                    visible: page.finished && !page.working
+                    raised: true
+                    quiet: true
+                    glyph: "\uE8C8"
+                    text: page.width < 860 ? "" : qsTr("Copy text")
+                    hint: text ? "" : qsTr("Copy text")
+                    onClicked: page.translation.copy()
+                }
+                HintArea {
+                    visible: page.finished && !page.working
+                    hint: page.translation.has_picture ? "" : page.translation.note
+
+                    ActionButton {
+                        id: save
+                        objectName: "image_save"
+                        primary: !page.outdated
+                        quiet: page.outdated
+                        raised: true
+                        enabled: page.translation.has_picture && !page.translation.is_saving
+                        glyph: "\uE74E"
+                        text: page.outdated && page.narrow ? "" : qsTr("Save…")
+                        hint: qsTr("Save the translated image (Ctrl+S)")
+                        onClicked: page.saveImage()
+                    }
+                }
+                HintArea {
+                    visible: !page.working && (!page.finished || page.outdated)
+                    hint: page.shell.translation_controller.unavailable_text
+
                     ActionButton {
                         id: translate
                         objectName: "image_translate"
-                        visible: page.checking || page.images.stage !== "text"
                         primary: true
-                        enabled: page.images.has_text && page.checking && page.shell.translation_controller.can_start
+                        enabled: page.canTranslate
                         text: qsTr("Translate")
+                        hint: page.shell.translation_controller.unavailable_text || qsTr("Translate (Ctrl+Enter)")
                         onClicked: page.shell.translate_image()
-                    }
-                    BusyIndicator {
-                        visible: page.translation.stage === "translating"
-                        implicitWidth: 24
-                        implicitHeight: 24
-                        running: visible
-                        palette.dark: Theme.accent
-                        Accessible.ignored: true
-                    }
-                    ElidedText {
-                        objectName: "image_progress"
-                        visible: page.translation.stage === "translating"
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        text: page.shell.operations_controller.text || qsTr("Translating…")
-                        color: Theme.muted
-                        font.pixelSize: Theme.noteText
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
-                    }
-                    ActionButton {
-                        objectName: "image_cancel"
-                        visible: page.translation.stage === "translating"
-                        text: qsTr("Cancel")
-                        onClicked: page.translation.back()
-                    }
-                    Item {
-                        visible: page.finished
-                        Layout.fillWidth: true
-                    }
-                    ActionButton {
-                        objectName: "image_back"
-                        visible: page.finished
-                        glyph: "\uE70F"
-                        text: footer.roomy ? backLabel.text : ""
-                        hint: qsTr("Return to the recognised text")
-                        onClicked: page.translation.back()
-                    }
-                    ActionButton {
-                        objectName: "image_copy"
-                        visible: page.finished
-                        glyph: "\uE8C8"
-                        text: footer.roomy ? copyLabel.text : ""
-                        hint: footer.roomy ? "" : copyLabel.text
-                        onClicked: page.translation.copy()
-                    }
-                    ActionButton {
-                        objectName: "image_open_text"
-                        visible: page.finished
-                        enabled: page.shell.translation_controller.can_choose_languages
-                        primary: true
-                        glyph: footer.roomy ? "\uE8D2" : ""
-                        text: openLabel.text
-                        hint: qsTr("Open the text and the translation on the Text page")
-                        onClicked: page.shell.open_image_text()
                     }
                 }
             }
         }
-    }
-
-    component LabelSize: TextMetrics {
-        font.family: Theme.textFont
-        font.pixelSize: Theme.bodyText
     }
 }

@@ -66,6 +66,13 @@ def select(shell: Shell, begin: tuple[int, int], end: tuple[int, int]) -> None:
     QTest.mouseRelease(window, LEFT, pos=QPoint(*end))
 
 
+def read_text(shell: Shell, qtbot: QtBot) -> None:
+    """The page shows the captured picture first, and reads it only on request."""
+    qtbot.waitUntil(lambda: shell.images.stage == "ready")
+    shell.images.read_text()
+    qtbot.waitUntil(lambda: shell.images.stage == "text")
+
+
 def test_a_region_is_cut_from_physical_pixels() -> None:
     assert region((3840, 2160), 0.25, 0.5, 0.5, 0.25).getRect() == (960, 1080, 1920, 540)
     # Dragged to the left and up, and over the edge.
@@ -84,7 +91,7 @@ def test_a_selected_region_is_recognised(
     select(shell, (50, 60), (52, 61))
     assert shell.capture.is_active
     select(shell, (300, 200), (100, 80))
-    qtbot.waitUntil(lambda: shell.images.stage == "text")
+    read_text(shell, qtbot)
 
     assert sizes == [(200 * scale, 120 * scale)]
     assert not shell.capture.is_active and not shell.dialog_open
@@ -101,7 +108,7 @@ def test_enter_takes_the_whole_monitor(
     full = shell.capture.windows[0].geometry().size().toTuple()
 
     QTest.keyClick(shell.capture.windows[0], Qt.Key.Key_Return)
-    qtbot.waitUntil(lambda: shell.images.stage == "text")
+    read_text(shell, qtbot)
 
     assert sizes == [full]
 
@@ -138,7 +145,7 @@ def test_a_cancelled_capture_keeps_the_earlier_text(
     screen(1.0)
     start(shell, qtbot)
     select(shell, (10, 10), (90, 90))
-    qtbot.waitUntil(lambda: shell.images.stage == "text")
+    read_text(shell, qtbot)
 
     start(shell, qtbot)
     QTest.keyClick(shell.capture.windows[0], Qt.Key.Key_Escape)
@@ -180,7 +187,7 @@ def test_edited_settings_are_asked_about_after_a_capture(
 
     assert shell.question
     click(shell, "question_accept")
-    qtbot.waitUntil(lambda: shell.images.stage == "text")
+    read_text(shell, qtbot)
     assert not shell.settings.dirty
 
 
@@ -337,7 +344,7 @@ def test_enter_does_not_replace_a_region_that_is_being_drawn(
     assert shell.capture.is_active
 
     QTest.mouseRelease(window, LEFT, pos=QPoint(110, 60))
-    qtbot.waitUntil(lambda: shell.images.stage == "text")
+    read_text(shell, qtbot)
     assert sizes == [(100, 50)]
 
 
@@ -370,7 +377,8 @@ def test_enter_works_after_a_right_click_ended_the_last_capture(
 
     QTest.keyClick(shell.capture.windows[0], Qt.Key.Key_Return)
 
-    qtbot.waitUntil(lambda: len(sizes) == 1)
+    read_text(shell, qtbot)
+    assert len(sizes) == 1
 
 
 def test_a_repeated_capture_waits_the_whole_delay(

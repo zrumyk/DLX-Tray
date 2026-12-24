@@ -82,6 +82,7 @@ class FileController(QObject):
         self._empty_documents: tuple[QTextDocument, QTextDocument] | None = None
         # Views with one editor pair show the file whenever there is one.
         self._shown: bool | None = None
+        self._aside = False
         self.file: SourceFile | None = None
         self.unsaved = False
         self._details = ""
@@ -240,6 +241,18 @@ class FileController(QObject):
     def show_file(self, shown: bool) -> None:
         """Choose between the file and the text draft in views that show them separately."""
         self._shown = shown
+        self._aside = False
+        if not self._operations.is_busy:
+            self._select_documents()
+
+    @property
+    def is_aside(self) -> bool:
+        """Whether another page than Text and Files has the languages."""
+        return self._aside
+
+    def show_neither(self) -> None:
+        """Another page has the languages, so its choice must not change or send the draft."""
+        self._aside = True
         if not self._operations.is_busy:
             self._select_documents()
 
@@ -254,9 +267,10 @@ class FileController(QObject):
     def _select_documents(self) -> None:
         """Let the translation controller work on what the user sees."""
         translation = self._translation
-        file = None if self._shown is False else self.file
+        file = None if self._shown is False or self._aside else self.file
         # Without a file its page works on empty documents, never on the hidden draft.
-        documents = self._documents if file is not None or self._shown else self._text_documents
+        hides_text = file is not None or self._shown or self._aside
+        documents = self._documents if hides_text else self._text_documents
         if translation.source_file is file and translation.source_document is documents[0]:
             return
         translation.show_file(file, *documents)

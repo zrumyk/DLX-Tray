@@ -916,6 +916,22 @@
 <context>
     <name>ImageTranslation</name>
     <message>
+        <source>The text was not translated</source>
+        <translation>Текст не перекладено</translation>
+    </message>
+    <message>
+        <source>Another task is running. Press Translate when it has ended.</source>
+        <translation>Триває інше завдання. Натисніть «Перекласти», коли воно завершиться.</translation>
+    </message>
+    <message>
+        <source>{name}-translated{extension}</source>
+        <translation>{name}-переклад{extension}</translation>
+    </message>
+    <message>
+        <source>Image</source>
+        <translation>Зображення</translation>
+    </message>
+    <message>
         <source>Could not find the places of the text in the image, so the translation stands only beside it.</source>
         <translation>Не вдалося визначити місця тексту на зображенні, тому переклад лише поруч.</translation>
     </message>
@@ -933,6 +949,10 @@
     <message>
         <source>Automatic: Ukrainian, English, German</source>
         <translation>Автоматично: укр., англ., нім.</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Автоматично</translation>
     </message>
     <message>
         <source>The clipboard has no image</source>
@@ -1015,24 +1035,12 @@
         <translation>Переклад завершено.</translation>
     </message>
     <message>
-        <source>Text recognised. Check it before translating.</source>
-        <translation>Текст розпізнано. Перевірте його перед перекладом.</translation>
-    </message>
-    <message>
         <source>Open image</source>
         <translation>Відкрити зображення</translation>
     </message>
     <message>
         <source>Images (*.png *.jpg *.jpeg *.bmp)</source>
         <translation>Зображення (*.png *.jpg *.jpeg *.bmp)</translation>
-    </message>
-    <message>
-        <source>Language:</source>
-        <translation>Мова:</translation>
-    </message>
-    <message>
-        <source>Language of the text in the image:</source>
-        <translation>Мова тексту на зображенні:</translation>
     </message>
     <message>
         <source>Language of the text in the image</source>
@@ -1047,20 +1055,32 @@
         <translation>Вибрати…</translation>
     </message>
     <message>
+        <source>Open in “Text”</source>
+        <translation>Відкрити в «Текст»</translation>
+    </message>
+    <message>
+        <source>Reading the text…</source>
+        <translation>Розпізнаю текст…</translation>
+    </message>
+    <message>
+        <source>Another language is chosen. This is the last translation.</source>
+        <translation>Вибрано іншу мову. Показано попередній переклад.</translation>
+    </message>
+    <message>
+        <source>The text was corrected. This is the last translation.</source>
+        <translation>Текст виправлено. Показано попередній переклад.</translation>
+    </message>
+    <message>
+        <source>Translated with other terms.</source>
+        <translation>Перекладено з іншими термінами.</translation>
+    </message>
+    <message>
+        <source>The text is uncertain. Compare it with the image.</source>
+        <translation>Текст розпізнано непевно. Звірте його із зображенням.</translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>Скасувати</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>Закрити</translation>
-    </message>
-    <message>
-        <source>Translate text from an image</source>
-        <translation>Перекласти текст із зображення</translation>
-    </message>
-    <message>
-        <source>Capture an area of the screen, drop a PNG, JPG or BMP file here, or paste an image: Ctrl+V. You check the recognised text first.</source>
-        <translation>Зробіть знімок ділянки екрана, перетягніть сюди файл PNG, JPG чи BMP або вставте зображення: Ctrl+V. Спершу ви перевірите розпізнаний текст.</translation>
     </message>
     <message>
         <source>Capture the screen</source>
@@ -1075,24 +1095,52 @@
         <translation>Знімок із будь-якої програми: %1.</translation>
     </message>
     <message>
-        <source>The image never leaves this computer and is not saved.</source>
-        <translation>Зображення не залишає цей комп’ютер і не зберігається.</translation>
+        <source>Text recognised.</source>
+        <translation>Текст розпізнано.</translation>
     </message>
     <message>
-        <source>Image</source>
-        <translation>Зображення</translation>
+        <source>Save the translated image</source>
+        <translation>Зберегти перекладене зображення</translation>
     </message>
     <message>
-        <source>Image with the translation</source>
-        <translation>Зображення з перекладом</translation>
+        <source>Ukrainian, English, German</source>
+        <translation>українська, англійська, німецька</translation>
     </message>
     <message>
-        <source>The image that was read</source>
-        <translation>Розпізнане зображення</translation>
+        <source>Target language</source>
+        <translation>Мова перекладу</translation>
+    </message>
+    <message>
+        <source>Close the image</source>
+        <translation>Закрити зображення</translation>
+    </message>
+    <message>
+        <source>Drop the image to open it</source>
+        <translation>Відпустіть зображення, щоб відкрити</translation>
+    </message>
+    <message>
+        <source>Translate the text in an image</source>
+        <translation>Перекласти текст на зображенні</translation>
+    </message>
+    <message>
+        <source>Capture an area of the screen, drop a PNG, JPG or BMP file here, or paste an image: Ctrl+V.</source>
+        <translation>Зробіть знімок ділянки екрана, перетягніть сюди файл PNG, JPG чи BMP або вставте зображення: Ctrl+V.</translation>
+    </message>
+    <message>
+        <source>The image never leaves this computer. Only its text is sent, when you press Translate.</source>
+        <translation>Зображення не залишає цей комп’ютер. Надсилається лише його текст, коли ви натиснете «Перекласти».</translation>
     </message>
     <message>
         <source>The image with the translation</source>
         <translation>Зображення з перекладом</translation>
+    </message>
+    <message>
+        <source>The original image</source>
+        <translation>Оригінал зображення</translation>
+    </message>
+    <message>
+        <source>Translation progress</source>
+        <translation>Хід перекладу</translation>
     </message>
     <message>
         <source>Show translation</source>
@@ -1103,20 +1151,68 @@
         <translation>Показати оригінал</translation>
     </message>
     <message>
+        <source>Smaller (Ctrl+-)</source>
+        <translation>Зменшити (Ctrl+-)</translation>
+    </message>
+    <message>
+        <source>%1%</source>
+        <translation>%1 %</translation>
+    </message>
+    <message>
+        <source>Size of the image: %1%</source>
+        <translation>Масштаб зображення: %1 %</translation>
+    </message>
+    <message>
+        <source>Larger (Ctrl++)</source>
+        <translation>Збільшити (Ctrl++)</translation>
+    </message>
+    <message>
+        <source>Show the whole image (Ctrl+0)</source>
+        <translation>Показати все зображення (Ctrl+0)</translation>
+    </message>
+    <message>
         <source>Recognised text</source>
         <translation>Розпізнаний текст</translation>
+    </message>
+    <message>
+        <source>Hide text</source>
+        <translation>Сховати текст</translation>
+    </message>
+    <message>
+        <source>You can correct a mistake here and translate again.</source>
+        <translation>Помилку можна виправити тут і перекласти знову.</translation>
     </message>
     <message>
         <source>Translation: %1</source>
         <translation>Переклад: %1</translation>
     </message>
     <message>
-        <source>The text is uncertain. Compare it with the image before you translate it.</source>
-        <translation>Текст розпізнано непевно. Звірте його із зображенням, перш ніж перекладати.</translation>
-    </message>
-    <message>
         <source>If it is in another language, choose it above.</source>
         <translation>Якщо він іншою мовою, виберіть її вгорі.</translation>
+    </message>
+    <message>
+        <source>Read the text</source>
+        <translation>Розпізнати текст</translation>
+    </message>
+    <message>
+        <source>Show text</source>
+        <translation>Показати текст</translation>
+    </message>
+    <message>
+        <source>Copy text</source>
+        <translation>Копіювати текст</translation>
+    </message>
+    <message>
+        <source>Save…</source>
+        <translation>Зберегти…</translation>
+    </message>
+    <message>
+        <source>Save the translated image (Ctrl+S)</source>
+        <translation>Зберегти перекладене зображення (Ctrl+S)</translation>
+    </message>
+    <message>
+        <source>Translate (Ctrl+Enter)</source>
+        <translation>Перекласти (Ctrl+Enter)</translation>
     </message>
     <message>
         <source>Translation</source>
@@ -1127,40 +1223,12 @@
         <translation>Тексту немає.</translation>
     </message>
     <message>
-        <source>Reading the text… Esc cancels.</source>
-        <translation>Розпізнаю текст… Esc — скасувати.</translation>
-    </message>
-    <message>
         <source>Translating…</source>
         <translation>Перекладаю…</translation>
     </message>
     <message>
-        <source>To the text</source>
-        <translation>До тексту</translation>
-    </message>
-    <message>
-        <source>Return to the recognised text</source>
-        <translation>Повернутися до розпізнаного тексту</translation>
-    </message>
-    <message>
-        <source>Copy</source>
-        <translation>Копіювати</translation>
-    </message>
-    <message>
-        <source>To “Text”</source>
-        <translation>У «Текст»</translation>
-    </message>
-    <message>
         <source>Open the text and the translation on the Text page</source>
         <translation>Відкрити текст і переклад на сторінці «Текст»</translation>
-    </message>
-    <message>
-        <source>Another task is running</source>
-        <translation>Триває інше завдання</translation>
-    </message>
-    <message>
-        <source>Not sent yet · Translation: %1</source>
-        <translation>Ще не надіслано · Переклад: %1</translation>
     </message>
     <message>
         <source>Translate</source>
@@ -2073,6 +2141,22 @@
     <message>
         <source>Your corrections to the recognised text will be lost.</source>
         <translation>Ваші виправлення в розпізнаному тексті буде втрачено.</translation>
+    </message>
+    <message>
+        <source>PNG image (*.png)</source>
+        <translation>Зображення PNG (*.png)</translation>
+    </message>
+    <message>
+        <source>JPG image (*.jpg *.jpeg)</source>
+        <translation>Зображення JPG (*.jpg *.jpeg)</translation>
+    </message>
+    <message>
+        <source>Translated image saved.</source>
+        <translation>Перекладене зображення збережено.</translation>
+    </message>
+    <message>
+        <source>Could not save the image. Check the destination and try again.</source>
+        <translation>Не вдалося зберегти зображення. Перевірте шлях збереження й повторіть спробу.</translation>
     </message>
     <message>
         <source>Delete the whole history, including entries outside this search? Saved translations stay.</source>

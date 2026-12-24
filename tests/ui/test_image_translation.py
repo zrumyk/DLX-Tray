@@ -10,7 +10,7 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import QRect, Qt, QUrl
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -18,7 +18,7 @@ from pytestqt.qtbot import QtBot
 from tests.core.test_pipeline import FakeTranslator
 from tests.fakes.fake_dlx import FakeDLXFactory
 from tests.ui.conftest import RunShell
-from tests.ui.qml_view import click, item, open_page, write
+from tests.ui.qml_view import choose_file, click, item, open_page, write
 
 from dlx_tray import app
 from dlx_tray.config import Settings
@@ -82,10 +82,17 @@ def show(shell: Shell, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> Open:
         monkeypatch.setattr(ocr, "recognize", lambda *_args, **_options: answer or recognition())
         open_page(shell, "images")
         shell.images.open_image(image or picture())
-        qtbot.waitUntil(lambda: shell.images.stage == "text")
-        QTest.qWait(60)
+        read(shell, qtbot)
 
     return show
+
+
+def read(shell: Shell, qtbot: QtBot) -> None:
+    """Show the text beside the opened image."""
+    qtbot.waitUntil(lambda: shell.images.stage == "ready")
+    shell.images.read_text()
+    qtbot.waitUntil(lambda: shell.images.stage == "text")
+    QTest.qWait(60)
 
 
 def translate(shell: Shell, qtbot: QtBot) -> None:
@@ -125,7 +132,7 @@ def test_each_translation_stands_in_its_place(
     # Between them nothing has changed.
     assert drawn.copy(0, 80, 400, 20) == original.copy(0, 80, 400, 20)
     assert text(shell, "image_result_text") == "HAFEN\n\nSCHALTER OFFEN\n\nBOOTE WARTEN"
-    assert not item(shell, "image_places_note").isVisible()
+    assert not text(shell, "image_state")
     preview = item(shell, "image_preview")
     assert "page-translated" in preview.property("source").toString()
     click(shell, "image_original")
@@ -165,7 +172,8 @@ def test_corrected_deleted_and_added_paragraphs(
     assert [call[0][0] for call in translator.calls] == ["Hafen!", "new one", "Boote warten"]
     assert ("Boote warten", "BOOTE WARTEN") in drawn and drawn[0][0] == "Hafen"
 
-    click(shell, "image_back")
+    shell.image_result.back()
+    QTest.qWait(50)
     assert shell.images.text == "Hafen!\n\nnew one\n\nBoote warten"
     # Undo and delete the second paragraph alone.
     document.setPlainText("Hafen\n\nSchalter offen\n\nBoote warten")
@@ -175,7 +183,7 @@ def test_corrected_deleted_and_added_paragraphs(
     assert drawn == [("Hafen", "HAFEN"), ("Boote warten", "BOOTE WARTEN")]
     picture_now = shell._pictures.images["page-translated"]
     assert picture_now.copy(row(140)) == original.copy(row(140))
-    assert not item(shell, "image_places_note").isVisible()
+    assert not text(shell, "image_state")
 
 
 def test_a_large_image_is_drawn_in_the_size_of_the_preview(
@@ -209,7 +217,8 @@ def test_missing_places_are_explained(
 ) -> None:
     show(answer)
     translate(shell, qtbot)
-    assert note in shell.image_result.note and item(shell, "image_places_note").isVisible()
+    assert note in shell.image_result.note and note in text(shell, "image_state")
+    assert item(shell, "image_save").isEnabled() is has_picture
     assert item(shell, "image_original").isVisible() is has_picture
     assert text(shell, "image_result_text") == answer.text.upper()
 
@@ -247,10 +256,13 @@ def test_escape_goes_one_step_back(
     QTest.keyClick(shell.window, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
     assert len(translator.calls) == 3
     QTest.keyClick(shell.window, escape)
+    assert not item(shell, "image_text_panel").isVisible()
+    assert shell.image_result.stage == "done"
+    QTest.keyClick(shell.window, escape)
     assert not shell.image_result.stage and shell.images.stage == "text"
     assert "page-translated" not in shell._pictures.images
     QTest.qWait(30)
-    assert item(shell, "image_text").hasActiveFocus()
+    assert item(shell, "image_translate").hasActiveFocus()
     QTest.keyClick(shell.window, escape)
     assert shell.images.stage == "empty" and not shell._pictures.images
 
@@ -275,6 +287,7 @@ def test_a_running_translation_can_be_left(
     assert shell.image_result.stage == "translating"
     assert item(shell, "image_progress").isVisible()
     # The text on its way cannot be changed.
+    item(shell, "image_text").forceActiveFocus()
     QTest.keyClick(shell.window, Qt.Key.Key_X)
     assert shell.images.text == "\n\n".join(LINES)
     click(shell, "image_cancel")
@@ -288,12 +301,13 @@ def test_a_running_translation_can_be_left(
 
     # Another image drops the result, and its late answer stays unseen.
     gate.clear()
-    click(shell, "image_back")
+    shell.image_result.back()
+    QTest.qWait(50)
     click(shell, "image_translate")
     qtbot.waitUntil(lambda: shell.image_result.stage == "translating")
     shell.images.open_image(picture())
     gate.set()
-    qtbot.waitUntil(lambda: not shell.is_busy and shell.images.stage == "text")
+    qtbot.waitUntil(lambda: not shell.is_busy and shell.images.stage == "ready")
     assert not shell.image_result.stage
 
 
@@ -317,7 +331,7 @@ def test_an_error_uses_the_usual_question(
     shell.answer_failure("cancel")
     qtbot.waitUntil(lambda: not shell.is_busy)
     assert not shell.image_result.stage and shell.images.text == "\n\n".join(LINES)
-    assert shell.translation.source_document.toPlainText() == "draft"
+    assert shell._source_text.toPlainText() == "draft"
 
 
 def test_the_progress_reaches_the_interface_in_its_own_thread(
@@ -350,8 +364,7 @@ def test_no_file_is_written_and_the_source_stays(
     shell.set_history(tmp_path / "history.sqlite3", enabled=False, limit=5)
     before = {path.name for path in tmp_path.iterdir()}
     shell.images.open_file(source)
-    qtbot.waitUntil(lambda: shell.images.stage == "text")
-    QTest.qWait(50)
+    read(shell, qtbot)
     translate(shell, qtbot)
     assert shell.image_result.has_picture
     assert {path.name for path in tmp_path.iterdir()} == before
@@ -376,7 +389,10 @@ def test_the_buttons_of_the_result_fit(
     translate(shell, qtbot)
     shell.window.resize(*size)
     QTest.qWait(80)
-    names = ("image_original", "image_back", "image_copy", "image_open_text")
+    click(shell, "image_hide_text")
+    shell.translation.choose_target("PT-BR")
+    QTest.qWait(30)
+    names = ("image_text_button", "image_copy", "image_save", "image_translate")
     buttons: list[QQuickItem] = [item(shell, name) for name in names]
     edges = [button.mapToScene(button.boundingRect().topLeft()).x() for button in buttons]
     assert edges == sorted(edges) and edges[-1] + buttons[-1].width() <= size[0]
@@ -536,7 +552,7 @@ def test_the_modes_with_the_official_api(
         qtbot.waitUntil(lambda: shell.translation.can_start)
         open_page(shell, "images")
         shell.images.open_image(picture())
-        qtbot.waitUntil(lambda: shell.images.stage == "text")
+        read(shell, qtbot)
         assert not sent
         translate(shell, qtbot)
         assert shell.image_result.has_picture and not shell.failure
@@ -547,3 +563,111 @@ def test_the_modes_with_the_official_api(
         monkeypatch.setenv("DLX_DEEPLX_TOKEN", server.token)
         run_shell(Settings.model_validate({"dlx_mode": mode, "selection_hotkey": ""}), check)
     assert "\n\n".join(sent) == "\n\n".join(LINES)
+
+
+def test_the_translated_image_is_saved_in_full_size(
+    shell: Shell, qtbot: QtBot, show: Open, translator: FakeTranslator, tmp_path: Path
+) -> None:
+    source = tmp_path / "harbour.jpg"
+    assert picture(8).save(str(source), quality=95)
+    show(recognition(scale=8), picture(8))
+    shell.images.open_file(source)
+    read(shell, qtbot)
+    assert not item(shell, "image_save").isVisible()
+    translate(shell, qtbot)
+    assert shell.suggested_image_url().fileName() == "harbour-translated.jpg"
+    assert shell.image_filters()[0] == "JPG image (*.jpg *.jpeg)"
+
+    def save(path: Path) -> None:
+        choose_file(shell, "image_save_dialog", path)
+        if shell.question:
+            click(shell, "question_accept")
+        qtbot.waitUntil(lambda: not shell.image_result.is_saving)
+
+    save(tmp_path / "out.png")
+    saved, original = QImage(str(tmp_path / "out.png")), picture(8)
+    assert shell.status.text == "Translated image saved."
+    assert saved.size() == original.size() == shell.images.picture_size
+    # The letters stand where the page shows them, and have all pixels.
+    small = shell._pictures.images["page-translated"]
+    area = QRect(20 * 8, 35 * 8, 360 * 8, 40 * 8)
+    shown = small.copy(QRect(*(value * 5 for value in (20, 35, 360, 40))))
+    reduced = saved.copy(area).scaled(shown.size(), mode=Qt.TransformationMode.SmoothTransformation)
+    difference = [
+        abs(shown.pixelColor(x, y).lightness() - reduced.pixelColor(x, y).lightness())
+        for x in range(0, shown.width(), 5)
+        for y in range(0, shown.height(), 5)
+    ]
+    assert sum(difference) / len(difference) < 6
+    assert saved.copy(100, 90 * 8, 3000, 100) != original.copy(area.adjusted(0, 0, -80, 0))
+
+    taken = tmp_path / "taken.jpg"
+    taken.write_bytes(b"old")
+    shell.save_image(QUrl.fromLocalFile(str(tmp_path / "taken")), 0)
+    qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
+    assert "taken.jpg" in text(shell, "question_text")
+    click(shell, "question_cancel")
+    assert taken.read_bytes() == b"old"
+    save(tmp_path / "missing" / "x.png")
+    assert "Could not save the image" in shell.status.text
+
+
+def test_what_changed_after_the_translation_is_named(
+    shell: Shell, qtbot: QtBot, show: Open, translator: FakeTranslator
+) -> None:
+    show()
+    shell.images.choose_language("EN")
+    translate(shell, qtbot)
+    result = shell.image_result
+    assert not result.outdated
+    shell.images.document.setPlainText("Hafen!\n\nSchalter offen\n\nBoote warten")
+    assert text(shell, "image_state") == "The text was corrected. This is the last translation."
+    assert result.has_picture and item(shell, "image_translate").isVisible()
+    click(shell, "image_translate")
+    qtbot.waitUntil(lambda: len(translator.calls) == 6 and not shell.is_busy)
+    qtbot.waitUntil(lambda: result.stage == "done")
+    QTest.qWait(50)
+    assert text(shell, "image_result_text").startswith("HAFEN!") and not result.outdated
+
+    entries = (GlossaryEntry("Hafen", "порт"),)
+    calls = len(translator.calls)
+    shell.glossary.use((Glossary("G", Language.EN, Language.UK, id=1), entries))
+    qtbot.waitUntil(lambda: bool(result.hint.text))
+    QTest.qWait(50)
+    # This service gets no terms, so only the hint is new.
+    assert len(translator.calls) == calls and not shell._image_term_changes.differs
+    shell.glossary.set_paused(True)
+    qtbot.waitUntil(lambda: not result.hint.text)
+
+
+def test_a_known_text_is_shown_at_once(
+    shell: Shell, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ocr, "recognize", Mock(side_effect=AssertionError))
+    shell._edit_screen_text(picture(), recognition())
+    qtbot.waitUntil(lambda: shell.images.stage == "text")
+    QTest.qWait(50)
+    assert item(shell, "image_text_panel").isVisible()
+    assert shell.images.text == "\n\n".join(LINES)
+
+
+def test_the_filter_of_the_dialog_chooses_the_kind(
+    shell: Shell, qtbot: QtBot, show: Open, translator: FakeTranslator, tmp_path: Path
+) -> None:
+    show()
+    translate(shell, qtbot)
+    for name, index, expected in (
+        ("a.png", 0, "a.png"),
+        ("b.png", 1, "b.jpg"),
+        ("c.jpeg", 0, "c.jpeg"),
+        ("d", 1, "d.jpg"),
+        ("e.v2", 0, "e.v2.png"),
+    ):
+        shell.save_image(QUrl.fromLocalFile(str(tmp_path / name)), index)
+        qtbot.waitUntil(lambda: not shell.image_result.is_saving)
+        assert (tmp_path / expected).is_file(), name
+    assert (tmp_path / "b.jpg").read_bytes()[:2] == b"\xff\xd8"
+    # A picture that is gone cannot be saved, and the user hears it.
+    shell.image_result.back()
+    shell.save_image(QUrl.fromLocalFile(str(tmp_path / "x.png")), 0)
+    assert "Could not save the image" in shell.status.text

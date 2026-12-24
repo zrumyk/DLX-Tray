@@ -119,6 +119,7 @@ class TranslationController(QObject):
         self.operations = operations
         self.source_document = source_document
         self.result_document = result_document
+        self._text_document = source_document
         self.source_language = source
         self.target_language = target
         self.detected_source: Language | None = None
@@ -267,6 +268,11 @@ class TranslationController(QObject):
     def in_file(self) -> bool:
         """Whether the current documents show a file."""
         return self.source_file is not None
+
+    @qt_property(bool, notify=state_changed)
+    def shows_text(self) -> bool:
+        """Whether the current documents are those of the Text page."""
+        return self.source_document is self._text_document
 
     @qt_property(bool, notify=state_changed)
     def can_start(self) -> bool:

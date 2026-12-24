@@ -3,20 +3,41 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from PySide6.QtCore import QObject, QThread, Signal, Slot
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QTextDocument
+from PySide6.QtCore import (
+    QByteArray,
+    QIODevice,
+    QObject,
+    QSaveFile,
+    QStandardPaths,
+    Qt,
+    QThread,
+    Signal,
+    Slot,
+)
+from PySide6.QtGui import (
+    QColor,
+    QGuiApplication,
+    QImage,
+    QImageWriter,
+    QPainter,
+    QTextDocument,
+)
 
-from dlx_tray.core.models import Language, TermGlossary, TranslationOptions
+from dlx_tray.core.models import Language, MissingTerm, TermGlossary, TranslationOptions
 from dlx_tray.core.pipeline import JobResult
 from dlx_tray.services.history import Translation
 from dlx_tray.services.picture_text import PARAGRAPH, Paragraph
 from dlx_tray.ui.images_page import ImagesPage, PictureProvider
 from dlx_tray.ui.qt_property import qt_property
+from dlx_tray.ui.term_changes import Shown
 from dlx_tray.ui.term_hint import TermHint
-from dlx_tray.ui.translation_controller import TranslationController, document_text
+from dlx_tray.ui.translation_controller import MadeWith, TranslationController, document_text
 from dlx_tray.ui.workers import TranslationWorker
 
 if TYPE_CHECKING:
@@ -26,6 +47,8 @@ log = logging.getLogger(__name__)
 
 type Stage = Literal["", "translating", "done"]
 _PICTURE = "page-translated"
+_LARGE = "page-translated-large"
+_JPG_QUALITY = 92
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +59,7 @@ class _Request:
     # As they were when the user pressed the button.
     places: tuple[Place, ...]
     preview: QImage
+    image: QImage
     glossaries: tuple[TermGlossary, ...]
 
     @property
@@ -60,35 +84,64 @@ class _Drawing(QThread):
         self._joined = joined
         self._colours = colours
         self.result: QImage | None = None
+        # The same translations for the whole image, if the preview is smaller.
+        self.draw_large: Callable[[], QImage] | None = None
 
     def run(self) -> None:
-        from dlx_tray.ui.overlay_text import Label, draw_translations, to_rgb
+        from dlx_tray.ui.overlay_text import Label, draw_enlarged, draw_translations, to_rgb
 
         try:
             preview = self._request.preview
             places = [self._request.places[index] for index in self._texts]
+            erased = [self._request.places[index] for index in sorted(self._joined)]
+            label = Label(*self._colours)
             picture, drawn = draw_translations(
-                preview,
-                to_rgb(preview),
-                places,
-                [*self._texts.values()],
-                Label(*self._colours),
-                1.0,
-                [self._request.places[index] for index in sorted(self._joined)],
+                preview, to_rgb(preview), places, [*self._texts.values()], label, 1.0, erased
             )
             painter = QPainter(picture)
             for item in drawn:
                 painter.drawImage(item.rect, item.image)
             painter.end()
+            image = self._request.image
+            if image.size() != preview.size():
+                factor = image.width() / preview.width()
+                self.draw_large = partial(draw_enlarged, image, factor, drawn, label, erased)
             self.result = picture
         except Exception as exc:
             # The message could contain the text.
             log.warning("Could not draw the translation of an image (%s)", type(exc).__name__)
 
 
+class _Saving(QThread):
+    """Write the picture with the translation in its full size."""
+
+    def __init__(self, make: Callable[[], QImage], path: Path, parent: QObject) -> None:
+        super().__init__(parent)
+        self._make = make
+        self._path = path
+        self.saved = False
+
+    def run(self) -> None:
+        try:
+            # A failed write leaves an older file as it is.
+            file = QSaveFile(str(self._path))
+            if not file.open(QIODevice.OpenModeFlag.WriteOnly):
+                return
+            kind = "png" if self._path.suffix.lower() == ".png" else "jpg"
+            writer = QImageWriter(file, QByteArray(kind.encode()))
+            if kind == "jpg":
+                writer.setQuality(_JPG_QUALITY)
+            self.saved = writer.write(self._make()) and file.commit()
+        except Exception as exc:
+            # The message could contain the path or the text.
+            log.warning("Could not save an image (%s)", type(exc).__name__)
+
+
 class ImageTranslation(QObject):
     changed = Signal()
     stage_changed = Signal()
+    # Whether the picture was saved.
+    saved = Signal(bool)
 
     def __init__(
         self,
@@ -111,13 +164,16 @@ class ImageTranslation(QObject):
         self._drawing: _Drawing | None = None
         # Also the ones whose picture nobody waits for.
         self._running: set[_Drawing] = set()
+        self._saving: _Saving | None = None
+        self._hinted: tuple[TermGlossary, ...] = ()
         self._answer: JobResult | None = None
         self._note = ""
         self._original = False
         self._revision = 0
         self._colours = QColor("white"), QColor("black")
         # Another image or another reading ends the translation of this one.
-        page.stage_changed.connect(self.leave)
+        page.text_replaced.connect(self.leave)
+        page.changed.connect(self.changed)
         translation.languages_changed.connect(self.changed)
         translation.operations.stopped.connect(self._stopped)
 
@@ -125,7 +181,7 @@ class ImageTranslation(QObject):
 
     @qt_property(str, notify=changed)
     def stage(self) -> str:
-        """`translating`, `done`, or nothing while the user checks the text."""
+        """`translating`, `done`, or nothing without a translation."""
         return self._stage
 
     @qt_property(str, notify=changed)
@@ -140,6 +196,34 @@ class ImageTranslation(QObject):
     def has_picture(self) -> bool:
         return _PICTURE in self._provider.images
 
+    @qt_property(str, notify=changed)
+    def outdated(self) -> str:
+        """What the user changed after the translation: `language`, `text` or nothing."""
+        request = self._request
+        if self._stage != "done" or request is None:
+            return ""
+        if (request.source, request.target) != (
+            self._page.language,
+            self._translation.languages[1],
+        ):
+            return "language"
+        return "text" if request.paragraphs != tuple(self._page.paragraphs) else ""
+
+    @property
+    def detected_source(self) -> Language | None:
+        """What the service found, if the user did not choose a language."""
+        request = self._request
+        if self._answer is None or request is None or self.outdated:
+            return None
+        if request.source is not Language.AUTO:
+            return None
+        detected = self._answer.detected_source
+        return detected if detected is not None and detected.can_be_target else None
+
+    @qt_property(bool, notify=changed)
+    def is_saving(self) -> bool:
+        return self._saving is not None
+
     @qt_property(bool, notify=changed)
     def original(self) -> bool:
         return self._original
@@ -150,6 +234,13 @@ class ImageTranslation(QObject):
         if self._original or not self.has_picture:
             return ""
         return f"image://pictures/{_PICTURE}/{self._revision}"
+
+    @qt_property(str, notify=changed)
+    def large_picture(self) -> str:
+        """All pixels of the image with the translation, if the page shows it smaller."""
+        if self._original or _LARGE not in self._provider.large:
+            return ""
+        return f"image://pictures/{_LARGE}/{self._revision}"
 
     @qt_property(str, notify=changed)
     def note(self) -> str:
@@ -177,7 +268,7 @@ class ImageTranslation(QObject):
 
     @Slot()
     def back(self) -> None:
-        """Cancel, or return to the recognised text with all corrections."""
+        """Cancel, or return to the image without the translation. The corrections stay."""
         self.leave()
 
     # Interface for the shell
@@ -199,20 +290,33 @@ class ImageTranslation(QObject):
 
     def start(self, options: TranslationOptions) -> None:
         paragraphs = tuple(self._page.paragraphs)
-        if self._stage or not paragraphs:
+        if self._stage == "translating" or not paragraphs:
             return
+        if not self._translation.can_start:
+            # Another page began something while the image was read. Nothing is sent later by
+            # itself, because the user can have left by then.
+            self._page.show_notice(
+                self.tr("The text was not translated"),
+                self.tr("Another task is running. Press Translate when it has ended."),
+            )
+            return
+        self._page.clear_notice()
+        # The last translation goes away only when the next one surely starts.
+        self._forget()
         request = _Request(
             self._page.language,
             self._translation.languages[1],
             paragraphs,
             self._page.places,
             self._page.preview,
+            self._page.image,
             options.term_glossaries,
         )
         worker = self._translation.translate_apart(
             request.text, request.source, request.target, options, self._finished
         )
         if worker is None:
+            self._set_stage("")
             return
         self._request = request
         self._worker = worker
@@ -224,20 +328,84 @@ class ImageTranslation(QObject):
         operations = self._translation.operations
         if self._worker is not None and self._worker is operations.worker:
             operations.cancel()
+        self._forget()
+        if self._stage:
+            self._set_stage("")
+
+    def _forget(self) -> None:
         self._worker = self._request = self._drawing = self._answer = None
         self._provider.images.pop(_PICTURE, None)
+        self._provider.large.pop(_LARGE, None)
         self._note = ""
         self._original = False
         self.document.clear()
         self.hint.show(())
-        if self._stage:
-            self._set_stage("")
+
+    @property
+    def shown(self) -> Shown | None:
+        """The translation, for the comparison with the glossaries of now."""
+        request, answer = self._request, self._answer
+        if self._stage != "done" or request is None or answer is None or self.outdated:
+            return None
+        return Shown(
+            answer,
+            request.source,
+            request.target,
+            answer.detected_source,
+            MadeWith.by(answer, request.glossaries),
+            self._hinted,
+            lambda: ([paragraph.text for paragraph in request.paragraphs], answer.text),
+        )
+
+    def show_missing_terms(
+        self, terms: tuple[MissingTerm, ...], glossaries: tuple[TermGlossary, ...]
+    ) -> None:
+        self._hinted = glossaries
+        self.hint.show(terms)
+        self.changed.emit()
+
+    @property
+    def suggested_path(self) -> Path:
+        """Beside the opened file, or in the folder of the pictures."""
+        path = self._page.path
+        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)
+        name = self.tr("{name}-translated{extension}")
+        if path is None:
+            return Path(folder) / name.format(name=self.tr("Image"), extension=".png")
+        is_photo = path.suffix.lower() in (".jpg", ".jpeg")
+        return path.with_name(
+            name.format(name=path.stem, extension=path.suffix if is_photo else ".png")
+        )
+
+    def save(self, path: Path) -> None:
+        picture = self._provider.images.get(_PICTURE)
+        if self._saving is not None:
+            return
+        if picture is None:
+            self.saved.emit(False)
+            return
+        self._saving = _Saving(self._provider.large.get(_LARGE, lambda: picture), path, self)
+        # A slot of this object runs in the thread of the interface.
+        self._saving.finished.connect(self._saved, Qt.ConnectionType.QueuedConnection)
+        self._saving.start()
+        self.changed.emit()
+
+    @Slot()
+    def _saved(self) -> None:
+        saving, self._saving = self._saving, None
+        assert saving is not None
+        saving.wait()
+        saving.deleteLater()
+        self.changed.emit()
+        self.saved.emit(saving.saved)
 
     def wait(self) -> None:
         """Join every thread before the app ends."""
         self.leave()
         for drawing in tuple(self._running):
             drawing.wait()
+        if self._saving is not None:
+            self._saving.wait()
 
     # Workflow
 
@@ -265,6 +433,7 @@ class ImageTranslation(QObject):
         self._answer = result
         self.document.setPlainText(result.text)
         self.hint.show(result.missing_terms)
+        self._hinted = request.glossaries
         answers = result.text.split(PARAGRAPH)
         texts: dict[int, str] = {}
         if len(answers) == len(request.paragraphs):
@@ -303,6 +472,8 @@ class ImageTranslation(QObject):
         self._worker = self._drawing = None
         if drawing.result is not None:
             self._provider.images[_PICTURE] = drawing.result
+            if drawing.draw_large is not None:
+                self._provider.large[_LARGE] = drawing.draw_large
             self._revision += 1
         else:
             self._note = self.tr(
