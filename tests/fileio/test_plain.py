@@ -90,6 +90,13 @@ def test_subtitles_without_numbers_times_and_tags(tmp_path: Path) -> None:
         ("See [[Page|Label]] and [[Other]] {{ x | f }}", "SEE Label AND Other {{ x | f }}"),
         ("[Text](a(b(c(d)))) end\n\n[id]: https://a.example\n  \"A title\"", "TEXT END"),
         ("::: tip\nText\n:::\n\nTerm\n: Meaning", "TEXT\n\nTERM\nMEANING"),
+        ("Text\n\n| 10*20 | **a** *b* c |\n|--|--|", "TEXT\n\n10*20\tA B C"),
+        ("Price* applies, *only today, a ~~ b", "PRICE* APPLIES, *ONLY TODAY, A ~~ B"),
+        ("***Both** one* and _two_ ~~three~~", "BOTH ONE AND TWO THREE"),
+        ("<!-- note --> Shown\n\nText", "Shown\n\nTEXT"),
+        ("<style>a{}</style> Shown\n\nText", "Shown\n\nTEXT"),
+        ("<ul><li>One</li><li>Two</li></ul>\n\nText", "One Two\n\nTEXT"),
+        ("One  \n  two", "ONE\nTWO"),
         ("Soft\n**break** here\\\nforced", "SOFT BREAK HERE\nFORCED"),
     ],
 )  # fmt: skip

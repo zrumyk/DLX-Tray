@@ -46,6 +46,8 @@ def _run_texts(parent: etree._Element) -> Iterator[str]:
             # A paragraph also has tabs among its properties, which are hidden.
             case "tab":
                 yield "\t"
+            case "br" if any(value == "page" for value in child.attrib.values()):
+                pass
             case "br" | "cr":
                 yield "\n"
             case "noBreakHyphen":

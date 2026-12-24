@@ -69,6 +69,9 @@ _LINK_END = re.compile(rf"\](?:{_ADDRESS}|\[[^\]\n]+\])")
 _BRACKET = re.compile(r"[\\`\[\]]")
 _OWN_LINK = re.compile(r"!?\[(.*?)\](?:\[\])?$", re.DOTALL)
 _TAG = re.compile(r"</?[A-Za-z][^<>]*>|<!--.*?-->", re.DOTALL)
+# These divide words that would run together without them.
+_DIVIDING_TAG = re.compile(r"<br\b[^<>]*>|</(?:li|td|th|tr|p|div|h[1-6]|dt|dd)\s*>", re.IGNORECASE)
+_SCRIPT = re.compile(r"<(script|style)\b.*?(?:</\1\s*>|\Z)", re.IGNORECASE | re.DOTALL)
 _LINE_BREAK = re.compile(r"<br\b", re.IGNORECASE)
 _ESCAPED = re.compile(r"\\([!-/:-@\[-`{-~])")
 _LINE_START = re.compile(r"[#+=-]|\d{1,9}(?=[.)](?:\s|$))")
@@ -239,10 +242,10 @@ class _Blocks:
         if raw := _RAW_HTML.match(text):
             closing = re.compile(rf"</{raw[1]}\s*>", re.IGNORECASE)
             end = self._until(index, closing)
-            shown = raw[1].lower() in ("pre", "textarea")
-            return self._keep(index, end, _without_tags(self._code(index, end)) if shown else "")
+            return self._keep(index, end, _without_tags(self._code(index, end)))
         if text.lstrip().startswith("<!--"):
-            return self._keep(index, self._until(index, re.compile("-->")))
+            end = self._until(index, re.compile("-->"))
+            return self._keep(index, end, _without_tags(self._code(index, end)))
         if _HTML.match(line.bare):
             end = self._next_blank(index)
             return self._keep(index, end, _without_tags(self._code(index, end)))
@@ -421,8 +424,12 @@ class _Blocks:
         self._pieces.keep(lines[0].prefix, lines[0].shown)
         source = _Source(text, [line.prefix for line in lines[1:]])
         start = 0
-        for first, last, plain in _marks(text, self._references):
+        marks = list(_marks(text, self._references))
+        paired = _paired(text, marks)
+        for first, last, plain in marks:
             self._text(source, start, first, at_start, in_table)
+            if plain is None:
+                plain = "" if first in paired else text[first:last]
             self._pieces.keep(source.raw(first, last), plain)
             # A forced line break starts a line, any other mark stands inside one.
             at_start = text[last - 1 : last] in ("\n", "\r")
@@ -433,7 +440,9 @@ class _Blocks:
         raw = source.text[first:last]
         begin = first + len(raw) - len(raw.lstrip())
         end = max(begin, last - (len(raw) - len(raw.rstrip())))
-        self._pieces.keep(source.raw(first, begin), source.space(first, begin, in_table))
+        # Nothing stands before the first word after a forced line break.
+        space = source.space(first, begin, in_table)
+        self._pieces.keep(source.raw(first, begin), "" if at_start and space == " " else space)
         self._pieces.add(
             source.raw(begin, end),
             partial(_escape, at_start=at_start, in_table=in_table),
@@ -456,7 +465,9 @@ class _Source:
         space = self.text[first:last]
         if last == len(self.text) and ("\n" in space or "\r" in space):
             return "\n"
-        return "" if in_table or not space else " "
+        # The spaces beside the bars of a table only line them up.
+        is_edge = in_table and (not first or last == len(self.text))
+        return " " if space and not is_edge else ""
 
     def raw(self, first: int, last: int) -> str:
         parts: list[str] = []
@@ -468,12 +479,45 @@ class _Source:
 
 
 def _without_tags(text: str) -> str:
-    return unescape(_TAG.sub("", text)).strip(CODE_LINE_END) + "\n"
+    text = _TAG.sub("", _DIVIDING_TAG.sub(" ", _SCRIPT.sub("", text)))
+    return unescape(text).strip(CODE_LINE_END + " ") + "\n"
 
 
-def _plain_mark(match: re.Match[str]) -> str:
-    """What a plain text shows for something that is not translated."""
+def _paired(text: str, marks: list[tuple[int, int, str | None]]) -> set[int]:
+    """Where the marks of emphasis have a partner. A plain text shows the others."""
+    paired: set[int] = set()
+    # The place of each open mark, and how many of its characters wait for a partner.
+    opened: list[list[int]] = []
+    for first, last, plain in marks:
+        if plain is not None:
+            continue
+        left = last - first
+        if first and not text[first - 1].isspace():
+            for start in reversed(range(len(opened))):
+                place, waiting = opened[start]
+                if text[place] != text[first]:
+                    continue
+                paired |= {place, first}
+                taken = min(left, waiting)
+                left -= taken
+                opened[start][1] -= taken
+                # What was opened later is not closed any more.
+                del opened[start + (opened[start][1] > 0) :]
+                if not left:
+                    break
+        if left and last < len(text) and not text[last].isspace():
+            opened.append([first, left])
+    return paired
+
+
+def _plain_mark(match: re.Match[str]) -> str | None:
+    """What a plain text shows for something that is not translated.
+
+    Nothing means that it depends on the partner of the mark.
+    """
     text = match.group()
+    if match["strike"] or match["mark"]:
+        return None
     if ticks := match["ticks"]:
         code = text[len(ticks) : -len(ticks)]
         padded = code.startswith(" ") and code.endswith(" ") and bool(code.strip())
@@ -486,12 +530,12 @@ def _plain_mark(match: re.Match[str]) -> str:
         return text[2:-2].rpartition("|")[2]
     if match["tag"] and _LINE_BREAK.match(text):
         return " "
-    if match["end"] or match["tag"] or match["strike"] or match["mark"]:
+    if match["end"] or match["tag"]:
         return ""
     return text
 
 
-def _marks(text: str, references: set[str]) -> Iterator[tuple[int, int, str]]:
+def _marks(text: str, references: set[str]) -> Iterator[tuple[int, int, str | None]]:
     """Find the markup inside a paragraph, each with what stays of it in a plain text."""
     links = _links(text, references)
     starts = iter(sorted(links))
