@@ -87,11 +87,14 @@ def test_a_space_that_follows_the_words_is_not_a_column() -> None:
 
 @pytest.mark.parametrize("fill", [0, 255])
 def test_a_picture_without_spaces_stays_whole(fill: int) -> None:
-    """An empty one can be cut anywhere, a dark one nowhere."""
-    image = Image.new("L", (1600, 1200), fill)
-    parts = divide(image, 4)
-    _covers(parts, image)
-    assert (len(parts) == 1) is (fill == 0)
+    """An empty one has nothing to share out, a dark one no place for a cut."""
+    assert divide(Image.new("L", (1600, 1200), fill), 4) == [Part(0, 0, 1600, 1200)]
+
+
+def test_a_picture_with_little_text_stays_whole() -> None:
+    image, draw = _paper(3000, 2000)
+    _lines(draw, 20, 900, range(20, 1960, 160))
+    assert divide(image, 4) == [Part(0, 0, 3000, 2000)]
 
 
 def test_a_small_rest_is_not_cut_off() -> None:
