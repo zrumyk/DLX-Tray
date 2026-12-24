@@ -27,6 +27,7 @@ Rectangle {
 
     // A start without a file does not need its many shapes.
     Loader {
+        id: art
         active: card.kind
         visible: height >= 40
         x: Theme.gapHuge
@@ -34,6 +35,28 @@ Rectangle {
         y: Theme.gapLarge + Math.max(0, Math.min(card.room, card.otherRoom) - height) / 2
         width: parent.width - 2 * x
         height: Math.min(card.room, card.otherRoom, 300)
+        onLoaded: if (Theme.animated && card.visible) appear.restart()
+
+        ParallelAnimation {
+            id: appear
+
+            NumberAnimation {
+                target: art
+                property: "opacity"
+                from: 0
+                to: 1
+                duration: Theme.slow
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                target: art
+                property: "scale"
+                from: 0.94
+                to: 1
+                duration: Theme.slow
+                easing.type: Easing.OutCubic
+            }
+        }
         sourceComponent: FileArt {
             kind: card.kind
             filled: card.filled

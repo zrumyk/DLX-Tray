@@ -22,6 +22,9 @@ Popup {
     readonly property real room: (Overlay.overlay?.height ?? Infinity) - upperEdge - Theme.gap
 
     width: 348
+    transformOrigin: Popup.TopRight
+    enter: PopupIn {}
+    exit: PopupOut {}
     height: Math.min(implicitHeight, room)
     padding: 12
     focus: true

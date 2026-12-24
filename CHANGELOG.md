@@ -28,6 +28,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A new or imported glossary is used at once, unless another one is in use for its languages or **Auto-detect** would then only hint at terms.
 
 ### Added
+- **Small animations**: the mark of the page moves, panels open softly, a file appears, and **Copy** says that it has copied. They follow the setting of Windows and delay nothing.
 - **The glossary stands beside the language** of the translation. Its button shows which one is in use. There you can choose another one, add a term,
   and see whether the terms are put into the text or why there is only a hint.
 - **Use glossaries** switches all of them off and on everywhere. The choice is kept, also after a restart.

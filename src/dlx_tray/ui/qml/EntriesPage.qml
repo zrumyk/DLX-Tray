@@ -33,7 +33,11 @@ Item {
 
     function keepFocus(): void {
         const focused = Window.activeFocusItem;
-        if (bare && (!focused || focused === Window.contentItem || !focused.visible))
+        // A focus that was lost falls back to something around the page.
+        let isLost = !focused?.visible;
+        for (let item = page as Item; item && !isLost; item = item.parent)
+            isLost = item === focused;
+        if (bare && isLost)
             firstStep.forceActiveFocus(Qt.OtherFocusReason);
     }
 

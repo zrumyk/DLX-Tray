@@ -70,6 +70,9 @@ ComboBox {
     popup: Popup {
         y: picker.height + 2
         width: picker.listWidth
+        transformOrigin: Popup.Top
+        enter: PopupIn {}
+        exit: PopupOut {}
         height: Math.min(contentItem.implicitHeight + 2 * padding, 380)
         padding: Theme.gapSmall
 

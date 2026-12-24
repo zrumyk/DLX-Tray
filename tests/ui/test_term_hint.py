@@ -18,7 +18,7 @@ from dlx_tray.core.models import GlossaryEntry, Language, MissingTerm
 from dlx_tray.services import ocr
 from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.services.ocr import Fragment
-from dlx_tray.ui import overlay_window
+from dlx_tray.ui import motion
 from dlx_tray.ui.overlay_window import arrange
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.shell import Shell
@@ -58,7 +58,7 @@ def test_every_route_uses_the_glossary(
     source: Language,
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    monkeypatch.setattr(overlay_window, "animations_enabled", lambda: False)
+    monkeypatch.setattr(motion, "animations_enabled", lambda: False)
     fragment = Fragment(TEXT, 20, 25, 260, 42, 52, 95)
     monkeypatch.setattr(ocr, "read_fragments", lambda *_args, **_options: [fragment])
     document = tmp_path / "plan.txt"
@@ -140,7 +140,7 @@ def test_no_route_uses_a_paused_glossary(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(overlay_window, "animations_enabled", lambda: False)
+    monkeypatch.setattr(motion, "animations_enabled", lambda: False)
     fragment = Fragment(TEXT, 20, 25, 260, 42, 52, 95)
     monkeypatch.setattr(ocr, "read_fragments", lambda *_args, **_options: [fragment])
     document = tmp_path / "plan.txt"

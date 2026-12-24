@@ -54,6 +54,7 @@ from dlx_tray.fileio.translation import FILE_SUFFIXES, SourceFile
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.services.history import HistoryEntry, Translation
 from dlx_tray.services.ocr import Recognition
+from dlx_tray.ui import motion
 from dlx_tray.ui.ai_tools import AiTools
 from dlx_tray.ui.automatic_translation import AutomaticTranslation
 from dlx_tray.ui.failure_text import describe_failure
@@ -155,6 +156,7 @@ class Shell(QObject):
     question_changed = Signal()
     dialog_changed = Signal()
     file_changed = Signal()
+    animated_changed = Signal()
     review_changed = Signal()
     star_changed = Signal()
     can_update_changed = Signal()
@@ -228,6 +230,7 @@ class Shell(QObject):
         self._diagnostics_message = ""
         names = language_names(ui_language)
         self._language_names = dict(names)
+        self._animated = motion.animations_enabled()
         self.saved = SavedTranslations(self)
         self.saved.message_changed.connect(self.status.show_message)
         self.saved.changed.connect(self.star_changed)
@@ -371,10 +374,7 @@ class Shell(QObject):
         self._attach(self._source_text, "source")
         self._attach(self._result_text, "result")
         self.files.show_file(False)
-        self._attach(self.history.source_document, "history_source")
-        self._attach(self.history.target_document, "history_target")
-        self._attach(self.saved_entries.source_document, "saved_source")
-        self._attach(self.saved_entries.target_document, "saved_target")
+        self.window.activeChanged.connect(self._read_motion)
         self._capture_timer = QTimer(self)
         self._capture_timer.setSingleShot(True)
         self._capture_timer.setInterval(_CAPTURE_DELAY_MS)
@@ -405,6 +405,19 @@ class Shell(QObject):
     @qt_property(str)
     def version(self) -> str:
         return __version__
+
+    @qt_property(bool, notify=animated_changed)
+    def animated(self) -> bool:
+        """Whether Windows shows animations."""
+        return self._animated
+
+    @Slot()
+    def _read_motion(self) -> None:
+        # The setting can change while another window is in front.
+        animated = motion.animations_enabled()
+        if animated != self._animated:
+            self._animated = animated
+            self.animated_changed.emit()
 
     @qt_property(QObject)
     def focus_frames(self) -> QObject:
@@ -581,6 +594,16 @@ class Shell(QObject):
     @qt_property(QObject)
     def image_translation(self) -> QObject:
         return self.image_result
+
+    @Slot()
+    def attach_history(self) -> None:
+        self._attach(self.history.source_document, "history_source")
+        self._attach(self.history.target_document, "history_target")
+
+    @Slot()
+    def attach_saved(self) -> None:
+        self._attach(self.saved_entries.source_document, "saved_source")
+        self._attach(self.saved_entries.target_document, "saved_target")
 
     @Slot()
     def attach_images(self) -> None:

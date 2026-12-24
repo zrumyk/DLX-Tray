@@ -13,6 +13,28 @@ AbstractButton {
     readonly property real reservedWidth: Math.max(fullWidth, longNumber.advanceWidth + 58)
 
     text: qsTr("%1 available").arg(version)
+    onVersionChanged: if (version && Theme.animated && Window.active) appear.restart()
+
+    ParallelAnimation {
+        id: appear
+
+        NumberAnimation {
+            target: entry
+            property: "opacity"
+            from: 0
+            to: 1
+            duration: Theme.slow
+            easing.type: Easing.OutCubic
+        }
+        NumberAnimation {
+            target: entry
+            property: "scale"
+            from: 0.9
+            to: 1
+            duration: Theme.slow
+            easing.type: Easing.OutCubic
+        }
+    }
     implicitWidth: collapsed ? 40 : fullWidth
     implicitHeight: Theme.barHeight
     Accessible.role: Accessible.Button

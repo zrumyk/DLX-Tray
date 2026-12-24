@@ -119,6 +119,41 @@ Rectangle {
             onClicked: bar.tools.set_ai_mode(!bar.tools.ai_mode)
         }
     }
+    // The mark of the open page. It moves from one entry to the next.
+    Rectangle {
+        id: mark
+        objectName: "page_mark"
+        readonly property Item entry: bar.stops.find(item => item.checked) ?? null
+        // Another width of the window moves the entries, and the mark has to stay with them.
+        property bool travels: false
+        readonly property real place: !entry ? 0 : entry.parent === side ? side.x + entry.x : pages.x + entry.x
+
+        onEntryChanged: travels = Theme.animated && bar.Window.active
+        visible: entry !== null
+        x: place + 10
+        y: parent.height - height
+        width: (entry?.width ?? 20) - 20
+        height: 3
+        topLeftRadius: 2
+        topRightRadius: 2
+        color: bar.Window.active ? Theme.barMark : Theme.barAwayInk
+
+        Behavior on x {
+            enabled: mark.travels
+            NumberAnimation {
+                duration: Theme.medium
+                easing.type: Easing.OutCubic
+                onRunningChanged: if (!running) mark.travels = false
+            }
+        }
+        Behavior on width {
+            enabled: mark.travels
+            NumberAnimation {
+                duration: Theme.medium
+                easing.type: Easing.OutCubic
+            }
+        }
+    }
     // No positioner, which would place a new update only with the next frame.
     Item {
         id: side
