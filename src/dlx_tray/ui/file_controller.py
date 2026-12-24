@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -188,6 +189,11 @@ class FileController(QObject):
         source, target = self._translation.languages
         return target != done.target or source not in (done.source, done.detected)
 
+    @qt_property(bool, notify=changed)
+    def other_target(self) -> bool:
+        done = self._translated
+        return done is not None and self._translation.languages[1] != done.target
+
     @property
     def translated_into(self) -> Language | None:
         return self._translated.target if self._translated is not None else None
@@ -238,6 +244,11 @@ class FileController(QObject):
         self._aside = False
         if not self._operations.is_busy:
             self._select_documents()
+
+    @property
+    def is_aside(self) -> bool:
+        """Whether another page than Text and Files has the languages."""
+        return self._aside
 
     def show_neither(self) -> None:
         """Another page has the languages, so its choice must not change or send the draft."""
@@ -322,8 +333,7 @@ class FileController(QObject):
         )
         self._forget_translation()
         self._select_documents()
-        translation.forget_detected()
-        translation.clear_status()
+        translation.forget_detected(self._documents[0])
         self.message_changed.emit("")
 
     @Slot(object)
@@ -518,7 +528,10 @@ class FileController(QObject):
         if not self._saved.exists():
             self._show_problem(self.tr("The saved file is no longer in its folder."))
             return
-        _select_in_explorer(self._saved)
+        try:
+            _select_in_explorer(self._saved)
+        except OSError:
+            self._show_problem(self.tr("Could not open the folder."))
 
 
 def _kind(suffix: str) -> str:
@@ -527,5 +540,7 @@ def _kind(suffix: str) -> str:
 
 
 def _select_in_explorer(path: Path) -> None:
+    # A program with the same name in another folder must not start.
+    explorer = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "explorer.exe"
     # Explorer reads its own syntax, where the quotes belong only to the path.
-    subprocess.Popen(f'explorer.exe /select,"{path}"')
+    subprocess.Popen(f'"{explorer}" /select,"{path}"')

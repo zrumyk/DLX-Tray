@@ -241,14 +241,28 @@ def draw_enlarged(
     result = picture.convertToFormat(QImage.Format.Format_RGB32)
     painter = QPainter(result)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
     painter.scale(factor, factor)
     _erase(painter, (*(item.place for item in drawn), *erased))
     for item in drawn:
         _draw_label(painter, item.place, item.rect, label)
-        layout, origin, _ = _placed(item.place, item.room, item.fitted)
-        painter.setPen(QColor(*item.place.ink) if item.place.plain else label.ink)
-        layout.draw(painter, origin)
+        layout, origin, rect = _placed(item.place, item.room, item.fitted)
+        area = QRectF(
+            rect.x() * factor, rect.y() * factor, rect.width() * factor, rect.height() * factor
+        ).toAlignedRect()
+        # Straight on the picture the letters would get the coloured edges of ClearType.
+        layer = QImage(area.size(), QImage.Format.Format_ARGB32_Premultiplied)
+        layer.fill(0)
+        letters = QPainter(layer)
+        letters.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        letters.translate(-area.topLeft())
+        letters.scale(factor, factor)
+        letters.setPen(QColor(*item.place.ink) if item.place.plain else label.ink)
+        layout.draw(letters, origin)
+        letters.end()
+        painter.save()
+        painter.resetTransform()
+        painter.drawImage(area.topLeft(), layer)
+        painter.restore()
     painter.end()
     return result
 

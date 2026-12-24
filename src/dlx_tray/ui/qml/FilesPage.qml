@@ -15,7 +15,8 @@ Item {
     readonly property bool finished: ["unsaved", "saved"].includes(file.progress)
     readonly property bool working: file.progress === "translating"
     readonly property bool outdated: finished && (file.other_language || shell.file_term_changes.differs)
-    readonly property real neededHeight: 340
+    // Several notes can need more height than a small window has.
+    readonly property real neededHeight: Theme.sheetHead + 14 + (empty ? place.neededHeight : resultColumn.implicitHeight)
     // Whether a file is held over the window.
     property bool dropping: false
     // The finished part of the translation.
@@ -24,6 +25,8 @@ Item {
         return operations.maximum ? operations.value / operations.maximum : 0;
     }
 
+    property string lastName
+
     signal opening
     signal glossariesRequested
 
@@ -31,8 +34,9 @@ Item {
         target: page.file
         function onChanged(): void {
             // The button that closed the file is gone.
-            if (page.empty && page.visible && !openButton.activeFocus && !page.shell.dialog_open)
+            if (page.lastName && !page.file.file_name && page.visible)
                 openButton.forceActiveFocus(Qt.OtherFocusReason);
+            page.lastName = page.file.file_name;
         }
     }
 
@@ -73,6 +77,8 @@ Item {
 
     function saveFile(): void {
         saveDialog.selectedFile = page.shell.suggested_url();
+        // The chosen format is the first one, whatever the last dialog had.
+        saveDialog.selectedNameFilter.index = 0;
         saveDialog.open();
     }
 
@@ -124,6 +130,7 @@ Item {
         }
         Rectangle {
             id: place
+            readonly property real neededHeight: placeColumn.implicitHeight + 2 * Theme.gapMedium
             visible: page.empty
             anchors.fill: parent
             anchors.margins: 14
@@ -134,6 +141,7 @@ Item {
             border.color: page.dropping ? Theme.accent : Theme.control
 
             ColumnLayout {
+                id: placeColumn
                 anchors.centerIn: parent
                 width: Math.min(parent.width - 2 * Theme.gapLarge, 440)
                 spacing: Theme.gapMedium
@@ -239,6 +247,7 @@ Item {
             Accessible.ignored: true
         }
         ColumnLayout {
+            id: resultColumn
             visible: !page.empty
             anchors.fill: parent
             anchors.margins: 14
@@ -249,6 +258,7 @@ Item {
                 id: resultCard
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumHeight: 200
                 Layout.bottomMargin: 14 - Theme.gap
                 prefix: "result_"
                 otherRoom: sourceCard.room
@@ -302,7 +312,7 @@ Item {
                 Layout.fillWidth: true
                 visible: page.outdated && !page.shell.operations_controller.is_busy
                 glyph: page.file.other_language ? "\uE774" : "\uE82D"
-                text: page.file.other_language ? qsTr("Language of this translation: %1.").arg(page.shell.file_target) : qsTr("Translated with other terms.")
+                text: page.file.other_target ? qsTr("Language of this translation: %1.").arg(page.shell.file_target) : page.file.other_language ? qsTr("Another source language is chosen. This is the last translation.") : qsTr("Translated with other terms.")
                 action: qsTr("Translate again")
                 actionName: "file_translate_again"
                 actionEnabled: page.translation.can_translate
@@ -344,6 +354,8 @@ Item {
                     Layout.maximumWidth: 250
                     listWidth: 250
                     label: qsTr("Format")
+                    // Without room the letters of the format are enough.
+                    displayText: width < 170 && currentValue ? currentValue.slice(1).toUpperCase() : currentText
                     model: page.file.formats
                     code: page.file.format
                     onChosen: code => page.file.choose_format(code)
