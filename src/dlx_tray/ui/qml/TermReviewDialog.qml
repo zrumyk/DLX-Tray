@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
@@ -13,7 +14,7 @@ ModalDialog {
     title: qsTr("Review document terms")
     glyph: ""
     maximumWidth: 900
-    height: Math.min(640, parent.height - 2 * Theme.gapLarge)
+    height: Math.min(640, room - 2 * Theme.gapMedium)
     safeControl: brief
     onEscaped: review.cancel()
     onReviewChanged: if (review) brief.text = review.brief
@@ -39,6 +40,10 @@ ModalDialog {
             selectedTextColor: Theme.accentInk
             font.family: Theme.textFont
             font.pixelSize: Theme.bodyText
+            cursorDelegate: Caret {
+                shown: brief.cursorVisible
+                textFont: brief.font
+            }
             Accessible.name: qsTr("Document brief")
             Keys.onTabPressed: terms.takeFocus()
             Keys.onBacktabPressed: cancel.forceActiveFocus(Qt.BacktabFocusReason)

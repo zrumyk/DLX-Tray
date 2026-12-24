@@ -1076,62 +1076,6 @@
 <context>
     <name>Main</name>
     <message>
-        <source>Pages</source>
-        <translation>Сторінки</translation>
-    </message>
-    <message>
-        <source>Text</source>
-        <translation>Текст</translation>
-    </message>
-    <message>
-        <source>Files</source>
-        <translation>Файли</translation>
-    </message>
-    <message>
-        <source>Images</source>
-        <translation>Зображення</translation>
-    </message>
-    <message>
-        <source>History</source>
-        <translation>Історія</translation>
-    </message>
-    <message>
-        <source>Saved</source>
-        <translation>Збережені</translation>
-    </message>
-    <message>
-        <source>Glossaries</source>
-        <translation>Глосарії</translation>
-    </message>
-    <message>
-        <source>AI</source>
-        <translation>AI</translation>
-    </message>
-    <message>
-        <source>Coming soon</source>
-        <translation>Скоро</translation>
-    </message>
-    <message>
-        <source>%1 available</source>
-        <translation>Доступна %1</translation>
-    </message>
-    <message>
-        <source>Settings</source>
-        <translation>Налаштування</translation>
-    </message>
-    <message>
-        <source>About</source>
-        <translation>Про програму</translation>
-    </message>
-    <message>
-        <source>On</source>
-        <translation>Увімкнено</translation>
-    </message>
-    <message>
-        <source>Off</source>
-        <translation>Вимкнено</translation>
-    </message>
-    <message>
         <source>Page</source>
         <translation>Сторінка</translation>
     </message>
@@ -2513,6 +2457,76 @@
     <message>
         <source>Update</source>
         <translation>Оновити</translation>
+    </message>
+</context>
+<context>
+    <name>UpdateEntry</name>
+    <message>
+        <source>%1 available</source>
+        <translation>Доступна %1</translation>
+    </message>
+</context>
+<context>
+    <name>WindowBar</name>
+    <message>
+        <source>Pages</source>
+        <translation>Сторінки</translation>
+    </message>
+    <message>
+        <source>Text</source>
+        <translation>Текст</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Файли</translation>
+    </message>
+    <message>
+        <source>Images</source>
+        <translation>Зображення</translation>
+    </message>
+    <message>
+        <source>History</source>
+        <translation>Історія</translation>
+    </message>
+    <message>
+        <source>Saved</source>
+        <translation>Збережені</translation>
+    </message>
+    <message>
+        <source>Glossaries</source>
+        <translation>Глосарії</translation>
+    </message>
+    <message>
+        <source>AI: on</source>
+        <translation>AI: увімкнено</translation>
+    </message>
+    <message>
+        <source>AI: off</source>
+        <translation>AI: вимкнено</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Налаштування</translation>
+    </message>
+    <message>
+        <source>About</source>
+        <translation>Про програму</translation>
+    </message>
+    <message>
+        <source>Minimize</source>
+        <translation>Згорнути</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Відновити</translation>
+    </message>
+    <message>
+        <source>Maximize</source>
+        <translation>Розгорнути</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрити</translation>
     </message>
 </context>
 </TS>

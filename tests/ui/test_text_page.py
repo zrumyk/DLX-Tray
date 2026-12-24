@@ -82,6 +82,25 @@ def test_text_is_translated_and_copied(
     assert QGuiApplication.clipboard().text() == "5\u00a0km"
 
 
+def test_cursor_fits_the_letters_and_flashes(shell: Shell, qtbot: QtBot) -> None:
+    pane, area = item(shell, "source_pane"), item(shell, "source_text")
+    qtbot.waitUntil(area.hasActiveFocus)
+    # Nothing was typed, so there is nothing to undo.
+    assert not shell.translation.source_document.isUndoAvailable()
+    _press(shell, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    line, caret = area.property("cursorRectangle"), item(shell, "source_text_caret")
+    top = caret.mapToItem(area, QPointF(0, 0)).y()
+    assert line.top() <= top and top + caret.height() <= line.bottom()
+    assert caret.height() < line.height()
+    # The hint starts where the first letter will stand.
+    hint = item(shell, "source_text_hint")
+    left = hint.mapToItem(pane, QPointF(0, 0)).x()
+    assert 0 <= left - area.mapToItem(pane, line.topLeft()).x() <= 2
+    qtbot.waitUntil(lambda: not caret.isVisible())
+    _press(shell, Qt.Key.Key_A)
+    assert caret.isVisible() and not hint.isVisible()
+
+
 def _drop(shell: Shell, text: str) -> bool:
     data = QMimeData()
     data.setText(text)

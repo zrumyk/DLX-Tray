@@ -116,6 +116,11 @@ Item {
             color: pane.outdated ? Theme.muted : Theme.ink
             selectionColor: Theme.accent
             selectedTextColor: Theme.accentInk
+            cursorDelegate: Caret {
+                name: pane.editorName + "_caret"
+                shown: area.cursorVisible
+                textFont: area.font
+            }
             font.family: Theme.textFont
             font.pixelSize: Theme.readingText
             Accessible.role: Accessible.EditableText
@@ -171,8 +176,10 @@ Item {
         }
     }
     ThemedText {
+        objectName: pane.editorName + "_hint"
         visible: area.length === 0 && !area.preeditText
-        x: Theme.gapLarge
+        // Beside the cursor, about where the first letter will stand.
+        x: Theme.gapLarge + 2
         y: Theme.gapLarge
         text: pane.placeholder
         color: Theme.muted

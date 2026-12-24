@@ -164,7 +164,7 @@ Clear the checkbox and save to remove the startup entry. Windows can also disabl
 ## Cloud AI and philological translation
 
 > **Coming soon.** AI is unavailable from version 3.1.1 until its running cost is reduced. The app
-> shows a disabled **AI** switch and sends no Cloud AI requests. Your saved server URL, token,
+> names it only in **Settings → Cloud AI** and sends no Cloud AI requests. Your saved server URL, token,
 > glossaries, and annotated history are kept. The rest of this section describes AI mode as it
 > works in version 3.1.0.
 
@@ -173,7 +173,7 @@ check your remaining quota with **Test Cloud AI token**. Teams can deploy their 
 the [Cloud AI service guide](cloud/README.md). Update your proxy to v3.1.0 before using document
 briefs, AI Word hyperlink handling, or **Editorial check**.
 
-- **AI mode.** Select **AI** in the sidebar to use Cloud AI for text or documents and show
+- **AI mode.** Select **AI** at the top to use Cloud AI for text or documents and show
   the register, glossary, notes, and analysis controls.
 - **Context blocks.** The standard tier uses blocks of up to 12,000 UTF-16 units across up to
   three workers. Deep analysis uses up to 10,000 units across two workers, with an 8,000-unit

@@ -103,6 +103,8 @@ def test_pages_have_names_fit_and_follow_the_keyboard(
                 filled.images._show("text", ReadPicture((Paragraph("One"),)))
                 number = PAGES.index("images")
             window.setProperty("page", number)
+            # The bar has one stop: the entry with the focus, or else the current one.
+            window.activeFocusItem().setFocus(False)
             QTest.qWait(100)
             items = list(_visible(window.contentItem()))
             for item in items:

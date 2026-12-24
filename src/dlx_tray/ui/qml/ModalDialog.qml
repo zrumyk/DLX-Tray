@@ -17,7 +17,11 @@ Popup {
 
     signal escaped
 
-    anchors.centerIn: parent
+    // Below the bar, where the window buttons stay in reach.
+    readonly property real room: parent.height - Theme.barHeight
+
+    x: Math.round((parent.width - width) / 2)
+    y: Theme.barHeight + Math.round((room - height) / 2)
     width: Math.min(maximumWidth, parent.width - 2 * Theme.gapHuge)
     padding: Theme.gapHuge
     modal: true
@@ -33,8 +37,19 @@ Popup {
         safeControl.Accessible.announce([title, message].filter(text => text).join(". "), Accessible.Assertive);
     }
 
-    Overlay.modal: Rectangle {
-        color: Theme.scrim
+    // The window buttons stay clear, because the window can still be moved and minimized.
+    Overlay.modal: Item {
+        Rectangle {
+            width: parent.width - 3 * Theme.windowButtonWidth
+            height: Theme.barHeight
+            color: Theme.scrim
+        }
+        Rectangle {
+            y: Theme.barHeight
+            width: parent.width
+            height: parent.height - y
+            color: Theme.scrim
+        }
     }
     background: Rectangle {
         radius: Theme.panelRadius

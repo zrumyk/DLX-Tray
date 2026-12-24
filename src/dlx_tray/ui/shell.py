@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import shiboken6
 from PySide6.QtCore import (
@@ -92,6 +93,9 @@ from dlx_tray.ui.window_placement import (
     write_placement,
 )
 
+if TYPE_CHECKING:
+    from dlx_tray.ui.window_frame import WindowFrame
+
 log = logging.getLogger(__name__)
 
 _MAIN = Path(__file__).with_name("qml") / "Main.qml"
@@ -113,6 +117,11 @@ class FocusFrames(QObject):
     @qt_property(bool, notify=changed)
     def shown(self) -> bool:
         return self._shown
+
+    @Slot()
+    def show(self) -> None:
+        """For keys that move the focus in a control of several parts."""
+        self._show(True)
 
     def _show(self, shown: bool) -> None:
         if shown is not self._shown:
@@ -320,6 +329,11 @@ class Shell(QObject):
         if not roots or not isinstance(roots[0], QQuickWindow):
             raise RuntimeError("Could not load the QML interface")
         self.window = roots[0]
+        self._frame: WindowFrame | None = None
+        if QGuiApplication.platformName() == "windows":
+            from dlx_tray.ui.window_frame import WindowFrame
+
+            self._frame = WindowFrame(self.window)
         self.window.installEventFilter(self._focus_frames)
         self._quick_documents: list[QQuickTextDocument] = []
         self._panes: dict[QTextDocument, QQuickItem] = {}
@@ -1462,8 +1476,7 @@ class Shell(QObject):
         if placement is None:
             return False
         window: QWindow = self.window
-        # Frame margins are unknown before the window exists, so reserve a title bar.
-        self._normal = fit_to_screen(placement.normal, title_height=32)
+        self._normal = fit_to_screen(placement.normal)
         window.setGeometry(self._normal)
         states = Qt.WindowState.WindowNoState
         if placement.maximized:
@@ -1502,4 +1515,6 @@ class Shell(QObject):
         self.settings.controller.wait()
         self.glossaries.library.wait()
         self.glossary.wait()
+        if self._frame is not None:
+            self._frame.release()
         shiboken6.delete(self._engine)

@@ -4,6 +4,7 @@ import QtQuick.Layouts
 // Edits the details and the terms of a glossary, or only the details of a file to import.
 ModalDialog {
     id: dialog
+    objectName: "glossary_dialog"
 
     required property var shell
     readonly property var editor: shell.glossaries_page.editor
@@ -16,7 +17,7 @@ ModalDialog {
     title: qsTr("Glossary details")
     glyph: ""
     maximumWidth: editor?.has_terms ? 860 : 580
-    height: editor?.has_terms ? Math.min(600, parent.height - 2 * Theme.gapHuge) : implicitHeight
+    height: editor?.has_terms ? Math.min(600, room - 2 * Theme.gapMedium) : implicitHeight
     safeControl: name
     onEscaped: editor.cancel()
     onEditorChanged: {

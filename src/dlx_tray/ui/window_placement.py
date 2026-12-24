@@ -1,6 +1,8 @@
 """Save and restore a window position in the format of QWidget.saveGeometry().
 
 Profiles from the Widgets versions store that format, and going back to one still works.
+Up to v4.5.0 the title row stood outside of the stored position. Qt ignores the minor version
+of the format, so it tells the two apart.
 """
 
 from __future__ import annotations
@@ -12,11 +14,14 @@ from PySide6.QtGui import QGuiApplication, QScreen
 
 _MAGIC = 0x1D9D0CB
 _MAJOR = 3
+_TITLE_INSIDE = 1
+# The stored frame does not tell the height of the title row of a closed or maximized window.
+_USUAL_TITLE_HEIGHT = 31
 
 
 @dataclass(frozen=True, slots=True)
 class Placement:
-    """The restored-size position without the frame, and the window state."""
+    """The restored-size position with the title row, and the window state."""
 
     normal: QRect
     maximized: bool = False
@@ -26,16 +31,19 @@ class Placement:
 def read_placement(data: bytes) -> Placement | None:
     stream = QDataStream(QByteArray(data))
     stream.setVersion(QDataStream.Version.Qt_4_0)
-    magic, major = stream.readUInt32(), stream.readUInt16()
-    stream.readUInt16()
+    magic, major, minor = stream.readUInt32(), stream.readUInt16(), stream.readUInt16()
     if magic != _MAGIC or major != _MAJOR:
         return None
-    _frame, normal = QRect(), QRect()
-    stream >> _frame >> normal  # pyright: ignore[reportUnusedExpression]
+    frame, normal = QRect(), QRect()
+    stream >> frame >> normal  # pyright: ignore[reportUnusedExpression]
     stream.readInt32()
     maximized, full_screen = stream.readUInt8(), stream.readUInt8()
     if stream.status() != QDataStream.Status.Ok or not normal.isValid():
         return None
+    if minor < _TITLE_INSIDE:
+        # The window keeps its outer size, and its content gets the title row.
+        title = 0 if maximized or full_screen else normal.top() - frame.top()
+        normal.setTop(normal.top() - (title if title > 0 else _USUAL_TITLE_HEIGHT))
     return Placement(normal, bool(maximized), bool(full_screen))
 
 
@@ -45,7 +53,7 @@ def write_placement(placement: Placement, frame: QRect, current: QRect, screen: 
     stream.setVersion(QDataStream.Version.Qt_4_0)
     stream.writeUInt32(_MAGIC)
     stream.writeUInt16(_MAJOR)
-    stream.writeUInt16(0)
+    stream.writeUInt16(_TITLE_INSIDE)
     stream << frame << placement.normal  # pyright: ignore[reportUnusedExpression]
     stream.writeInt32(QGuiApplication.screens().index(screen))
     stream.writeUInt8(placement.maximized)
@@ -55,10 +63,10 @@ def write_placement(placement: Placement, frame: QRect, current: QRect, screen: 
     return bytes(data.data())
 
 
-def fit_to_screen(rect: QRect, title_height: int) -> QRect:
+def fit_to_screen(rect: QRect) -> QRect:
     """Move and shrink a saved position so that the whole window can be reached."""
     screen = QGuiApplication.screenAt(rect.center()) or QGuiApplication.primaryScreen()
-    area = screen.availableGeometry().adjusted(0, title_height, 0, 0)
+    area = screen.availableGeometry()
     size = rect.size().boundedTo(area.size())
     left = min(max(rect.left(), area.left()), area.right() - size.width() + 1)
     top = min(max(rect.top(), area.top()), area.bottom() - size.height() + 1)

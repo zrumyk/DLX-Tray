@@ -16,7 +16,7 @@ import pytest
 import requests
 import respx
 from keyring.errors import KeyringError
-from PySide6.QtCore import QPointF, QRect, QSize, Qt
+from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
@@ -1074,16 +1074,10 @@ def test_disabled_ai_sends_nothing_and_keeps_saved_data(
         page.edit("retries", "1")
 
     def check(shell: Shell) -> None:
-        entry = item(shell, "nav_ai")
-        center = entry.mapToScene(QPointF(entry.width() / 2, entry.height() / 2)).toPoint()
-
         def ai_is_disabled() -> bool:
-            left, plain = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
-            QTest.mouseClick(shell.window, left, plain, center)
-            return entry.isVisible() and not entry.isEnabled() and not shell.ai_mode
+            return not item(shell, "nav_ai").isVisible() and not shell.ai_mode
 
         shell_of.append(shell)
-        assert entry.property("badge") == "Coming soon"
         assert ai_is_disabled()
         write(shell, "Hello")
         click(shell, "translate")
