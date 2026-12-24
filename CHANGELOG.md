@@ -11,6 +11,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   right form. This works for texts, translation while typing, the selection, files, and the screen.
 - **Use** on the **Glossaries** page keeps a glossary in use until you stop it, one for each pair of languages, also after a restart. A tick marks it in
   the list, and the page says whether its terms go into the text or only appear as a hint. After the update no glossary is in use.
+- **Translation over opened images**: after you check the text on the **Images** page, press **Translate**. The translation appears in the image, and its text stands
+  beside it. **Show original**, **To the text**, **Copy**, and **To "Text"** are one press away. Paragraphs that you delete stay as they were in the image.
 - A hint under the translation names the glossary terms that are not in it, with a button that copies them. For other languages and for terms in the plural
   you only get the hint. Files and the screen say that some terms were not used.
 - **Another language over the screen**: choose it on the bar or with L. The recognised text is translated again without a new reading. The choice is remembered for the
@@ -19,6 +21,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   keyboard layout. If the monitor is gone or has changed, the app says so.
 
 ### Changed
+- The translation of an image no longer replaces the text on the **Text** page. Press **To "Text"** to open it there.
+- Buttons and text on coloured areas of an image are found more often.
 - A large area of the screen is read about three times as fast. A line that runs under two columns is no longer cut off.
 
 ## [4.4.0] - 2026-12-24

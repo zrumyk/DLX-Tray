@@ -129,24 +129,38 @@ def test_only_the_button_sends_the_checked_text(
     shell.translation.choose_source("EN")
     show()
     assert text(shell, "image_text") == "Hafen"
-    assert text(shell, "image_state") == "Not sent yet"
+    assert text(shell, "image_state") == "Not sent yet · Translation: Ukrainian"
     correct(shell, qtbot, "x")
     QTest.qWait(50)
     assert not translator.calls
 
     click(shell, "image_translate")
-    qtbot.waitUntil(lambda: not shell.is_busy)
+    qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
+    QTest.qWait(100)
 
     assert [call[0] for call in translator.calls] == [["xHafen"]]
     # The image has its own language, whatever the Text page had before.
     assert translator.calls[0][1] is Language.AUTO
-    assert item(shell, "nav_text").property("checked")
-    assert result(shell) == "XHAFEN"
-    shell.translation.source_document.undo()
+    # The translation stays here, and the draft on the Text page stays there.
+    assert item(shell, "nav_images").property("checked")
+    assert text(shell, "image_result_text") == "XHAFEN"
     assert shell.translation.source_document.toPlainText() == "older"
-    # The text is on its way, so closing the image asks nothing.
+    assert shell.selected_languages[0] is Language.EN
+    # The text has corrections, so closing the image asks first.
+    shell.images.close()
+    assert shell.question
+    click(shell, "question_cancel")
+    QTest.qWait(50)
+
+    click(shell, "image_open_text")
+    assert item(shell, "nav_text").property("checked")
+    assert shell.translation.source_document.toPlainText() == "xHafen"
+    assert result(shell) == "XHAFEN" and shell.translation.is_current
+    assert shell.selected_languages == (Language.AUTO, Language.UK)
+    # Nothing is lost any more.
     shell.images.close()
     assert shell.images.stage == "empty" and not shell.question
+    assert not shell.image_result.stage and len(translator.calls) == 1
 
 
 def test_ctrl_enter_translates_with_the_chosen_language(

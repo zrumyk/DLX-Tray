@@ -623,6 +623,21 @@
     </message>
 </context>
 <context>
+    <name>ImageTranslation</name>
+    <message>
+        <source>Could not find the places of the text in the image, so the translation stands only beside it.</source>
+        <translation>Не вдалося визначити місця тексту на зображенні, тому переклад лише поруч.</translation>
+    </message>
+    <message>
+        <source>Some of the text has no place in the image. The whole translation is here.</source>
+        <translation>Для частини тексту немає місця на зображенні. Увесь переклад тут.</translation>
+    </message>
+    <message>
+        <source>Could not draw the translation in the image, so it stands only beside it.</source>
+        <translation>Не вдалося намалювати переклад на зображенні, тому він лише поруч.</translation>
+    </message>
+</context>
+<context>
     <name>ImagesPage</name>
     <message>
         <source>Automatic: Ukrainian, English, German</source>
@@ -705,6 +720,10 @@
         <translation>Спробуйте ще раз або виділіть меншу ділянку.</translation>
     </message>
     <message>
+        <source>Translation complete.</source>
+        <translation>Переклад завершено.</translation>
+    </message>
+    <message>
         <source>Text recognised. Check it before translating.</source>
         <translation>Текст розпізнано. Перевірте його перед перекладом.</translation>
     </message>
@@ -773,12 +792,32 @@
         <translation>Зображення</translation>
     </message>
     <message>
+        <source>Image with the translation</source>
+        <translation>Зображення з перекладом</translation>
+    </message>
+    <message>
         <source>The image that was read</source>
         <translation>Розпізнане зображення</translation>
     </message>
     <message>
+        <source>The image with the translation</source>
+        <translation>Зображення з перекладом</translation>
+    </message>
+    <message>
+        <source>Show translation</source>
+        <translation>Показати переклад</translation>
+    </message>
+    <message>
+        <source>Show original</source>
+        <translation>Показати оригінал</translation>
+    </message>
+    <message>
         <source>Recognised text</source>
         <translation>Розпізнаний текст</translation>
+    </message>
+    <message>
+        <source>Translation: %1</source>
+        <translation>Переклад: %1</translation>
     </message>
     <message>
         <source>The text is uncertain. Compare it with the image before you translate it.</source>
@@ -789,6 +828,10 @@
         <translation>Якщо він іншою мовою, виберіть її вгорі.</translation>
     </message>
     <message>
+        <source>Translation</source>
+        <translation>Переклад</translation>
+    </message>
+    <message>
         <source>The text is empty.</source>
         <translation>Тексту немає.</translation>
     </message>
@@ -797,12 +840,36 @@
         <translation>Розпізнаю текст… Esc — скасувати.</translation>
     </message>
     <message>
-        <source>Not sent yet</source>
-        <translation>Ще не надіслано</translation>
+        <source>Translating…</source>
+        <translation>Перекладаю…</translation>
+    </message>
+    <message>
+        <source>To the text</source>
+        <translation>До тексту</translation>
+    </message>
+    <message>
+        <source>Return to the recognised text</source>
+        <translation>Повернутися до розпізнаного тексту</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Копіювати</translation>
+    </message>
+    <message>
+        <source>To “Text”</source>
+        <translation>У «Текст»</translation>
+    </message>
+    <message>
+        <source>Open the text and the translation on the Text page</source>
+        <translation>Відкрити текст і переклад на сторінці «Текст»</translation>
     </message>
     <message>
         <source>Another task is running</source>
         <translation>Триває інше завдання</translation>
+    </message>
+    <message>
+        <source>Not sent yet · Translation: %1</source>
+        <translation>Ще не надіслано · Переклад: %1</translation>
     </message>
     <message>
         <source>Translate</source>

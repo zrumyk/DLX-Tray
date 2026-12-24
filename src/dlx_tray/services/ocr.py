@@ -145,10 +145,26 @@ class Picture(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class TextLine:
+    """A line of the recognised text in the pixels of the picture."""
+
+    text: str
+    left: float
+    top: float
+    right: float
+    bottom: float
+    # What stands between the line before and this one.
+    separator: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class Recognition:
     text: str
     # The text probably differs from the image, so the user should compare them.
     doubtful: bool = False
+    lines: tuple[TextLine, ...] = ()
+    # The lines with a sure place, also those that only the second reading found.
+    fragments: tuple[Fragment, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,10 +268,11 @@ def recognize(
     models: Path | None = None,
     timeout: float = TIMEOUT_SECONDS,
 ) -> Recognition:
-    """Return the text of the picture, or an empty text if there is none."""
+    """Return the text for a review, or an empty one, and the places of the lines."""
     started = monotonic()
-    with _engine(language, models, cancel, started + timeout) as api:
-        best = _best_reading(api, picture, cancel, started + timeout)
+    best, scale, fragments = _read_twice(
+        picture, language, cancel, models, started + timeout, reviewed=True
+    )
     log.info(
         "Recognised an image of %d x %d pixels in %.1f s (%d lines, confidence %.0f)",
         picture.width,
@@ -265,11 +282,24 @@ def recognize(
         best.confidence,
     )
     if best.confidence < _LEAST_CONFIDENCE:
-        return Recognition("")
+        return Recognition("", fragments=tuple(fragments))
     weak = sum(value < _POOR_CONFIDENCE for value in best.confidences)
+    lines = tuple(
+        TextLine(
+            line.text,
+            line.left / scale,
+            line.top / scale,
+            line.right / scale,
+            line.bottom / scale,
+            _separator(best.lines, index) if index else "",
+        )
+        for index, line in enumerate(best.lines)
+    )
     return Recognition(
-        join_lines(best.lines),
+        "".join(line.separator + line.text for line in lines),
         best.confidence < _DOUBTFUL_CONFIDENCE or weak / len(best.confidences) >= _DOUBTFUL_SHARE,
+        lines,
+        tuple(fragments),
     )
 
 
@@ -291,27 +321,24 @@ def _engine_path(folder: Path) -> Iterator[Any]:
         yield path
 
 
-def _best_reading(
-    api: tesserocr.PyTessBaseAPI, picture: Picture, cancel: Event, deadline: float
-) -> _Reading:
+def _reviewed_reading(
+    api: tesserocr.PyTessBaseAPI,
+    picture: Picture,
+    pixels: Pixels,
+    scale: float,
+    cancel: Event,
+    deadline: float,
+) -> tuple[_Reading, float]:
+    """Read a picture that is not divided, with more attempts for few or uncertain lines."""
     import tesserocr
 
-    scale = enlargement(picture.width, picture.height)
-    best = _read(api, picture.pixels(scale), tesserocr.PSM.AUTO, cancel, deadline)
-    if picture.height * scale > _FEW_LINES_HEIGHT and best.confidence >= _POOR_CONFIDENCE:
-        return best
+    best, used = _read(api, pixels, tesserocr.PSM.AUTO, cancel, deadline), scale
+    if pixels.height > _FEW_LINES_HEIGHT and best.confidence >= _POOR_CONFIDENCE:
+        return best, used
     # The engine also misses large letters, above all in Arabic.
-    attempts = (
-        (scale, tesserocr.PSM.SINGLE_BLOCK),
-        (scale / 2, tesserocr.PSM.SINGLE_BLOCK),
-        (scale / 3, tesserocr.PSM.SINGLE_BLOCK),
-        (scale, tesserocr.PSM.SPARSE_TEXT),
-    )
-    for size, mode in attempts:
-        reading = _read(api, picture.pixels(size), mode, cancel, deadline)
-        if reading.score > best.score:
-            best = reading
-    return best
+    best, used = _more_attempts(api, picture, best, scale, cancel, deadline)
+    reading = _read(api, pixels, tesserocr.PSM.SPARSE_TEXT, cancel, deadline)
+    return (reading, scale) if reading.score > best.score else (best, used)
 
 
 def _read(
@@ -429,10 +456,30 @@ def read_fragments(
 ) -> list[Fragment]:
     """Find the lines of a picture with their places, also on buttons and coloured areas."""
     started = monotonic()
-    deadline = started + timeout
+    _, _, found = _read_twice(picture, language, cancel, models, started + timeout, reviewed=False)
+    log.info(
+        "Read the places in an image of %d x %d pixels in %.1f s (%d lines, confidence %.0f)",
+        picture.width,
+        picture.height,
+        monotonic() - started,
+        len(found),
+        mean(item.confidence for item in found) if found else 0,
+    )
+    return found
+
+
+def _read_twice(
+    picture: Picture,
+    language: Language,
+    cancel: Event,
+    models: Path | None,
+    deadline: float,
+    *,
+    reviewed: bool,
+) -> tuple[_Reading, float, list[Fragment]]:
+    """Return the first reading with its scale, and the places that both readings have found."""
     scale = enlargement(picture.width, picture.height)
     pixels = picture.pixels(scale)
-
     clean = _without_background(pixels)
     parts = _parts(clean) if pixels.width * pixels.height > _LARGEST_WHOLE else []
     if len(parts) > 1:
@@ -450,6 +497,8 @@ def read_fragments(
                 if is_sparse:
                     mode = tesserocr.PSM.SPARSE_TEXT
                     return _read(api, clean, mode, cancel, deadline), scale
+                if reviewed:
+                    return _reviewed_reading(api, picture, pixels, scale, cancel, deadline)
                 reading = _read(api, pixels, tesserocr.PSM.AUTO, cancel, deadline)
                 if reading.confidence >= _POOR_CONFIDENCE:
                     return reading, scale
@@ -458,30 +507,28 @@ def read_fragments(
         # The engine works outside the interpreter lock, so the second reading costs little time.
         with ThreadPoolExecutor(2) as pool:
             (main, main_scale), (sparse, _) = pool.map(read, (False, True))
-    # Nobody checks this text before it is sent, so a poor reading counts as none.
+    return main, main_scale, _join_readings(main, main_scale, sparse, scale)
+
+
+def _join_readings(
+    main: _Reading, main_scale: float, sparse: _Reading, scale: float
+) -> list[Fragment]:
+    # Nobody checks these places, so a poor reading counts as none.
     found = _fragments(main, main_scale) if main.confidence >= _POOR_CONFIDENCE else []
-    if sparse.confidence >= _SPARSE_CONFIDENCE:
-        for fragment in _fragments(sparse, scale):
-            if fragment.confidence < _SPARSE_CONFIDENCE or _letters(fragment.text) < 2:
-                continue
-            rivals = [index for index, other in enumerate(found) if _overlap(fragment, other)]
-            if not rivals:
-                found.append(fragment)
-            elif len(rivals) == 1:
-                other = found[rivals[0]]
-                # The place from the first reading can include the border of a button.
-                if (
-                    other.text == fragment.text and other.height > 1.2 * fragment.height
-                ) or _is_cut_off(other, fragment):
-                    found[rivals[0]] = fragment
-    log.info(
-        "Read the places in an image of %d x %d pixels in %.1f s (%d lines, confidence %.0f)",
-        picture.width,
-        picture.height,
-        monotonic() - started,
-        len(found),
-        mean(item.confidence for item in found) if found else 0,
-    )
+    if sparse.confidence < _SPARSE_CONFIDENCE:
+        return found
+    for fragment in _fragments(sparse, scale):
+        if fragment.confidence < _SPARSE_CONFIDENCE or _letters(fragment.text) < 2:
+            continue
+        rivals = [index for index, other in enumerate(found) if _overlap(fragment, other)]
+        if not rivals:
+            found.append(fragment)
+        elif len(rivals) == 1:
+            other = found[rivals[0]]
+            # The place from the first reading can include the border of a button.
+            has_border = other.text == fragment.text and other.height > 1.2 * fragment.height
+            if has_border or _is_cut_off(other, fragment):
+                found[rivals[0]] = fragment
     return found
 
 
@@ -685,12 +732,9 @@ def _join_words(words: list[Word]) -> str:
 
 def join_lines(lines: tuple[Line, ...]) -> str:
     """Join the lines of a paragraph, and keep the breaks that the author made."""
-    parts: list[str] = []
-    for index, line in enumerate(lines):
-        if index:
-            parts.append(_separator(lines, index))
-        parts.append(line.text)
-    return "".join(parts)
+    return "".join(
+        (_separator(lines, index) if index else "") + line.text for index, line in enumerate(lines)
+    )
 
 
 def _separator(lines: tuple[Line, ...], index: int) -> str:

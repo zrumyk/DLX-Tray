@@ -403,6 +403,14 @@ class TranslationController(QObject):
 
     def show_entry(self, entry: HistoryEntry, *, saved: bool = False) -> None:
         """Put a saved translation into the text documents."""
+        self._show_translation(entry)
+        self.message_changed.emit(
+            self.tr("Opened saved translation.")
+            if saved
+            else self.tr("Opened translation from history.")
+        )
+
+    def _show_translation(self, entry: Translation) -> None:
         self.source_language = (
             entry.source_lang if entry.source_lang.can_be_source else Language.AUTO
         )
@@ -416,11 +424,6 @@ class TranslationController(QObject):
         if entry.annotations is not None:
             self.annotated.emit(entry.annotations, entry.source_text, entry.target_text, True)
         self.clear_status()
-        self.message_changed.emit(
-            self.tr("Opened saved translation.")
-            if saved
-            else self.tr("Opened translation from history.")
-        )
 
     # Provider configuration
 
@@ -550,28 +553,11 @@ class TranslationController(QObject):
             return
         if self._count_timer.isActive():
             self.update_counter()
-        if self._select_job is not None:
-            job = self._select_job(options)
-        else:
-            job = self.job
-            if job is not None and (self.ai_mode or options.term_glossaries):
-                job = replace(job, default_options=options)
-        if job is None:
+        worker = self._make_worker(content, source, target, options)
+        if worker is None:
             return
-
-        worker = TranslationWorker(
-            job, content, source, target, self._formality, self._open_history
-        )
         worker.progress.connect(self._show_progress)
-        worker.provider_changed.connect(self._show_provider)
-        worker.dlx_rate_limited.connect(self._show_rate_limit)
-        worker.retry_wait_started.connect(self._start_retry_wait)
-        worker.retry_wait_finished.connect(self._finish_retry_wait)
-        worker.chunk_failed.connect(self._raise_failure)
         worker.finished.connect(self._show_finished)
-        worker.failed.connect(self._show_failure)
-        worker.history_saving.connect(self._show_history_saving)
-        worker.history_save_failed.connect(self._show_history_save_failure)
         self.started.emit()
         self._translated.pop(self.source_document, None)
         self._rendered_chars = 0
@@ -587,14 +573,74 @@ class TranslationController(QObject):
             cancellable=True,
         )
 
+    def _make_worker(
+        self,
+        content: str | SourceFile,
+        source: Language,
+        target: Language,
+        options: TranslationOptions,
+    ) -> TranslationWorker | None:
+        """Prepare a translation whose problems and waits appear like those of every other one."""
+        if self._select_job is not None:
+            job = self._select_job(options)
+        else:
+            job = self.job
+            if job is not None and (self.ai_mode or options.term_glossaries):
+                job = replace(job, default_options=options)
+        if job is None:
+            return None
+        worker = TranslationWorker(
+            job, content, source, target, self._formality, self._open_history
+        )
+        worker.provider_changed.connect(self._show_provider)
+        worker.dlx_rate_limited.connect(self._show_rate_limit)
+        worker.retry_wait_started.connect(self._start_retry_wait)
+        worker.retry_wait_finished.connect(self._finish_retry_wait)
+        worker.chunk_failed.connect(self._raise_failure)
+        worker.failed.connect(self._show_failure)
+        worker.history_saving.connect(self._show_history_saving)
+        worker.history_save_failed.connect(self._show_history_save_failure)
+        return worker
+
+    def translate_apart(
+        self, text: str, source: Language, target: Language, options: TranslationOptions
+    ) -> TranslationWorker | None:
+        """Translate a text of another page. The documents of the Text page stay as they are."""
+        if not self.can_start:
+            return None
+        worker = self._make_worker(text, source, target, options)
+        if worker is None:
+            return None
+        # A slot of this object runs in the thread of the interface. A lambda would not.
+        worker.progress.connect(self._show_progress_apart)
+        self.message_changed.emit("")
+        self.clear_status()
+        self.operations.start(worker, self.tr("Starting translation…"), cancellable=True)
+        return worker
+
+    def show_translation(self, translation: Translation) -> None:
+        """Put a finished translation of another page into the text documents."""
+        self._show_translation(translation)
+        self.message_changed.emit(self.tr("Translation complete."))
+
+    @Slot(int, int, str)
+    def _show_progress_apart(self, processed: int, total: int, _text: str) -> None:
+        self.operations.report(processed, total, self._progress_text(processed, total))
+
+    def _progress_text(self, processed: int, total: int) -> str:
+        text = self.tr("Paragraphs completed {processed} of {total}")
+        return text.format(processed=processed, total=total)
+
     @Slot(int, int, str)
     def _show_progress(self, processed: int, total: int, text: str) -> None:
         label = (
-            self.tr("File translation · Segments completed {processed} of {total}")
+            self.tr("File translation · Segments completed {processed} of {total}").format(
+                processed=processed, total=total
+            )
             if self.source_file is not None
-            else self.tr("Paragraphs completed {processed} of {total}")
+            else self._progress_text(processed, total)
         )
-        self.operations.report(processed, total, label.format(processed=processed, total=total))
+        self.operations.report(processed, total, label)
         self._append_result(text)
 
     def _append_result(self, text: str) -> None:
