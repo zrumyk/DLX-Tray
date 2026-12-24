@@ -23,6 +23,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The cursor in the text is as high as the letters and no longer crosses the hint of an empty field.
 - **Files** shows a file as a large drawing of its kind instead of its text. The drawing of the translation fills with the real progress. With the history on, the text can still be read and copied there.
 - **Images** shows the picture on the whole page. A new picture is not read by itself: **Translate** reads and translates it, and **Read the text** only shows its text, which can be corrected.
+  **Show text** opens the text and its translation beside the picture. Another language of the text is used with the next **Translate** or **Read the text**.
 - Why a file could not be opened or saved, skipped parts and formulas stand on the page.
 - **History**, **Saved** and **Glossaries** have clearer lists. A page without entries offers the first step, and a search without matches can be cleared.
 - Every glossary has its own switch in the list, and `Space` does the same there. A row that would replace another glossary says so before the click.
@@ -34,12 +35,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **The glossary stands beside the language** of the translation. Its button shows which one is in use. There you can choose another one, add a term,
   and see whether the terms are put into the text or why there is only a hint.
 - **Use glossaries** switches all of them off and on everywhere. The choice is kept, also after a restart.
-- **Translated with other terms** appears under a translation when the glossaries in use would now give another text. Nothing is sent until you press **Translate again**.
+- **Translated with other terms** appears under a translation when the glossaries in use would now give another text. Nothing is sent until you press **Translate again**, or **Translate** on **Images**.
 - **A translated image can be saved** as PNG or JPG in its full size.
 - **Images can be enlarged and moved**, with the buttons, the wheel and `Ctrl`, `Ctrl` with `+`, `-` and `0`, the mouse and the arrow keys.
-- The target language stands on **Images** too. Choosing it sends nothing.
+- The target language stands on **Images** too. Choosing it sends nothing. With **Translate while typing** on, the draft on **Text** is translated into it
+  when you return there.
 - **The format of a translated file** can be chosen beside **Save…**. Word, PowerPoint, subtitles and Markdown can also be saved as plain text.
-  Headers, footers, footnotes and the numbers of lists stay out of the text of a Word file.
+  Headers, footers, footnotes and the numbers of lists stay out of the text of a Word file. Its text boxes, content controls and tracked insertions
+  are not translated and appear in the original language. Excel workbooks have no plain text.
 - **Show in folder** opens the folder of a saved translation. Another language or other terms offer **Translate again** on **Files** too.
 - A cross clears the text and its translation. `Ctrl+Z` brings the text back.
 - `Ctrl+1` to `Ctrl+6` open the pages. In the row of the pages Tab stops once, and the arrow keys, Home and End move between the entries.

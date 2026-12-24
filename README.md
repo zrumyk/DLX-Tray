@@ -18,7 +18,7 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 
 ### Desktop integration and workflow
 - Move between **Text**, **Files**, **Images**, **History**, **Saved**, **Glossaries**, **Settings**, and **About**
-  in the title row of one window, or with `Ctrl+1` to `Ctrl+6`. Pages stay readable while a translation runs.
+  in the title row of one window. `Ctrl+1` to `Ctrl+6` open the first six. Pages stay readable while a translation runs.
 - Turn on **Translate while typing** to translate a short text after each pause. It is off by default,
   uses only DLX, and adds nothing to the history.
 - Keep translations running in the Windows notification area when you minimize or close the window.
@@ -27,7 +27,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   The popup uses DLX.
 - Translate text on the screen in its place: press `Ctrl+Shift+Y` and select an area. The recognised text goes
   to DLX at once. PNG, JPG, and BMP images can be opened, dropped, or pasted, and nothing is sent before **Translate**. Their
-  translation appears in the image, which can be enlarged and saved. Recognition runs on your computer, and the image is neither saved nor sent.
+  translation appears in the image, which can be enlarged. Recognition runs on your computer. The image is never sent, and it is
+  saved only when you choose **Save…**.
 - Use your own terms: a [glossary](#glossaries) puts them into translations from English and German to English,
   German, or Ukrainian, and a hint names the ones that are missing. Switch glossaries beside the language of the translation.
 - Optionally start DLX Tray in the notification area when you sign in to Windows.
@@ -61,7 +62,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 
 ### Documents, history, and diagnostics
 - Choose the format of the translated file beside **Save…**. Word, PowerPoint, PDF, subtitle, and Markdown files can also be
-  saved as plain text. Headers, footers, footnotes, and the numbers of lists stay out of the text of a Word file.
+  saved as plain text, Excel workbooks cannot. The text of a Word file has no headers, footers, footnotes, or list numbers.
+  Text boxes, content controls, and tracked insertions in Word files are not translated and stay in the original language.
 - On the **Files** page, open or drag-and-drop `.txt` (encoding auto-detected, saved as UTF-8),
   `.docx` (preserving headings, lists, tables, headers, and footers), and text-layer `.pdf` files
   (reconstructing paragraphs across page breaks and exporting to `.docx` or `.txt`).
@@ -133,7 +135,7 @@ To translate an image:
 2. Choose **Translate** or press **Ctrl+Enter**. The text is read, sent, and its translation appears in the image.
    To check the text before it is sent, choose **Read the text** first and correct it.
 3. Enlarge the image with the buttons or with `Ctrl` and the wheel, and drag it to move it.
-4. Choose **Save…** to keep the translated image as PNG or JPG in its full size, or **Copy text** for the text alone.
+4. Choose **Save…** to keep the translated image as PNG or JPG in its full size, or **Copy text** to copy only the translated text.
 
 **Show text** opens the recognised text and its translation beside the image. After a correction choose **Translate** again. A paragraph
 that you delete stays as it was in the image. Text without a place in the image is translated beside it only.
@@ -147,10 +149,11 @@ Change or clear the shortcut in **Settings → General → Screen capture hotkey
 
 Open the **Glossaries** page to create a glossary or to exchange it as a CSV or TSV file. Files use UTF-8 and the headers `source_term` and
 `target_term`. Optional headers are `pos`, `notes`, and `priority`. The switch of a glossary keeps it in use until you stop it, one for each pair of languages.
+A new or imported glossary is used at once, unless another one is in use for its languages or **Auto-detect** would then only hint at terms.
 
 The button beside the language of the translation shows which glossary is in use. There you can choose another one, add a term, and see
-whether your terms go into the text. **Use glossaries** switches all of them off and on. No change sends anything: if another translation is
-possible, **Translate again** appears.
+whether your terms go into the text. **Use glossaries** switches all of them off and on. No change sends anything. If the text would now be
+sent with other terms, **Translate again** appears (**Translate** on the **Images** page).
 
 | Translation | What happens to your terms |
 |---|---|
