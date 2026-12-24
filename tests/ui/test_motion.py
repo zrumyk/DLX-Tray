@@ -226,6 +226,18 @@ def test_a_second_file_of_the_same_kind_appears_too(
     QTest.qWait(400)
     assert min(shades) < 1 and art.opacity() == 1
 
+    # The translation does not blink with another name.
+    shell.translation._show_finished(FileJobResult(JobResult("Eins", Language.EN), ("Eins",)))
+    QTest.qWait(400)
+    card = item(shell, "result_name").parentItem().parentItem()
+    art = next(c for c in card.childItems() if c.metaObject().className() == "QQuickLoader")
+    shades.clear()
+    art.opacityChanged.connect(lambda: shades.append(art.opacity()))
+    before = item(shell, "result_name").property("text")
+    card.setProperty("name", "Another name.txt")
+    QTest.qWait(100)
+    assert before != "Another name.txt" and not shades and art.opacity() == 1
+
 
 def test_a_part_that_goes_on_in_a_line_hides_no_old_words(moving: Shell, qtbot: QtBot) -> None:
     shell, pane = moving, item(moving, "result_pane")

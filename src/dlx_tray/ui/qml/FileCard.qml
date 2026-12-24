@@ -20,11 +20,9 @@ Rectangle {
     // Distinguishes the object names of the two files.
     property string prefix
 
-    // Another file of the same kind keeps its drawing, so its name starts the animation.
-    onNameChanged: if (name && art.item) present()
-
+    // Lets the drawing appear, also for another file of the same kind.
     function present(): void {
-        if (Theme.animated && visible)
+        if (Theme.animated && visible && art.item)
             appear.restart();
     }
 

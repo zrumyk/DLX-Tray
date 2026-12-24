@@ -206,6 +206,8 @@ Item {
                 vague: !page.file.file_name
                 name: page.file.file_name || page.file.opening_name
                 line: page.file.file_name ? page.file.details : qsTr("Opening file…")
+                // The translation keeps its drawing with another name or format.
+                onNameChanged: if (name) present()
             }
             HintArea {
                 Layout.alignment: Qt.AlignRight
