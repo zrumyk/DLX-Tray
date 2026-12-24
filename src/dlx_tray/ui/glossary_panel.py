@@ -35,6 +35,8 @@ class GlossaryPanel(QObject):
         glossary: GlossaryController,
         library: GlossaryLibrary,
         is_typing: Callable[[], bool],
+        languages: Callable[[], tuple[Language, Language]],
+        detected: Callable[[], Language | None],
         parent: QObject,
     ) -> None:
         super().__init__(parent)
@@ -43,6 +45,9 @@ class GlossaryPanel(QObject):
         self._glossary = glossary
         self._library = library
         self._is_typing = is_typing
+        # Those of the open page. An image has its own source language.
+        self._languages = languages
+        self._detected = detected
         self._error = ""
         # A glossary that this panel creates for a new term.
         self._new: Glossary | None = None
@@ -59,13 +64,13 @@ class GlossaryPanel(QObject):
 
     @property
     def _use(self) -> Use:
-        source, target = self._translation.languages
+        source, target = self._languages()
         return self._glossary.explain(source, target, typing=self._is_typing())
 
     @property
     def _in_use(self) -> list[Glossary]:
         """The glossaries that count for the languages of the text."""
-        source, target = self._translation.languages
+        source, target = self._languages()
         if source is Language.AUTO:
             return self._glossary.chosen_into(target)
         chosen = self._glossary.chosen_for(source, target)
@@ -165,11 +170,11 @@ class GlossaryPanel(QObject):
 
     @qt_property(bool, notify=changed)
     def detects(self) -> bool:
-        return self._translation.source_language is Language.AUTO
+        return self._languages()[0] is Language.AUTO
 
     @qt_property(str, notify=changed)
     def heading(self) -> str:
-        source, target = self._translation.languages
+        source, target = self._languages()
         if source is Language.AUTO:
             return self.tr("For translations into: {target}").format(target=self._names[target])
         text = self.tr("For {source} → {target}")
@@ -193,7 +198,7 @@ class GlossaryPanel(QObject):
             self.rows_changed.emit()
 
     def _fitting_rows(self) -> list[dict[str, object]]:
-        source, target = self._translation.languages
+        source, target = self._languages()
         fitting = [
             item
             for item in self._library.glossaries
@@ -243,7 +248,7 @@ class GlossaryPanel(QObject):
     @Slot()
     def choose_none(self) -> None:
         """Take the glossary of this pair out of use. One for any language stays."""
-        source, target = self._translation.languages
+        source, target = self._languages()
         for glossary in self._glossary.chosen:
             if glossary.languages == (source, target):
                 self._glossary.stop_using(glossary)
@@ -252,8 +257,8 @@ class GlossaryPanel(QObject):
 
     @property
     def _pair(self) -> tuple[Language, Language]:
-        source, target = self._translation.languages
-        return self._translation.detected_source or source, target
+        source, target = self._languages()
+        return self._detected() or source, target
 
     def _receiver(self) -> Glossary | None:
         """The glossary in use for the text, or an old one of this panel, gets a new term."""

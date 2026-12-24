@@ -164,7 +164,7 @@ class _Recognition(QThread):
         self._known = known
         self.reads = reads
         self._load = load
-        self._language = language
+        self.language = language
         self.cancel = Event()
         self.result: ReadPicture | None = None
         self.error: type[Exception] | None = None
@@ -190,7 +190,7 @@ class _Recognition(QThread):
             if not self.reads:
                 return
             recognition = self._known or ocr.recognize(
-                ScaledPicture(image), self._language, cancel=self.cancel
+                ScaledPicture(image), self.language, cancel=self.cancel
             )
             if self.cancel.is_set():
                 raise ocr.OcrCancelledError
@@ -242,6 +242,8 @@ class ImagesPage(QObject):
     """One image, its recognised text and the corrections of the user."""
 
     changed = Signal()
+    # Another image, or another text of this one.
+    text_replaced = Signal()
     # The user asked for the text itself, not only for a translation.
     text_wanted = Signal()
     stage_changed = Signal()
@@ -283,6 +285,8 @@ class ImagesPage(QObject):
         self._picture_size = QSize()
         self._revision = 0
         self._stage = "empty"
+        # Whether a text stays until the running reading ends.
+        self._reads_again = False
         self._doubtful = False
         self._notice: dict[str, str] = {}
         self._shortcut = ""
@@ -355,6 +359,7 @@ class ImagesPage(QObject):
     def choose_language(self, code: str) -> None:
         """The next reading uses it. Only one that is running begins again at once."""
         self.language = Language(code)
+        self.clear_notice()
         if self._stage == "reading":
             self._start_reading()
         self.changed.emit()
@@ -366,7 +371,8 @@ class ImagesPage(QObject):
     @Slot()
     def stop_reading(self) -> None:
         self._leave_job()
-        self._show("ready" if self._has_picture else "empty")
+        if not self._keep_old_text():
+            self._show("ready" if self._has_picture else "empty")
 
     @Slot()
     def close(self) -> None:
@@ -457,6 +463,12 @@ class ImagesPage(QObject):
         self.changed.emit()
         self.notice_changed.emit()
 
+    def clear_notice(self) -> None:
+        # Without a text the notice is all that explains the page.
+        if self._notice and self._stage in ("text", "ready"):
+            self._notice = {}
+            self.changed.emit()
+
     def show_clipboard_empty(self) -> None:
         self.show_notice(
             self.tr("The clipboard has no image"),
@@ -495,14 +507,26 @@ class ImagesPage(QObject):
         self._provider.images.pop("page", None)
         self._provider.large.pop("page-large", None)
 
+    def _keep_old_text(self) -> bool:
+        """Return to the text of the last reading, because the new one brought nothing."""
+        if not self._reads_again:
+            return False
+        self._set_stage("text")
+        return True
+
+    def _set_stage(self, stage: str) -> None:
+        self._reads_again = False
+        self._stage = stage
+        self._notice = {}
+        self.changed.emit()
+        self.stage_changed.emit()
+
     def _show(self, stage: str, read: ReadPicture | None = None) -> None:
         read = read or ReadPicture()
-        self._stage = stage
         tied = TiedText(read.paragraphs)
         self._places = read.places
         text = tied.text
-        self._doubtful = False
-        self._notice = {}
+        self._doubtful = read.doubtful
         self.document.setPlainText(text)
         # Qt turns some characters into others.
         self._tied = tied
@@ -510,8 +534,8 @@ class ImagesPage(QObject):
         self._recognised = self.text
         # Undo must not bring back the text of another image.
         self.document.clearUndoRedoStacks()
-        self.changed.emit()
-        self.stage_changed.emit()
+        self._set_stage(stage)
+        self.text_replaced.emit()
 
     def _leave_job(self) -> None:
         self._after = None
@@ -533,7 +557,7 @@ class ImagesPage(QObject):
         self._load, self._path = load, path
         if reads:
             self._after = self.text_wanted.emit
-        self._start(known, reads=reads)
+        self._start(known, reads=reads, is_new=True)
 
     def _start_reading(self) -> None:
         after = self._after
@@ -541,15 +565,20 @@ class ImagesPage(QObject):
         self._after = after
         self._start(None, reads=True)
 
-    def _start(self, known: ocr.Recognition | None, *, reads: bool) -> None:
+    def _start(self, known: ocr.Recognition | None, *, reads: bool, is_new: bool = False) -> None:
         assert self._load is not None
-        self._read_language = self.language
         job = _Recognition(self._load, self.language, known, self, reads=reads)
         self._job = job
         self._running.add(job)
         job.image_read.connect(lambda image, preview: self._image_read(job, image, preview))
         job.finished.connect(lambda: self._job_finished(job))
-        self._show("reading" if reads else "loading")
+        has_text = self._stage in ("text", "reading") and not self.document.isEmpty()
+        if has_text and not is_new:
+            # The old text and its translation stay until there is a new text.
+            self._set_stage("reading")
+            self._reads_again = True
+        else:
+            self._show("reading" if reads else "loading")
         job.start()
 
     def _image_read(self, job: _Recognition, image: QImage, preview: QImage) -> None:
@@ -578,9 +607,8 @@ class ImagesPage(QObject):
         elif job.result is None:
             self._show("ready")
         elif job.result.paragraphs:
+            self._read_language = job.language
             self._show("text", job.result)
-            self._doubtful = job.result.doubtful
-            self.changed.emit()
             if after is not None:
                 after()
         else:
@@ -589,7 +617,8 @@ class ImagesPage(QObject):
                 if self.is_automatic
                 else ""
             )
-            self._show("nothing")
+            if not self._keep_old_text():
+                self._show("nothing")
             self.show_notice(
                 self.tr("No text found"),
                 hint
@@ -606,7 +635,8 @@ class ImagesPage(QObject):
         else:
             if not self._has_picture:
                 self._load = self._path = None
-            self._show("nothing" if self._has_picture else "empty")
+            if not self._keep_old_text():
+                self._show("nothing" if self._has_picture else "empty")
         if error is ImageTooLargeError:
             title = self.tr("The image is too large")
             text = self.tr(

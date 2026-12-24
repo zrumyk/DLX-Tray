@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 import pytest
 from docx import Document
-from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+from PySide6.QtCore import QMimeData, QObject, QPointF, Qt, QUrl
 from PySide6.QtGui import (
     QDragEnterEvent,
     QDragLeaveEvent,
@@ -15,6 +15,7 @@ from PySide6.QtGui import (
     QIcon,
     QPixmap,
 )
+from PySide6.QtQml import QQmlProperty
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from pytestqt.qtbot import QtBot
@@ -537,3 +538,105 @@ def test_drawings_have_one_size_and_notes_fit(
         save, sheet = item(shell, "save_file"), item(shell, "page_view")
         lower = save.mapToItem(sheet, QPointF(0, save.height())).y()
         assert item(shell, "file_problem").isVisible() and lower <= sheet.property("contentHeight")
+
+
+def test_a_language_on_the_empty_page_keeps_the_focus(shell: Shell, qtbot: QtBot) -> None:
+    click(shell, "nav_files")
+    target = item(shell, "target_languages")
+    target.forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Up)
+    QTest.qWait(20)
+    assert shell.selected_languages[1] is not Language.UK
+    assert target.hasActiveFocus() and not item(shell, "open_file").hasActiveFocus()
+
+
+def test_pages_keep_their_own_language_while_a_file_opens(
+    connected: Shell, qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell = connected
+    first, second = tmp_path / "first.txt", tmp_path / "second.txt"
+    first.write_text("First", encoding="utf-8")
+    second.write_text("Second", encoding="utf-8")
+    shell.translation.replace_text(shell.translation.source_document, "Text")
+    _translate(shell, qtbot, "translate")
+    assert shell.translation.detected_source is Language.EN
+    choose_file(shell, "open_dialog", first)
+    _idle(shell, qtbot)
+    _translate(shell, qtbot, "file_translate")
+    shell.files.unsaved = False
+    assert shell.translation.detected_source is Language.EN
+
+    release, read = Event(), file_controller.SourceFile.read
+
+    def slowly(path: Path) -> object:
+        assert release.wait(5)
+        return read(path)
+
+    monkeypatch.setattr(file_controller.SourceFile, "read", slowly)
+    choose_file(shell, "open_dialog", second)
+    click(shell, "nav_text")
+    release.set()
+    _idle(shell, qtbot)
+    assert shell.translation.detected_source is Language.EN and shell.translation.can_swap
+    click(shell, "nav_files")
+    assert _text(shell, "file_name") == "second.txt"
+    assert shell.translation.detected_source is None
+
+
+def test_the_dialog_starts_with_the_chosen_format(
+    shell: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    path = tmp_path / "guide.md"
+    path.write_text("# Text", encoding="utf-8")
+    choose_file(shell, "open_dialog", path)
+    _idle(shell, qtbot)
+    shell.translation._show_finished(FileJobResult(JobResult("# T", Language.EN), ("T",)))
+    dialog = shell.window.findChild(QObject, "save_dialog")
+    assert dialog is not None
+    chosen = QQmlProperty(dialog, "selectedNameFilter.index")
+    assert chosen.write(1)
+    choose_file(shell, "save_dialog", tmp_path / "one")
+    _idle(shell, qtbot)
+    assert (tmp_path / "one.txt").exists() and shell.files.format == ".txt"
+    QTest.keyClick(shell.window, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
+    assert chosen.read() == 0
+    choose_file(shell, "save_dialog", tmp_path / "two")
+    _idle(shell, qtbot)
+    assert (tmp_path / "two.txt").exists()
+
+
+@pytest.mark.parametrize("language", ["en", "uk"])
+def test_several_notes_scroll_in_the_smallest_window(
+    qapp: QApplication, shell: Shell, qtbot: QtBot, tmp_path: Path, language: UiLanguage
+) -> None:
+    path = tmp_path / "search.xlsx"
+    with (
+        ZipFile(Path(__file__).parents[1] / "fixtures" / "garden.xlsx") as source,
+        ZipFile(path, "w") as copy,
+    ):
+        for name in source.namelist():
+            copy.writestr(
+                name, source.read(name).replace(b"SUM(B2:B4)", b'COUNTIF(A2:A4,"Red tulip")')
+            )
+    shell.window.resize(640, 480)
+    with interface_language(qapp, language):
+        shell._engine.retranslate()
+        choose_file(shell, "open_dialog", path)
+        _idle(shell, qtbot)
+        assert shell.files.file is not None
+        words = shell.files.file.segments
+        preview = JobResult("x", Language.EN, chunk_providers=("dlx", None))
+        shell.translation._show_finished(FileJobResult(preview, words))
+        shell.translation.choose_target("DE")
+        shell.files.save(tmp_path / "missing" / "x.xlsx", ".xlsx")
+        _idle(shell, qtbot)
+        QTest.qWait(80)
+        notes = ("file_problem", "file_skipped", "file_formulas", "file_outdated")
+        assert all(item(shell, name).isVisible() for name in notes)
+        name, save = item(shell, "result_name"), item(shell, "save_file")
+        card = name.parentItem().parentItem()
+        assert name.mapToItem(card, QPointF(0, 0)).y() >= 40
+        view = item(shell, "page_view")
+        assert view.property("contentHeight") > view.height()
+        lower = save.mapToItem(view, QPointF(0, save.height())).y() + view.property("contentY")
+        assert lower <= view.property("contentHeight") - 10

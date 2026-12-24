@@ -16,11 +16,12 @@ from pytestqt.qtbot import QtBot
 from tests.core.test_pipeline import FakeTranslator
 from tests.ui.qml_view import choose_file, click, item, open_page, result, write
 
-from dlx_tray.core.models import Language, TranslationResult
+from dlx_tray.core.models import GlossaryEntry, Language, TranslationResult
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.single_request import SingleRequest
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services import ocr
+from dlx_tray.services.glossary import Glossary
 from dlx_tray.services.ocr import OcrTimeoutError, OcrUnavailableError, Recognition
 from dlx_tray.ui import images_page
 from dlx_tray.ui.images_page import ScaledPicture, read_image
@@ -321,18 +322,18 @@ def test_escape_stops_reading_and_a_late_answer_is_ignored(
 def test_doubtful_text_shows_a_warning(
     shell: Shell, qtbot: QtBot, show: Show, translator: FakeTranslator
 ) -> None:
-    for answer, warning in (
-        (Recognition("Hafcn", doubtful=True), "The text is uncertain. Compare it with the image."),
-        (None, ""),
-    ):
-        show(answer)
-        click(shell, "image_translate")
-        qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
-        QTest.qWait(30)
-        # Both tests have no places, which is said first.
-        shell.image_result._note = ""
-        shell.image_result.changed.emit()
-        assert text(shell, "image_state") == warning
+    doubt = "The text is uncertain. Compare it with the image."
+    show(Recognition("Hafcn", doubtful=True))
+    # Also before anything was sent, where the user can still correct it.
+    state = text(shell, "image_state")
+    assert state.startswith(doubt) and state.endswith("choose it above.")
+    click(shell, "image_translate")
+    qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
+    QTest.qWait(30)
+    # The picture has no places for the text, and both notes stand there.
+    assert text(shell, "image_state") == f"{shell.image_result.note} {doubt}"
+    show()
+    assert not text(shell, "image_state")
 
 
 @pytest.mark.parametrize(
@@ -647,3 +648,112 @@ def test_the_wheel_keeps_the_point_under_the_pointer(
         QApplication.sendEvent(shell.window, event)
     assert view.property("magnification") > 1 and inside.property("contentX") > 0
     assert under() == pytest.approx(before, abs=1)
+
+
+def test_a_new_reading_keeps_the_old_text_until_it_succeeds(
+    shell: Shell, qtbot: QtBot, show: Show, engine: FakeOcr, translator: FakeTranslator
+) -> None:
+    show()
+    click(shell, "image_translate")
+    qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
+    shell.images.choose_language("PL")
+    engine.held.clear()
+    QTest.qWait(30)
+    click(shell, "image_translate")
+    qtbot.waitUntil(lambda: shell.images.stage == "reading")
+    QTest.qWait(30)
+    click(shell, "image_cancel")
+    assert shell.images.stage == "text" and shell.images.needs_reading
+    assert shell.images.text == "Hafen" and shell.image_result.stage == "done"
+    engine.held.set()
+
+    for answer, title in ((Recognition(""), "No text found"), (OcrTimeoutError(), "Reading")):
+        engine.answers.append(answer)
+        shell.images.read_text()
+        finish(shell, qtbot)
+        assert shell.images.notice["title"].startswith(title)
+        assert shell.images.text == "Hafen" and shell.image_result.stage == "done"
+    # The next choice makes the notice old.
+    shell.images.choose_language("auto")
+    assert not shell.images.notice and not shell.images.needs_reading
+    shell.images.choose_language("PL")
+    shell.images.read_text()
+    finish(shell, qtbot)
+    assert not shell.images.needs_reading and not shell.image_result.stage
+
+    # A known text of another image is never mixed with the old one.
+    shell.images.open_text(picture(), Recognition("Other"))
+    finish(shell, qtbot)
+    assert shell.images.text == "Other"
+
+
+def test_a_translation_that_cannot_start_is_explained(
+    shell: Shell, qtbot: QtBot, engine: FakeOcr
+) -> None:
+    gate = Event()
+
+    class Slow(FakeTranslator):
+        def translate(self, *args, **options):
+            assert gate.wait(5)
+            return super().translate(*args, **options)
+
+    slow = Slow()
+    shell.set_dlx_connection("DLX ready", TranslationJob(translator=slow, request_delay=0))
+    write(shell, "draft")
+    open_page(shell, "images")
+    shell.images.open_image(picture())
+    finish(shell, qtbot)
+    engine.held.clear()
+    click(shell, "image_translate")
+    qtbot.waitUntil(lambda: shell.images.stage == "reading")
+    open_page(shell, "text")
+    click(shell, "translate")
+    engine.held.set()
+    finish(shell, qtbot)
+    open_page(shell, "images")
+    assert shell.images.notice["title"] == "The text was not translated"
+    assert item(shell, "image_notice").isVisible()
+    gate.set()
+    qtbot.waitUntil(lambda: not shell.is_busy)
+    QTest.qWait(50)
+    # Nothing is sent later by itself.
+    assert [call[0] for call in slow.calls] == [["draft"]]
+    click(shell, "image_translate")
+    qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
+    assert [call[0] for call in slow.calls] == [["draft"], ["Hafen"]]
+    assert not shell.images.notice
+
+
+def test_the_glossary_panel_follows_the_language_of_the_image(
+    shell: Shell, qtbot: QtBot, engine: FakeOcr
+) -> None:
+    terms = (GlossaryEntry("Hafen", "порт"),)
+    shell.glossary.use((Glossary("A", Language.DE, Language.UK, id=1), terms))
+    shell.glossary.use((Glossary("B", Language.EN, Language.UK, id=2), terms))
+    shell.images.choose_language("DE")
+    assert shell.panel.state == "hint" and shell.panel.detects
+    open_page(shell, "images")
+    assert shell.panel.state == "on" and shell.panel.label == "A"
+    assert shell.panel.heading == "For German → Ukrainian"
+    shell.images.choose_language("FR")
+    assert "French → Ukrainian" in shell.panel.receiver
+    open_page(shell, "text")
+    assert shell.panel.state == "hint" and shell.panel.detects
+
+
+def test_the_scroll_bar_moves_the_picture_with_the_bar(
+    shell: Shell, qtbot: QtBot, engine: FakeOcr
+) -> None:
+    open_page(shell, "images")
+    shell.images.open_image(picture(1000, 3000))
+    finish(shell, qtbot)
+    view, inside = item(shell, "image_area"), item(shell, "image_view")
+    for _ in range(8):
+        click(shell, "zoom_in")
+    before = inside.property("contentY")
+    start = view.mapToScene(QPointF(view.width() - 4, view.height() / 2)).toPoint()
+    QTest.mousePress(shell.window, Qt.MouseButton.LeftButton, pos=start)
+    QTest.mouseMove(shell.window, start + QPoint(0, 15))
+    QTest.mouseMove(shell.window, start + QPoint(0, 30))
+    QTest.mouseRelease(shell.window, Qt.MouseButton.LeftButton, pos=start + QPoint(0, 30))
+    assert inside.property("contentY") > before

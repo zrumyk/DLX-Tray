@@ -172,7 +172,7 @@ class ImageTranslation(QObject):
         self._revision = 0
         self._colours = QColor("white"), QColor("black")
         # Another image or another reading ends the translation of this one.
-        page.stage_changed.connect(self.leave)
+        page.text_replaced.connect(self.leave)
         page.changed.connect(self.changed)
         translation.languages_changed.connect(self.changed)
         translation.operations.stopped.connect(self._stopped)
@@ -208,6 +208,17 @@ class ImageTranslation(QObject):
         ):
             return "language"
         return "text" if request.paragraphs != tuple(self._page.paragraphs) else ""
+
+    @property
+    def detected_source(self) -> Language | None:
+        """What the service found, if the user did not choose a language."""
+        request = self._request
+        if self._answer is None or request is None or self.outdated:
+            return None
+        if request.source is not Language.AUTO:
+            return None
+        detected = self._answer.detected_source
+        return detected if detected is not None and detected.can_be_target else None
 
     @qt_property(bool, notify=changed)
     def is_saving(self) -> bool:
@@ -279,8 +290,17 @@ class ImageTranslation(QObject):
 
     def start(self, options: TranslationOptions) -> None:
         paragraphs = tuple(self._page.paragraphs)
-        if self._stage == "translating" or not paragraphs or not self._translation.can_start:
+        if self._stage == "translating" or not paragraphs:
             return
+        if not self._translation.can_start:
+            # Another page began something while the image was read. Nothing is sent later by
+            # itself, because the user can have left by then.
+            self._page.show_notice(
+                self.tr("The text was not translated"),
+                self.tr("Another task is running. Press Translate when it has ended."),
+            )
+            return
+        self._page.clear_notice()
         # The last translation goes away only when the next one surely starts.
         self._forget()
         request = _Request(
@@ -359,7 +379,10 @@ class ImageTranslation(QObject):
 
     def save(self, path: Path) -> None:
         picture = self._provider.images.get(_PICTURE)
-        if picture is None or self._saving is not None:
+        if self._saving is not None:
+            return
+        if picture is None:
+            self.saved.emit(False)
             return
         self._saving = _Saving(self._provider.large.get(_LARGE, lambda: picture), path, self)
         # A slot of this object runs in the thread of the interface.

@@ -371,6 +371,10 @@
         <translation>Збереженого файлу вже немає в його папці.</translation>
     </message>
     <message>
+        <source>Could not open the folder.</source>
+        <translation>Не вдалося відкрити папку.</translation>
+    </message>
+    <message>
         <source>{name}-translated{extension}</source>
         <translation>{name}-переклад{extension}</translation>
     </message>
@@ -452,6 +456,10 @@
     <message>
         <source>Parts left in the source language: %1. The file is not translated completely.</source>
         <translation>Частин лишилося мовою оригіналу: %1. Файл перекладено не повністю.</translation>
+    </message>
+    <message>
+        <source>Another source language is chosen. This is the last translation.</source>
+        <translation>Вибрано іншу мову оригіналу. Показано попередній переклад.</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -999,6 +1007,14 @@
 <context>
     <name>ImageTranslation</name>
     <message>
+        <source>The text was not translated</source>
+        <translation>Текст не перекладено</translation>
+    </message>
+    <message>
+        <source>Another task is running. Press Translate when it has ended.</source>
+        <translation>Триває інше завдання. Натисніть «Перекласти», коли воно завершиться.</translation>
+    </message>
+    <message>
         <source>{name}-translated{extension}</source>
         <translation>{name}-переклад{extension}</translation>
     </message>
@@ -1214,6 +1230,10 @@
         <translation>Оригінал зображення</translation>
     </message>
     <message>
+        <source>Translation progress</source>
+        <translation>Хід перекладу</translation>
+    </message>
+    <message>
         <source>Show translation</source>
         <translation>Показати переклад</translation>
     </message>
@@ -1256,6 +1276,10 @@
     <message>
         <source>Translation: %1</source>
         <translation>Переклад: %1</translation>
+    </message>
+    <message>
+        <source>If it is in another language, choose it above.</source>
+        <translation>Якщо він іншою мовою, виберіть її вгорі.</translation>
     </message>
     <message>
         <source>Read the text</source>
