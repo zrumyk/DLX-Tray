@@ -18,6 +18,8 @@ from dlx_tray.config import Settings, UiLanguage
 from dlx_tray.core.models import GlossaryEntry, Language
 from dlx_tray.core.pipeline import JobResult, TranslationJob
 from dlx_tray.services.glossary import Glossary, GlossaryStore
+from dlx_tray.services.picture_text import Paragraph
+from dlx_tray.ui.images_page import ReadPicture
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.settings_controller import Credentials, SettingsController
 from dlx_tray.ui.shell import Shell
@@ -98,7 +100,7 @@ def test_pages_have_names_fit_and_follow_the_keyboard(
         filled._engine.retranslate()
         for number, page in enumerate((*PAGES, "read image")):
             if page == "read image":
-                filled.images._show("text", "One")
+                filled.images._show("text", ReadPicture((Paragraph("One"),)))
                 number = PAGES.index("images")
             window.setProperty("page", number)
             QTest.qWait(100)

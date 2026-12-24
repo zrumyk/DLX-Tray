@@ -378,6 +378,7 @@ class ScreenTranslation(QObject):
                 Recognition(
                     _PARAGRAPH.join(place.text for place in places),
                     any(place.doubtful for place in places),
+                    fragments=tuple(line for place in places for line in place.lines),
                 )
                 if places
                 else None

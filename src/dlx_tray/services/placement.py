@@ -114,9 +114,7 @@ def _box(lines: Sequence[Fragment]) -> Box:
 
 def find_places(image: Image.Image, fragments: Sequence[Fragment], metrics: Metrics) -> list[Place]:
     """Describe every paragraph of an RGB picture."""
-    return [
-        _describe(image, tuple(lines), metrics) for lines in group_paragraphs(fragments, metrics)
-    ]
+    return [describe(image, lines, metrics) for lines in group_paragraphs(fragments, metrics)]
 
 
 def group_paragraphs(fragments: Sequence[Fragment], metrics: Metrics) -> list[list[Fragment]]:
@@ -200,7 +198,9 @@ def _distance(one: Colour, other: Colour) -> int:
     return max(abs(a - b) for a, b in zip(one, other, strict=True))
 
 
-def _describe(image: Image.Image, lines: tuple[Fragment, ...], metrics: Metrics) -> Place:
+def describe(image: Image.Image, fragments: Sequence[Fragment], metrics: Metrics) -> Place:
+    """Find the size and the colours of a paragraph in an RGB picture."""
+    lines = tuple(fragments)
     box = _box(lines)
     crop = image.crop(
         (

@@ -60,6 +60,7 @@ from dlx_tray.ui.file_controller import Confirmation, FileController
 from dlx_tray.ui.glossaries_page import GlossariesPage
 from dlx_tray.ui.glossary_controller import GlossaryController, TranslationSnapshot
 from dlx_tray.ui.history_page import HistoryPage, SavedPage
+from dlx_tray.ui.image_translation import ImageTranslation
 from dlx_tray.ui.images_page import IMAGE_SUFFIXES, ImagesPage, PictureProvider
 from dlx_tray.ui.languages import language_names
 from dlx_tray.ui.notes_controller import NotesController
@@ -282,6 +283,9 @@ class Shell(QObject):
             self._source_languages, self._pictures, self, language=image_language
         )
         self.images.discard_requested.connect(self._ask_to_discard_corrections)
+        self.image_result = ImageTranslation(
+            self.images, self.translation, self._pictures, dict(names), self
+        )
         self.exit_action = QAction(self.tr("E&xit"), self)
         self.exit_action.triggered.connect(self.exit_application)
         self._tray: TrayIcon | None = None
@@ -521,9 +525,14 @@ class Shell(QObject):
     def images_page(self) -> QObject:
         return self.images
 
+    @qt_property(QObject)
+    def image_translation(self) -> QObject:
+        return self.image_result
+
     @Slot()
     def attach_images(self) -> None:
         self._attach(self.images.document, "image")
+        self._attach(self.image_result.document, "image_result")
 
     @Slot("QVariantList", result=bool)
     def are_images(self, urls: list[QUrl]) -> bool:
@@ -686,24 +695,24 @@ class Shell(QObject):
 
     @Slot()
     def translate_image(self) -> None:
-        """Move the checked text to the Text page and translate it there."""
+        """Translate the checked text. Nothing is sent before this."""
         self.finish_input()
-        text = self.images.text
-        translation = self.translation
-        if not text.strip() or not translation.can_start:
+        if not self.images.has_text or not self.translation.can_start:
             return
-        if translation.requires_settings:
+        if self.translation.requires_settings:
             self.settings_requested.emit()
+            return
+        self.image_result.start(self.term_options)
+
+    @Slot()
+    def open_image_text(self) -> None:
+        """Open the text of the image with its translation on the Text page."""
+        result = self.image_result.result
+        if result is None or not self.translation.can_choose_languages:
             return
         self.images.keep_text()
         self.page_requested.emit("text")
-        translation.choose_source(self.images.language.value)
-        cursor = QTextCursor(self._source_text)
-        cursor.select(QTextCursor.SelectionType.Document)
-        # Undo brings back the text that was there.
-        cursor.insertText(text)
-        self._show_text_start(self._source_text)
-        self.translate()
+        self.translation.show_translation(*result)
 
     # History
 
@@ -1474,6 +1483,7 @@ class Shell(QObject):
     def stop_translation(self) -> None:
         self.operations.shut_down()
         self.images.wait()
+        self.image_result.wait()
         self.screen_translation.wait()
         self.automatic.wait()
 

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Event
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal, Slot
 from PySide6.QtGui import QImage, QImageReader, QPainter, QTextDocument
@@ -13,8 +15,12 @@ from PySide6.QtQuick import QQuickImageProvider
 
 from dlx_tray.core.models import Language
 from dlx_tray.services import ocr
+from dlx_tray.services.picture_text import Paragraph, TiedText, combine
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.translation_controller import document_text
+
+if TYPE_CHECKING:
+    from dlx_tray.services.placement import Place
 
 log = logging.getLogger(__name__)
 
@@ -52,18 +58,23 @@ def read_image(path: Path) -> QImage:
     return image
 
 
+def on_white(image: QImage) -> QImage:
+    """Replace a transparent background, where dark text would become black on black."""
+    if not image.hasAlphaChannel():
+        return image
+    opaque = QImage(image.size(), QImage.Format.Format_RGB32)
+    opaque.fill(Qt.GlobalColor.white)
+    painter = QPainter(opaque)
+    painter.drawImage(opaque.rect(), image)
+    painter.end()
+    return opaque
+
+
 class ScaledPicture:
     """Give the engine grey pixels in the size that it asks for."""
 
     def __init__(self, image: QImage) -> None:
-        if image.hasAlphaChannel():
-            # Dark text on a transparent background would become black on black.
-            opaque = QImage(image.size(), QImage.Format.Format_RGB32)
-            opaque.fill(Qt.GlobalColor.white)
-            painter = QPainter(opaque)
-            painter.drawImage(opaque.rect(), image)
-            painter.end()
-            image = opaque
+        image = on_white(image)
         self._image = image.convertToFormat(QImage.Format.Format_Grayscale8)
 
     @property
@@ -86,6 +97,49 @@ class ScaledPicture:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class ReadPicture:
+    """The text of a picture, divided by its places. They count in the pixels of the preview."""
+
+    paragraphs: tuple[Paragraph, ...] = ()
+    places: tuple[Place, ...] = ()
+    doubtful: bool = False
+
+
+def _divided(recognition: ocr.Recognition, picture: QImage, preview: QImage) -> ReadPicture:
+    """Find where the recognised text stands, for a picture that is shown smaller."""
+    # Loaded with the first image, because the start of the app does not need them.
+    from dlx_tray.services.placement import describe, group_paragraphs
+    from dlx_tray.ui.overlay_text import FontMetrics, to_rgb
+
+    metrics = FontMetrics()
+    groups = group_paragraphs(recognition.fragments, metrics)
+    paragraphs = combine(recognition, groups)
+    if not paragraphs and recognition.text:
+        paragraphs = [Paragraph(recognition.text)]
+    scale = preview.width() / picture.width()
+    pixels = to_rgb(preview) if groups else None
+    places = tuple(
+        describe(pixels, [_scaled(line, scale) for line in group], metrics)
+        for group in groups
+        if pixels is not None
+    )
+    return ReadPicture(tuple(paragraphs), places, recognition.doubtful)
+
+
+def _scaled(line: ocr.Fragment, scale: float) -> ocr.Fragment:
+    if scale == 1:
+        return line
+    return replace(
+        line,
+        left=line.left * scale,
+        top=line.top * scale,
+        right=line.right * scale,
+        bottom=line.bottom * scale,
+        first_word=line.first_word * scale,
+    )
+
+
 class _Recognition(QThread):
     """Read an image and its text. The engine cannot be interrupted, so the page can leave it."""
 
@@ -104,7 +158,7 @@ class _Recognition(QThread):
         self._load = load
         self._language = language
         self.cancel = Event()
-        self.result: ocr.Recognition | None = None
+        self.result: ReadPicture | None = None
         self.error: type[Exception] | None = None
 
     def run(self) -> None:
@@ -114,6 +168,8 @@ class _Recognition(QThread):
                 raise ocr.OcrCancelledError
             if image.width() * image.height() > MAX_PIXELS:
                 raise ImageTooLargeError
+            # The places, their colours and the drawing need the same background as the engine.
+            image = on_white(image)
             preview = image
             if max(image.width(), image.height()) > _PREVIEW_SIDE:
                 preview = image.scaled(
@@ -123,9 +179,17 @@ class _Recognition(QThread):
                     Qt.TransformationMode.SmoothTransformation,
                 )
             self.image_read.emit(image, preview)
-            self.result = self._known or ocr.recognize(
+            recognition = self._known or ocr.recognize(
                 ScaledPicture(image), self._language, cancel=self.cancel
             )
+            if self.cancel.is_set():
+                raise ocr.OcrCancelledError
+            try:
+                self.result = _divided(recognition, image, preview)
+            except Exception as exc:
+                log.warning("Could not find the places of a text (%s)", type(exc).__name__)
+                text = recognition.text
+                self.result = ReadPicture((Paragraph(text),) if text else (), (), True)
         except ocr.OcrCancelledError:
             self.error = ocr.OcrCancelledError
         except Exception as exc:
@@ -171,7 +235,10 @@ class ImagesPage(QObject):
         self._provider = provider
         self.language = language
         self.document = QTextDocument(self)
-        self.document.contentsChanged.connect(self.changed)
+        self.document.contentsChanged.connect(self._text_edited)
+        # Which part of the text stands where in the picture.
+        self._tied = TiedText()
+        self._places: tuple[Place, ...] = ()
         self._recognised = ""
         # Loads the image that the page shows or still reads.
         self._load: Callable[[], QImage] | None = None
@@ -260,6 +327,24 @@ class ImagesPage(QObject):
         return self._stage == "text" and self.text != self._recognised
 
     @property
+    def paragraphs(self) -> list[Paragraph]:
+        """The present text with its places."""
+        return self._tied.paragraphs()
+
+    @property
+    def places(self) -> tuple[Place, ...]:
+        return self._places
+
+    @property
+    def preview(self) -> QImage:
+        return self._provider.images.get("page", QImage())
+
+    @Slot()
+    def _text_edited(self) -> None:
+        self._tied.edit(self.text)
+        self.changed.emit()
+
+    @property
     def is_reading(self) -> bool:
         return self._job is not None
 
@@ -326,12 +411,19 @@ class ImagesPage(QObject):
         self._has_picture = False
         self._provider.images.pop("page", None)
 
-    def _show(self, stage: str, text: str = "") -> None:
+    def _show(self, stage: str, read: ReadPicture | None = None) -> None:
+        read = read or ReadPicture()
         self._stage = stage
-        self._recognised = text
+        tied = TiedText(read.paragraphs)
+        self._places = read.places
+        text = tied.text
         self._doubtful = False
         self._notice = {}
         self.document.setPlainText(text)
+        # Qt turns some characters into others.
+        self._tied = tied
+        tied.edit(self.text)
+        self._recognised = self.text
         # Undo must not bring back the text of another image.
         self.document.clearUndoRedoStacks()
         self.changed.emit()
@@ -379,8 +471,8 @@ class ImagesPage(QObject):
         self._job = None
         if job.result is None:
             self._show_error(job.error)
-        elif job.result.text:
-            self._show("text", job.result.text)
+        elif job.result.paragraphs:
+            self._show("text", job.result)
             self._doubtful = job.result.doubtful
             self.changed.emit()
         else:

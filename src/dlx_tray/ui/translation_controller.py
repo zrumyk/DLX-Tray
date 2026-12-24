@@ -550,28 +550,11 @@ class TranslationController(QObject):
             return
         if self._count_timer.isActive():
             self.update_counter()
-        if self._select_job is not None:
-            job = self._select_job(options)
-        else:
-            job = self.job
-            if job is not None and (self.ai_mode or options.term_glossaries):
-                job = replace(job, default_options=options)
-        if job is None:
+        worker = self._make_worker(content, source, target, options)
+        if worker is None:
             return
-
-        worker = TranslationWorker(
-            job, content, source, target, self._formality, self._open_history
-        )
         worker.progress.connect(self._show_progress)
-        worker.provider_changed.connect(self._show_provider)
-        worker.dlx_rate_limited.connect(self._show_rate_limit)
-        worker.retry_wait_started.connect(self._start_retry_wait)
-        worker.retry_wait_finished.connect(self._finish_retry_wait)
-        worker.chunk_failed.connect(self._raise_failure)
         worker.finished.connect(self._show_finished)
-        worker.failed.connect(self._show_failure)
-        worker.history_saving.connect(self._show_history_saving)
-        worker.history_save_failed.connect(self._show_history_save_failure)
         self.started.emit()
         self._translated.pop(self.source_document, None)
         self._rendered_chars = 0
@@ -587,14 +570,114 @@ class TranslationController(QObject):
             cancellable=True,
         )
 
+    def _make_worker(
+        self,
+        content: str | SourceFile,
+        source: Language,
+        target: Language,
+        options: TranslationOptions,
+    ) -> TranslationWorker | None:
+        """Prepare a translation whose problems and waits appear like those of every other one."""
+        if self._select_job is not None:
+            job = self._select_job(options)
+        else:
+            job = self.job
+            if job is not None and (self.ai_mode or options.term_glossaries):
+                job = replace(job, default_options=options)
+        if job is None:
+            return None
+        worker = TranslationWorker(
+            job, content, source, target, self._formality, self._open_history
+        )
+        worker.provider_changed.connect(self._show_provider)
+        worker.dlx_rate_limited.connect(self._show_rate_limit)
+        worker.retry_wait_started.connect(self._start_retry_wait)
+        worker.retry_wait_finished.connect(self._finish_retry_wait)
+        worker.chunk_failed.connect(self._raise_failure)
+        worker.failed.connect(self._show_failure)
+        worker.history_saving.connect(self._show_history_saving)
+        worker.history_save_failed.connect(self._show_history_save_failure)
+        return worker
+
+    def translate_apart(
+        self,
+        text: str,
+        source: Language,
+        target: Language,
+        options: TranslationOptions,
+        finished: Callable[[JobResult], None],
+    ) -> TranslationWorker | None:
+        """Translate a text of another page. The documents of the Text page stay as they are.
+
+        ``finished`` is a slot of a QObject in the thread of the interface.
+        """
+        if not self.can_start:
+            return None
+        worker = self._make_worker(text, source, target, options)
+        if worker is None:
+            return None
+        # A slot of this object runs in the thread of the interface. A lambda would not.
+        worker.progress.connect(self._show_progress_apart)
+        # An answer from the cache can come before the start returns.
+        worker.finished.connect(finished)
+        # The label names the provider of the translation on the Text page, which stays.
+        worker.provider_changed.disconnect(self._show_provider)
+        provider = self.provider
+        self.message_changed.emit("")
+        self.clear_status()
+        self.provider = provider
+        self.status_changed.emit()
+        self.operations.start(worker, self.tr("Starting translation…"), cancellable=True)
+        return worker
+
+    def show_translation(self, shown: Translation, result: JobResult) -> None:
+        """Put a finished translation of another page into the text documents."""
+        self.source_language, self.target_language = shown.source_lang, shown.target_lang
+        self.languages_changed.emit()
+        self._clear_detected()
+        if self._loader is not None:
+            self._loader.cancel(self.source_document)
+        cursor = QTextCursor(self.source_document)
+        cursor.select(QTextCursor.SelectionType.Document)
+        # Undo brings back the text that was there.
+        cursor.insertText(shown.source_text)
+        self.text_replaced.emit(self.source_document)
+        self.replace_text(self.result_document, shown.target_text)
+        self.clear_status()
+        if shown.provider:
+            self._show_provider(shown.provider)
+        detected = result.detected_source
+        if shown.source_lang == Language.AUTO and detected is not None and detected.can_be_target:
+            self.detected_source = detected
+        # A skipped part is still in the source language.
+        if None not in result.chunk_providers:
+            self._mark_current(
+                shown.source_text,
+                shown.target_text,
+                shown.provider,
+                missing_terms=result.missing_terms,
+            )
+        self.state_changed.emit()
+        self.message_changed.emit(self.tr("Translation complete."))
+
+    @Slot(int, int, str)
+    def _show_progress_apart(self, processed: int, total: int, _text: str) -> None:
+        self.operations.report(processed, total, self._progress_text(processed, total))
+
+    def _progress_text(self, processed: int, total: int) -> str:
+        text = self.tr("Paragraphs completed {processed} of {total}")
+        return text.format(processed=processed, total=total)
+
     @Slot(int, int, str)
     def _show_progress(self, processed: int, total: int, text: str) -> None:
         label = (
-            self.tr("File translation · Segments completed {processed} of {total}")
+            self.tr("File translation · Segments completed {processed} of {total}").format(
+                processed=processed, total=total
+            )
             if self.source_file is not None
-            else self.tr("Paragraphs completed {processed} of {total}")
+            else self._progress_text(processed, total)
         )
-        self.operations.report(processed, total, label.format(processed=processed, total=total))
+        self.operations.report(processed, total, label)
         self._append_result(text)
 
     def _append_result(self, text: str) -> None:
