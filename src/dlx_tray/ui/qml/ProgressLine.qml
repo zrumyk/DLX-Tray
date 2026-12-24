@@ -6,12 +6,13 @@ ProgressBar {
     id: bar
 
     required property var operations
+    property string label: qsTr("Translation progress")
 
     objectName: "progress"
     to: Math.max(1, operations.maximum)
     value: operations.value
     indeterminate: operations.maximum === 0
-    Accessible.name: qsTr("Translation progress")
+    Accessible.name: label
 
     background: Rectangle {
         implicitHeight: 4

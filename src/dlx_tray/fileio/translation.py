@@ -218,7 +218,7 @@ class SourceFile:
             return self.assemble(translations)
         from .plain import markdown_text, subtitles_text
 
-        if self.path.suffix.lower() == ".srt":
-            return subtitles_text(self.assemble(translations))
-        assert self.txt_separators is not None
-        return markdown_text((self.txt_prefix, *self.txt_separators), translations)
+        # The segments themselves give the original document again.
+        original = self.assemble(self.segments)
+        write = subtitles_text if self.path.suffix.lower() == ".srt" else markdown_text
+        return write(original, translations)

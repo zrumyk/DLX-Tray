@@ -10,7 +10,7 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import QRect, Qt, QUrl
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -603,7 +603,7 @@ def test_the_translated_image_is_saved_in_full_size(
 
     taken = tmp_path / "taken.jpg"
     taken.write_bytes(b"old")
-    choose_file(shell, "image_save_dialog", tmp_path / "taken")
+    shell.save_image(QUrl.fromLocalFile(str(tmp_path / "taken")), 0)
     qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
     assert "taken.jpg" in text(shell, "question_text")
     click(shell, "question_cancel")
@@ -649,3 +649,25 @@ def test_a_known_text_is_shown_at_once(
     QTest.qWait(50)
     assert item(shell, "image_text_panel").isVisible()
     assert shell.images.text == "\n\n".join(LINES)
+
+
+def test_the_filter_of_the_dialog_chooses_the_kind(
+    shell: Shell, qtbot: QtBot, show: Open, translator: FakeTranslator, tmp_path: Path
+) -> None:
+    show()
+    translate(shell, qtbot)
+    for name, index, expected in (
+        ("a.png", 0, "a.png"),
+        ("b.png", 1, "b.jpg"),
+        ("c.jpeg", 0, "c.jpeg"),
+        ("d", 1, "d.jpg"),
+        ("e.v2", 0, "e.v2.png"),
+    ):
+        shell.save_image(QUrl.fromLocalFile(str(tmp_path / name)), index)
+        qtbot.waitUntil(lambda: not shell.image_result.is_saving)
+        assert (tmp_path / expected).is_file(), name
+    assert (tmp_path / "b.jpg").read_bytes()[:2] == b"\xff\xd8"
+    # A picture that is gone cannot be saved, and the user hears it.
+    shell.image_result.back()
+    shell.save_image(QUrl.fromLocalFile(str(tmp_path / "x.png")), 0)
+    assert "Could not save the image" in shell.status.text

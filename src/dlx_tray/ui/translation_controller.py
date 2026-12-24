@@ -377,9 +377,12 @@ class TranslationController(QObject):
             and self.source_file is None
         )
 
-    def forget_detected(self) -> None:
-        """Another file has another language."""
-        self._clear_detected()
+    def forget_detected(self, document: QTextDocument) -> None:
+        """Another file has another language. The other page keeps its own."""
+        self._detected.pop(document, None)
+        if document is self.source_document:
+            self._clear_detected()
+            self.clear_status()
 
     def _clear_detected(self) -> None:
         self.detected_source = None

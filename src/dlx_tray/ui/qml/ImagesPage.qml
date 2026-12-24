@@ -66,6 +66,9 @@ Item {
     function saveImage(): void {
         saveDialog.nameFilters = shell.image_filters();
         saveDialog.selectedFile = shell.suggested_image_url();
+        saveDialog.selectedNameFilter.index = 0;
+        // Windows changes it, and the extension of the name, together with the filter.
+        saveDialog.defaultSuffix = saveDialog.selectedFile.toString().split(".").pop();
         saveDialog.open();
     }
 
@@ -381,6 +384,9 @@ Item {
                         visible: page.working
                         width: parent.width
                         operations: page.shell.operations_controller
+                        label: page.reading ? qsTr("Reading the text…") : qsTr("Translation progress")
+                        // The reading has no steps, and the operation can be the one of another page.
+                        indeterminate: page.reading || operations.maximum === 0
                     }
                     ActionButton {
                         objectName: "image_original"
@@ -570,7 +576,7 @@ Item {
                 Layout.topMargin: 14 - Theme.gap
                 spacing: Theme.gap
 
-                readonly property bool warns: !page.working && !page.outdated && page.finished && (page.images.doubtful || page.translation.note)
+                readonly property bool warns: !page.working && !page.outdated && (page.images.doubtful || page.finished && page.translation.note)
 
                 Icon {
                     visible: note.text
@@ -595,12 +601,13 @@ Item {
                             return qsTr("The text was corrected. This is the last translation.");
                         if (page.outdated === "terms")
                             return qsTr("Translated with other terms.");
+                        const doubt = page.images.doubtful ? qsTr("The text is uncertain. Compare it with the image.") : "";
                         if (page.finished && page.translation.note)
-                            return page.translation.note;
-                        if (page.finished && page.images.doubtful)
-                            return qsTr("The text is uncertain. Compare it with the image.");
-                        if (!page.finished && !page.shell.translation_controller.can_start)
+                            return [page.translation.note, doubt].filter(Boolean).join(" ");
+                        if (!page.finished && !page.shell.translation_controller.can_start && page.shell.translation_controller.unavailable_text)
                             return page.shell.translation_controller.unavailable_text;
+                        if (doubt)
+                            return doubt + (page.finished || !page.images.is_automatic ? "" : " " + qsTr("If it is in another language, choose it above."));
                         return "";
                     }
                     wrapMode: Text.Wrap
