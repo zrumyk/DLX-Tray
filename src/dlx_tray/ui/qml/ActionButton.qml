@@ -5,6 +5,8 @@ Button {
     id: button
 
     property string glyph
+    // Shows that the button opens a list.
+    property bool opensList: false
     property bool primary: false
     property bool quiet: false
     property bool dangerous: false
@@ -53,6 +55,13 @@ Button {
             font.weight: button.primary || button.current ? Font.DemiBold : Font.Normal
             height: parent.height
             Accessible.ignored: true
+        }
+        Icon {
+            visible: button.opensList
+            size: 10
+            text: "\uE70D"
+            color: button.textColor
+            height: parent.height
         }
     }
     background: Rectangle {

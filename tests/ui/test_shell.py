@@ -1,6 +1,7 @@
 """Start the QML shell offscreen and use it through its objects."""
 
 import os
+import re
 import subprocess
 import sysconfig
 from contextlib import ExitStack
@@ -36,6 +37,16 @@ def test_qml_files_pass_qmllint() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_qml_uses_only_characters_of_its_fonts() -> None:
+    """Windows looks for another font once for each run, which held the interface up for 0.4 s."""
+    for file in sorted(QML.glob("*.qml")):
+        text = file.read_text("utf-8")
+        escaped = {int(code, 16) for code in re.findall(r"\\u([0-9A-Fa-f]{4})", text)}
+        assert all(0xE000 <= code <= 0xF8FF for code in escaped), file.name
+        others = {character for character in text if ord(character) > 0x7F}
+        assert others <= set("“”…·—→•"), file.name
 
 
 def test_theme_colours_have_enough_contrast(shell: Shell) -> None:
