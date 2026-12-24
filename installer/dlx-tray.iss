@@ -22,14 +22,23 @@ UninstallDisplayIcon={app}\{#AppExe}
 OutputDir=Output
 OutputBaseFilename=DLX-Tray-Setup-{#AppVersion}
 VersionInfoVersion={#AppVersion}
-WizardStyle=modern
+; The colours are canvas in Theme.qml. A contrast theme of Windows turns the style off.
+WizardStyle=modern dynamic windows11 excludelightbuttons hidebevels
+WizardBackColor=#F1F4F3
+WizardBackColorDynamicDark=#0F1514
+WizardImageFile=images\side-light.png
+WizardImageFileDynamicDark=images\side-dark.png
+WizardSmallImageFile=images\icon.png
+WizardSmallImageFileDynamicDark=images\icon.png
+WizardSmallImageBackColor=none
+WizardSmallImageBackColorDynamicDark=none
 Compression=lzma2
 SolidCompression=yes
 RestartApplications=no
 
 [Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "ukrainian"; MessagesFile: "compiler:Languages\Ukrainian.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl,english.isl"
+Name: "ukrainian"; MessagesFile: "compiler:Languages\Ukrainian.isl,ukrainian.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
@@ -50,16 +59,6 @@ Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app
 Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent unchecked
 ; The app started this update and closed for it.
 Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Flags: nowait; Check: IsUpdate
-
-[CustomMessages]
-english.CloseApp=Choose Exit from the DLX Tray notification area icon or File menu, then try uninstalling again.
-ukrainian.CloseApp=Виберіть «Вийти» в меню іконки DLX Tray в області сповіщень або в меню «Файл» і повторіть спробу видалення.
-english.StillRunning=The update was cancelled or DLX Tray did not close within a minute. Nothing was changed. Update again from the app.
-ukrainian.StillRunning=Оновлення скасовано, або DLX Tray не закрилася за хвилину. Нічого не змінено. Повторіть оновлення з програми.
-english.RemoveData=Also remove DLX Tray settings, translation history, and logs from %1?
-ukrainian.RemoveData=Також видалити налаштування, історію перекладів і журнали DLX Tray з %1?
-english.RemoveDataFailed=Some DLX Tray data could not be removed from %1.
-ukrainian.RemoveDataFailed=Не вдалося повністю видалити дані DLX Tray з %1.
 
 [Code]
 const
@@ -135,6 +134,15 @@ begin
     Sleep(200);
   end;
   Result := CustomMessage('StillRunning');
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if IsUpdate and ((CurPageID = wpPreparing) or (CurPageID = wpInstalling)) then
+    WizardForm.PageNameLabel.Caption := CustomMessage('UpdateTitle');
+  { The update can still be refused before this page. }
+  if IsUpdate and (CurPageID = wpInstalling) then
+    WizardForm.PageDescriptionLabel.Caption := CustomMessage('UpdateText');
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
