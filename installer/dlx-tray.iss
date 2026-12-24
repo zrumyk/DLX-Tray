@@ -139,10 +139,10 @@ end;
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if IsUpdate and ((CurPageID = wpPreparing) or (CurPageID = wpInstalling)) then
-  begin
     WizardForm.PageNameLabel.Caption := CustomMessage('UpdateTitle');
+  { The update can still be refused before this page. }
+  if IsUpdate and (CurPageID = wpInstalling) then
     WizardForm.PageDescriptionLabel.Caption := CustomMessage('UpdateText');
-  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
