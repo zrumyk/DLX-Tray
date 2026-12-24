@@ -168,6 +168,8 @@ class ScreenTranslation(QObject):
         self.chosen_target = target
         self._target = Language.UK
         self._choosing = False
+        # The last region cannot be read again. Stays until the user does something else.
+        self._lost_monitor = False
         self._revision = 0
         self._drawing = 0
         self._original = False
@@ -188,6 +190,8 @@ class ScreenTranslation(QObject):
 
     @qt_property(str, notify=changed)
     def message(self) -> str:
+        if self._lost_monitor:
+            return self.tr("The monitor has changed. Select the area again.")
         if self._problem:
             return self._problem
         if self._stage == "reading":
@@ -207,7 +211,7 @@ class ScreenTranslation(QObject):
     @qt_property(str, notify=changed)
     def status(self) -> str:
         """The message for the bar, which names the target beside it."""
-        plain = self._stage == "done" and not (self._problem or self._original or self.doubtful)
+        plain = self._stage == "done" and self.tone == "done" and not self._original
         return f"{self._names[self._detected or Language.AUTO]} →" if plain else self.message
 
     @qt_property(bool, notify=changed)
@@ -222,7 +226,7 @@ class ScreenTranslation(QObject):
 
     @qt_property(str, notify=changed)
     def tone(self) -> str:
-        if self._stage in ("empty", "failed") or self._problem:
+        if self._stage in ("empty", "failed") or self._problem or self._lost_monitor:
             return "problem"
         if self.waiting:
             return "wait"
@@ -315,7 +319,7 @@ class ScreenTranslation(QObject):
     @Slot(str)
     def choose_target(self, code: str) -> None:
         """Translate the recognised text into another language, without reading it again."""
-        self.show_languages(False)
+        self._begin_action()
         target = Language(code)
         if not self.is_active or not self.can_choose_language or target is self._target:
             return
@@ -336,24 +340,33 @@ class ScreenTranslation(QObject):
 
     @Slot()
     def repeat(self) -> None:
-        if self.is_active and not self._choosing:
+        if self.is_active:
+            self._begin_action()
             self.repeat_requested.emit()
 
     def show_lost_monitor(self) -> None:
         """Explain why the region cannot be read again. The translation stays."""
-        self._problem = self.tr("The monitor has changed. Select the area again.")
+        self._lost_monitor = True
         self._change(announce=True)
 
     @Slot()
     def show_original(self) -> None:
+        self._begin_action()
         if self._drawn:
-            if self._stage == "done":
-                self._problem = ""
             self._original = not self._original
-            self._change(announce=True)
+            self._change()
+            # The message can be about the next translation.
+            names = f"{self._names[self._detected or Language.AUTO]} → {self._names[self._target]}"
+            self.announced.emit(self.tr("Original") if self._original else names)
+
+    def _begin_action(self) -> None:
+        """Whatever the user does next closes the list and answers the warning."""
+        self._lost_monitor = False
+        self.show_languages(False)
 
     @Slot()
     def copy(self) -> None:
+        self._begin_action()
         if self.can_copy:
             QGuiApplication.clipboard().setText(self.text)
 
@@ -374,6 +387,7 @@ class ScreenTranslation(QObject):
 
     @Slot()
     def retry(self) -> None:
+        self._begin_action()
         if self._stage == "failed" and self._places:
             self._translate()
 
@@ -450,7 +464,7 @@ class ScreenTranslation(QObject):
         self._problem = ""
         self._original = False
         self._lacks_terms = False
-        self._choosing = False
+        self._choosing = self._lost_monitor = False
 
     def _leave_work(self) -> None:
         self._cancel.set()
@@ -481,6 +495,9 @@ class ScreenTranslation(QObject):
         self._countdown.stop()
         self._stage = stage
         self._problem = message
+        if stage == "empty":
+            # There is nothing to translate into another language.
+            self._choosing = False
         self._change(announce=True)
 
     def _read(self, step: _Step[tuple[Image, list[Place]]]) -> None:

@@ -8,6 +8,7 @@ from sqlite3 import connect
 from threading import Event
 from time import monotonic
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt
@@ -721,3 +722,88 @@ def test_the_language_of_the_screen_survives_a_restart(run_shell: RunShell, tmp_
 
     run_shell(settings(), first)
     run_shell(settings(), second)
+
+
+def test_two_monitors_of_one_model_are_told_apart(monkeypatch: pytest.MonkeyPatch) -> None:
+    def monitor(left: int, serial: str = "") -> Mock:
+        screen = Mock(spec=QScreen)
+        screen.name.return_value = screen.model.return_value = "Model"
+        screen.manufacturer.return_value = "Maker"
+        screen.serialNumber.return_value = serial
+        screen.geometry.return_value = QRect(left, 0, 1920, 1080)
+        screen.devicePixelRatio.return_value = 1.0
+        return screen
+
+    first, second = monitor(0), monitor(1920)
+    connected = [first, second]
+    monkeypatch.setattr(QGuiApplication, "screens", lambda: connected)
+    region = LastRegion.of(second, QRect(1, 2, 30, 40))
+    assert region.screen() is second
+    connected.remove(second)
+    assert region.screen() is None
+    connected[:] = [first, monitor(1920, "another one")]
+    assert region.screen() is None
+
+
+def test_the_bar_stays_under_a_region_at_the_edge(desk: Desk) -> None:
+    desk.capture()
+    bar, note = desk.part("overlay_bar"), desk.part("overlay_note")
+    desk.view.setProperty("pictureArea", QRectF(650, 0, 300, 150))
+    desk.view.setProperty("barArea", QRectF(0, 160, 1000, 46))
+    desk.view.setProperty("noteArea", QRectF(0, 210, 1000, 34))
+    QTest.qWait(30)
+    # As near as the edge of the screen allows.
+    assert bar.x() == pytest.approx(min(650, 1000 - bar.width()))
+    assert note.x() == pytest.approx(min(650, 1000 - note.width()))
+    desk.view.setProperty("pictureArea", QRectF(20, 0, 300, 150))
+    QTest.qWait(30)
+    assert bar.x() == note.x() == 20
+
+
+def test_every_button_closes_the_language_list(desk: Desk) -> None:
+    desk.capture()
+    view = desk.shell.screen_translation
+    said: list[str] = []
+    view.announced.connect(said.append)
+    for name in ("overlay_original", "overlay_original", "overlay_copy"):
+        view.show_languages(True)
+        desk.press(name)
+        assert not view.choosing and view.is_active
+    assert said == ["Original", "German → Ukrainian"]
+    view.show_languages(True)
+    desk.press("overlay_repeat")
+    desk.wait_for("done")
+    assert not view.choosing
+
+
+def test_the_list_closes_when_no_text_is_found(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    gate = Event()
+
+    def nothing(*_args: Any, **_options: Any) -> list[Fragment]:
+        assert gate.wait(10)
+        return []
+
+    monkeypatch.setattr(ocr, "read_fragments", nothing)
+    desk.capture("reading")
+    view = desk.shell.screen_translation
+    view.show_languages(True)
+    gate.set()
+    desk.wait_for("empty")
+    assert not view.choosing and not view.can_choose_language
+
+
+def test_the_lost_monitor_is_named_during_another_message(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desk.capture()
+    view = desk.shell.screen_translation
+    monkeypatch.setattr(LastRegion, "screen", lambda _region: None)
+    desk.provider.gate.clear()
+    view.choose_target("PL")
+    desk.wait_for("translating")
+    view.repeat()
+    desk.provider.gate.set()
+    desk.wait_for("done")
+    assert view.message.startswith("The monitor has changed")
+    desk.press("overlay_copy")
+    assert view.message == "German → Polish"

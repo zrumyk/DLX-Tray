@@ -1271,11 +1271,11 @@
     </message>
     <message>
         <source>Select the text. Enter takes the whole screen, R the last area, Esc cancels.</source>
-        <translation>Виділіть текст. Enter – весь екран, R – остання ділянка, Esc – скасувати.</translation>
+        <translation>Виділіть текст. Enter — весь екран, R — остання ділянка, Esc — скасувати.</translation>
     </message>
     <message>
         <source>Select the text. Enter takes the whole screen, Esc cancels.</source>
-        <translation>Виділіть текст. Enter – весь екран, Esc – скасувати.</translation>
+        <translation>Виділіть текст. Enter — весь екран, Esc — скасувати.</translation>
     </message>
 </context>
 <context>
@@ -1302,7 +1302,7 @@
     </message>
     <message>
         <source>The monitor has changed. Select the area again.</source>
-        <translation>Монітор змінився, виділіть ділянку знову</translation>
+        <translation>Монітор змінився. Виділіть ділянку знову.</translation>
     </message>
     <message>
         <source>Reading takes too long. Select a smaller area.</source>

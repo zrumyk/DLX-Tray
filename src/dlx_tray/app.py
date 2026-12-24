@@ -490,6 +490,7 @@ def _run_window(
             updated.save(changes_from=settings)
         except (OSError, ValueError) as exc:
             log.warning("Could not save the language of the screen (%s)", type(exc).__name__)
+            window.show_message(QCoreApplication.translate("Startup", "Could not save settings."))
         settings.screen_lang = language
 
     window.screen_translation.target_chosen.connect(save_screen_language)

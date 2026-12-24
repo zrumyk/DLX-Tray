@@ -68,7 +68,7 @@ Window {
                 root.view.copy();
             else if (event.key === Qt.Key_Escape)
                 root.view.escape();
-            else if (event.key === Qt.Key_R || event.nativeScanCode === Theme.scanCodeR)
+            else if ((event.key === Qt.Key_R || event.nativeScanCode === Theme.scanCodeR) && !root.view.choosing)
                 root.view.repeat();
             else if (event.key === Qt.Key_L || event.nativeScanCode === Theme.scanCodeL)
                 root.view.show_languages(true);
@@ -202,7 +202,7 @@ Window {
         Rectangle {
             objectName: "overlay_note"
             visible: root.view.lacks_terms
-            x: root.noteArea.x
+            x: Math.max(root.noteArea.x, Math.min(root.pictureArea.x, root.noteArea.x + root.noteArea.width - width))
             y: root.noteArea.y
             width: Math.min(root.noteArea.width, noteRow.implicitWidth + 2 * Theme.gapMedium)
             height: root.noteArea.height
@@ -244,7 +244,8 @@ Window {
             readonly property bool roomy: root.barArea.width >= labelledWidth + otherWidth + Math.min(status.implicitWidth, 200) + Theme.gap
             readonly property bool plain: root.view.stage === "done" && root.view.tone === "done" && !root.view.original
 
-            x: root.barArea.x
+            // Under the region, unless it would leave the screen there.
+            x: Math.max(root.barArea.x, Math.min(root.pictureArea.x, root.barArea.x + root.barArea.width - width))
             y: root.barArea.y
             width: Math.min(root.barArea.width, row.implicitWidth + 2 * Theme.gap)
             height: root.barArea.height
@@ -381,7 +382,9 @@ Window {
                 Accessible.name: qsTr("Translate into")
                 ScrollBar.vertical: ScrollBar {}
                 Keys.onPressed: event => {
-                    // Nothing here may reach the keys of the view.
+                    if (event.modifiers & Qt.AltModifier)
+                        return;
+                    // Nothing else may reach the keys of the view.
                     event.accepted = true;
                     if (event.key === Qt.Key_Escape)
                         root.view.escape();

@@ -42,18 +42,19 @@ def region(size: tuple[int, int], x: float, y: float, width: float, height: floa
 class LastRegion:
     """A region and the monitor that it belongs to."""
 
-    monitor: str
-    size: tuple[int, int]
+    # Two monitors of one model can have the same name, so the place counts too.
+    monitor: tuple[str, str, str, str]
+    geometry: QRect
     scale: float
     area: QRect
 
     @classmethod
     def of(cls, screen: QScreen, area: QRect) -> LastRegion:
-        size = screen.geometry().size()
-        return cls(screen.name(), (size.width(), size.height()), screen.devicePixelRatio(), area)
+        monitor = screen.name(), screen.manufacturer(), screen.model(), screen.serialNumber()
+        return cls(monitor, screen.geometry(), screen.devicePixelRatio(), area)
 
     def screen(self) -> QScreen | None:
-        """The same monitor, unless it is gone or has another size."""
+        """The same monitor, unless it is gone, was moved or has another size."""
         return next(
             (item for item in QGuiApplication.screens() if self.of(item, self.area) == self), None
         )
