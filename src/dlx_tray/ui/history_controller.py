@@ -80,8 +80,9 @@ class EntryController[S: EntryStore](QObject):
     def search(self, query: str) -> None:
         self.query = query
         self.is_current = False
-        self.changed.emit()
+        # A search that waits is no failure.
         self._debounce.start()
+        self.changed.emit()
 
     @Slot()
     def load(self) -> None:
