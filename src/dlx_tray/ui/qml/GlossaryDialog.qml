@@ -109,16 +109,16 @@ ModalDialog {
             Layout.fillWidth: true
         }
         ActionButton {
+            objectName: "glossary_cancel"
+            text: qsTr("Cancel")
+            onClicked: dialog.editor.cancel()
+        }
+        ActionButton {
             objectName: "glossary_save"
             primary: true
             enabled: dialog.shell.glossaries_page.can_create
             text: qsTr("Save")
             onClicked: dialog.save()
-        }
-        ActionButton {
-            objectName: "glossary_cancel"
-            text: qsTr("Cancel")
-            onClicked: dialog.editor.cancel()
         }
     }
 }

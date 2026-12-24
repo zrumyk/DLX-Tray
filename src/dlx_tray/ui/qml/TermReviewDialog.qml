@@ -46,7 +46,7 @@ ModalDialog {
             }
             Accessible.name: qsTr("Document brief")
             Keys.onTabPressed: terms.takeFocus()
-            Keys.onBacktabPressed: cancel.forceActiveFocus(Qt.BacktabFocusReason)
+            Keys.onBacktabPressed: lastButton.forceActiveFocus(Qt.BacktabFocusReason)
         }
         background: Rectangle {
             radius: Theme.radius
@@ -89,16 +89,17 @@ ModalDialog {
             Layout.fillWidth: true
         }
         ActionButton {
-            objectName: "review_translate"
-            primary: true
-            text: qsTr("Translate")
-            onClicked: dialog.review.translate(brief.text)
-        }
-        ActionButton {
             id: cancel
             objectName: "review_cancel"
             text: qsTr("Cancel")
             onClicked: dialog.review.cancel()
+        }
+        ActionButton {
+            id: lastButton
+            objectName: "review_translate"
+            primary: true
+            text: qsTr("Translate")
+            onClicked: dialog.review.translate(brief.text)
         }
     }
 }

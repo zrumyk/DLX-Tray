@@ -291,6 +291,7 @@ def _run_window(
             dlx_status,
             window,
             cooldown_deadline=cooldown_deadline,
+            target_name=window.target_name,
             can_open_in_ai=cloud is not None,
         )
         window.show_selection(popup)

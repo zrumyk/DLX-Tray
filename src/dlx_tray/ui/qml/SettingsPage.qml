@@ -86,7 +86,7 @@ Item {
                 current: index === page.currentSection
                 Accessible.role: Accessible.PageTab
                 Accessible.selected: current
-                text: (page.sections[index] as SettingsSection).name
+                text: (page.sections[index] as SettingsSection).title
                 onClicked: view.contentY = Math.min(page.sections[index].y, Math.max(0, view.contentHeight - view.height))
             }
         }
@@ -382,6 +382,9 @@ Item {
                 // Saving keeps the address and the token shown in the disabled fields.
                 enabled: page.shell.ai_tools.available
 
+                Note {
+                    text: page.shell.ai_tools.available ? "" : qsTr("AI translation is off for now. The address and the token that are saved here stay.")
+                }
                 Line {
                     label: qsTr("Cloud AI server URL")
                     note: page.overrides.cloud_url ?? ""
@@ -430,14 +433,11 @@ Item {
         width: parent.width
         height: Theme.controlHeight + Theme.gapMedium
 
-        Rectangle {
-            width: parent.width
-            height: 1
-            color: Theme.line
-        }
         RowLayout {
+            // Under the sections that they save.
+            x: view.x
             anchors.bottom: parent.bottom
-            width: parent.width
+            width: sheet.width
             spacing: Theme.gap
 
             Outcome {

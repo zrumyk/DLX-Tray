@@ -10,18 +10,16 @@ ScrollView {
 
     contentWidth: availableWidth
 
-    Rectangle {
-        width: Math.min(700, page.availableWidth)
-        height: content.implicitHeight + 2 * Theme.gapHuge
-        radius: Theme.panelRadius
-        color: Theme.surface
-        border.color: Theme.line
+    GridLayout {
+        id: cards
+        width: Math.min(1100, page.availableWidth)
+        columns: width >= 700 ? 2 : 1
+        columnSpacing: Theme.gapMedium
+        rowSpacing: Theme.gapMedium
 
-        ColumnLayout {
-            id: content
-            anchors.fill: parent
-            anchors.margins: Theme.gapHuge
-            spacing: Theme.gapLarge
+        Card {
+            Layout.preferredWidth: cards.columns > 1 ? 380 : cards.width
+            Layout.fillWidth: cards.columns === 1
 
             RowLayout {
                 spacing: Theme.gapLarge
@@ -30,8 +28,8 @@ ScrollView {
                     source: page.shell.icon_url
                     // The largest picture in the icon file comes last.
                     currentFrame: frameCount - 1
-                    Layout.preferredWidth: 48
-                    Layout.preferredHeight: 48
+                    Layout.preferredWidth: 56
+                    Layout.preferredHeight: 56
                     mipmap: true
                     Accessible.ignored: true
                 }
@@ -40,7 +38,8 @@ ScrollView {
 
                     ThemedText {
                         text: "DLX Tray"
-                        font.pixelSize: Theme.titleText
+                        font.family: Theme.displayFont
+                        font.pixelSize: 24
                         font.weight: Font.DemiBold
                         Accessible.role: Accessible.Heading
                     }
@@ -48,21 +47,22 @@ ScrollView {
                         objectName: "version"
                         text: qsTr("Version %1").arg(page.shell.version)
                         color: Theme.muted
+                        font.pixelSize: Theme.noteText
                     }
                 }
             }
+            ActionButton {
+                objectName: "check_updates_now"
+                glyph: "\uE72C"
+                text: qsTr("Check for updates")
+                enabled: page.updates.can_check
+                onClicked: page.updates.check()
+            }
             RowLayout {
-                spacing: Theme.gapMedium
+                visible: outcome.text
+                spacing: Theme.gap
 
-                ActionButton {
-                    objectName: "check_updates_now"
-                    glyph: "\uE72C"
-                    text: qsTr("Check for updates")
-                    enabled: page.updates.can_check
-                    onClicked: page.updates.check()
-                }
                 Icon {
-                    visible: outcome.text
                     size: 13
                     text: ({
                             checking: "\uE895",
@@ -82,6 +82,13 @@ ScrollView {
                     Accessible.name: text
                     Accessible.ignored: !text
                 }
+                ActionButton {
+                    objectName: "about_update"
+                    visible: page.updates.available
+                    primary: true
+                    text: qsTr("Update…")
+                    onClicked: page.shell.show_update()
+                }
                 Connections {
                     target: page.updates
 
@@ -90,55 +97,61 @@ ScrollView {
                     }
                 }
             }
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 1
-                color: Theme.line
+            Item {
+                Layout.fillHeight: true
             }
-            ColumnLayout {
-                spacing: Theme.gapSmall
+            ActionButton {
+                objectName: "exit"
+                glyph: "\uE7E8"
+                text: qsTr("Exit DLX Tray")
+                onClicked: page.shell.exit_application()
+            }
+        }
+        Card {
+            Layout.fillWidth: true
 
-                ThemedText {
-                    text: qsTr("DLX Tray: MIT License")
-                }
-                ThemedText {
-                    text: qsTr("Bundled DLX: MIT License")
-                }
-                ThemedText {
-                    text: qsTr("Tesseract and its language models: Apache License 2.0")
-                }
-                ThemedText {
-                    Layout.fillWidth: true
-                    text: qsTr("Qt and PySide6: GNU Lesser General Public License, version 3 (LGPLv3).")
-                    wrapMode: Text.Wrap
-                }
+            Title {
+                text: qsTr("Licences")
+            }
+            License {
+                name: "DLX Tray"
+                license: "MIT"
+            }
+            License {
+                name: qsTr("Bundled DLX")
+                license: "MIT"
+            }
+            License {
+                name: qsTr("Tesseract and its language models")
+                license: "Apache 2.0"
+            }
+            License {
+                name: qsTr("Qt and PySide6")
+                license: "LGPLv3"
+                fullName: qsTr("GNU Lesser General Public License, version 3")
             }
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 1
                 color: Theme.line
+            }
+            Title {
+                text: qsTr("Diagnostics")
             }
             ThemedText {
                 Layout.fillWidth: true
                 text: qsTr("Diagnostics contain versions, service states and recent log entries, without your texts or keys.")
                 color: Theme.muted
+                font.pixelSize: Theme.noteText
                 wrapMode: Text.Wrap
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
             }
-            Flow {
-                Layout.fillWidth: true
-                spacing: Theme.gap
-
-                ActionButton {
-                    objectName: "copy_diagnostics"
-                    glyph: "\uE8C8"
-                    text: qsTr("Copy diagnostics")
-                    onClicked: page.shell.copy_diagnostics()
-                }
-                ActionButton {
-                    objectName: "exit"
-                    text: qsTr("Exit DLX Tray")
-                    onClicked: page.shell.exit_application()
-                }
+            ActionButton {
+                objectName: "copy_diagnostics"
+                glyph: "\uE8C8"
+                text: qsTr("Copy diagnostics")
+                onClicked: page.shell.copy_diagnostics()
             }
             ThemedText {
                 id: feedback
@@ -150,6 +163,53 @@ ScrollView {
                 Accessible.role: Accessible.AlertMessage
                 onTextChanged: if (feedback.text) feedback.Accessible.announce(feedback.text)
             }
+        }
+    }
+
+    component Card: Rectangle {
+        default property alias body: column.data
+
+        // Cards beside each other have the same height.
+        Layout.fillHeight: true
+        implicitHeight: column.implicitHeight + 2 * 22
+        radius: Theme.panelRadius
+        color: Theme.surface
+        border.color: Theme.line
+
+        ColumnLayout {
+            id: column
+            anchors.fill: parent
+            anchors.margins: 22
+            spacing: Theme.gapMedium
+        }
+    }
+    component Title: ThemedText {
+        font.family: Theme.displayFont
+        font.pixelSize: Theme.readingText
+        font.weight: Font.DemiBold
+        Accessible.role: Accessible.Heading
+    }
+    component License: RowLayout {
+        id: line
+
+        required property string name
+        required property string license
+        property string fullName
+
+        Layout.fillWidth: true
+        spacing: Theme.gap
+
+        ThemedText {
+            Layout.fillWidth: true
+            text: line.name
+            wrapMode: Text.Wrap
+            Accessible.role: Accessible.StaticText
+            Accessible.name: `${line.name}: ${line.fullName || line.license}`
+        }
+        ThemedText {
+            text: line.license
+            color: Theme.muted
+            Accessible.ignored: true
         }
     }
 }

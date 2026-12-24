@@ -57,6 +57,19 @@ Window {
                 wrapMode: Text.Wrap
             }
         }
+        ElidedText {
+            objectName: "selection_language"
+            visible: root.controller.translates && text
+            Layout.fillWidth: true
+            Layout.margins: Theme.gapLarge
+            Layout.bottomMargin: 0
+            text: root.controller.target_name
+            font.family: Theme.displayFont
+            font.pixelSize: Theme.readingText
+            font.weight: Font.DemiBold
+            Accessible.role: Accessible.StaticText
+            Accessible.name: text
+        }
         TextPane {
             objectName: "selection_pane"
             visible: root.controller.translates
@@ -71,6 +84,17 @@ Window {
         Item {
             visible: !root.controller.translates
             Layout.fillHeight: true
+        }
+        ProgressLine {
+            visible: root.controller.is_running
+            Layout.fillWidth: true
+            Layout.leftMargin: Theme.gapLarge
+            Layout.rightMargin: Theme.gapLarge
+            // A selection is one request, so nothing can be counted.
+            operations: ({
+                    value: 0,
+                    maximum: 0
+                })
         }
         TermHint {
             hint: root.controller.term_hint

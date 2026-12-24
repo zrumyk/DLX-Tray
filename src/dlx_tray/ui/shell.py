@@ -904,6 +904,11 @@ class Shell(QObject):
     def image_term_changes(self) -> QObject:
         return self._image_term_changes
 
+    @property
+    def target_name(self) -> str:
+        """The language that a selection is translated into."""
+        return self._language_names[self.selected_languages[1]]
+
     @qt_property(str, notify=file_changed)
     def file_target(self) -> str:
         """The language of the finished translation of a file."""

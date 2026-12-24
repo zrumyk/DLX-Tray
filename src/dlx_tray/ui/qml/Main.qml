@@ -27,6 +27,10 @@ ApplicationWindow {
     minimumHeight: 480
     title: (shell.file_controller.file_name ? shell.file_controller.file_name + " — " : "") + "DLX Tray " + shell.version
     color: Theme.canvas
+    // Tooltips follow the theme of the app, which can differ from the one of Windows.
+    palette.toolTipBase: Theme.tip
+    palette.toolTipText: Theme.tipInk
+    palette.dark: Theme.contrast ? Theme.ink : Theme.tip
     onPageChanged: {
         if (page === Main.Images)
             images.active = true;

@@ -37,6 +37,7 @@ class SelectionController(QObject):
         *,
         cooldown_deadline: Callable[[], float],
         can_open_in_ai: bool,
+        target_name: str = "",
     ) -> None:
         super().__init__(parent)
         self.document = QTextDocument(self)
@@ -44,6 +45,7 @@ class SelectionController(QObject):
         self._worker = worker
         self._thread: QThread | None = None
         self._translates = worker is not None
+        self._target_name = target_name
         self._cooldown_deadline = cooldown_deadline
         self._cooldown_timer = QTimer(self)
         self._cooldown_timer.setInterval(1000)
@@ -76,6 +78,15 @@ class SelectionController(QObject):
     @qt_property(bool)
     def translates(self) -> bool:
         return self._translates
+
+    @qt_property(str)
+    def target_name(self) -> str:
+        """The language of the translation."""
+        return self._target_name
+
+    @qt_property(bool, notify=changed)
+    def is_running(self) -> bool:
+        return self._thread is not None and self._tone == "wait"
 
     @qt_property(str, notify=changed)
     def message(self) -> str:

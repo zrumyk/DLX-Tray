@@ -58,6 +58,8 @@ QtObject {
         return contrast ? system.window : dark ? night : light;
     }
 
+    readonly property color tip: contrast ? system.window : dark ? "#E7EFEC" : "#12201D"
+    readonly property color tipInk: contrast ? system.windowText : dark ? "#12201D" : "#FFFFFF"
     // As in every window of Windows.
     readonly property color closeHover: contrast ? system.highlight : "#C42B1C"
     readonly property color closeInk: contrast ? system.highlightedText : "#FFFFFF"
