@@ -10,7 +10,7 @@ import logging
 import math
 import os
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -120,6 +120,10 @@ class OcrTimeoutError(OcrError):
     """The image needs too much time."""
 
 
+class _NotNeededError(OcrError):
+    """Other engines have done the work while this one waited for its turn."""
+
+
 class OcrCancelledError(OcrError):
     """Nobody waits for the text any more."""
 
@@ -204,10 +208,16 @@ def enlargement(width: int, height: int) -> float:
 
 @contextmanager
 def _engine(
-    language: Language, models: Path | None, cancel: Event, deadline: float
+    language: Language,
+    models: Path | None,
+    cancel: Event,
+    deadline: float,
+    needed: Callable[[], bool] = lambda: True,
 ) -> Iterator[tesserocr.PyTessBaseAPI]:
     """Start an engine with the models of a language as soon as there is room for it."""
     while not _FREE_ENGINES.acquire(timeout=0.02):
+        if not needed():
+            raise _NotNeededError
         if cancel.is_set():
             raise OcrCancelledError
         if monotonic() >= deadline:
@@ -215,6 +225,8 @@ def _engine(
     try:
         if cancel.is_set():
             raise OcrCancelledError
+        if not needed():
+            raise _NotNeededError
         with _started_engine(language, models) as api:
             yield api
     finally:
@@ -534,9 +546,12 @@ def _read_parts(
             waiting.put((kind, index))
     stopped = Event()
 
+    def needed() -> bool:
+        return not (stopped.is_set() or waiting.empty())
+
     def read(_number: int) -> None:
         try:
-            with _engine(language, models, cancel, deadline) as api:
+            with _engine(language, models, cancel, deadline, needed) as api:
                 while not stopped.is_set():
                     try:
                         kind, index = waiting.get_nowait()
@@ -547,6 +562,8 @@ def _read_parts(
                     piece = Pixels(content.tobytes(), *content.size, content.width)
                     reading = _read(api, piece, modes[kind], cancel, deadline)
                     readings[kind, index] = _moved(reading, part, index)
+        except _NotNeededError:
+            return
         except BaseException:
             # The others need not finish what nobody will use.
             stopped.set()
@@ -626,6 +643,9 @@ def _overlap(one: Fragment, other: Fragment) -> bool:
 
 def _is_cut_off(short: Fragment, whole: Fragment) -> bool:
     """Whether the first reading ended a line where another column begins above it."""
+    if _letters(whole.text) < 1.3 * _letters(short.text):
+        # The rest is an icon that looks like letters.
+        return False
     return (
         whole.confidence >= _DOUBTFUL_CONFIDENCE
         and whole.width > 1.3 * short.width
