@@ -43,7 +43,8 @@ Item {
 
         visible: caret.lit
         y: Math.max(0, metrics.ascent - letters - Theme.caretOverhang)
-        width: Theme.caretWidth
+        // Whole pixels, or the line would be thicker in some places than in others.
+        width: Math.max(1, Math.round(Theme.caretWidth * Screen.devicePixelRatio)) / Screen.devicePixelRatio
         height: Math.min(caret.height - y, letters + 2 * Theme.caretOverhang)
         color: Theme.ink
     }

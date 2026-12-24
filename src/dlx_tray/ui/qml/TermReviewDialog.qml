@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
@@ -39,6 +40,10 @@ ModalDialog {
             selectedTextColor: Theme.accentInk
             font.family: Theme.textFont
             font.pixelSize: Theme.bodyText
+            cursorDelegate: Caret {
+                shown: brief.cursorVisible
+                textFont: brief.font
+            }
             Accessible.name: qsTr("Document brief")
             Keys.onTabPressed: terms.takeFocus()
             Keys.onBacktabPressed: cancel.forceActiveFocus(Qt.BacktabFocusReason)

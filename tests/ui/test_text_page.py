@@ -85,6 +85,9 @@ def test_text_is_translated_and_copied(
 def test_cursor_fits_the_letters_and_flashes(shell: Shell, qtbot: QtBot) -> None:
     pane, area = item(shell, "source_pane"), item(shell, "source_text")
     qtbot.waitUntil(area.hasActiveFocus)
+    # Nothing was typed, so there is nothing to undo.
+    assert not shell.translation.source_document.isUndoAvailable()
+    _press(shell, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
     line, caret = area.property("cursorRectangle"), item(shell, "source_text_caret")
     top = caret.mapToItem(area, QPointF(0, 0)).y()
     assert line.top() <= top and top + caret.height() <= line.bottom()

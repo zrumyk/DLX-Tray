@@ -129,6 +129,8 @@ def test_page_shortcuts_wait_for_an_answer(shell: Shell) -> None:
         assert item(shell, f"nav_{name}").property("checked")
         # The keys must not reach the text of the page that is gone.
         assert shell.window.activeFocusItem().isVisible(), name
+        # Only the Tab key and the pointer open the tooltip of an icon.
+        assert not shell.window.activeFocusItem().property("visualFocus")
         assert not source.toPlainText()
         QTest.keyClick(shell.window, Qt.Key.Key_X)
     assert source.toPlainText() == "x"

@@ -43,7 +43,7 @@ Rectangle {
         }
     }
     function takeFocus(): void {
-        (stops.find(item => item.checked) ?? text).forceActiveFocus(Qt.ShortcutFocusReason);
+        (stops.find(item => item.checked) ?? text).forceActiveFocus(Qt.OtherFocusReason);
     }
 
     component Entry: PageEntry {
