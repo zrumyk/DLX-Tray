@@ -67,6 +67,9 @@ QtObject {
     // What stays free in the bar to move the window.
     readonly property int leastFreeWidth: 96
     readonly property int statusHeight: 32
+    readonly property int caretWidth: 1
+    // How far the line of the cursor reaches over the letters, above and below.
+    readonly property int caretOverhang: 3
     // The places of two keys on the keyboard, in any layout.
     readonly property int scanCodeR: 0x13
     readonly property int scanCodeL: 0x26

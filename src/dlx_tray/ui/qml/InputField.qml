@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -18,6 +19,10 @@ TextField {
     selectedTextColor: Theme.accentInk
     font.family: Theme.textFont
     font.pixelSize: Theme.bodyText
+    cursorDelegate: Caret {
+        shown: field.cursorVisible
+        textFont: field.font
+    }
 
     background: Rectangle {
         radius: Theme.radius

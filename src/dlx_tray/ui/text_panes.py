@@ -16,5 +16,7 @@ def attach_document(root: QObject, document: QTextDocument, name: str) -> QQuick
     area.setFlag(QQuickItem.Flag.ItemObservesViewport, True)
     quick_document = area.property("textDocument")
     document.setDefaultFont(area.property("font"))
+    # The text area has its own margins and would not expect more.
+    document.setDocumentMargin(0)
     quick_document.setTextDocument(document)
     return quick_document

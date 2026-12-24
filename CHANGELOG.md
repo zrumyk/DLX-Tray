@@ -11,6 +11,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the names become icons with tooltips. **Settings** and **About** are at the right, and a new version appears beside them.
 - New colours in the light and the dark theme.
 - **AI** is named only in the settings until it returns.
+- The cursor in the text is as high as the letters and no longer crosses the hint of an empty field.
 
 ### Added
 - `Ctrl+1` to `Ctrl+6` open the pages. In the row of the pages Tab stops once, and the arrow keys, Home and End move between the entries.
