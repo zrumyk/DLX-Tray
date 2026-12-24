@@ -260,9 +260,12 @@ ApplicationWindow {
                     }
                     HistoryPage {
                         shell: root.shell
+                        onTextRequested: root.show(Main.Text)
+                        onSettingsRequested: root.show(Main.Settings)
                     }
                     SavedPage {
                         shell: root.shell
+                        onTextRequested: root.show(Main.Text)
                     }
                     GlossariesPage {
                         shell: root.shell

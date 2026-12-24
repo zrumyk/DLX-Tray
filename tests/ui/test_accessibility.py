@@ -230,7 +230,7 @@ def test_only_the_keyboard_frames_the_focused_control(filled: Shell, qtbot: QtBo
     assert not item(filled, "result_text_focus").isVisible()
 
     _open_glossary(filled, qtbot)
-    assert item(filled, "glossary_list_view").hasActiveFocus() and frame("glossary_list") == 1
+    assert item(filled, "glossary_list_view").hasActiveFocus() and frame("glossary_list") == 0
     tab()
     tab(back=True)
     assert frame("glossary_list") == 2

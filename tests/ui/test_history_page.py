@@ -127,7 +127,7 @@ def test_deleting_and_clearing(
     click(shell, "history_clear")
     qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
     click(shell, "question_accept")
-    qtbot.waitUntil(lambda: _message(shell) == "No matching translations.")
+    qtbot.waitUntil(lambda: _message(shell) == "Matches: 0")
     assert not store.list()
     assert not item(shell, "history_open").isVisible()
 
@@ -225,3 +225,52 @@ def test_refused_close_keeps_history_working(
     shell.set_file_dialog_open(True)
     qtbot.waitUntil(lambda: item(shell, "history_list_view").property("count") == 1)
     assert item(shell, "history_search").isEnabled() and not shell.is_closed
+
+
+def test_pages_without_entries_offer_the_first_step(
+    shell: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    path = tmp_path / "history.sqlite3"
+    shell.set_history(path, enabled=True, limit=5)
+    click(shell, "nav_history")
+    qtbot.waitUntil(lambda: shell.history.situation == "empty")
+    assert item(shell, "history_empty").property("title") == "History is still empty"
+    assert not item(shell, "history_search").isVisible()
+    click(shell, "history_first_step")
+    assert item(shell, "nav_text").property("checked")
+    assert item(shell, "source_text").hasActiveFocus()
+
+    shell.set_history(path, enabled=False, limit=5)
+    click(shell, "nav_history")
+    qtbot.waitUntil(lambda: shell.history.situation == "off")
+    assert item(shell, "history_empty").property("title") == "History is off"
+    click(shell, "history_first_step")
+    assert item(shell, "nav_settings").property("checked")
+
+    click(shell, "nav_saved")
+    qtbot.waitUntil(lambda: shell.saved_entries.situation == "empty")
+    assert "Press the star" in item(shell, "saved_empty").property("text")
+    click(shell, "saved_first_step")
+    assert item(shell, "nav_text").property("checked")
+
+
+def test_a_search_without_matches_can_be_cleared(
+    shell: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    path = tmp_path / "history.sqlite3"
+    shell.set_history(path, enabled=True, limit=5)
+    _add(HistoryStore(path, 5), "alpha", "ALPHA")
+    click(shell, "nav_history")
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+    item(shell, "history_search").setProperty("text", "none")
+    qtbot.waitUntil(lambda: shell.history.situation == "nothing")
+    assert item(shell, "history_search").isVisible()
+    click(shell, "history_clear_search")
+    qtbot.waitUntil(item(shell, "history_search").hasActiveFocus)
+    qtbot.waitUntil(lambda: shell.history.situation == "list")
+
+    # The button that deleted the last entry is gone, so the first step gets the focus.
+    item(shell, "history_delete").forceActiveFocus()
+    click(shell, "history_delete")
+    qtbot.waitUntil(lambda: shell.history.situation == "empty")
+    qtbot.waitUntil(item(shell, "history_first_step").hasActiveFocus)

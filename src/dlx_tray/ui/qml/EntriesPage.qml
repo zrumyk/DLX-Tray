@@ -13,19 +13,86 @@ Item {
     required property string searchLabel
     required property string searchHint
     required property string countText
+    // What stands on the page without entries.
+    required property string emptyGlyph
+    required property string emptyTitle
+    required property string emptyText
+    readonly property string situation: entries.situation
+    // Without any entry there is nothing to search for either.
+    readonly property bool bare: ["empty", "off", "failed"].includes(situation)
     // Buttons under the list and before those of the preview.
     property alias listActions: listBar.data
     property alias entryActions: actions.data
 
     signal deleteRequested
+    signal textRequested
+    signal settingsRequested
+
+    // The last entry can be gone with the button that deleted it.
+    onBareChanged: if (visible && bare) Qt.callLater(keepFocus)
+
+    function keepFocus(): void {
+        const focused = Window.activeFocusItem;
+        if (bare && (!focused || focused === Window.contentItem || !focused.visible))
+            firstStep.forceActiveFocus(Qt.OtherFocusReason);
+    }
+
+    EmptyState {
+        objectName: page.name + "_empty"
+        visible: page.situation !== "list" && page.situation !== "loading"
+        x: page.bare ? 0 : sidebar.width + Theme.gapMedium
+        width: parent.width - x
+        height: parent.height
+        glyph: page.situation === "nothing" ? "\uE721" : page.situation === "failed" ? "\uE7BA" : page.emptyGlyph
+        title: {
+            switch (page.situation) {
+            case "nothing":
+                return qsTr("Nothing found");
+            case "failed":
+                return page.entries.message;
+            case "off":
+                return qsTr("History is off");
+            }
+            return page.emptyTitle;
+        }
+        text: page.situation === "nothing" ? qsTr("Try another word or a part of it.") : page.situation === "off" ? qsTr("There are no old entries, and new ones are not added.") : page.situation === "failed" ? "" : page.emptyText
+
+        ActionButton {
+            objectName: page.name + "_clear_search"
+            visible: page.situation === "nothing"
+            text: qsTr("Clear the search")
+            onClicked: {
+                search.clear();
+                // This button goes away with the search, and would take the focus along.
+                Qt.callLater(search.forceActiveFocus, Qt.OtherFocusReason);
+            }
+        }
+        ActionButton {
+            id: firstStep
+            objectName: page.name + "_first_step"
+            visible: page.bare
+            primary: page.situation === "empty"
+            text: page.situation === "off" ? qsTr("Open settings") : page.situation === "failed" ? qsTr("Try again") : qsTr("Translate a text")
+            onClicked: {
+                if (page.situation === "off")
+                    page.settingsRequested();
+                else if (page.situation === "failed")
+                    page.entries.reload();
+                else
+                    page.textRequested();
+            }
+        }
+    }
 
     ColumnLayout {
         id: sidebar
+        visible: !page.bare
         width: Math.round(Math.min(380, parent.width * 0.42))
         height: parent.height
         spacing: Theme.gap
 
         SearchBox {
+            id: search
             objectName: page.name + "_search"
             Layout.fillWidth: true
             enabled: page.entries.can_search
@@ -38,6 +105,7 @@ Item {
             objectName: page.name + "_list"
             Layout.fillWidth: true
             Layout.fillHeight: true
+            rowHeight: 78
             label: page.listLabel
             model: page.entries.model
             row: page.entries.row
@@ -112,8 +180,9 @@ Item {
             ElidedText {
                 objectName: page.name + "_message"
                 Layout.fillWidth: true
-                Layout.leftMargin: Theme.gapSmall
-                text: page.entries.message || page.countText
+                Layout.leftMargin: Theme.gapMedium
+                font.pixelSize: Theme.noteText
+                text: page.situation === "nothing" ? qsTr("Matches: %1").arg(0) : page.entries.message || page.countText
                 color: Theme.muted
                 Accessible.role: Accessible.StaticText
                 Accessible.name: text
@@ -123,110 +192,110 @@ Item {
             }
         }
     }
-    Rectangle {
+    ColumnLayout {
+        visible: page.entries.row >= 0
         anchors.left: sidebar.right
         anchors.leftMargin: Theme.gapMedium
         anchors.right: parent.right
         height: parent.height
-        radius: Theme.panelRadius
-        color: Theme.surface
-        border.color: Theme.line
+        spacing: Theme.sheetGap
 
-        ColumnLayout {
-            anchors.fill: parent
-            visible: page.entries.row >= 0
-            spacing: 0
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
 
-            ElidedText {
+            ThemedText {
                 objectName: page.name + "_heading"
                 Layout.fillWidth: true
-                Layout.margins: Theme.gapLarge
-                Layout.leftMargin: Theme.gapLarge + Theme.gapSmall
-                Layout.bottomMargin: 0
+                Layout.leftMargin: 6
                 text: page.entries.heading
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
                 color: Theme.muted
                 font.pixelSize: Theme.noteText
                 Accessible.role: Accessible.StaticText
                 Accessible.name: text
             }
-            PreviewText {
-                paneName: page.name + "_source"
-                heading: qsTr("Source text")
-                language: page.entries.source_language
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 1
-                color: Theme.line
-            }
-            PreviewText {
-                paneName: page.name + "_target"
-                heading: qsTr("Translation result")
-                language: page.entries.target_language
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 1
-                color: Theme.line
-            }
             RowLayout {
-                Layout.fillWidth: true
-                Layout.margins: 10
-                spacing: Theme.gap
-
-                Item {
-                    Layout.fillWidth: true
-                }
-                RowLayout {
-                    id: actions
-                }
-                ActionButton {
-                    objectName: page.name + "_delete"
-                    dangerous: true
-                    enabled: page.entries.can_change
-                    text: qsTr("Delete")
-                    onClicked: page.deleteRequested()
-                }
-                ActionButton {
-                    objectName: page.name + "_open"
-                    primary: true
-                    enabled: page.entries.can_change
-                    text: page.width > 700 ? qsTr("Open in editors") : qsTr("Open")
-                    onClicked: page.entries.open()
-                }
+                id: actions
             }
+            ActionButton {
+                objectName: page.name + "_delete"
+                quiet: true
+                dangerous: true
+                enabled: page.entries.can_change
+                glyph: "\uE74D"
+                hint: qsTr("Delete")
+                onClicked: page.deleteRequested()
+            }
+            ActionButton {
+                objectName: page.name + "_open"
+                primary: true
+                enabled: page.entries.can_change
+                text: qsTr("Open")
+                hint: qsTr("Open on the Text page")
+                onClicked: page.entries.open()
+            }
+        }
+        PreviewSheet {
+            paneName: page.name + "_source"
+            heading: qsTr("Source text")
+            language: page.entries.source_language
+            color: Theme.surface
+            border.width: 1
+        }
+        PreviewSheet {
+            paneName: page.name + "_target"
+            heading: qsTr("Translation result")
+            language: page.entries.target_language
+            color: Theme.result
+            border.width: Theme.contrast ? 1 : 0
         }
     }
 
-    component PreviewText: ColumnLayout {
+    component PreviewSheet: Rectangle {
         id: preview
 
         required property string paneName
         required property string heading
         required property string language
 
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        // Both sheets have the same height.
         Layout.preferredHeight: 1
-        spacing: 0
+        radius: Theme.panelRadius
+        border.color: Theme.line
 
-        ElidedText {
-            Layout.fillWidth: true
-            Layout.leftMargin: Theme.gapLarge + Theme.gapSmall
-            Layout.topMargin: Theme.gapMedium
-            text: preview.language
-            color: Theme.muted
-            font.pixelSize: Theme.noteText
-            Accessible.role: Accessible.StaticText
-            Accessible.name: text
-        }
-        TextPane {
-            objectName: preview.paneName + "_pane"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            editorName: preview.paneName + "_text"
-            label: preview.heading
-            placeholder: ""
-            readOnly: true
-            textSize: Theme.previewText
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 1
+            spacing: 0
+
+            ElidedText {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.gapLarge
+                Layout.rightMargin: Theme.gapLarge
+                Layout.topMargin: 10
+                text: preview.language
+                font.family: Theme.displayFont
+                font.pixelSize: Theme.readingText
+                font.weight: Font.DemiBold
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+            TextPane {
+                objectName: preview.paneName + "_pane"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                editorName: preview.paneName + "_text"
+                label: preview.heading
+                placeholder: ""
+                readOnly: true
+                textSize: Theme.previewText
+            }
         }
     }
 }

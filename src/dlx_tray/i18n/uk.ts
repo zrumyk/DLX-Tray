@@ -147,8 +147,48 @@
         <translation>Сервіс перекладу: {name}</translation>
     </message>
     <message>
+        <source>Nothing found</source>
+        <translation>Нічого не знайдено</translation>
+    </message>
+    <message>
+        <source>History is off</source>
+        <translation>Історію вимкнено</translation>
+    </message>
+    <message>
+        <source>Try another word or a part of it.</source>
+        <translation>Спробуйте інше слово або його частину.</translation>
+    </message>
+    <message>
+        <source>There are no old entries, and new ones are not added.</source>
+        <translation>Старих записів немає, а нові не додаються.</translation>
+    </message>
+    <message>
+        <source>Clear the search</source>
+        <translation>Очистити пошук</translation>
+    </message>
+    <message>
+        <source>Open settings</source>
+        <translation>Відкрити налаштування</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Спробувати ще раз</translation>
+    </message>
+    <message>
+        <source>Translate a text</source>
+        <translation>Перекласти текст</translation>
+    </message>
+    <message>
         <source>Saved</source>
         <translation>Збережено</translation>
+    </message>
+    <message>
+        <source>Matches: %1</source>
+        <translation>Збігів: %1</translation>
+    </message>
+    <message>
+        <source>Open on the Text page</source>
+        <translation>Відкрити на сторінці «Текст»</translation>
     </message>
     <message>
         <source>Source text</source>
@@ -161,10 +201,6 @@
     <message>
         <source>Delete</source>
         <translation>Видалити</translation>
-    </message>
-    <message>
-        <source>Open in editors</source>
-        <translation>Відкрити в редакторах</translation>
     </message>
     <message>
         <source>Open</source>
@@ -473,10 +509,6 @@
 <context>
     <name>GlossariesPage</name>
     <message>
-        <source>No glossaries yet.</source>
-        <translation>Глосаріїв ще немає.</translation>
-    </message>
-    <message>
         <source>Terms: {count}</source>
         <translation>Термінів: {count}</translation>
     </message>
@@ -495,6 +527,18 @@
     <message>
         <source>Used as a hint</source>
         <translation>Використовується як підказка</translation>
+    </message>
+    <message>
+        <source>Turn on</source>
+        <translation>Увімкнути</translation>
+    </message>
+    <message>
+        <source>Use anyway</source>
+        <translation>Усе одно ввімкнути</translation>
+    </message>
+    <message>
+        <source>Replace</source>
+        <translation>Замінити</translation>
     </message>
     <message>
         <source>No terms yet</source>
@@ -569,12 +613,36 @@
         <translation>Глосарій TSV (*.tsv)</translation>
     </message>
     <message>
+        <source>No glossaries yet</source>
+        <translation>Глосаріїв ще немає</translation>
+    </message>
+    <message>
+        <source>A glossary tells the app how to translate your terms. A new one is used at once for its languages.</source>
+        <translation>Глосарій підказує програмі, як перекладати ваші терміни. Новий глосарій одразу діє для своєї пари мов.</translation>
+    </message>
+    <message>
+        <source>CSV and TSV files can be imported.</source>
+        <translation>Імпортувати можна файли CSV і TSV.</translation>
+    </message>
+    <message>
+        <source>Glossaries</source>
+        <translation>Глосарії</translation>
+    </message>
+    <message>
         <source>Saved glossaries</source>
         <translation>Збережені глосарії</translation>
     </message>
     <message>
+        <source>Replaces “%1”</source>
+        <translation>Замінить «%1»</translation>
+    </message>
+    <message>
         <source>In use</source>
         <translation>Використовується</translation>
+    </message>
+    <message>
+        <source>Add term…</source>
+        <translation>Додати термін…</translation>
     </message>
     <message>
         <source>Create…</source>
@@ -583,6 +651,18 @@
     <message>
         <source>Import…</source>
         <translation>Імпортувати…</translation>
+    </message>
+    <message>
+        <source>Terms: %1</source>
+        <translation>Термінів: %1</translation>
+    </message>
+    <message>
+        <source>Use “%1”</source>
+        <translation>Використовувати «%1»</translation>
+    </message>
+    <message>
+        <source>Use glossaries</source>
+        <translation>Використовувати глосарії</translation>
     </message>
     <message>
         <source>Edit…</source>
@@ -599,10 +679,6 @@
     <message>
         <source>Use</source>
         <translation>Використовувати</translation>
-    </message>
-    <message>
-        <source>Stop using</source>
-        <translation>Не використовувати</translation>
     </message>
 </context>
 <context>
@@ -687,6 +763,13 @@
     <message>
         <source>Could not complete the glossary operation.</source>
         <translation>Не вдалося виконати операцію з глосарієм.</translation>
+    </message>
+</context>
+<context>
+    <name>GlossaryModel</name>
+    <message>
+        <source>Any language</source>
+        <translation>Будь-яка мова</translation>
     </message>
 </context>
 <context>
@@ -901,8 +984,16 @@
         <translation>Записів: %1</translation>
     </message>
     <message>
-        <source>Clear all</source>
-        <translation>Очистити все</translation>
+        <source>History is still empty</source>
+        <translation>Історія ще порожня</translation>
+    </message>
+    <message>
+        <source>Your translations appear here. They are kept only on this computer.</source>
+        <translation>Тут з’являтимуться ваші переклади. Вони зберігаються лише на цьому комп’ютері.</translation>
+    </message>
+    <message>
+        <source>Clear all…</source>
+        <translation>Очистити все…</translation>
     </message>
 </context>
 <context>
@@ -1594,6 +1685,14 @@
     <message>
         <source>Saved translations: %1</source>
         <translation>Збережено перекладів: %1</translation>
+    </message>
+    <message>
+        <source>No saved translations yet</source>
+        <translation>Збережених перекладів ще немає</translation>
+    </message>
+    <message>
+        <source>Press the star under a translation to keep it here.</source>
+        <translation>Натисніть зірочку під перекладом, щоб зберегти його тут.</translation>
     </message>
 </context>
 <context>

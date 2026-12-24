@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import QtQuick.Layouts
 
@@ -28,28 +29,87 @@ ColumnLayout {
         nameFilters: [qsTr("CSV glossary (*.csv)"), qsTr("TSV glossary (*.tsv)")]
         onAccepted: page.glossaries.export_file(selectedFile, selectedNameFilter.index === 1)
     }
+    EmptyState {
+        objectName: "glossaries_empty"
+        visible: page.glossaries.is_empty
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        glyph: "\uE82D"
+        title: qsTr("No glossaries yet")
+        text: qsTr("A glossary tells the app how to translate your terms. A new one is used at once for its languages.")
+        note: qsTr("CSV and TSV files can be imported.")
+
+        ActionButton {
+            objectName: "glossary_first"
+            primary: true
+            enabled: page.glossaries.can_create
+            glyph: "\uE710"
+            text: qsTr("Create…")
+            onClicked: page.glossaries.create()
+        }
+        ActionButton {
+            enabled: page.glossaries.can_create
+            glyph: "\uE8B5"
+            text: qsTr("Import…")
+            onClicked: importDialog.open()
+        }
+    }
     Item {
+        visible: !page.glossaries.is_empty
         Layout.fillWidth: true
         Layout.fillHeight: true
 
         ColumnLayout {
             id: sidebar
-            width: Math.round(Math.min(290, parent.width * 0.42))
+            width: Math.round(Math.min(330, parent.width * 0.42))
             height: parent.height
             spacing: Theme.gap
 
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                ElidedText {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Theme.gapSmall
+                    text: qsTr("Glossaries")
+                    font.family: Theme.displayFont
+                    font.pixelSize: 22
+                    font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: text
+                }
+                ActionButton {
+                    objectName: "glossary_import"
+                    quiet: true
+                    enabled: page.glossaries.can_create
+                    glyph: "\uE8B5"
+                    hint: qsTr("Import…")
+                    onClicked: importDialog.open()
+                }
+                ActionButton {
+                    objectName: "glossary_create"
+                    primary: true
+                    enabled: page.glossaries.can_create
+                    glyph: "\uE710"
+                    text: sidebar.width > 280 ? qsTr("Create…") : ""
+                    hint: text ? "" : qsTr("Create…")
+                    onClicked: page.glossaries.create()
+                }
+            }
             SelectableList {
                 id: list
                 objectName: "glossary_list"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                rowHeight: 60
+                rowHeight: 62
                 label: qsTr("Saved glossaries")
                 model: page.glossaries.model
                 row: page.glossaries.row
                 onSelected: row => page.glossaries.select(row)
                 onOpened: page.glossaries.edit()
                 onDeletePressed: page.glossaries.ask_to_delete()
+                onSpacePressed: if (!page.glossaries.paused) page.glossaries.toggle(row)
 
                 delegate: SelectableRow {
                     id: entry
@@ -57,32 +117,49 @@ ColumnLayout {
                     required property string name
                     required property string languages
                     required property bool in_use
+                    required property int size
+                    required property string replaces
+                    // The change that a click would bring besides its own.
+                    readonly property string warning: !in_use && replaces ? qsTr("Replaces “%1”").arg(replaces) : ""
 
                     owner: list
-                    label: name + ". " + languages + (in_use ? ". " + qsTr("In use") : "")
+                    label: [name, languages, qsTr("Terms: %1").arg(size), in_use ? qsTr("In use") : warning].filter(Boolean).join(". ")
 
-                    Icon {
-                        // Beside both lines, which leave room for it.
-                        parent: entry
-                        visible: entry.in_use
-                        anchors.right: parent.right
-                        anchors.rightMargin: Theme.gapLarge
-                        height: parent.height
-                        text: "\uE73E"
-                        color: Theme.accent
-                    }
                     ElidedText {
-                        width: parent.width - (entry.in_use ? 24 : 0)
+                        width: parent.width - 52
                         text: entry.name
                         font.weight: Font.DemiBold
                         Accessible.ignored: true
                     }
                     ElidedText {
-                        width: parent.width - (entry.in_use ? 24 : 0)
-                        text: entry.languages
+                        width: parent.width - 52
+                        text: `${entry.languages} · ${entry.size}`
                         color: Theme.muted
                         font.pixelSize: Theme.noteText
                         Accessible.ignored: true
+                    }
+                    ToggleSwitch {
+                        objectName: "glossary_toggle_" + entry.index
+                        parent: entry
+                        anchors.right: parent.right
+                        anchors.rightMargin: Theme.gapLarge
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 40
+                        // The list has the focus, and Space does the same there.
+                        focusPolicy: Qt.NoFocus
+                        activeFocusOnTab: false
+                        enabled: !page.glossaries.paused && page.glossaries.can_create
+                        checked: entry.in_use
+                        Accessible.name: qsTr("Use “%1”").arg(entry.name)
+                        Accessible.description: entry.warning
+                        Accessible.focusable: false
+                        ToolTip.visible: hovered && entry.warning
+                        ToolTip.delay: 300
+                        ToolTip.text: entry.warning
+                        onToggled: {
+                            page.glossaries.toggle(entry.index);
+                            checked = Qt.binding(() => entry.in_use);
+                        }
                     }
                 }
             }
@@ -96,26 +173,36 @@ ColumnLayout {
                 Accessible.role: Accessible.StaticText
                 Accessible.name: text
             }
-            Flow {
+            Rectangle {
                 Layout.fillWidth: true
-                spacing: Theme.gap
+                implicitHeight: 1
+                color: Theme.line
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.gapSmall
+                Layout.rightMargin: Theme.gapLarge + Theme.focusWidth
 
-                ActionButton {
-                    objectName: "glossary_create"
-                    enabled: page.glossaries.can_create
-                    glyph: "\uE710"
-                    text: qsTr("Create…")
-                    onClicked: page.glossaries.create()
+                ThemedText {
+                    Layout.fillWidth: true
+                    text: qsTr("Use glossaries")
+                    font.pixelSize: Theme.noteText
+                    wrapMode: Text.Wrap
+                    Accessible.ignored: true
                 }
-                ActionButton {
-                    objectName: "glossary_import"
-                    enabled: page.glossaries.can_create
-                    text: qsTr("Import…")
-                    onClicked: importDialog.open()
+                ToggleSwitch {
+                    objectName: "glossaries_switch"
+                    checked: !page.glossaries.paused
+                    Accessible.name: qsTr("Use glossaries")
+                    onToggled: {
+                        page.glossaries.set_paused(!checked);
+                        checked = Qt.binding(() => !page.glossaries.paused);
+                    }
                 }
             }
         }
         Rectangle {
+            id: sheet
             anchors.left: sidebar.right
             anchors.leftMargin: Theme.gapMedium
             anchors.right: parent.right
@@ -123,83 +210,143 @@ ColumnLayout {
             radius: Theme.panelRadius
             color: Theme.surface
             border.color: Theme.line
+            readonly property bool narrow: width < 460
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: Theme.gapLarge
+                anchors.margins: sheet.narrow ? 14 : 22
+                anchors.topMargin: Theme.gapLarge
+                anchors.bottomMargin: Theme.gapMedium
                 visible: page.glossaries.row >= 0
                 spacing: Theme.gapMedium
 
-                ColumnLayout {
-                    spacing: 2
-
-                    ElidedText {
-                        objectName: "glossary_title"
-                        Layout.fillWidth: true
-                        text: page.glossaries.name
-                        font.pixelSize: Theme.titleText
-                        font.weight: Font.DemiBold
-                        Accessible.role: Accessible.Heading
-                        Accessible.name: text
-                    }
-                    ElidedText {
-                        objectName: "glossary_details"
-                        Layout.fillWidth: true
-                        text: page.glossaries.details
-                        color: Theme.muted
-                        font.pixelSize: Theme.noteText
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
-                    }
-                    ElidedText {
-                        Layout.fillWidth: true
-                        visible: text
-                        text: page.glossaries.description
-                        color: Theme.muted
-                        font.pixelSize: Theme.noteText
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
-                    }
-                }
-                Rectangle {
+                GridLayout {
                     Layout.fillWidth: true
-                    implicitHeight: usage.height + 2 * Theme.gap
-                    radius: Theme.radius
-                    color: page.glossaries.is_used ? Theme.accentSoft : Theme.sunken
-                    border.width: Theme.contrast ? 1 : 0
-                    border.color: Theme.line
+                    columns: sheet.narrow ? 1 : 2
+                    rowSpacing: Theme.gapSmall
 
-                    Icon {
-                        x: Theme.gapMedium
-                        height: parent.height
-                        size: 14
-                        text: page.glossaries.is_used ? "\uE73E" : "\uE946"
-                        color: page.glossaries.is_used ? Theme.accent : Theme.muted
-                    }
-                    Column {
-                        id: usage
-                        x: 40
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - x - Theme.gapMedium
+                    ColumnLayout {
+                        spacing: 2
 
-                        ThemedText {
-                            objectName: "glossary_usage"
-                            width: parent.width
-                            wrapMode: Text.Wrap
-                            text: page.glossaries.usage
+                        ElidedText {
+                            objectName: "glossary_title"
+                            Layout.fillWidth: true
+                            text: page.glossaries.name
+                            font.family: Theme.displayFont
+                            font.pixelSize: sheet.narrow ? 20 : 26
                             font.weight: Font.DemiBold
-                            Accessible.role: Accessible.StaticText
+                            Accessible.role: Accessible.Heading
                             Accessible.name: text
                         }
-                        ThemedText {
-                            objectName: "glossary_usage_details"
-                            width: parent.width
-                            wrapMode: Text.Wrap
-                            text: page.glossaries.usage_details
+                        ElidedText {
+                            objectName: "glossary_details"
+                            Layout.fillWidth: true
+                            text: page.glossaries.details
                             color: Theme.muted
                             font.pixelSize: Theme.noteText
                             Accessible.role: Accessible.StaticText
                             Accessible.name: text
+                        }
+                        ElidedText {
+                            Layout.fillWidth: true
+                            visible: text
+                            text: page.glossaries.description
+                            color: Theme.muted
+                            font.pixelSize: Theme.noteText
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: text
+                        }
+                    }
+                    Row {
+                        Layout.alignment: Qt.AlignTop
+                        spacing: 6
+
+                        ActionButton {
+                            objectName: "glossary_edit"
+                            quiet: sheet.narrow
+                            enabled: page.glossaries.can_change
+                            glyph: "\uE70F"
+                            text: sheet.narrow ? "" : qsTr("Edit…")
+                            hint: text ? "" : qsTr("Edit…")
+                            onClicked: page.glossaries.edit()
+                        }
+                        ActionButton {
+                            objectName: "glossary_export"
+                            quiet: true
+                            enabled: page.glossaries.can_change
+                            glyph: "\uEDE1"
+                            hint: qsTr("Export…")
+                            onClicked: exportDialog.open()
+                        }
+                        ActionButton {
+                            objectName: "glossary_delete"
+                            quiet: true
+                            dangerous: true
+                            enabled: page.glossaries.can_change
+                            glyph: "\uE74D"
+                            hint: qsTr("Delete…")
+                            onClicked: page.glossaries.ask_to_delete()
+                        }
+                    }
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: Math.max(44, usageRow.implicitHeight + 2 * Theme.gap)
+                    radius: Theme.radius
+                    color: kind === "asks" ? Theme.warnSoft : kind === "on" || kind === "hint" ? Theme.accentSoft : Theme.sunken
+                    border.width: Theme.contrast ? 1 : 0
+                    border.color: Theme.line
+                    readonly property string kind: page.glossaries.usage_kind
+
+                    RowLayout {
+                        id: usageRow
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 6
+                        spacing: Theme.gapMedium
+
+                        Icon {
+                            size: 14
+                            text: page.glossaries.usage_kind === "on" ? "\uE73E" : page.glossaries.usage_kind === "off" ? "\uE769" : "\uE946"
+                            color: page.glossaries.usage_kind === "asks" ? Theme.warn : ["on", "hint"].includes(page.glossaries.usage_kind) ? Theme.accent : Theme.muted
+                        }
+                        ColumnLayout {
+                            Layout.topMargin: Theme.gap
+                            Layout.bottomMargin: Theme.gap
+                            spacing: 0
+
+                            ThemedText {
+                                objectName: "glossary_usage"
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: page.glossaries.usage
+                                font.pixelSize: Theme.noteText
+                                font.weight: Font.DemiBold
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: text
+                            }
+                            ThemedText {
+                                objectName: "glossary_usage_details"
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: page.glossaries.usage_details
+                                font.pixelSize: Theme.noteText
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: text
+                            }
+                        }
+                        ActionButton {
+                            objectName: "glossary_use"
+                            visible: text
+                            quiet: true
+                            raised: true
+                            enabled: page.glossaries.usage_kind === "off" || page.glossaries.can_use
+                            text: page.glossaries.usage_action
+                            onClicked: {
+                                page.glossaries.act();
+                                // The button is gone now.
+                                list.takeFocus();
+                            }
                         }
                     }
                 }
@@ -209,55 +356,14 @@ ColumnLayout {
                     prefix: "shown_"
                     model: page.glossaries.terms
                 }
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: Theme.gap
-
-                    ActionButton {
-                        objectName: "glossary_edit"
-                        enabled: page.glossaries.can_change
-                        text: qsTr("Edit…")
-                        onClicked: page.glossaries.edit()
-                    }
-                    ActionButton {
-                        objectName: "glossary_export"
-                        enabled: page.glossaries.can_change
-                        text: qsTr("Export…")
-                        onClicked: exportDialog.open()
-                    }
-                    ActionButton {
-                        objectName: "glossary_delete"
-                        dangerous: true
-                        enabled: page.glossaries.can_change
-                        text: qsTr("Delete…")
-                        onClicked: page.glossaries.ask_to_delete()
-                    }
-                    ActionButton {
-                        id: useButton
-                        objectName: "glossary_use"
-                        visible: !page.glossaries.is_used
-                        primary: true
-                        enabled: page.glossaries.can_use
-                        text: qsTr("Use")
-                        onClicked: {
-                            page.glossaries.use();
-                            stopButton.forceActiveFocus(Qt.OtherFocusReason);
-                        }
-                    }
-                    ActionButton {
-                        id: stopButton
-                        objectName: "glossary_clear"
-                        visible: page.glossaries.is_used
-                        enabled: page.glossaries.can_change
-                        text: qsTr("Stop using")
-                        onClicked: {
-                            page.glossaries.stop_using();
-                            if (useButton.enabled)
-                                useButton.forceActiveFocus(Qt.OtherFocusReason);
-                            else
-                                list.takeFocus();
-                        }
-                    }
+                ActionButton {
+                    objectName: "glossary_new_term"
+                    quiet: true
+                    enabled: page.glossaries.can_change
+                    glyph: "\uE710"
+                    glyphColor: Theme.accent
+                    text: qsTr("Add term…")
+                    onClicked: page.glossaries.add_term()
                 }
             }
         }

@@ -9,5 +9,8 @@ EntriesPage {
     searchLabel: qsTr("Search saved translations")
     searchHint: qsTr("Search saved translations")
     countText: qsTr("Saved translations: %1").arg(entries.count)
+    emptyGlyph: "\uE734"
+    emptyTitle: qsTr("No saved translations yet")
+    emptyText: qsTr("Press the star under a translation to keep it here.")
     onDeleteRequested: entries.ask_to_delete()
 }
