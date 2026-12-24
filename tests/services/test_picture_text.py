@@ -181,3 +181,49 @@ def test_right_to_left_places_keep_their_order() -> None:
     first = replace(fragment("\u0623\u0628", 0, left=200), right_to_left=True)
     second = replace(fragment("\u062a\u062b", 0, right=100), right_to_left=True)
     assert [item.place for item in combine(recognition, [[second], [first]])] == [1, 0]
+
+
+@pytest.mark.parametrize("left", ["One\n\nTwo", "One"])
+def test_text_after_a_deleted_end_does_not_contain_it(left: str) -> None:
+    tied = TiedText(THREE)
+    tied.edit(left)
+    tied.edit(left + "!")
+    assert [item.joined for item in tied.paragraphs()] == [()] * (left.count("\n\n") + 1)
+    # An undone deletion makes the paragraph one that can be joined again.
+    tied.edit("One\n\nTwo\n\nThree")
+    tied.edit("One\n\nTwo Three")
+    assert [item.joined for item in tied.paragraphs()] == [(), (2,)]
+
+
+def test_a_deleted_paragraph_that_is_written_anew_can_be_joined() -> None:
+    tied = TiedText(THREE)
+    tied.edit("One\n\nTwo\n\n")
+    tied.edit("One\n\nTwo\n\nNew")
+    assert tied.paragraphs()[2] == Paragraph("New", 2)
+    tied.edit("One\n\nTwo New")
+    assert [item.joined for item in tied.paragraphs()] == [(), (2,)]
+
+
+def test_two_halves_of_a_row_are_not_doubled() -> None:
+    recognition = read(line("Boats wait", 0, right=100), line("at the pier", 0, " ", left=110))
+    whole = fragment("Boats wait at the pier", 0)
+    assert [item.text for item in combine(recognition, [[whole]])] == ["Boats wait at the pier"]
+
+
+def test_an_unsure_line_unties_everything_that_its_places_share() -> None:
+    recognition = read(
+        line("row one with much more text here", 0),
+        line("two more", 30, " "),
+        line("three", 60, " "),
+    )
+    first = [fragment("row", 0, right=100), fragment("two", 30, right=100)]
+    second = [fragment("more", 30, left=200), fragment("three", 60, left=200)]
+    third = [fragment("one", 0, left=200)]
+    paragraphs = combine(recognition, [first, second, third])
+    assert paragraphs == [Paragraph("row one with much more text here two more three")]
+
+
+def test_a_text_without_paragraphs_can_be_edited() -> None:
+    tied = TiedText()
+    tied.edit("New")
+    assert tied.paragraphs() == [Paragraph("New")]

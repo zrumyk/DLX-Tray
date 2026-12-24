@@ -635,6 +635,8 @@ class TranslationController(QObject):
         self.source_language, self.target_language = shown.source_lang, shown.target_lang
         self.languages_changed.emit()
         self._clear_detected()
+        if self._loader is not None:
+            self._loader.cancel(self.source_document)
         cursor = QTextCursor(self.source_document)
         cursor.select(QTextCursor.SelectionType.Document)
         # Undo brings back the text that was there.
@@ -642,7 +644,8 @@ class TranslationController(QObject):
         self.text_replaced.emit(self.source_document)
         self.replace_text(self.result_document, shown.target_text)
         self.clear_status()
-        self._show_provider(shown.provider)
+        if shown.provider:
+            self._show_provider(shown.provider)
         detected = result.detected_source
         if shown.source_lang == Language.AUTO and detected is not None and detected.can_be_target:
             self.detected_source = detected

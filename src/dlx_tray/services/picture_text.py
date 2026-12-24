@@ -56,6 +56,12 @@ def combine(recognition: Recognition, places: Sequence[Sequence[Fragment]]) -> l
         if len(found) > 1 and _letters_in(line, found, places) < _MOST_LETTERS * _letters(line.text)
         for place in found
     }
+    # A place that shares a line with an unsure one would lose that line only.
+    while (
+        touched := {place for found in covered if unsure.intersection(found) for place in found}
+        - unsure
+    ):
+        unsure |= touched
     for line, found in zip(recognition.lines, covered, strict=True):
         if len(found) > 1 and not unsure.intersection(found):
             for place in found:
@@ -65,7 +71,14 @@ def combine(recognition: Recognition, places: Sequence[Sequence[Fragment]]) -> l
         text = line.text
         if place is not None:
             whole = _text_in(line, places[place])
-            if _letters(whole) >= _CUT_OFF * _letters(text):
+            # Two lines in one fragment are halves of a row and complete together.
+            alone = not any(
+                other is not line and _overlaps(other, fragment)
+                for fragment in places[place]
+                if _overlaps(line, fragment)
+                for other in recognition.lines
+            )
+            if alone and _letters(whole) >= _CUT_OFF * _letters(text):
                 text = whole
         _add(drafts, by_place, text, place, line, line.separator)
     for place, lines in enumerate(places):
@@ -156,8 +169,10 @@ class TiedText:
         for paragraph in paragraphs:
             self._starts.append(len(self.text) + (len(PARAGRAPH) if self.text else 0))
             self.text += (PARAGRAPH if self.text else "") + paragraph.text
-        # The starts for every text that was there. Undo returns to exactly one of them.
-        self._known = {hash(self.text): tuple(self._starts)}
+        # The deleted paragraphs. Text that is added where they were does not contain them.
+        self._deleted: frozenset[int] = frozenset()
+        # The state for every text that was there. Undo returns to exactly one of them.
+        self._known = {hash(self.text): (tuple(self._starts), self._deleted)}
 
     def edit(self, text: str) -> None:
         old = self.text
@@ -166,9 +181,10 @@ class TiedText:
         self.text = text
         known = self._known.get(hash(text))
         if known is not None:
-            self._starts = list(known)
+            self._starts, self._deleted = list(known[0]), known[1]
             return
         first, end, last = self._difference(old, text)
+        deleted = self._deleted | self._removed(old, first, end, last)
         if first == 0 and end == len(old) and len(self._starts) > 1:
             # Another text altogether has no place in the picture.
             self._starts = [len(text)] * len(self._starts)
@@ -184,7 +200,25 @@ class TiedText:
                 else start + moved
                 for start in self._starts
             ]
-        self._known[hash(text)] = tuple(self._starts)
+        if deleted:
+            # A new text in the place of a deleted one belongs to it.
+            deleted -= {self._owner(match.start()) for match in _PARAGRAPH.finditer(text)}
+        self._deleted = deleted
+        self._known[hash(text)] = tuple(self._starts), deleted
+
+    def _owner(self, position: int) -> int:
+        return bisect_right(self._starts, position) - 1
+
+    def _removed(self, old: str, first: int, end: int, last: int) -> set[int]:
+        """The paragraphs of which an edit leaves nothing."""
+        removed = set()
+        stops = [*self._starts[1:], len(old)]
+        for index, start in enumerate(self._starts):
+            text = old[start : stops[index]].rstrip()
+            rewritten = start == first and last > first
+            if text and first <= start and start + len(text) <= end and not rewritten:
+                removed.add(index)
+        return removed
 
     def _difference(self, old: str, new: str) -> tuple[int, int, int]:
         """Return the changed part: its start, its end in the old text and in the new one."""
@@ -216,11 +250,12 @@ class TiedText:
         result = []
         for match in _PARAGRAPH.finditer(self.text):
             begin, end = match.span()
-            own = bisect_right(self._starts, begin) - 1
+            own = self._owner(begin)
             joined = tuple(
                 place
                 for index, place in enumerate(self._places)
                 if index > own
+                and index not in self._deleted
                 and place is not None
                 and begin < self._starts[index] < end
                 and self._starts[index] < min([*self._starts[index + 1 :], end])

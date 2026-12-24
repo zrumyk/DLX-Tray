@@ -507,10 +507,15 @@ def _read_twice(
         # Left alone it would keep the app from ending until then.
         sparse_deadline = min(deadline, monotonic() + _LONGEST_LEFT) if reviewed else deadline
 
+        late = Event()
+
         def read(is_sparse: bool) -> tuple[_Reading, float]:
             import tesserocr
 
-            with _engine(language, models, cancel, deadline) as api:
+            def needed() -> bool:
+                return not (is_sparse and late.is_set())
+
+            with _engine(language, models, cancel, deadline, needed) as api:
                 if is_sparse:
                     mode = tesserocr.PSM.SPARSE_TEXT
                     return _read(api, clean, mode, cancel, sparse_deadline), scale
@@ -535,6 +540,7 @@ def _read_twice(
             except (TimeoutError, OcrTimeoutError):
                 if not reviewed:
                     raise
+                late.set()
                 sparse = _Reading((), (), (), 0.0)
         finally:
             # It ends by itself, and one limit counts its engine as long as it runs.

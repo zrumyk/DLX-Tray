@@ -484,3 +484,16 @@ def test_the_text_page_keeps_the_name_of_its_provider(
     click(shell, "image_open_text")
     QTest.qWait(50)
     assert shell.translation.provider == translator.name
+
+
+def test_the_text_page_drops_a_text_that_is_still_loading(
+    shell: Shell, qtbot: QtBot, show: Open, translator: FakeTranslator
+) -> None:
+    show()
+    translate(shell, qtbot)
+    controller = shell.translation
+    controller.replace_text(controller.source_document, "Draft of a long text.\n" * 60_000)
+    assert controller.is_loading
+    shell.open_image_text()
+    qtbot.waitUntil(lambda: not controller.is_loading)
+    assert controller.source_document.toPlainText() == "\n\n".join(LINES)
