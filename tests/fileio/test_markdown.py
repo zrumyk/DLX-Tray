@@ -170,7 +170,7 @@ def test_a_markdown_file_is_saved(tmp_path: Path) -> None:
     path = tmp_path / "guide.markdown"
     path.write_text("# Garden\n\nWater it.\n", encoding="utf-8")
     source = SourceFile.read(path)
-    assert source.output_suffixes == (".markdown",)
+    assert source.output_suffixes == (".markdown", ".txt")
 
     source.save(tmp_path / "out.markdown", ("Сад", "Йди гуляй."))
 

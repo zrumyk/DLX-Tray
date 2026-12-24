@@ -47,7 +47,10 @@ class SourceFile:
     @property
     def output_suffixes(self) -> tuple[str, ...]:
         suffix = self.path.suffix.lower()
-        return (".docx", ".txt") if suffix == ".pdf" else (suffix,)
+        if suffix == ".pdf":
+            return ".docx", ".txt"
+        # The text of a workbook would lose the look of its numbers and dates.
+        return (suffix,) if suffix in (".txt", ".xlsx") else (suffix, ".txt")
 
     @classmethod
     def read(cls, path: Path) -> SourceFile:
@@ -194,7 +197,12 @@ class SourceFile:
             )
             if next(replacements, None) is not None:
                 raise ValueError("Invalid file translation export.")
-            _save_docx(document, destination)
+            if suffix == ".txt":
+                from .plain import document_text
+
+                write_txt(destination, document_text(document))
+            else:
+                _save_docx(document, destination)
         elif self.path.suffix.lower() == ".pdf":
             write_pdf_translation(
                 destination,
@@ -203,4 +211,14 @@ class SourceFile:
                 include_notes_comments=include_notes_comments,
             )
         else:
-            write_txt(destination, self.assemble(translations))
+            write_txt(destination, self._text(translations, suffix))
+
+    def _text(self, translations: tuple[str, ...], suffix: str) -> str:
+        if suffix == self.path.suffix.lower():
+            return self.assemble(translations)
+        from .plain import markdown_text, subtitles_text
+
+        # The segments themselves give the original document again.
+        original = self.assemble(self.segments)
+        write = subtitles_text if self.path.suffix.lower() == ".srt" else markdown_text
+        return write(original, translations)

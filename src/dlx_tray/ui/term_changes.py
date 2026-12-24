@@ -2,49 +2,54 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from dataclasses import replace
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, replace
 from threading import Event
 
-from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
-from PySide6.QtGui import QTextDocument
+from PySide6.QtCore import QObject, Qt, QThread, Signal, SignalInstance, Slot
 
-from dlx_tray.core import chunker
 from dlx_tray.core.glossary_terms import ChosenTerms
-from dlx_tray.core.models import Language, MissingTerm
-from dlx_tray.services.history import Translation
+from dlx_tray.core.models import Language, MissingTerm, TermGlossary
 from dlx_tray.ui.glossary_controller import GlossaryController
 from dlx_tray.ui.qt_property import qt_property
-from dlx_tray.ui.translation_controller import MadeWith, TranslationController
+from dlx_tray.ui.translation_controller import MadeWith
+
+
+@dataclass(frozen=True, slots=True)
+class Shown:
+    """The translation on a page."""
+
+    # The same object as long as nobody translates again.
+    identity: object
+    source: Language
+    target: Language
+    detected: Language | None
+    made_with: MadeWith
+    # The glossaries that the present hint about missing terms belongs to.
+    hinted: tuple[TermGlossary, ...]
+    # The parts of the source and the whole translation. A thread asks for them.
+    read: Callable[[], tuple[Sequence[str], str]]
 
 
 class _Comparison(QThread):
     """The search for many terms in a long text takes too long for the thread of the interface."""
 
-    def __init__(
-        self,
-        shown: Translation,
-        detected: Language | None,
-        before: MadeWith,
-        now: MadeWith,
-        parent: QObject,
-    ) -> None:
+    def __init__(self, shown: Shown, now: MadeWith, parent: QObject) -> None:
         super().__init__(parent)
-        self.shown = shown
-        self._detected = detected
-        self._before, self.now = before, now
+        self._shown = shown
+        self.now = now
         self.cancel = Event()
         self.differs = False
         self.missing: tuple[MissingTerm, ...] = ()
 
     def run(self) -> None:
-        shown = self.shown
-        source, target = shown.source_lang, shown.target_lang
-        before = ChosenTerms(self._before.sent(source), source, target)
+        shown = self._shown
+        source, target, detected = shown.source, shown.target, shown.detected
+        before = ChosenTerms(shown.made_with.sent(source), source, target)
         now = ChosenTerms(self.now.sent(source), source, target)
-        texts = [segment.text for segment in chunker.paragraphs(shown.source_text)]
+        texts, translation = shown.read()
         # An answer in another language than the terms is thrown away for one without them.
-        had_terms, has_terms = before.fits(self._detected), now.fits(self._detected)
+        had_terms, has_terms = before.fits(detected), now.fits(detected)
         for text in self._until_cancelled(texts):
             old = before.insert(text) if had_terms else None
             new = now.insert(text) if has_terms else None
@@ -54,11 +59,11 @@ class _Comparison(QThread):
         chosen = ChosenTerms(self.now.glossaries, source, target)
         self.missing = chosen.missing(
             self._until_cancelled(texts),
-            self._until_cancelled(shown.target_text.split("\n")),
-            self._detected,
+            self._until_cancelled(translation.split("\n")),
+            detected,
         )
 
-    def _until_cancelled(self, texts: list[str]) -> Iterator[str]:
+    def _until_cancelled(self, texts: Sequence[str]) -> Iterator[str]:
         for text in texts:
             if self.cancel.is_set():
                 return
@@ -66,28 +71,29 @@ class _Comparison(QThread):
 
 
 class TermChanges(QObject):
-    """Follow the translation of one document. A change of the glossaries sends nothing."""
+    """Follow the translation of one page. A change of the glossaries sends nothing."""
 
     changed = Signal()
 
     def __init__(
         self,
-        source: QTextDocument,
-        translation: TranslationController,
+        shown: Callable[[], Shown | None],
+        show_missing: Callable[[tuple[MissingTerm, ...], tuple[TermGlossary, ...]], None],
+        shown_changed: SignalInstance,
         glossary: GlossaryController,
         parent: QObject,
     ) -> None:
         super().__init__(parent)
-        self._source = source
-        self._translation = translation
+        self._shown = shown
+        self._show_missing = show_missing
         self._glossary = glossary
         self._differs = False
         # The translation, its language and the glossaries that `differs` is about.
-        self._compared: tuple[Translation, Language | None, MadeWith] | None = None
+        self._compared: tuple[object, Language | None, MadeWith] | None = None
         # Only one at a time, because every thread slows down the interface.
         self._running: _Comparison | None = None
         self._is_closed = False
-        translation.state_changed.connect(self._update)
+        shown_changed.connect(self._update)
         glossary.changed.connect(self._update)
 
     @qt_property(bool, notify=changed)
@@ -102,27 +108,25 @@ class TermChanges(QObject):
 
     @Slot()
     def _update(self) -> None:
-        shown = self._translation.present(self._source)
-        made_with = self._translation.made_with(self._source)
-        if shown is None or made_with is None:
+        shown = self._shown()
+        if shown is None:
             self._cancel()
             self._compared = None
             self._set_differs(False)
             return
-        now = replace(made_with, glossaries=self._glossary.term_glossaries)
-        detected = self._translation.detected_for(self._source)
+        now = replace(shown.made_with, glossaries=self._glossary.term_glossaries)
+        key = shown.identity, shown.detected, now
         last = self._compared
-        if last is not None and last[0] is shown and last[1:] == (detected, now):
+        if last is not None and last[0] is shown.identity and last[1:] == key[1:]:
             return
-        self._compared = shown, detected, now
+        self._compared = key
         if self._cancel():
             return
-        hinted = self._translation.hinted_glossaries(self._source)
-        if now == made_with and hinted == now.glossaries:
+        if now == shown.made_with and shown.hinted == now.glossaries:
             # The hint came with the answer, or from the last comparison.
             self._set_differs(False)
             return
-        self._running = _Comparison(shown, detected, made_with, now, self)
+        self._running = _Comparison(shown, now, self)
         self._running.finished.connect(self._finished, Qt.ConnectionType.QueuedConnection)
         self._running.start()
 
@@ -152,6 +156,4 @@ class TermChanges(QObject):
             self._update()
             return
         self._set_differs(comparison.differs)
-        self._translation.set_missing_terms(
-            self._source, comparison.missing, comparison.now.glossaries
-        )
+        self._show_missing(comparison.missing, comparison.now.glossaries)

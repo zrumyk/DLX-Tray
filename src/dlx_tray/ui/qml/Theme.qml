@@ -32,6 +32,32 @@ QtObject {
     readonly property color barMarkInk: contrast ? system.highlightedText : "#08211C"
     readonly property color barAway: contrast ? system.window : dark ? "#12201E" : "#2B4F49"
     readonly property color barAwayInk: contrast ? system.windowText : dark ? "#8FA69F" : "#C9DAD5"
+    // The drawings of files, by their kind. Each one also names its kind in letters.
+    readonly property var fileInks: ({
+            docx: fileInk("#2B5FA8", "#8DB8F2"),
+            pptx: fileInk("#A8441C", "#F2A587"),
+            xlsx: fileInk("#1F7244", "#7FD6A2"),
+            pdf: fileInk("#A32A2A", "#F29C9C"),
+            srt: fileInk("#6B4BA3", "#C3ACEE"),
+            md: fileInk("#46566B", "#B4C2D4"),
+            txt: fileInk("#4C5F5A", "#A9BDB6")
+        })
+    readonly property var fileGrounds: ({
+            docx: fileGround("#E6EEF8", "#1A2533"),
+            pptx: fileGround("#FAEBE4", "#33211A"),
+            xlsx: fileGround("#E3F2E9", "#17291F"),
+            pdf: fileGround("#F9E8E8", "#331D1D"),
+            srt: fileGround("#EEE9F7", "#262033"),
+            md: fileGround("#EAEEF3", "#1F252D"),
+            txt: fileGround("#EBF0EE", "#1D2523")
+        })
+    function fileInk(light: color, night: color): color {
+        return contrast ? system.windowText : dark ? night : light;
+    }
+    function fileGround(light: color, night: color): color {
+        return contrast ? system.window : dark ? night : light;
+    }
+
     // As in every window of Windows.
     readonly property color closeHover: contrast ? system.highlight : "#C42B1C"
     readonly property color closeInk: contrast ? system.highlightedText : "#FFFFFF"

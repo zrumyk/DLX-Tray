@@ -295,6 +295,30 @@
         <translation>У файлі немає тексту для перекладу.</translation>
     </message>
     <message>
+        <source>{format} · as the original</source>
+        <translation>{format} · як оригінал</translation>
+    </message>
+    <message>
+        <source>{format} · only the text</source>
+        <translation>{format} · лише текст</translation>
+    </message>
+    <message>
+        <source>{format} · Word document</source>
+        <translation>{format} · документ Word</translation>
+    </message>
+    <message>
+        <source>{size} KB</source>
+        <translation>{size} КБ</translation>
+    </message>
+    <message>
+        <source>{size} MB</source>
+        <translation>{size} МБ</translation>
+    </message>
+    <message>
+        <source>Characters: {chars} · {size}</source>
+        <translation>Символів: {chars} · {size}</translation>
+    </message>
+    <message>
         <source>Could not open the file. Check its format and access permissions.</source>
         <translation>Не вдалося відкрити файл. Перевірте його формат і права доступу.</translation>
     </message>
@@ -305,6 +329,14 @@
     <message>
         <source>Could not save the translation. Check the destination and try again.</source>
         <translation>Не вдалося зберегти переклад. Перевірте шлях збереження й повторіть спробу.</translation>
+    </message>
+    <message>
+        <source>The saved file is no longer in its folder.</source>
+        <translation>Збереженого файлу вже немає в його папці.</translation>
+    </message>
+    <message>
+        <source>Could not open the folder.</source>
+        <translation>Не вдалося відкрити папку.</translation>
     </message>
     <message>
         <source>{name}-translated{extension}</source>
@@ -338,6 +370,14 @@
         <translation>Підтримувані файли (*.docx *.pptx *.xlsx *.pdf *.txt *.md *.markdown *.srt)</translation>
     </message>
     <message>
+        <source>Source language</source>
+        <translation>Мова оригіналу</translation>
+    </message>
+    <message>
+        <source>Drop the file to open it</source>
+        <translation>Відпустіть файл, щоб відкрити</translation>
+    </message>
+    <message>
         <source>DOCX, PPTX, XLSX, Markdown, SRT and TXT keep their format. PDF is saved as DOCX or TXT.</source>
         <translation>DOCX, PPTX, XLSX, Markdown, SRT і TXT зберігають свій формат. PDF зберігається як DOCX або TXT.</translation>
     </message>
@@ -346,12 +386,68 @@
         <translation>Відкрити файл…</translation>
     </message>
     <message>
+        <source>Opening file…</source>
+        <translation>Відкриваю файл…</translation>
+    </message>
+    <message>
+        <source>Translate again</source>
+        <translation>Перекласти знову</translation>
+    </message>
+    <message>
+        <source>Translate</source>
+        <translation>Перекласти</translation>
+    </message>
+    <message>
+        <source>Translate (Ctrl+Enter)</source>
+        <translation>Перекласти (Ctrl+Enter)</translation>
+    </message>
+    <message>
+        <source>Translation</source>
+        <translation>Переклад</translation>
+    </message>
+    <message>
+        <source>Translating… %1%</source>
+        <translation>Перекладаю… %1%</translation>
+    </message>
+    <message>
+        <source>The translated file will appear here</source>
+        <translation>Тут буде перекладений файл</translation>
+    </message>
+    <message>
         <source>Translated. Not saved yet.</source>
         <translation>Переклад завершено. Ще не збережено.</translation>
     </message>
     <message>
-        <source>Not translated yet</source>
-        <translation>Ще не перекладено</translation>
+        <source>Parts left in the source language: %1. The file is not translated completely.</source>
+        <translation>Частин лишилося мовою оригіналу: %1. Файл перекладено не повністю.</translation>
+    </message>
+    <message>
+        <source>Another source language is chosen. This is the last translation.</source>
+        <translation>Вибрано іншу мову оригіналу. Показано попередній переклад.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Скасувати</translation>
+    </message>
+    <message>
+        <source>Format</source>
+        <translation>Формат</translation>
+    </message>
+    <message>
+        <source>Show in folder</source>
+        <translation>Показати в папці</translation>
+    </message>
+    <message>
+        <source>Save…</source>
+        <translation>Зберегти…</translation>
+    </message>
+    <message>
+        <source>Save the translation (Ctrl+S)</source>
+        <translation>Зберегти переклад (Ctrl+S)</translation>
+    </message>
+    <message>
+        <source>Only the languages of a text can be swapped.</source>
+        <translation>Поміняти місцями можна лише мови тексту.</translation>
     </message>
     <message>
         <source>Open another…</source>
@@ -362,12 +458,20 @@
         <translation>Закрити файл</translation>
     </message>
     <message>
-        <source>Save translation…</source>
-        <translation>Зберегти переклад…</translation>
-    </message>
-    <message>
         <source>Formulas are not changed. Some look for words in the cells, so check their results.</source>
         <translation>Формули не змінено. Деякі шукають слова в клітинках, тож перевірте їхні результати.</translation>
+    </message>
+    <message>
+        <source>The translation of a PDF can be saved as DOCX or TXT.</source>
+        <translation>Переклад PDF можна зберегти як DOCX або TXT.</translation>
+    </message>
+    <message>
+        <source>Language of this translation: %1.</source>
+        <translation>Мова цього перекладу: %1.</translation>
+    </message>
+    <message>
+        <source>Translated with other terms.</source>
+        <translation>Перекладено з іншими термінами.</translation>
     </message>
     <message>
         <source>Some glossary terms were not used.</source>
@@ -1087,29 +1191,6 @@
     </message>
 </context>
 <context>
-    <name>LanguageBar</name>
-    <message>
-        <source>Source language</source>
-        <translation>Мова оригіналу</translation>
-    </message>
-    <message>
-        <source>Detected: %1</source>
-        <translation>Визначено мову: %1</translation>
-    </message>
-    <message>
-        <source>Swap languages and texts</source>
-        <translation>Поміняти місцями мови й тексти</translation>
-    </message>
-    <message>
-        <source>Target language</source>
-        <translation>Мова перекладу</translation>
-    </message>
-    <message>
-        <source>Translate to detect the source language, or choose it to swap.</source>
-        <translation>Перекладіть текст, щоб визначити його мову, або виберіть її вручну, щоб поміняти мови місцями.</translation>
-    </message>
-</context>
-<context>
     <name>LanguageHeading</name>
     <message>
         <source>Detected: %1</source>
@@ -1387,11 +1468,14 @@
     </message>
 </context>
 <context>
-    <name>ProgressRow</name>
+    <name>ProgressLine</name>
     <message>
         <source>Translation progress</source>
-        <translation>Перебіг перекладу</translation>
+        <translation>Хід перекладу</translation>
     </message>
+</context>
+<context>
+    <name>ProgressRow</name>
     <message>
         <source>Cancel</source>
         <translation>Скасувати</translation>
@@ -1402,6 +1486,13 @@
     <message>
         <source>Cancel</source>
         <translation>Скасувати</translation>
+    </message>
+</context>
+<context>
+    <name>ResultHead</name>
+    <message>
+        <source>Target language</source>
+        <translation>Мова перекладу</translation>
     </message>
 </context>
 <context>
@@ -2364,10 +2455,6 @@
     <message>
         <source>Translate (Ctrl+Enter)</source>
         <translation>Перекласти (Ctrl+Enter)</translation>
-    </message>
-    <message>
-        <source>Target language</source>
-        <translation>Мова перекладу</translation>
     </message>
     <message>
         <source>Translation result</source>

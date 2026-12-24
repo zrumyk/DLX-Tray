@@ -2,26 +2,55 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 from collections.abc import Callable
+from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QLocale, QObject, Signal, Slot
 from PySide6.QtGui import QTextDocument
 
-from dlx_tray.core.models import PhilologicalNote
+from dlx_tray.core import chunker
+from dlx_tray.core.models import Language, MissingTerm, PhilologicalNote, TermGlossary
 from dlx_tray.fileio.pdf_io import NoTextLayerError
 from dlx_tray.fileio.translation import EmptyFileError, SourceFile, SourceOverwriteError
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
-from dlx_tray.ui.translation_controller import TranslationController
+from dlx_tray.ui.term_changes import Shown
+from dlx_tray.ui.translation_controller import MadeWith, TranslationController
 from dlx_tray.ui.workers import FileIOWorker, FileJobResult
 
 
 class Confirmation(StrEnum):
     DISCARD = "discard"
     REPLACE = "replace"
+
+
+@dataclass(frozen=True, slots=True)
+class _Opened:
+    """What the page tells about a file. A thread finds it out."""
+
+    source: SourceFile
+    characters: int
+    size: int
+
+    @classmethod
+    def read(cls, path: Path) -> _Opened:
+        source = SourceFile.read(path)
+        return cls(source, sum(map(chunker.utf16_len, source.segments)), path.stat().st_size)
+
+
+@dataclass(frozen=True, slots=True)
+class _Translated:
+    result: FileJobResult
+    translations: tuple[str, ...]
+    source: Language
+    target: Language
+    detected: Language | None
+    made_with: MadeWith | None
 
 
 class FileController(QObject):
@@ -49,26 +78,36 @@ class FileController(QObject):
         self._make_document = make_document
         # The text draft keeps its contents and undo history while a file is open.
         self._text_documents = translation.source_document, translation.result_document
-        self._previews: tuple[QTextDocument, QTextDocument] | None = None
+        # A file has no text on its page, so these stay empty.
+        self._empty_documents: tuple[QTextDocument, QTextDocument] | None = None
         # Views with one editor pair show the file whenever there is one.
         self._shown: bool | None = None
         self.file: SourceFile | None = None
         self.unsaved = False
-        self._translations: tuple[str, ...] | None = None
-        self._hyperlink_budget = 0
-        self._notes: tuple[tuple[PhilologicalNote, ...], ...] = ()
+        self._details = ""
+        self._translated: _Translated | None = None
         self._lacks_terms = False
+        # The glossaries that `lacks_terms` is about.
+        self._hinted: tuple[TermGlossary, ...] = ()
+        self._translating = False
+        self._opening = ""
+        self._format = ""
+        self._saving = Path()
+        # Where the translation was saved, for "Show in folder".
+        self._saved: Path | None = None
+        self._problem = ""
         self._confirmed: Callable[[], None] | None = None
         self._destination: Path | None = None
         translation.started.connect(self._replace_translation)
-        operations.stopped.connect(self._select_documents)
+        translation.languages_changed.connect(self.changed)
+        operations.stopped.connect(self._stopped)
         translation.file_finished.connect(self._keep_translation)
         self.changed.connect(self.state_changed)
         operations.busy_changed.connect(self.state_changed)
 
     @qt_property(bool, notify=state_changed)
     def can_save(self) -> bool:
-        return self._translations is not None and not self._operations.is_busy
+        return self._translated is not None and not self._operations.is_busy
 
     @qt_property(bool, notify=state_changed)
     def can_close(self) -> bool:
@@ -90,18 +129,113 @@ class FileController(QObject):
 
     @qt_property(str, notify=changed)
     def progress(self) -> str:
-        """How far the open file got: new, unsaved or saved."""
-        if self._translations is None:
+        """How far the open file got: new, translating, unsaved or saved."""
+        if self._translating:
+            return "translating"
+        if self._translated is None:
             return "new"
-        return "unsaved" if self.unsaved else "saved"
+        # Another format has not been saved yet, but nothing would be lost.
+        return "saved" if self._saved is not None and not self._differs_from_saved else "unsaved"
+
+    @property
+    def _differs_from_saved(self) -> bool:
+        return self._saved is None or self._saved.suffix.lower() != self._format
+
+    @qt_property(str, notify=changed)
+    def opening_name(self) -> str:
+        """The file that is being read, while no other one is open."""
+        return self._opening if self.file is None else ""
+
+    @qt_property(str, notify=changed)
+    def details(self) -> str:
+        """The length of the text and the size of the file."""
+        return self._details
+
+    @qt_property(str, notify=changed)
+    def kind(self) -> str:
+        return _kind(self.file.path.suffix) if self.file is not None else ""
+
+    @qt_property(str, notify=changed)
+    def result_kind(self) -> str:
+        return _kind(self._format)
+
+    @qt_property(str, notify=changed)
+    def result_name(self) -> str:
+        """The name that the user chose, or the one that will be suggested."""
+        if self.file is None:
+            return ""
+        if self._saved is not None and not self._differs_from_saved:
+            return self._saved.name
+        return self.suggested_destination.name
+
+    @qt_property(str, notify=changed)
+    def problem(self) -> str:
+        """Why the last file could not be opened or saved."""
+        return self._problem
+
+    @qt_property(int, notify=changed)
+    def skipped(self) -> int:
+        """How many parts are still in the source language."""
+        done = self._translated
+        return done.result.preview.chunk_providers.count(None) if done is not None else 0
+
+    @qt_property(bool, notify=changed)
+    def other_language(self) -> bool:
+        """Whether the languages were changed after the translation."""
+        done = self._translated
+        if done is None:
+            return False
+        source, target = self._translation.languages
+        return target != done.target or source not in (done.source, done.detected)
+
+    @qt_property(bool, notify=changed)
+    def other_target(self) -> bool:
+        done = self._translated
+        return done is not None and self._translation.languages[1] != done.target
+
+    @property
+    def translated_into(self) -> Language | None:
+        return self._translated.target if self._translated is not None else None
+
+    # Formats
+
+    @qt_property("QVariantList", notify=changed)
+    def formats(self) -> list[dict[str, str]]:
+        if self.file is None:
+            return []
+        own = self.file.path.suffix.lower()
+        return [
+            {"code": suffix, "name": self._format_name(suffix, is_own=suffix == own)}
+            for suffix in self.file.output_suffixes
+        ]
+
+    def _format_name(self, suffix: str, *, is_own: bool) -> str:
+        if is_own:
+            text = self.tr("{format} · as the original")
+        elif suffix == ".txt":
+            text = self.tr("{format} · only the text")
+        else:
+            text = self.tr("{format} · Word document")
+        return text.format(format=_kind(suffix).upper())
+
+    @qt_property(str, notify=changed)
+    def format(self) -> str:
+        return self._format
+
+    @Slot(str)
+    def choose_format(self, suffix: str) -> None:
+        if suffix in self.output_suffixes and suffix != self._format:
+            self._format = suffix
+            self._problem = ""
+            self.changed.emit()
 
     # Documents
 
     @property
-    def previews(self) -> tuple[QTextDocument, QTextDocument]:
-        if self._previews is None:
-            self._previews = self._make_document(), self._make_document()
-        return self._previews
+    def _documents(self) -> tuple[QTextDocument, QTextDocument]:
+        if self._empty_documents is None:
+            self._empty_documents = self._make_document(), self._make_document()
+        return self._empty_documents
 
     def show_file(self, shown: bool) -> None:
         """Choose between the file and the text draft in views that show them separately."""
@@ -110,12 +244,19 @@ class FileController(QObject):
             self._select_documents()
 
     @Slot()
+    def _stopped(self) -> None:
+        if self._translating or self._opening:
+            self._translating = False
+            self._opening = ""
+            self.changed.emit()
+        self._select_documents()
+
     def _select_documents(self) -> None:
         """Let the translation controller work on what the user sees."""
         translation = self._translation
         file = None if self._shown is False else self.file
         # Without a file its page works on empty documents, never on the hidden draft.
-        documents = self.previews if file is not None or self._shown else self._text_documents
+        documents = self._documents if file is not None or self._shown else self._text_documents
         if translation.source_file is file and translation.source_document is documents[0]:
             return
         translation.show_file(file, *documents)
@@ -146,25 +287,39 @@ class FileController(QObject):
             self.when_discardable(partial(self._read, path))
 
     def _read(self, path: Path) -> None:
-        worker = FileIOWorker(partial(SourceFile.read, path))
+        worker = FileIOWorker(partial(_Opened.read, path))
         worker.finished.connect(self._show_opened)
         worker.failed.connect(self._show_open_failure)
+        self._opening = path.name
         self._start(worker, self.tr("Opening file…"))
 
     def _start(self, worker: FileIOWorker, label: str) -> None:
         self.message_changed.emit("")
+        self._problem = ""
+        self.changed.emit()
         self._operations.start(worker, label, cancellable=False)
 
+    def _size_text(self, size: int) -> str:
+        if size < 1024 * 1024:
+            return self.tr("{size} KB").format(size=max(1, round(size / 1024)))
+        return self.tr("{size} MB").format(size=QLocale().toString(size / 1024**2, "f", 1))
+
+    def _show_problem(self, message: str, name: str = "") -> None:
+        self._problem = f"{name}: {message}" if name else message
+        self.changed.emit()
+        self.message_changed.emit(message)
+
     @Slot(object)
-    def _show_opened(self, source: SourceFile) -> None:
+    def _show_opened(self, opened: _Opened) -> None:
         translation = self._translation
-        self.file = source
+        self.file = opened.source
+        self._format = opened.source.output_suffixes[0]
+        self._details = self.tr("Characters: {chars} · {size}").format(
+            chars=opened.characters, size=self._size_text(opened.size)
+        )
         self._forget_translation()
-        documents = self.previews
         self._select_documents()
-        translation.replace_text(documents[0], source.assemble(source.segments))
-        translation.replace_text(documents[1], "")
-        translation.clear_status()
+        translation.forget_detected(self._documents[0])
         self.message_changed.emit("")
 
     @Slot(object)
@@ -175,7 +330,7 @@ class FileController(QObject):
             message = self.tr("The file contains no text to translate.")
         else:
             message = self.tr("Could not open the file. Check its format and access permissions.")
-        self.message_changed.emit(message)
+        self._show_problem(message, self._opening)
 
     def close(self, then: Callable[[], None] | None = None) -> None:
         """Return to the text draft and continue with an action that needs it."""
@@ -196,10 +351,9 @@ class FileController(QObject):
     def _show_text(self) -> None:
         translation = self._translation
         self.file = None
+        self._problem = ""
         self._forget_translation()
         self._select_documents()
-        for preview in self.previews:
-            translation.replace_text(preview, "")
         translation.clear_status()
         self.message_changed.emit("")
 
@@ -209,37 +363,76 @@ class FileController(QObject):
     def _replace_translation(self) -> None:
         # A translation of the text draft leaves the file alone.
         if self._translation.source_file is not None:
+            self._translating = True
+            self._problem = ""
             self._forget_translation()
 
     def _forget_translation(self) -> None:
-        self._destination = None
-        self._translations = None
-        self._notes = ()
+        self._destination = self._saved = None
+        self._translated = None
         self._lacks_terms = False
         self.unsaved = False
         self.changed.emit()
 
     @Slot(object)
     def _keep_translation(self, result: FileJobResult) -> None:
-        self._translations = result.translations
-        self._hyperlink_budget = result.hyperlink_budget
-        self._notes = result.preview.segment_notes
-        self._lacks_terms = bool(result.preview.missing_terms)
-        self.unsaved = result.translations is not None
+        self._translating = False
+        if result.translations is not None:
+            translation = self._translation
+            made_with = translation.glossaries_of(result.preview)
+            self._translated = _Translated(
+                result,
+                result.translations,
+                *translation.languages,
+                result.preview.detected_source,
+                made_with,
+            )
+            self._hinted = made_with.glossaries if made_with is not None else ()
+            self._lacks_terms = bool(result.preview.missing_terms)
+            self.unsaved = True
+        self.changed.emit()
+
+    @property
+    def shown(self) -> Shown | None:
+        """The translation, for the comparison with the glossaries of now."""
+        done, file = self._translated, self.file
+        if done is None or file is None or done.made_with is None or self.other_language:
+            return None
+        return Shown(
+            done,
+            done.source,
+            done.target,
+            done.detected,
+            done.made_with,
+            self._hinted,
+            lambda: (file.segments, done.result.preview.text),
+        )
+
+    def show_missing_terms(
+        self, terms: tuple[MissingTerm, ...], glossaries: tuple[TermGlossary, ...]
+    ) -> None:
+        self._lacks_terms = bool(terms)
+        self._hinted = glossaries
         self.changed.emit()
 
     # Save
 
     @property
     def output_suffixes(self) -> tuple[str, ...]:
-        return self.file.output_suffixes if self.file is not None else ()
+        """The chosen format goes first, because the dialog of Windows begins with it."""
+        if self.file is None:
+            return ()
+        return tuple(sorted(self.file.output_suffixes, key=lambda item: item != self._format))
 
     @property
     def suggested_destination(self) -> Path:
         assert self.file is not None
+        own = self.file.path.suffix
+        # The extension of the original keeps its capitals.
+        extension = own if own.lower() == self._format else self._format
         return self.file.path.with_name(
             self.tr("{name}-translated{extension}").format(
-                name=self.file.path.stem, extension=self.output_suffixes[0]
+                name=self.file.path.stem, extension=extension
             )
         )
 
@@ -260,7 +453,7 @@ class FileController(QObject):
     def _save_as(self, destination: Path) -> None:
         suffix = destination.suffix.lower()
         if suffix not in self.output_suffixes:
-            self.message_changed.emit(
+            self._show_problem(
                 self.tr("Choose a supported file extension ({extensions}).").format(
                     extensions=", ".join(self.output_suffixes)
                 )
@@ -274,34 +467,66 @@ class FileController(QObject):
 
     def export(self, *, with_notes: bool) -> None:
         """Write the chosen destination, after the Word options if they were requested."""
-        source, translations, destination = self.file, self._translations, self._destination
+        source, done, destination = self.file, self._translated, self._destination
         self._destination = None
-        if not self.can_save or source is None or translations is None or destination is None:
+        if not self.can_save or source is None or done is None or destination is None:
             return
         worker = FileIOWorker(
             partial(
                 source.save,
                 destination,
-                translations,
+                done.translations,
                 segment_notes=self._notes if with_notes else (),
                 include_notes_comments=with_notes,
-                hyperlink_budget=self._hyperlink_budget,
+                hyperlink_budget=done.result.hyperlink_budget,
             )
         )
+        self._saving = destination
+        # The signals come from another thread, so a slot of this object has to take them.
         worker.finished.connect(self._show_saved)
         worker.failed.connect(self._show_save_failure)
         self._start(worker, self.tr("Saving translation…"))
 
+    @property
+    def _notes(self) -> tuple[tuple[PhilologicalNote, ...], ...]:
+        return self._translated.result.preview.segment_notes if self._translated else ()
+
     @Slot()
     def _show_saved(self) -> None:
         self.unsaved = False
+        self._saved = self._saving
+        self._format = self._saving.suffix.lower()
         self.changed.emit()
         self.message_changed.emit(self.tr("Translation saved."))
 
     @Slot(object)
     def _show_save_failure(self, error: type[Exception]) -> None:
-        self.message_changed.emit(
+        self._show_problem(
             self.tr("Choose a different name to keep the original file.")
             if issubclass(error, SourceOverwriteError)
             else self.tr("Could not save the translation. Check the destination and try again.")
         )
+
+    @Slot()
+    def show_in_folder(self) -> None:
+        if self._saved is None:
+            return
+        if not self._saved.exists():
+            self._show_problem(self.tr("The saved file is no longer in its folder."))
+            return
+        try:
+            _select_in_explorer(self._saved)
+        except OSError:
+            self._show_problem(self.tr("Could not open the folder."))
+
+
+def _kind(suffix: str) -> str:
+    """The name of the drawing for a file."""
+    return "md" if suffix.lower() == ".markdown" else suffix.lower().removeprefix(".")
+
+
+def _select_in_explorer(path: Path) -> None:
+    # A program with the same name in another folder must not start.
+    explorer = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "explorer.exe"
+    # Explorer reads its own syntax, where the quotes belong only to the path.
+    subprocess.Popen(f'"{explorer}" /select,"{path}"')
