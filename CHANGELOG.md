@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.5.0] - 2026-12-24
+
 ### Added
 - **Glossaries work without AI.** From English and German to English, German, or Ukrainian, DLX gets your terms and puts them into the
   right form. This works for texts, translation while typing, the selection, files, and the screen.
@@ -22,8 +24,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 - The translation of an image no longer replaces the text on the **Text** page. Press **To "Text"** to open it there.
-- Buttons and text on coloured areas of an image are found more often.
-- A large area of the screen is read about three times as fast. A line that runs under two columns is no longer cut off.
+- Buttons and text on coloured areas of an image are found more often. Reading a photo can take about 2 seconds longer.
+- A large area of the screen with much text is read about three times as fast, and needs more memory for that moment. A line that runs under two columns is no longer cut off.
 
 ## [4.4.0] - 2026-12-24
 
@@ -438,7 +440,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.4.0...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.5.0...HEAD
+[4.5.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.4.0...v4.5.0
 [4.4.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.3.0...v4.4.0
 [4.3.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.1.0...v4.2.0
