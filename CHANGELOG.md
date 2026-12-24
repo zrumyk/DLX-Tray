@@ -27,6 +27,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Use glossaries** switches all of them off and on everywhere. The choice is kept, also after a restart.
 - **Translated with other terms** appears under a translation when the glossaries in use would now give another text. Nothing is sent until you press **Translate again**.
 - **The format of a translated file** can be chosen beside **Save…**. Word, PowerPoint, subtitles and Markdown can also be saved as plain text.
+  Headers, footers, footnotes and the numbers of lists stay out of the text of a Word file.
 - **Show in folder** opens the folder of a saved translation. Another language or other terms offer **Translate again** on **Files** too.
 - A cross clears the text and its translation. `Ctrl+Z` brings the text back.
 - `Ctrl+1` to `Ctrl+6` open the pages. In the row of the pages Tab stops once, and the arrow keys, Home and End move between the entries.

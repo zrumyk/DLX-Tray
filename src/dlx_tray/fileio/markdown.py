@@ -67,9 +67,14 @@ _SPECIAL = re.compile(r"([\\`*\[\]<>$]|~~|(?<!\w)_|_(?!\w)|&(?=\#?\w+;))")
 _CODE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
 _LINK_END = re.compile(rf"\](?:{_ADDRESS}|\[[^\]\n]+\])")
 _BRACKET = re.compile(r"[\\`\[\]]")
+_OWN_LINK = re.compile(r"!?\[(.*?)\](?:\[\])?$", re.DOTALL)
+_TAG = re.compile(r"</?[A-Za-z][^<>]*>|<!--.*?-->", re.DOTALL)
+_LINE_BREAK = re.compile(r"<br\b", re.IGNORECASE)
 _ESCAPED = re.compile(r"\\([!-/:-@\[-`{-~])")
 _LINE_START = re.compile(r"[#+=-]|\d{1,9}(?=[.)](?:\s|$))")
 
+# Stands for the line ends of code in a plain text, whose empty lines and spaces stay.
+CODE_LINE_END = "\x00"
 # Nobody writes deeper quotes and lists.
 _DEEPEST = 50
 
@@ -83,6 +88,8 @@ class _Line:
     column: int = 0
     # Columns of a leading tab that already belong to the marks.
     used: int = 0
+    # What stays of the marks in a plain text.
+    shown: str = ""
 
     @property
     def raw(self) -> str:
@@ -116,17 +123,28 @@ class _Line:
         """The line with its indentation among the marks."""
         return self.inside(len(self._space))
 
-    def inside(self, length: int) -> _Line:
-        """Move the first characters to the marks."""
-        return _Line(self.prefix + self.text[:length], self.text[length:], self._end(length))
+    @property
+    def plain(self) -> str:
+        """The line of a code block."""
+        return self.shown + self.text
 
-    def dedent(self, columns: int) -> _Line:
+    def inside(self, length: int, shown: str | None = None) -> _Line:
+        """Move the first characters to the marks."""
+        moved = self.text[:length]
+        return _Line(
+            self.prefix + moved,
+            self.text[length:],
+            self._end(length),
+            shown=self.shown + (moved if shown is None else shown),
+        )
+
+    def dedent(self, columns: int, *, is_mark: bool = False) -> _Line:
         target = self.column + self.used + columns
         spaces = len(self._space)
         length = 0
         while length < spaces and self._end(length + 1) <= target:
             length += 1
-        line = self.inside(length)
+        line = self.inside(length, "" if is_mark else None)
         # The rest of a tab stays a part of the indentation.
         return replace(line, used=max(0, target - line.column) if length < spaces else 0)
 
@@ -136,7 +154,7 @@ def parse_markdown(content: str) -> Pieces:
     lines = [_Line("", text) for text in re.findall(r"[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$", content)]
     pieces = Pieces()
     first = _front_matter(lines)
-    pieces.keep("".join(line.raw for line in lines[:first]))
+    pieces.keep("".join(line.raw for line in lines[:first]), "")
     references = {
         " ".join(match[1].split()).casefold()
         for line in lines
@@ -170,9 +188,14 @@ class _Blocks:
         while index < len(self._lines):
             index = self._block(index)
 
-    def _keep(self, first: int, last: int) -> int:
-        self._pieces.keep("".join(line.raw for line in self._lines[first:last]))
+    def _keep(self, first: int, last: int, plain: str = "") -> int:
+        self._pieces.keep("".join(line.raw for line in self._lines[first:last]), plain)
         return last
+
+    def _code(self, first: int, last: int) -> str:
+        """Lines that a plain text shows as they are, also their empty lines and spaces."""
+        text = "".join(line.plain for line in self._lines[first:last])
+        return text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", CODE_LINE_END)
 
     def _until(self, index: int, ends: re.Pattern[str]) -> int:
         """Return the line after the one that ends a block, or the end of the document."""
@@ -186,16 +209,18 @@ class _Blocks:
         if nested._depth < _DEEPEST:
             nested.run()
         else:
-            nested._keep(0, len(lines))
+            nested._keep(0, len(lines), nested._code(0, len(lines)))
 
     def _block(self, index: int) -> int:
         # A paragraph takes its indented lines itself, so any other one is code.
-        if self._lines[index].blank or self._lines[index].indent >= 4:
-            return self._keep(index, index + 1)
+        if self._lines[index].blank:
+            return self._keep(index, index + 1, "\n")
+        if self._lines[index].indent >= 4:
+            return self._keep(index, index + 1, self._code(index, index + 1))
         line = self._lines[index].flat
         text = line.text
         if _RULE.match(line.bare):
-            return self._keep(index, index + 1)
+            return self._keep(index, index + 1, "\n")
         if fence := _FENCE.match(line.bare):
             mark = fence[1]
             closing = re.compile(rf"{re.escape(mark[0])}{{{len(mark)},}}[ \t]*$")
@@ -204,27 +229,36 @@ class _Blocks:
                 self._lines[end].indent < 4 and closing.match(self._lines[end].flat.bare)
             ):
                 end += 1
-            return self._keep(index, min(end + 1, len(self._lines)))
+            code = self._code(index + 1, end)
+            if line.shown.strip() and index + 1 < end:
+                # The mark of a list stood before the fence.
+                code = line.shown + code.removeprefix(self._lines[index + 1].shown)
+            return self._keep(index, min(end + 1, len(self._lines)), code + "\n")
         if _MATH.match(text) and (end := self._formula_end(index)):
-            return self._keep(index, end)
+            return self._keep(index, end, self._code(index, end))
         if raw := _RAW_HTML.match(text):
             closing = re.compile(rf"</{raw[1]}\s*>", re.IGNORECASE)
-            return self._keep(index, self._until(index, closing))
+            end = self._until(index, closing)
+            shown = raw[1].lower() in ("pre", "textarea")
+            return self._keep(index, end, _without_tags(self._code(index, end)) if shown else "")
         if text.lstrip().startswith("<!--"):
             return self._keep(index, self._until(index, re.compile("-->")))
         if _HTML.match(line.bare):
-            return self._keep(index, self._next_blank(index))
+            end = self._next_blank(index)
+            return self._keep(index, end, _without_tags(self._code(index, end)))
         if _ALERT.match(line.bare) or _CONTAINER.match(text):
             return self._keep(index, index + 1)
         if _ADMONITION.match(text):
-            self._keep(index, index + 1)
+            self._keep(index, index + 1, self._code(index, index + 1))
             return self._indented(index + 1, 4, [])
         if definition := _DEFINITION.match(text):
             return self._definition(index, bool(definition[2]))
-        if note := _NOTE.match(text) or _TERM.match(text):
+        if note := _NOTE.match(text):
             return self._indented(index + 1, 4, [line.inside(note.end())])
+        if term := _TERM.match(text):
+            return self._indented(index + 1, 4, [line.inside(term.end(), "")])
         if heading := _HEADING.match(text):
-            self._heading(line.inside(heading.end()))
+            self._heading(line.inside(heading.end(), ""))
             return index + 1
         if _QUOTE.match(text):
             return self._quote(index)
@@ -258,18 +292,18 @@ class _Blocks:
         return self._keep(index, end)
 
     def _heading(self, line: _Line) -> None:
-        self._pieces.keep(line.prefix)
+        self._pieces.keep(line.prefix, line.shown)
         closing = _HEADING_END.search(line.text)
         end = closing.start() if closing else len(line.text)
         self._inline([_Line("", line.text[:end])])
-        self._pieces.keep(line.text[end:])
+        self._pieces.keep(line.text[end:], "\n" if end < len(line.text) else "")
 
     def _quote(self, index: int) -> int:
         lines: list[_Line] = []
         while index < len(self._lines):
             line = self._lines[index]
             if line.indent < 4 and (mark := _QUOTE.match(line.flat.text)):
-                lines.append(line.flat.inside(mark.end()).dedent(1))
+                lines.append(line.flat.inside(mark.end(), "").dedent(1, is_mark=True))
             elif not self._goes_on(index, lines):
                 break
             else:
@@ -289,7 +323,7 @@ class _Blocks:
 
     def _item(self, index: int, item: re.Match[str]) -> int:
         indent, line = self._lines[index].indent, self._lines[index].flat
-        after = line.inside(len(item[1]))
+        after = line.inside(len(item[1]), "-" if item[1] in ("*", "+") else None)
         if item[2] and after.indent <= 4:
             width = len(item[1]) + after.indent
             first = after.flat
@@ -336,11 +370,13 @@ class _Blocks:
         return index
 
     def _row(self, line: _Line) -> None:
-        self._pieces.keep(line.prefix)
+        self._pieces.keep(line.prefix, line.shown)
         start = 0
         for bar in _CELL_END.finditer(line.text):
             self._inline([_Line("", line.text[start : bar.start()])], in_table=True)
-            self._pieces.keep("|")
+            # The bars at both ends of a row divide nothing.
+            inside = line.text[: bar.start()].strip() and line.text[bar.end() :].strip()
+            self._pieces.keep("|", "\t" if inside else "")
             start = bar.end()
         self._inline([_Line("", line.text[start:])], in_table=True)
 
@@ -382,12 +418,12 @@ class _Blocks:
         self, lines: list[_Line], *, at_start: bool = False, in_table: bool = False
     ) -> None:
         text = "".join(line.text for line in lines)
-        self._pieces.keep(lines[0].prefix)
+        self._pieces.keep(lines[0].prefix, lines[0].shown)
         source = _Source(text, [line.prefix for line in lines[1:]])
         start = 0
-        for first, last in _marks(text, self._references):
+        for first, last, plain in _marks(text, self._references):
             self._text(source, start, first, at_start, in_table)
-            self._pieces.keep(source.raw(first, last))
+            self._pieces.keep(source.raw(first, last), plain)
             # A forced line break starts a line, any other mark stands inside one.
             at_start = text[last - 1 : last] in ("\n", "\r")
             start = last
@@ -397,13 +433,13 @@ class _Blocks:
         raw = source.text[first:last]
         begin = first + len(raw) - len(raw.lstrip())
         end = max(begin, last - (len(raw) - len(raw.rstrip())))
-        self._pieces.keep(source.raw(first, begin))
+        self._pieces.keep(source.raw(first, begin), source.space(first, begin, in_table))
         self._pieces.add(
             source.raw(begin, end),
             partial(_escape, at_start=at_start, in_table=in_table),
             unescape(_ESCAPED.sub(r"\1", source.text[begin:end])),
         )
-        self._pieces.keep(source.raw(end, last))
+        self._pieces.keep(source.raw(end, last), source.space(end, last, in_table))
 
 
 class _Source:
@@ -415,6 +451,13 @@ class _Source:
         ends = re.finditer(r"\r\n|\n|\r", text) if any(prefixes) else ()
         self._ends = [match.end() for match in ends]
 
+    def space(self, first: int, last: int, in_table: bool) -> str:
+        """The space between two parts in a plain text. Only a paragraph ends a line there."""
+        space = self.text[first:last]
+        if last == len(self.text) and ("\n" in space or "\r" in space):
+            return "\n"
+        return "" if in_table or not space else " "
+
     def raw(self, first: int, last: int) -> str:
         parts: list[str] = []
         for index in range(bisect_right(self._ends, first), bisect_right(self._ends, last)):
@@ -424,8 +467,32 @@ class _Source:
         return "".join([*parts, self.text[first:last]])
 
 
-def _marks(text: str, references: set[str]) -> Iterator[tuple[int, int]]:
-    """Find the markup inside a paragraph."""
+def _without_tags(text: str) -> str:
+    return unescape(_TAG.sub("", text)).strip(CODE_LINE_END) + "\n"
+
+
+def _plain_mark(match: re.Match[str]) -> str:
+    """What a plain text shows for something that is not translated."""
+    text = match.group()
+    if ticks := match["ticks"]:
+        code = text[len(ticks) : -len(ticks)]
+        padded = code.startswith(" ") and code.endswith(" ") and bool(code.strip())
+        return " ".join((code[1:-1] if padded else code).splitlines())
+    if match["break"]:
+        return "\n"
+    if match["auto"]:
+        return text[1:-1]
+    if match["wiki"] and text.startswith("[["):
+        return text[2:-2].rpartition("|")[2]
+    if match["tag"] and _LINE_BREAK.match(text):
+        return " "
+    if match["end"] or match["tag"] or match["strike"] or match["mark"]:
+        return ""
+    return text
+
+
+def _marks(text: str, references: set[str]) -> Iterator[tuple[int, int, str]]:
+    """Find the markup inside a paragraph, each with what stays of it in a plain text."""
     links = _links(text, references)
     starts = iter(sorted(links))
     link = next(starts, None)
@@ -444,12 +511,14 @@ def _marks(text: str, references: set[str]) -> Iterator[tuple[int, int]]:
             and is_first
             and not (match and match["wiki"] and match.start() == link)
         ):
-            yield link, links[link]
+            # The opening of a link, or a link that is named by its own text.
+            whole = text[link : links[link]]
+            yield link, links[link], _OWN_LINK.sub(r"\1", whole) if "]" in whole else ""
             position = links[link]
         elif match is not None:
             # An escaped character belongs to its text.
             if match["escape"] is None and (match["mark"] is None or _is_emphasis(text, match)):
-                yield match.span()
+                yield *match.span(), _plain_mark(match)
             position = match.end()
 
 

@@ -335,6 +335,10 @@
         <translation>Збереженого файлу вже немає в його папці.</translation>
     </message>
     <message>
+        <source>Could not open the folder.</source>
+        <translation>Не вдалося відкрити папку.</translation>
+    </message>
+    <message>
         <source>{name}-translated{extension}</source>
         <translation>{name}-переклад{extension}</translation>
     </message>
@@ -416,6 +420,10 @@
     <message>
         <source>Parts left in the source language: %1. The file is not translated completely.</source>
         <translation>Частин лишилося мовою оригіналу: %1. Файл перекладено не повністю.</translation>
+    </message>
+    <message>
+        <source>Another source language is chosen. This is the last translation.</source>
+        <translation>Вибрано іншу мову оригіналу. Показано попередній переклад.</translation>
     </message>
     <message>
         <source>Cancel</source>
