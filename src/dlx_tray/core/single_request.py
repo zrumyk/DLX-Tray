@@ -8,6 +8,12 @@ from typing import TYPE_CHECKING
 
 from dlx_tray.core import chunker
 from dlx_tray.core.diagnostics import LocalCache
+from dlx_tray.core.glossary_terms import (
+    ChosenTerms,
+    InsertedTerms,
+    inserted_pairs,
+    split_with_terms,
+)
 from dlx_tray.core.models import (
     Chunk,
     Formality,
@@ -26,6 +32,9 @@ if TYPE_CHECKING:
     from dlx_tray.services.cache import TranslationCache
 
 
+NO_TERMS = ChosenTerms((), Language.AUTO, Language.AUTO)
+
+
 @dataclass(frozen=True, slots=True)
 class SingleRequest:
     """What a request needs. It has no fallback provider and no retries."""
@@ -36,17 +45,18 @@ class SingleRequest:
     cache: TranslationCache | None = None
     diagnostics: DiagnosticTimeline | None = None
 
-    def fits(self, text: str) -> bool:
+    def fits(self, text: str, terms: ChosenTerms = NO_TERMS) -> bool:
         """Whether the whole text fits one request, even if nothing is cached."""
-        parts = {
-            chunk.text
-            for paragraph in chunker.paragraphs(text)
-            for chunk in chunker.split_segment(paragraph.text, self.max_units)
-            if chunk.translatable
-        }
+        parts: dict[str, str] = {}
+        for paragraph in chunker.paragraphs(text):
+            chunks, inserted = split_with_terms(paragraph.text, self.max_units, terms)
+            for chunk in chunks:
+                if chunk.translatable:
+                    item = inserted.get(chunk.text)
+                    parts[chunk.text] = chunk.text if item is None else item.text
         return (
             len(parts) <= DLX_PROFILE.max_segments
-            and sum(map(chunker.utf16_len, parts)) <= DLX_PROFILE.max_units
+            and sum(map(chunker.utf16_len, parts.values())) <= DLX_PROFILE.max_units
         )
 
     def translate(
@@ -56,13 +66,15 @@ class SingleRequest:
         target: Language,
         formality: Formality,
         cancel: Event,
+        terms: ChosenTerms = NO_TERMS,
     ) -> TranslationResult:
-        """Translate what the cache lacks. A sent request finishes even after a cancellation."""
+        """Translate what the cache lacks. A sent request finishes even after a cancellation.
 
-        def key(segment: str) -> bytes:
-            # DLX ignores the formality, but the key must match the one of a translation job.
-            return translation_key(self.translator.name, source, target, formality, segment)
-
+        The terms must be made for a fixed source language. Another detected language would need
+        a second request.
+        """
+        keys: dict[str, bytes] = {}
+        inserted: dict[str, InsertedTerms] = {}
         segments = chunker.paragraphs(text)
         known: dict[str, TranslationResult] = {}
         missing: dict[str, list[Chunk]] = {}
@@ -70,13 +82,24 @@ class SingleRequest:
             content = segment.text
             if not content.strip() or content in known or content in missing:
                 continue
-            hit = self.cache.lookup(key(content), self.translator.name) if self.cache else None
+            chunks, items = split_with_terms(content, self.max_units, terms)
+            # DLX ignores the formality, but the key must match the one of a translation job.
+            keys[content] = translation_key(
+                self.translator.name,
+                source,
+                target,
+                formality,
+                content,
+                inserted_terms=inserted_pairs(chunks, items),
+            )
+            hit = self.cache.lookup(keys[content], self.translator.name) if self.cache else None
             if self.cache is not None and self.diagnostics is not None:
                 self.diagnostics.append(LocalCache(hit is not None))
             if hit is not None:
                 known[content] = hit
             else:
-                missing[content] = chunker.split_segment(content, self.max_units)
+                missing[content] = chunks
+                inserted.update(items)
 
         # Send a repeated part only once.
         parts = list(
@@ -84,7 +107,9 @@ class SingleRequest:
                 chunk.text for chunks in missing.values() for chunk in chunks if chunk.translatable
             )
         )
-        answers = dict(zip(parts, self._request(parts, source, target, cancel), strict=True))
+        answers = dict(
+            zip(parts, self._request(parts, source, target, cancel, inserted), strict=True)
+        )
         for content, chunks in missing.items():
             used = [answers[chunk.text] for chunk in chunks if chunk.translatable]
             result = TranslationResult(
@@ -97,7 +122,7 @@ class SingleRequest:
             )
             known[content] = result
             if self.cache is not None:
-                self.cache.store(key(content), result)
+                self.cache.store(keys[content], result)
 
         return TranslationResult(
             "".join(
@@ -110,13 +135,22 @@ class SingleRequest:
         )
 
     def _request(
-        self, parts: list[str], source: Language, target: Language, cancel: Event
+        self,
+        parts: list[str],
+        source: Language,
+        target: Language,
+        cancel: Event,
+        inserted: dict[str, InsertedTerms],
     ) -> list[TranslationResult]:
         if cancel.is_set():
             raise TranslationCancelledError("cancelled before the request")
         try:
             return self.translator.translate(
-                parts, source, target, dispatch=RequestDispatch(cancel, self.delay, 1, event_sleep)
+                parts,
+                source,
+                target,
+                dispatch=RequestDispatch(cancel, self.delay, 1, event_sleep),
+                inserted=inserted,
             )
         except PartialTranslationError as partial:
             raise partial.take_error() from None

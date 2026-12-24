@@ -72,6 +72,14 @@ Window {
             visible: !root.controller.translates
             Layout.fillHeight: true
         }
+        TermHint {
+            hint: root.controller.term_hint
+            prefix: "selection_"
+            visibleRows: 2
+            Layout.fillWidth: true
+            Layout.leftMargin: Theme.gapMedium
+            Layout.rightMargin: Theme.gapMedium
+        }
         RowLayout {
             Layout.margins: Theme.gapMedium
             Layout.leftMargin: Theme.gapLarge

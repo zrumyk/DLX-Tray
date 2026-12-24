@@ -19,6 +19,12 @@ from dlx_tray.contracts.glossary_match import MAX_BLOCK_TERMS
 from dlx_tray.contracts.hyperlinks import plain_hyperlink_text
 from dlx_tray.core import chunker
 from dlx_tray.core.diagnostics import DiagnosticTimeline, LocalCache, SharedResult
+from dlx_tray.core.glossary_terms import (
+    ChosenTerms,
+    InsertedTerms,
+    inserted_pairs,
+    split_with_terms,
+)
 from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
     BlankTranslationError,
@@ -28,6 +34,7 @@ from dlx_tray.core.models import (
     GlossaryEntry,
     IndexedSegment,
     Language,
+    MissingTerm,
     PartialTranslationError,
     PhilologicalNote,
     RateLimitedError,
@@ -96,6 +103,8 @@ class JobResult:
     chunk_providers: tuple[str | None, ...] = ()
     segment_notes: tuple[tuple[PhilologicalNote, ...], ...] = ()
     annotations: TranslationAnnotations | None = None
+    # Chosen glossary terms that the text has in no known form.
+    missing_terms: tuple[MissingTerm, ...] = ()
 
 
 @dataclass(slots=True)
@@ -120,6 +129,11 @@ class _Segment:
     cache_options: TranslationOptions | None = None
     preceding_source: str = ""
     cloud_epochs: set[str] = field(default_factory=set)
+    # What DLX gets in place of glossary terms, and whether its answers belong to that text.
+    inserted: tuple[tuple[str, str], ...] = ()
+    has_terms: set[bool] = field(default_factory=set)
+    # What DLX found where the terms did not belong.
+    foreign: Language | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +146,13 @@ class _Piece:
     request_index: int = 0
     prefix: str = ""
     glossary: tuple[GlossaryEntry, ...] = ()
+    inserted: InsertedTerms | None = None
+
+    @property
+    def units(self) -> int:
+        """The longest text that a provider can get for this piece."""
+        units = chunker.utf16_len(self.chunk.text)
+        return units if self.inserted is None else max(units, chunker.utf16_len(self.inserted.text))
 
 
 def _preceding_context(segments: Sequence[Chunk], index: int, budget: int) -> tuple[str, ...]:
@@ -238,6 +259,7 @@ class TranslationJob:
         wire_options = (
             replace(options, glossary=(), document_glossary=()) if glossary_matcher else options
         )
+        terms = ChosenTerms(() if block_translator else options.term_glossaries, source, target)
         profile = self._profile_for(options)
         if (
             profile is not None
@@ -262,6 +284,8 @@ class TranslationJob:
             clock=RequestStartClock(monotonic) if block_translator else None,
         )
         batch_size = profile.max_segments if profile is not None else 1
+        # What the official API has answered before, in case DLX fails.
+        known_answers: dict[str, TranslationResult] = {}
         provider_names = (
             translator.provider_names()
             if isinstance(translator, FallbackTranslator)
@@ -279,9 +303,21 @@ class TranslationJob:
                 return translator.cache_epoch
             return DEFAULT_CLOUD_CACHE_EPOCH
 
-        def flight_key(text: str, options: TranslationOptions, epoch: str) -> bytes:
+        def flight_key(
+            text: str,
+            options: TranslationOptions,
+            epoch: str,
+            inserted: Sequence[tuple[str, str]] = (),
+        ) -> bytes:
             key = translation_key(
-                route, source, target, formality, text, options, cloud_cache_epoch=epoch
+                route,
+                source,
+                target,
+                formality,
+                text,
+                options,
+                cloud_cache_epoch=epoch,
+                inserted_terms=inserted,
             )
             if uses_cloud and route != "cloud_ai":
                 key += translation_key(
@@ -312,8 +348,15 @@ class TranslationJob:
                 providers.append(result.provider)
                 detected_source = detected_source or result.detected_source
 
-        def request(pieces: Sequence[_Piece], attempt: RequestDispatch) -> list[TranslationResult]:
+        def request(
+            pieces: Sequence[_Piece], attempt: RequestDispatch, *, plain: bool = False
+        ) -> list[TranslationResult]:
             texts = [piece.chunk.text for piece in pieces]
+            inserted = {
+                piece.chunk.text: piece.inserted
+                for piece in pieces
+                if piece.inserted is not None and not plain
+            }
             if isinstance(translator, FallbackTranslator):
                 return translator.translate(
                     texts,
@@ -324,6 +367,8 @@ class TranslationJob:
                     on_provider=on_provider,
                     on_rate_limit=on_rate_limit,
                     dispatch=attempt if dlx else None,
+                    inserted=inserted,
+                    known_answers=known_answers,
                 )
             if on_provider is not None:
                 on_provider(translator.name)
@@ -365,7 +410,11 @@ class TranslationJob:
                     if any(not result.text.strip() for result in indexed.values()):
                         raise TranslationError("provider returned a blank segment translation")
                     return [indexed[segment.index] for segment in block.segments]
-                if isinstance(translator, DeeplxTranslator | DeepLOfficialTranslator):
+                if isinstance(translator, DeeplxTranslator):
+                    return translator.translate(
+                        texts, source, target, formality, dispatch=attempt, inserted=inserted
+                    )
+                if isinstance(translator, DeepLOfficialTranslator):
                     return translator.translate(texts, source, target, formality, dispatch=attempt)
                 return translator.translate(texts, source, target, formality)
             except RateLimitedError:
@@ -378,19 +427,32 @@ class TranslationJob:
         ) -> list[TranslationResult | TranslationFailure]:
             """Retry only the texts still missing, within one retry budget."""
             translated: dict[int, TranslationResult] = {}
+            # DLX found another language than the glossary has, so these go without terms.
+            foreign: set[int] = set()
+
+            def keep(indexes: Sequence[int], results: Sequence[TranslationResult | None]) -> None:
+                for index, result in zip(indexes, results, strict=True):
+                    if result is None:
+                        continue
+                    if result.has_terms and not terms.fits(result.detected_source):
+                        foreign.add(index)
+                    else:
+                        translated[index] = result
+
+            def send_part(indexes: Sequence[int], *, plain: bool) -> None:
+                if not indexes:
+                    return
+                try:
+                    results = request([pieces[index] for index in indexes], control, plain=plain)
+                except PartialTranslationError as partial:
+                    keep(indexes, partial.results)
+                    raise partial.take_error() from None
+                keep(indexes, results)
 
             def send() -> None:
                 missing = [index for index in range(len(pieces)) if index not in translated]
-                try:
-                    results = request([pieces[index] for index in missing], control)
-                except PartialTranslationError as partial:
-                    translated.update(
-                        (index, result)
-                        for index, result in zip(missing, partial.results, strict=True)
-                        if result is not None
-                    )
-                    raise partial.take_error() from None
-                translated.update(zip(missing, results, strict=True))
+                send_part([index for index in missing if index not in foreign], plain=False)
+                send_part([index for index in missing if index in foreign], plain=True)
 
             try:
                 call_with_retry(
@@ -430,8 +492,7 @@ class TranslationJob:
             texts = [piece.chunk.text for piece in pieces]
             budget = profile.max_units if dlx and profile is not None else max_units
             return (not dlx or candidate.chunk.text not in texts) and (
-                sum(map(chunker.utf16_len, texts)) + chunker.utf16_len(candidate.chunk.text)
-                <= budget
+                sum(piece.units for piece in pieces) + candidate.units <= budget
             )
 
         def serial(
@@ -506,12 +567,19 @@ class TranslationJob:
                 if segment_options is not None and segment.index in file_hyperlinks:
                     segment_options = replace(segment_options, hyperlink_markup=True)
                 group.cache_options = segment_options
+                chunks: list[Chunk] | None = None
+                inserted: dict[str, InsertedTerms] = {}
+                if dlx and terms:
+                    chunks, inserted = split_with_terms(segment.text, max_units, terms)
+                    group.inserted = inserted_pairs(chunks, inserted)
                 shared = None
                 epoch = cloud_epoch()
                 if flights is not None and segment_options is not None and not context_dependent:
                     scopes.callback(group.scope.close)
                     shared = group.scope.enter_context(
-                        flights.segment(flight_key(segment.text, segment_options, epoch))
+                        flights.segment(
+                            flight_key(segment.text, segment_options, epoch, group.inserted)
+                        )
                     )
                 hit = None
                 if cache is not None and segment_options is not None and not cancel.is_set():
@@ -525,6 +593,8 @@ class TranslationJob:
                         segment_options,
                         epoch,
                         group.preceding_source,
+                        terms,
+                        group.inserted,
                     )
                     if diagnostics is not None:
                         diagnostics.append(LocalCache(hit is not None))
@@ -532,6 +602,22 @@ class TranslationJob:
                     yield Work(_Piece(segment, group, first=True, last=True, cached=hit))
                     continue
                 requested.add(segment.text)
+                sent = [chunk.text for chunk in chunks or () if chunk.translatable]
+                if cache is not None and group.inserted and len(provider_names) > 1 == len(sent):
+                    answer = self._cached_segment(
+                        segment.text,
+                        source,
+                        target,
+                        formality,
+                        cache,
+                        provider_names[1:],
+                        options,
+                        epoch,
+                        group.preceding_source,
+                    )
+                    if answer is not None:
+                        # The space around the text comes back later.
+                        known_answers[sent[0]] = replace(answer, text=answer.text.strip())
                 # Let a serial job store this segment before looking up a later copy.
                 next_segment_can_hit_cache = (
                     batch_size > 1
@@ -541,7 +627,8 @@ class TranslationJob:
                     and segment_index + 1 < len(segments)
                     and segments[segment_index + 1].text in requested
                 )
-                chunks = chunker.split_segment(segment.text, max_units)
+                if chunks is None:
+                    chunks = chunker.split_segment(segment.text, max_units)
                 if segment.separator:
                     last = chunks[-1]
                     chunks[-1] = replace(last, separator=last.separator + segment.separator)
@@ -556,13 +643,16 @@ class TranslationJob:
                             and chunk.text not in keys
                             and not (uses_cloud and is_context_dependent(chunk.text))
                         ):
-                            key = flight_key(chunk.text, segment_options, epoch)
+                            item = inserted.get(chunk.text)
+                            key = flight_key(
+                                chunk.text, segment_options, epoch, item.pairs if item else ()
+                            )
                             flights.reserve(key, shared)
                             keys[chunk.text] = key
                 for index, chunk in enumerate(chunks):
-                    terms: tuple[GlossaryEntry, ...] = ()
+                    matched: tuple[GlossaryEntry, ...] = ()
                     if glossary_matcher is not None and chunk.translatable:
-                        terms = (
+                        matched = (
                             segment_options.glossary
                             if segment_options is not None
                             else glossary_matcher.for_block((chunk.text,))
@@ -574,7 +664,8 @@ class TranslationJob:
                         last=index == len(chunks) - 1,
                         request_index=segment.index if index == 0 else next(continuation_indexes),
                         prefix=prefix if index == 0 else "",
-                        glossary=terms,
+                        glossary=matched,
+                        inserted=inserted.get(chunk.text),
                     )
                     if not chunk.translatable:
                         yield Work(piece)
@@ -658,9 +749,16 @@ class TranslationJob:
                                     iter(group.cloud_epochs), DEFAULT_CLOUD_CACHE_EPOCH
                                 ),
                                 preceding_source=group.preceding_source,
+                                inserted_terms=group.inserted if True in group.has_terms else (),
                             )
+                            detected = group.detected
+                            if True in group.has_terms and not terms.fits(detected):
+                                # Only some parts have the language of the glossary.
+                                detected = terms.language
+                            elif group.has_terms == {False} and terms.fits(detected):
+                                detected = group.foreign or detected
                             cache.store(
-                                key, TranslationResult(translated, group.detected, provider, notes)
+                                key, TranslationResult(translated, detected, provider, notes)
                             )
             group.scope.close()
 
@@ -713,6 +811,10 @@ class TranslationJob:
                                 group.cloud_epochs.add(result.cloud_cache_epoch)
                             group.detected = group.detected or result.detected_source
                             group.notes.extend(result.notes)
+                            if piece.inserted is not None:
+                                group.has_terms.add(result.has_terms)
+                                if not result.has_terms:
+                                    group.foreign = result.detected_source
                             if group.cache_options is None:
                                 group.glossary.update(dict.fromkeys(piece.glossary))
                         if piece.cached is not None and on_provider is not None:
@@ -728,14 +830,18 @@ class TranslationJob:
             cancelled = processed < total
         except TranslationError as exc:
             failure = exc
+        translated_text = "".join(parts)
         return JobResult(
-            "".join(parts),
+            translated_text,
             detected_source,
             cancelled,
             failure,
             tuple(providers),
             tuple(segment_notes) if any(segment_notes) else (),
             TranslationAnnotations(options.register, tuple(annotations)) if annotations else None,
+            terms.missing((segment.text for segment in segments), translated_text, detected_source)
+            if terms and failure is None and not cancelled
+            else (),
         )
 
     def _serial_attempt(
@@ -788,8 +894,10 @@ class TranslationJob:
         options: TranslationOptions,
         cloud_cache_epoch: str,
         preceding_source: str,
+        terms: ChosenTerms | None = None,
+        inserted: tuple[tuple[str, str], ...] = (),
     ) -> TranslationResult | None:
-        for provider in provider_names:
+        def lookup(provider: str, pairs: tuple[tuple[str, str], ...]) -> TranslationResult | None:
             key = translation_key(
                 provider,
                 source,
@@ -799,9 +907,20 @@ class TranslationJob:
                 options,
                 cloud_cache_epoch=cloud_cache_epoch,
                 preceding_source=preceding_source,
+                inserted_terms=pairs,
             )
-            result = cache.lookup(key, provider)
-            if result is not None:
+            return cache.lookup(key, provider)
+
+        if terms is not None and inserted:
+            result = lookup(DLX_PROFILE.provider, inserted)
+            if result is not None and terms.fits(result.detected_source):
+                return result
+        for provider in provider_names:
+            result = lookup(provider, ())
+            # A plain entry has no terms. It counts only if they do not belong into this text.
+            if result is not None and not (
+                terms is not None and inserted and terms.fits(result.detected_source)
+            ):
                 return result
         return None
 

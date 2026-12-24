@@ -161,6 +161,7 @@ class ScreenTranslation(QObject):
         self._target = Language.UK
         self._revision = 0
         self._original = False
+        self._lacks_terms = False
         self._countdown = QTimer(self)
         self._countdown.setInterval(1000)
         self._countdown.timeout.connect(self._show_limit)
@@ -205,6 +206,11 @@ class ScreenTranslation(QObject):
     @qt_property(bool, notify=changed)
     def doubtful(self) -> bool:
         return self._stage == "done" and any(place.doubtful for place in self._places)
+
+    @qt_property(bool, notify=changed)
+    def lacks_terms(self) -> bool:
+        """Whether glossary terms of the region are not in its translation."""
+        return self._stage == "done" and self._lacks_terms
 
     @qt_property(bool, notify=changed)
     def original(self) -> bool:
@@ -350,6 +356,7 @@ class ScreenTranslation(QObject):
         self._detected = None
         self._problem = ""
         self._original = False
+        self._lacks_terms = False
 
     def _leave_work(self) -> None:
         self._countdown.stop()
@@ -476,6 +483,7 @@ class ScreenTranslation(QObject):
             return
         self._texts = texts
         self._detected = result.detected_source
+        self._lacks_terms = bool(result.missing_terms)
         if texts == [place.text for place in places]:
             self._stage = "same"
             self._change(announce=True)

@@ -192,6 +192,33 @@ Item {
             visible: page.file.compares_words
             text: qsTr("Formulas are not changed. Some look for words in the cells, so check their results.")
         }
+        Rectangle {
+            objectName: "file_terms"
+            Layout.fillWidth: true
+            visible: page.file.lacks_terms
+            implicitHeight: Theme.controlHeight + Theme.gapSmall
+            radius: Theme.radius
+            color: Theme.accentSoft
+            border.width: Theme.contrast ? 1 : 0
+            border.color: Theme.line
+
+            Icon {
+                x: Theme.gapMedium
+                height: parent.height
+                text: "\uE82D"
+                size: 14
+                color: Theme.accent
+            }
+            ElidedText {
+                x: 40
+                width: parent.width - x - Theme.gapMedium
+                height: parent.height
+                text: qsTr("Some glossary terms were not used.")
+                font.pixelSize: Theme.noteText
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+        }
         GridLayout {
             // A narrow window has no room for a third column.
             columns: page.width < 800 ? 1 : 2

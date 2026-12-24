@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from threading import Event, Lock
 from time import monotonic
 
 from dlx_tray.contracts.cloud_v1 import DEFAULT_CLOUD_CACHE_EPOCH
 from dlx_tray.core import chunker
+from dlx_tray.core.glossary_terms import InsertedTerms
 from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
     CloudQuotaExceededError,
@@ -91,7 +92,13 @@ class FallbackTranslator:
         on_provider: Callable[[str], None] | None = None,
         on_rate_limit: Callable[[str], None] | None = None,
         dispatch: RequestDispatch | None = None,
+        inserted: Mapping[str, InsertedTerms] | None = None,
+        known_answers: Mapping[str, TranslationResult] | None = None,
     ) -> list[TranslationResult]:
+        """Translate a batch. Only DLX gets the glossary terms in ``inserted``.
+
+        A provider after it is not asked again for a text in ``known_answers``.
+        """
         if not texts:
             return []
         block = ContextBlock(tuple(IndexedSegment(index, text) for index, text in enumerate(texts)))
@@ -102,6 +109,21 @@ class FallbackTranslator:
                 raise TranslationCancelledError("cancelled before provider request")
             last = index == len(self._providers) - 1
             name = provider.name
+            if index and known_answers:
+                known = {
+                    segment.index: answer
+                    for segment in block.segments
+                    if (answer := known_answers.get(segment.text)) and answer.provider == name
+                }
+                if known:
+                    translated.update(known)
+                    block = ContextBlock(
+                        tuple(item for item in block.segments if item.index not in known)
+                    )
+                    if on_provider is not None:
+                        on_provider(name)
+                    if not block.segments:
+                        return [translated[position] for position in range(len(texts))]
 
             def started(name: str = name) -> None:
                 if on_provider is not None:
@@ -124,7 +146,7 @@ class FallbackTranslator:
                     )
                 else:
                     output = _translate_segments(
-                        provider, block, source, target, formality, control
+                        provider, block, source, target, formality, control, inserted
                     )
                 translated.update((item.index, item.result) for item in output)
                 return [translated[position] for position in range(len(texts))]
@@ -180,6 +202,7 @@ def _translate_segments(
     target: Language,
     formality: Formality,
     dispatch: RequestDispatch,
+    inserted: Mapping[str, InsertedTerms] | None,
 ) -> list[IndexedResult]:
     def send(texts: list[str]) -> list[TranslationResult]:
         if isinstance(provider, DeeplxTranslator):
@@ -190,6 +213,7 @@ def _translate_segments(
                 formality,
                 dispatch=dispatch,
                 minimum_cooldown=_MIN_COOLDOWN,
+                inserted=inserted,
             )
         if isinstance(provider, DeepLOfficialTranslator):
             return provider.translate(texts, source, target, formality, dispatch=dispatch)

@@ -17,6 +17,7 @@ from dlx_tray.core.models import (
     Formality,
     Language,
     LocalCooldownError,
+    MissingTerm,
     RateLimitedError,
     TranslationAnnotations,
     TranslationError,
@@ -104,6 +105,7 @@ class TranslationController(QObject):
         self._detected: dict[QTextDocument, tuple[tuple[Language, Language], Language | None]] = {}
         # The translation next to each source. An edit removes its entry.
         self._translated: dict[QTextDocument, Translation] = {}
+        self._missing_terms: dict[QTextDocument, tuple[MissingTerm, ...]] = {}
         self.source_file: SourceFile | None = None
         self.ai_mode = False
         self.job = job
@@ -186,6 +188,12 @@ class TranslationController(QObject):
         if shown is None or (shown.source_lang, shown.target_lang) != self.languages:
             return None
         return shown
+
+    def missing_terms(self, document: QTextDocument) -> tuple[MissingTerm, ...]:
+        """Glossary terms that the present translation of a source does not have."""
+        if self._current(document) is None:
+            return ()
+        return self._missing_terms.get(document, ())
 
     @property
     def has_source(self) -> bool:
@@ -347,9 +355,12 @@ class TranslationController(QObject):
         provider: str,
         annotations: TranslationAnnotations | None = None,
         document: QTextDocument | None = None,
+        missing_terms: tuple[MissingTerm, ...] = (),
     ) -> None:
         source, target = self.languages
-        self._translated[self.source_document if document is None else document] = Translation(
+        document = self.source_document if document is None else document
+        self._missing_terms[document] = missing_terms
+        self._translated[document] = Translation(
             source_lang=source,
             target_lang=target,
             source_text=source_text,
@@ -364,6 +375,7 @@ class TranslationController(QObject):
         source_document: QTextDocument,
         result_document: QTextDocument,
         result: TranslationResult,
+        missing_terms: tuple[MissingTerm, ...] = (),
     ) -> None:
         """Show a translation that nobody asked for with the button.
 
@@ -372,7 +384,11 @@ class TranslationController(QObject):
         # The view keeps its place, because this happens again and again while the user types.
         result_document.setPlainText(result.text)
         self._mark_current(
-            document_text(source_document), result.text, result.provider, document=source_document
+            document_text(source_document),
+            result.text,
+            result.provider,
+            document=source_document,
+            missing_terms=missing_terms,
         )
         detected = result.detected_source
         if self.source_language != Language.AUTO or detected is None or not detected.can_be_target:
@@ -538,7 +554,7 @@ class TranslationController(QObject):
             job = self._select_job(options)
         else:
             job = self.job
-            if job is not None and self.ai_mode:
+            if job is not None and (self.ai_mode or options.term_glossaries):
                 job = replace(job, default_options=options)
         if job is None:
             return
@@ -615,7 +631,13 @@ class TranslationController(QObject):
         # A skipped part is still in the source language.
         if not result.cancelled and None not in result.chunk_providers:
             providers = dict.fromkeys(filter(None, result.chunk_providers))
-            self._mark_current(source_text, result.text, ", ".join(providers), result.annotations)
+            self._mark_current(
+                source_text,
+                result.text,
+                ", ".join(providers),
+                result.annotations,
+                missing_terms=result.missing_terms,
+            )
         self.message_changed.emit(
             self.tr("Translation cancelled.")
             if result.cancelled

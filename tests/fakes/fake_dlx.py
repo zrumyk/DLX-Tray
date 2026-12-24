@@ -56,6 +56,9 @@ class FakeDLX(ThreadingHTTPServer):
         self.stopping = Event()
         self._steps = deque(script)
         self.on_request: Callable[[list[str], str], str] | None = None
+        # What to answer instead of the marked text, and the language that detection finds.
+        self.answers: dict[str, str] = {}
+        self.detected = "EN"
         self._lock = Lock()
         super().__init__(("127.0.0.1", 0), _Handler)
 
@@ -168,7 +171,9 @@ class _Handler(BaseHTTPRequestHandler):
             translated = ["" if item.strip() else item for item in texts]
         else:
             translated = [
-                f"[{target}] {item[::-1] if step == 'reverse' else item}" if item.strip() else item
+                server.answers.get(item, f"[{target}] {item[::-1] if step == 'reverse' else item}")
+                if item.strip()
+                else item
                 for item in texts
             ]
             if step == "blank-last":
@@ -180,7 +185,7 @@ class _Handler(BaseHTTPRequestHandler):
             {
                 "code": 200,
                 "data": translated[0] if isinstance(text, str) else translated,
-                "source_lang": "EN" if source.lower() == "auto" else source,
+                "source_lang": server.detected if source.lower() == "auto" else source,
                 "target_lang": target,
                 "alternatives": None,
                 "id": 123,

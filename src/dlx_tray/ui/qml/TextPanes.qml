@@ -17,6 +17,8 @@ Rectangle {
     property bool outdated: false
     // Whether the result can be starred.
     property bool savable: false
+    // Glossary terms that the result does not have.
+    property var termHint: null
     // Distinguishes the object names of the two pages.
     property string prefix
     // The part of the width that the source takes. The user can drag the border.
@@ -132,6 +134,19 @@ Rectangle {
             placeholder: panes.editable ? qsTr("Translation") : ""
             onCursorMoved: position => panes.inspected(position, false)
             readOnly: true
+        }
+        Loader {
+            // Most translations have no hint.
+            active: panes.termHint !== null && panes.termHint.text
+            visible: active
+            Layout.fillWidth: true
+            Layout.margins: Theme.gapMedium
+            Layout.topMargin: 0
+            sourceComponent: TermHint {
+                hint: panes.termHint
+                prefix: panes.prefix
+                visibleRows: panes.height < 420 ? 2 : 4
+            }
         }
         Rectangle {
             Layout.fillWidth: true

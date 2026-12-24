@@ -28,29 +28,6 @@ ColumnLayout {
         nameFilters: [qsTr("CSV glossary (*.csv)"), qsTr("TSV glossary (*.tsv)")]
         onAccepted: page.glossaries.export_file(selectedFile, selectedNameFilter.index === 1)
     }
-    Rectangle {
-        Layout.fillWidth: true
-        implicitHeight: note.implicitHeight + 2 * Theme.gapMedium
-        visible: !page.shell.ai_tools.available
-        radius: Theme.panelRadius
-        color: Theme.warnSoft
-
-        Icon {
-            x: Theme.gapLarge
-            height: parent.height
-            text: "\uE946"
-            color: Theme.warn
-        }
-        ThemedText {
-            id: note
-            objectName: "glossaries_note"
-            anchors.verticalCenter: parent.verticalCenter
-            x: 42
-            width: parent.width - x - Theme.gapLarge
-            text: qsTr("Glossaries work only in AI mode, which is off for now. You can still edit, import and export them.")
-            wrapMode: Text.Wrap
-        }
-    }
     Item {
         Layout.fillWidth: true
         Layout.fillHeight: true

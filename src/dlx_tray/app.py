@@ -241,7 +241,7 @@ def _run_window(
         """Translate a short text with DLX, outside the pages of the window."""
         if dlx is None:
             return None
-        job = make_job(dlx)
+        job = make_job(dlx, window.term_options)
         if attempts is not None:
             job = replace(job, retry_policy=RetryPolicy(max_attempts=attempts))
         history = partial(HistoryStore, history_path, settings.history_limit)
@@ -387,7 +387,9 @@ def _run_window(
             cache=cache if settings.cache_enabled else None,
             flights=flights,
             diagnostics=diagnostics,
-            default_options=options if uses_cloud_blocks else DEFAULT_TRANSLATION_OPTIONS,
+            default_options=options
+            if uses_cloud_blocks
+            else TranslationOptions(term_glossaries=options.term_glossaries),
         )
 
     def refresh_job() -> None:

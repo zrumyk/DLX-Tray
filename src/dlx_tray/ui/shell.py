@@ -72,6 +72,7 @@ from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_window import SelectionWindow
 from dlx_tray.ui.settings_page import MakeController, SettingsPage
 from dlx_tray.ui.status_controller import StatusController
+from dlx_tray.ui.term_hint import TermHint
 from dlx_tray.ui.term_review import TermReview
 from dlx_tray.ui.text_loader import IMMEDIATE_CHARS, TextLoader
 from dlx_tray.ui.text_panes import attach_document
@@ -191,6 +192,9 @@ class Shell(QObject):
         self.automatic.translated.connect(self.status.drop_outcome)
         self.files.message_changed.connect(self.status.show_message)
         self.glossary.message_changed.connect(self.status.show_message)
+        self.glossary.changed.connect(self._glossary_changed)
+        self._text_hint = TermHint(self)
+        self.translation.state_changed.connect(self._update_text_hint)
         self.operations.busy_changed.connect(self.busy_changed)
         self.operations.stopped.connect(self._worker_stopped)
         self.translation.settings_requested.connect(self.settings_requested)
@@ -431,7 +435,7 @@ class Shell(QObject):
     ) -> None:
         self._discard_confirmed = False
         languages = self.translation.languages
-        options = DEFAULT_TRANSLATION_OPTIONS
+        options = self.term_options
         if self.ai_mode:
             options = replace(
                 self.tools.options,
@@ -751,6 +755,18 @@ class Shell(QObject):
     @qt_property(QObject)
     def glossaries_page(self) -> QObject:
         return self.glossaries
+
+    @qt_property(QObject)
+    def text_hint(self) -> QObject:
+        return self._text_hint
+
+    @Slot()
+    def _update_text_hint(self) -> None:
+        self._text_hint.show(self.translation.missing_terms(self._source_text))
+
+    @Slot()
+    def _glossary_changed(self) -> None:
+        self.automatic.set_glossaries(self.glossary.term_glossaries)
 
     @Slot(str)
     def _ask_to_delete_glossary(self, name: str) -> None:
@@ -1197,6 +1213,11 @@ class Shell(QObject):
     @property
     def philology_options(self) -> TranslationOptions:
         return self.tools.options
+
+    @property
+    def term_options(self) -> TranslationOptions:
+        """The chosen glossaries, for a translation outside the pages of the window."""
+        return TranslationOptions(term_glossaries=self.glossary.term_glossaries)
 
     @property
     def diagnostic_provider(self) -> DiagnosticProvider | None:
