@@ -74,12 +74,13 @@ def main() -> None:
     app = QApplication([])
     app.setQuitOnLastWindowClosed(False)
     shell = Shell(glossary_path=Path(sys.argv[1]) / "glossaries.sqlite3")
-    # Beside every monitor and without the focus, so it disturbs nobody.
+    # Beside every monitor and without the focus, so it disturbs nobody. Windows allows no window
+    # larger than the screen, and the one of the CI has 1024 x 768.
     shell.window.setProperty("_q_showWithoutActivating", True)
-    shell.window.setGeometry(-6000, 100, 1100, 700)
+    shell.window.setGeometry(-6000, 100, 960, 640)
     shell.show()
     # Outside of the screen no frame is drawn, and only a frame puts the content in place.
-    for width in (1101, 1100):
+    for width in (961, 960):
         shell.window.setWidth(width)
         shell.window.grabWindow()
         QTest.qWait(50)
