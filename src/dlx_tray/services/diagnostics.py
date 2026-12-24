@@ -111,6 +111,7 @@ _ERROR_NAMES = frozenset(
         "SourceOverwriteError",
         "GlossaryFormatError",
         "OcrError",
+        "OcrNotNeededError",
         "OcrUnavailableError",
         "OcrTimeoutError",
         "OcrCancelledError",
