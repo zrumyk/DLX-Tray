@@ -1,14 +1,16 @@
-<!-- v4.5.0 -->
+<!-- v4.6.0 -->
 ## English
 
-- **Glossaries work without AI.** From English and German to English, German, or Ukrainian, DLX puts your terms into the translation. A hint names the ones that are missing. Choose **Use** on the **Glossaries** page to start.
-- **Images**: the translation now appears in the opened image. You still check the text first, and nothing is sent before **Translate**.
-- **Over the screen**: press **L** for another language and **R** to read the same place again.
-- A large area with much text is read more than twice as fast.
+- **A new look.** The pages stand at the top, and the text and its translation are two sheets.
+- **Glossaries beside the language**: switch them, choose another one, or add a term where you translate.
+- **Images** use the whole page. Enlarge them and save the translated picture. A new image is read only after you press **Translate** or **Read the text**.
+- **Files** show their kind and progress, and you choose the format beside **Save…**, also plain text.
+- `Ctrl+1` to `Ctrl+6` open the pages.
 
 ## Українська
 
-- **Глосарії працюють без AI.** З англійської та німецької на англійську, німецьку чи українську DLX вставляє ваші терміни в переклад. Підказка називає ті, яких бракує. Щоб почати, натисніть **«Використовувати»** на сторінці **«Глосарії»**.
-- **Зображення**: переклад тепер з'являється на відкритому зображенні. Текст і далі спершу перевіряєте ви, і до натискання **«Перекласти»** нічого не надсилається.
-- **Над екраном**: **L** вибирає іншу мову, **R** читає те саме місце ще раз.
-- Велика ділянка, де багато тексту, читається більш ніж удвічі швидше.
+- **Новий вигляд.** Сторінки стоять угорі, а текст і переклад лежать на двох аркушах.
+- **Глосарії біля мови**: вимикайте їх, вибирайте інший або додавайте термін там, де перекладаєте.
+- **Зображення** займають усю сторінку. Їх можна збільшувати, а перекладене фото зберегти. Нове зображення читається лише після **«Перекласти»** або **«Розпізнати текст»**.
+- **Файли** показують свій вид і поступ, а формат вибирається біля **«Зберегти…»**, також звичайний текст.
+- `Ctrl+1`–`Ctrl+6` відкривають сторінки.

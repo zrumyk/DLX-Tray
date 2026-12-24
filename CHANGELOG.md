@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.6.0] - 2026-12-24
+
 ### Changed
 - **The pages stand at the top**, in the row of the window buttons, and the sidebar is gone. The free part of the row moves the window. In a narrow window
   the names become icons with tooltips. **Settings** and **About** are at the right, and a new version appears beside them.
@@ -476,7 +478,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.5.0...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.6.0...HEAD
+[4.6.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.5.0...v4.6.0
 [4.5.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.4.0...v4.5.0
 [4.4.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.3.0...v4.4.0
 [4.3.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.2.0...v4.3.0
