@@ -5,6 +5,8 @@ from collections.abc import Callable
 from hashlib import sha256
 from pathlib import Path
 from threading import Event, get_ident
+from time import sleep
+from typing import Any
 
 import pytest
 from PySide6.QtCore import QRect, Qt
@@ -22,6 +24,7 @@ from dlx_tray.services import ocr
 from dlx_tray.services.glossary import Glossary
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.services.ocr import Fragment, Recognition, TextLine
+from dlx_tray.ui import images_page
 from dlx_tray.ui.overlay_text import text_font
 from dlx_tray.ui.shell import Shell
 
@@ -139,9 +142,9 @@ def test_corrected_deleted_and_added_paragraphs(
 
     draw = overlay_text.draw_translations
 
-    def record(preview, pixels, places, texts, label, scale):
+    def record(preview, pixels, places, texts, label, scale, erased=()):
         drawn.extend((place.text, words) for place, words in zip(places, texts, strict=True))
-        return draw(preview, pixels, places, texts, label, scale)
+        return draw(preview, pixels, places, texts, label, scale, erased)
 
     monkeypatch.setattr(overlay_text, "draw_translations", record)
     show()
@@ -371,3 +374,113 @@ def test_the_buttons_of_the_result_fit(
         left + button.width() <= right
         for left, button, right in zip(edges, buttons, edges[1:], strict=False)
     )
+
+
+def test_joined_paragraphs_are_sent_as_one(
+    shell: Shell, qtbot: QtBot, show: Open, translator: FakeTranslator
+) -> None:
+    show()
+    original = picture()
+    shell.images.document.setPlainText("Hafen Schalter offen\n\nBoote warten")
+    translate(shell, qtbot)
+    assert [call[0][0] for call in translator.calls] == ["Hafen Schalter offen", "Boote warten"]
+    drawn = shell._pictures.images["page-translated"]
+    # The old text of the second one is gone, because it stands in the first one now.
+    assert drawn.copy(row(140)) != original.copy(row(140)).convertToFormat(drawn.format())
+
+
+def test_a_transparent_background_becomes_white(
+    shell: Shell, qtbot: QtBot, show: Open, translator: FakeTranslator
+) -> None:
+    image = QImage(400, 300, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setFont(text_font(20, False))
+    painter.setPen(QColor("black"))
+    for words, bottom in LINES.items():
+        painter.drawText(40, bottom, words)
+    painter.end()
+    show(image=image)
+    translate(shell, qtbot)
+    drawn = shell._pictures.images["page-translated"]
+    assert drawn.pixelColor(5, 5) == QColor("white")
+    area = drawn.copy(row(60))
+    colours = {area.pixelColor(x, y).lightness() for x in range(360) for y in range(40)}
+    assert min(colours) < 80 and max(colours) == 255
+
+
+def test_the_text_page_gets_everything_about_the_translation(
+    shell: Shell, qtbot: QtBot, show: Open, translator: FakeTranslator
+) -> None:
+    write(shell, "older")
+    entries = (GlossaryEntry("Hafen", "порт"),)
+    shell.glossary.use((Glossary("G", Language.AUTO, Language.UK, id=1), entries))
+    show()
+    translate(shell, qtbot)
+    click(shell, "image_open_text")
+    QTest.qWait(50)
+    controller = shell.translation
+    assert controller.is_current and controller.detected_source is Language.EN
+    assert controller.can_swap and shell._text_hint.text
+    controller.source_document.undo()
+    assert controller.source_document.toPlainText() == "older"
+
+
+def test_a_skipped_part_is_not_a_finished_translation(
+    shell: Shell, qtbot: QtBot, show: Open
+) -> None:
+    broken = FakeTranslator(ProviderUnavailableError("down"))
+    shell.set_dlx_connection(
+        "DLX ready",
+        TranslationJob(
+            translator=broken, request_delay=0, retry_policy=RetryPolicy(max_attempts=1)
+        ),
+    )
+    show()
+    click(shell, "image_translate")
+    qtbot.waitUntil(lambda: bool(shell.failure))
+    shell.answer_failure("skip")
+    qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
+    QTest.qWait(100)
+    assert text(shell, "image_result_text").startswith("Hafen\n\nSCHALTER")
+    click(shell, "image_open_text")
+    assert not shell.translation.is_current and shell.translation.savable is None
+
+
+def test_an_answer_that_comes_at_once_is_shown(
+    shell: Shell,
+    qtbot: QtBot,
+    show: Open,
+    translator: FakeTranslator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start = shell.operations.start
+
+    def slowly(*args: Any, **options: Any) -> None:
+        start(*args, **options)
+        sleep(0.1)
+
+    monkeypatch.setattr(shell.operations, "start", slowly)
+    show()
+    translate(shell, qtbot)
+    assert shell.image_result.has_picture
+
+
+def test_a_problem_with_the_places_keeps_the_text(
+    shell: Shell, show: Open, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(images_page, "combine", lambda *_args: 1 / 0)
+    show()
+    assert shell.images.text == "\n\n".join(LINES) and not shell.images.places
+
+
+def test_the_text_page_keeps_the_name_of_its_provider(
+    shell: Shell, qtbot: QtBot, show: Open, translator: FakeTranslator
+) -> None:
+    shell.translation._show_provider("Older")
+    show()
+    translate(shell, qtbot)
+    assert shell.translation.provider == "Older"
+    click(shell, "image_open_text")
+    QTest.qWait(50)
+    assert shell.translation.provider == translator.name

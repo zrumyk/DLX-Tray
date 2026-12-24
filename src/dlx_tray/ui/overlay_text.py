@@ -198,13 +198,17 @@ def draw_translations(
     texts: Sequence[str],
     label: Label,
     scale: float,
+    erased: Sequence[Place] = (),
 ) -> tuple[QImage, list[DrawnText]]:
-    """Return the picture without the old text, and every translation for its place."""
+    """Return the picture without the old text, and every translation for its place.
+
+    The text of the erased places stands in one of the other translations.
+    """
     # A converted copy, because painting needs a format with real colours.
     cleaned = picture.convertToFormat(QImage.Format.Format_RGB32)
     painter = QPainter(cleaned)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    for place in places:
+    for place in (*places, *erased):
         if place.plain:
             for line in place.lines:
                 area = QRectF(line.left - 2, line.top - 2, line.width + 5, line.height + 5)

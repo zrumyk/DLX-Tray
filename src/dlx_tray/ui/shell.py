@@ -712,7 +712,7 @@ class Shell(QObject):
             return
         self.images.keep_text()
         self.page_requested.emit("text")
-        self.translation.show_translation(result)
+        self.translation.show_translation(*result)
 
     # History
 

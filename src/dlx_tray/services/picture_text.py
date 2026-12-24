@@ -6,15 +6,19 @@ The picture and the text stay in memory. Neither may reach the log.
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 from dlx_tray.services.ocr import Fragment, Recognition, TextLine, space_between
 
 PARAGRAPH = "\n\n"
-_BLANK_LINE = re.compile(r"\n[^\S\n]*\n\s*")
+# Everything up to the next blank line, without the space around it.
+_PARAGRAPH = re.compile(r"\S(?:(?!\n[^\S\n]*\n).)*(?<!\s)", re.DOTALL)
 # How much of a line its places have to hold before they replace it.
 _MOST_LETTERS = 0.8
+# A place with so many more letters shows that the reading for the review has cut its line off.
+_CUT_OFF = 1.3
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +26,8 @@ class Paragraph:
     text: str
     # The index of its place, or None if the picture has none for it.
     place: int | None = None
+    # Places whose text the user has joined to this paragraph.
+    joined: tuple[int, ...] = ()
 
 
 @dataclass(slots=True)
@@ -40,20 +46,28 @@ def combine(recognition: Recognition, places: Sequence[Sequence[Fragment]]) -> l
     """
     drafts: list[_Draft] = []
     by_place: dict[int, _Draft] = {}
-    seen: set[int] = set()
-    for line in recognition.lines:
-        found = _places_of(line, places)
-        seen.update(found)
-        if len(found) > 1:
-            parts = {place: _text_in(line, places[place]) for place in found}
-            if sum(map(_letters, parts.values())) >= _MOST_LETTERS * _letters(line.text):
-                for place in found:
-                    _add(drafts, by_place, parts[place], place, line, PARAGRAPH)
-                continue
-            # The engine has read more here than its places say.
-            _add(drafts, by_place, line.text, None, line, PARAGRAPH)
-        else:
-            _add(drafts, by_place, line.text, found[0] if found else None, line, line.separator)
+    covered = [_places_of(line, places) for line in recognition.lines]
+    seen = {place for found in covered for place in found}
+    # The engine has read more in these places than they say. Without a tie their lines keep the
+    # order of the reading, and the picture stays as it was there.
+    unsure = {
+        place
+        for line, found in zip(recognition.lines, covered, strict=True)
+        if len(found) > 1 and _letters_in(line, found, places) < _MOST_LETTERS * _letters(line.text)
+        for place in found
+    }
+    for line, found in zip(recognition.lines, covered, strict=True):
+        if len(found) > 1 and not unsure.intersection(found):
+            for place in found:
+                _add(drafts, by_place, _text_in(line, places[place]), place, line, PARAGRAPH)
+            continue
+        place = found[0] if found and not unsure.intersection(found) else None
+        text = line.text
+        if place is not None:
+            whole = _text_in(line, places[place])
+            if _letters(whole) >= _CUT_OFF * _letters(text):
+                text = whole
+        _add(drafts, by_place, text, place, line, line.separator)
     for place, lines in enumerate(places):
         if place in seen:
             continue
@@ -107,13 +121,19 @@ def _overlaps(line: TextLine, fragment: Fragment) -> bool:
 
 
 def _places_of(line: TextLine, places: Sequence[Sequence[Fragment]]) -> list[int]:
-    """The places that the line covers, from left to right."""
+    """The places that the line covers, in the order of reading."""
     found = {
         index: min(fragment.left for fragment in lines if _overlaps(line, fragment))
         for index, lines in enumerate(places)
         if any(_overlaps(line, fragment) for fragment in lines)
     }
-    return sorted(found, key=lambda index: found[index])
+    lines = [fragment for index in found for fragment in places[index]]
+    from_right = sum(fragment.right_to_left for fragment in lines) > len(lines) / 2
+    return sorted(found, key=lambda index: found[index], reverse=from_right)
+
+
+def _letters_in(line: TextLine, found: Sequence[int], places: Sequence[Sequence[Fragment]]) -> int:
+    return sum(_letters(_text_in(line, places[place])) for place in found)
 
 
 def _text_in(line: TextLine, place: Sequence[Fragment]) -> str:
@@ -149,7 +169,7 @@ class TiedText:
             self._starts = list(known)
             return
         first, end, last = self._difference(old, text)
-        if first == 0 and end == len(old):
+        if first == 0 and end == len(old) and len(self._starts) > 1:
             # Another text altogether has no place in the picture.
             self._starts = [len(text)] * len(self._starts)
         else:
@@ -189,11 +209,22 @@ class TiedText:
         return first, end, last
 
     def paragraphs(self) -> list[Paragraph]:
-        """The present text. A paragraph with a blank line inside stands there as several."""
-        edges = [0, *self._starts, len(self.text)]
+        """The present text, divided at its blank lines and nowhere else.
+
+        A paragraph belongs to the last place that begins before it or with it.
+        """
         result = []
-        for place, start, end in zip([None, *self._places], edges[:-1], edges[1:], strict=True):
-            for text in _BLANK_LINE.split(self.text[start:end].strip()):
-                if text.strip():
-                    result.append(Paragraph(text.strip(), place))
+        for match in _PARAGRAPH.finditer(self.text):
+            begin, end = match.span()
+            own = bisect_right(self._starts, begin) - 1
+            joined = tuple(
+                place
+                for index, place in enumerate(self._places)
+                if index > own
+                and place is not None
+                and begin < self._starts[index] < end
+                and self._starts[index] < min([*self._starts[index + 1 :], end])
+            )
+            place = self._places[own] if own >= 0 else None
+            result.append(Paragraph(match[0], place, joined))
         return result

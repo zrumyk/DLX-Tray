@@ -51,6 +51,9 @@ _BACKGROUND_REDUCTION = 6
 _INK = [max(0, 255 - round(value * 1.6)) for value in range(256)]
 # Wider than any space between words, measured in heights of the words.
 _WIDE_GAP = 1.4
+# Seconds for the second reading after the first one, in a review.
+_PATIENCE = 0.4
+_LONGEST_LEFT = 10.0
 # A larger picture is divided, in enlarged pixels. Starting more engines costs a smaller one more.
 _LARGEST_WHOLE = 4_000_000
 _PART_PIXELS = 2_000_000
@@ -501,6 +504,8 @@ def _read_twice(
             with _engine(language, models, cancel, deadline) as api:
                 main, main_scale = _more_attempts(api, picture, main, scale, cancel, deadline)
     else:
+        # Left alone it would keep the app from ending until then.
+        sparse_deadline = min(deadline, monotonic() + _LONGEST_LEFT) if reviewed else deadline
 
         def read(is_sparse: bool) -> tuple[_Reading, float]:
             import tesserocr
@@ -508,7 +513,7 @@ def _read_twice(
             with _engine(language, models, cancel, deadline) as api:
                 if is_sparse:
                     mode = tesserocr.PSM.SPARSE_TEXT
-                    return _read(api, clean, mode, cancel, deadline), scale
+                    return _read(api, clean, mode, cancel, sparse_deadline), scale
                 if reviewed:
                     return _reviewed_reading(api, picture, pixels, scale, cancel, deadline)
                 reading = _read(api, pixels, tesserocr.PSM.AUTO, cancel, deadline)
@@ -517,8 +522,23 @@ def _read_twice(
                 return _more_attempts(api, picture, reading, scale, cancel, deadline)
 
         # The engine works outside the interpreter lock, so the second reading costs little time.
-        with ThreadPoolExecutor(2) as pool:
-            (main, main_scale), (sparse, _) = pool.map(read, (False, True))
+        pool = ThreadPoolExecutor(2)
+        begun = monotonic()
+        try:
+            first, second = pool.submit(read, False), pool.submit(read, True)
+            main, main_scale = first.result()
+            # A photo gives the second reading much to do and little to find. The user waits for
+            # the text, so it gets a little more time than the first one.
+            patience = max(_PATIENCE, 0.5 * (monotonic() - begun)) if reviewed else None
+            try:
+                sparse, _ = second.result(patience)
+            except (TimeoutError, OcrTimeoutError):
+                if not reviewed:
+                    raise
+                sparse = _Reading((), (), (), 0.0)
+        finally:
+            # It ends by itself, and one limit counts its engine as long as it runs.
+            pool.shutdown(wait=False, cancel_futures=True)
     return main, main_scale, _join_readings(main, main_scale, sparse, scale)
 
 

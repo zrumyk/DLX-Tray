@@ -1,5 +1,8 @@
 """Tie the text of a picture to its places, and keep the ties while it is corrected."""
 
+import re
+from dataclasses import replace
+
 import pytest
 
 from dlx_tray.services.ocr import Fragment, Recognition, TextLine
@@ -100,9 +103,11 @@ TEXT = "One\n\nTwo\n\nThree"
         # An added one belongs to the paragraph before it.
         ("One\n\nnew\n\nTwo\n\nThree", [("One", 0), ("new", 0), ("Two", 1), ("Three", 2)]),
         ("One\n\nTwo\n\nThree\n\nnew", [("One", 0), ("Two", 1), ("Three", 2), ("new", 2)]),
-        ("OneTwo\n\nThree", [("One", 0), ("Two", 1), ("Three", 2)]),
-        # A replaced border: the new text belongs to the first paragraph.
-        ("One\n\nT-hree", [("One", 0), ("T-", 1), ("hree", 2)]),
+        # The user has joined two paragraphs, also in the middle of a word.
+        ("OneTwo\n\nThree", [("OneTwo", 0), ("Three", 2)]),
+        ("One Two\n\nThree", [("One Two", 0), ("Three", 2)]),
+        ("One\nTwo\n\nThree", [("One\nTwo", 0), ("Three", 2)]),
+        ("One\n\nT-hree", [("One", 0), ("T-hree", 1)]),
         ("", []),
         ("zzz", [("zzz", None)]),
     ],
@@ -111,7 +116,10 @@ def test_ties_follow_the_edit(text: str, expected: list[tuple[str, int | None]])
     tied = TiedText(THREE)
     assert tied.text == TEXT
     tied.edit(text)
-    assert [(item.text, item.place) for item in tied.paragraphs()] == expected
+    paragraphs = tied.paragraphs()
+    assert [(item.text, item.place) for item in paragraphs] == expected
+    # What is sent is what the editor shows.
+    assert "\n\n".join(item.text for item in paragraphs) == re.sub(r"\n{2,}", "\n\n", text).strip()
 
 
 def test_undo_brings_the_ties_back() -> None:
@@ -129,3 +137,47 @@ def test_text_without_a_place() -> None:
     tied.edit("One\n\nTwo and\n\nThree")
     assert tied.paragraphs() == [Paragraph("One", 0), Paragraph("Two and"), Paragraph("Three", 1)]
     assert TiedText().paragraphs() == []
+
+
+def test_joined_places_are_named() -> None:
+    tied = TiedText(THREE)
+    tied.edit("One Two\n\nThree")
+    assert [item.joined for item in tied.paragraphs()] == [(1,), ()]
+    # The place of a deleted paragraph is not joined to another one.
+    tied.edit("One\n\nThree")
+    assert [item.joined for item in tied.paragraphs()] == [(), ()]
+
+
+def test_the_only_place_keeps_a_new_text() -> None:
+    tied = TiedText((Paragraph("Hello world", 0),))
+    tied.edit("Something else")
+    assert tied.paragraphs() == [Paragraph("Something else", 0)]
+
+
+def test_a_line_that_was_cut_off_gets_its_rest() -> None:
+    recognition = read(line("Boats wait", 0, right=100))
+    assert combine(recognition, [[fragment("Boats wait here at the pier", 0)]]) == [
+        Paragraph("Boats wait here at the pier", 0)
+    ]
+
+
+def test_an_unsure_line_keeps_the_order_of_the_text() -> None:
+    recognition = read(
+        line("aaa", 0), line("bbb with much more text here", 30, " "), line("ccc", 60, " ")
+    )
+    left = [
+        fragment("aaa", 0, right=100),
+        fragment("bbb", 30, right=100),
+        fragment("ccc", 60, right=100),
+    ]
+    right = [fragment("more", 30, left=200)]
+    assert combine(recognition, [left, right]) == [
+        Paragraph("aaa bbb with much more text here ccc")
+    ]
+
+
+def test_right_to_left_places_keep_their_order() -> None:
+    recognition = read(line("\u0623\u0628 \u062a\u062b", 0))
+    first = replace(fragment("\u0623\u0628", 0, left=200), right_to_left=True)
+    second = replace(fragment("\u062a\u062b", 0, right=100), right_to_left=True)
+    assert [item.place for item in combine(recognition, [[second], [first]])] == [1, 0]

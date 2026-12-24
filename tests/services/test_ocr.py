@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from threading import BoundedSemaphore, Event, Lock
+from time import monotonic
 from typing import Any
 from unittest.mock import Mock
 
@@ -429,3 +430,25 @@ def test_pale_text_is_not_cut(ink: int, back: int) -> None:
         for edge in {part.top, part.bottom} - {0, 2160}:
             assert not any(2 * top + 6 < edge < 2 * top + 40 for top in tops), edge
         assert (part.left, part.right) == (0, 3840)
+
+
+@needs("eng")
+def test_a_slow_second_reading_does_not_hold_the_review_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """As in a photo, where every texture looks like letters."""
+    ended = Event()
+    read = ocr._read
+
+    def slow(api: Any, pixels: Pixels, mode: Any, cancel: Event, deadline: float) -> Any:
+        if int(mode) == 11 and pixels.height > ocr._FEW_LINES_HEIGHT:
+            ended.wait(5)
+        return read(api, pixels, mode, cancel, deadline)
+
+    monkeypatch.setattr(ocr, "_read", slow)
+    picture = draw("\n".join(row_text(row) for row in range(8)))
+    started = monotonic()
+    result = recognize(picture, Language.EN, cancel=Event())
+    assert monotonic() - started < 4
+    ended.set()
+    assert row_text(7) in result.text and len(result.fragments) == 8

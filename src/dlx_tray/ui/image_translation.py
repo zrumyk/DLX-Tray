@@ -49,12 +49,14 @@ class _Drawing(QThread):
         self,
         request: _Request,
         texts: dict[int, str],
+        joined: set[int],
         colours: tuple[QColor, QColor],
         parent: QObject,
     ) -> None:
         super().__init__(parent)
         self._request = request
         self._texts = texts
+        self._joined = joined
         self._colours = colours
         self.result: QImage | None = None
 
@@ -71,6 +73,7 @@ class _Drawing(QThread):
                 [*self._texts.values()],
                 Label(*self._colours),
                 1.0,
+                [self._request.places[index] for index in sorted(self._joined)],
             )
             painter = QPainter(picture)
             for item in drawn:
@@ -107,7 +110,7 @@ class ImageTranslation(QObject):
         self._drawing: _Drawing | None = None
         # Also the ones whose picture nobody waits for.
         self._running: set[_Drawing] = set()
-        self._provider_name = ""
+        self._answer: JobResult | None = None
         self._note = ""
         self._original = False
         self._revision = 0
@@ -179,17 +182,19 @@ class ImageTranslation(QObject):
     # Interface for the shell
 
     @property
-    def result(self) -> Translation | None:
+    def result(self) -> tuple[Translation, JobResult] | None:
         """What the Text page can take over."""
-        if self._stage != "done" or self._request is None:
+        if self._stage != "done" or self._request is None or self._answer is None:
             return None
-        return Translation(
+        providers = dict.fromkeys(filter(None, self._answer.chunk_providers))
+        shown = Translation(
             source_lang=self._request.source,
             target_lang=self._request.target,
             source_text=self._request.text,
             target_text=document_text(self.document),
-            provider=self._provider_name,
+            provider=", ".join(providers),
         )
+        return shown, self._answer
 
     def start(self, options: TranslationOptions) -> None:
         paragraphs = tuple(self._page.paragraphs)
@@ -203,13 +208,12 @@ class ImageTranslation(QObject):
             self._page.preview,
         )
         worker = self._translation.translate_apart(
-            request.text, request.source, request.target, options
+            request.text, request.source, request.target, options, self._finished
         )
         if worker is None:
             return
         self._request = request
         self._worker = worker
-        worker.finished.connect(self._finished)
         self._set_stage("translating")
 
     @Slot()
@@ -218,7 +222,7 @@ class ImageTranslation(QObject):
         operations = self._translation.operations
         if self._worker is not None and self._worker is operations.worker:
             operations.cancel()
-        self._worker = self._request = self._drawing = None
+        self._worker = self._request = self._drawing = self._answer = None
         self._provider.images.pop(_PICTURE, None)
         self._note = ""
         self._original = False
@@ -256,7 +260,7 @@ class ImageTranslation(QObject):
         if result.cancelled or result.error is not None:
             self.leave()
             return
-        self._provider_name = ", ".join(dict.fromkeys(filter(None, result.chunk_providers)))
+        self._answer = result
         self.document.setPlainText(result.text)
         self.hint.show(result.missing_terms)
         answers = result.text.split(PARAGRAPH)
@@ -280,7 +284,9 @@ class ImageTranslation(QObject):
             self._note = self.tr(
                 "Some of the text has no place in the image. The whole translation is here."
             )
-        drawing = _Drawing(request, texts, self._colours, self)
+        # Their text stands in the paragraph that the user has joined them to.
+        joined = {place for item in request.paragraphs for place in item.joined} - texts.keys()
+        drawing = _Drawing(request, texts, joined, self._colours, self)
         self._drawing = drawing
         self._running.add(drawing)
         drawing.finished.connect(lambda: self._drawn(drawing))

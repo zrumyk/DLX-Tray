@@ -403,14 +403,6 @@ class TranslationController(QObject):
 
     def show_entry(self, entry: HistoryEntry, *, saved: bool = False) -> None:
         """Put a saved translation into the text documents."""
-        self._show_translation(entry)
-        self.message_changed.emit(
-            self.tr("Opened saved translation.")
-            if saved
-            else self.tr("Opened translation from history.")
-        )
-
-    def _show_translation(self, entry: Translation) -> None:
         self.source_language = (
             entry.source_lang if entry.source_lang.can_be_source else Language.AUTO
         )
@@ -424,6 +416,11 @@ class TranslationController(QObject):
         if entry.annotations is not None:
             self.annotated.emit(entry.annotations, entry.source_text, entry.target_text, True)
         self.clear_status()
+        self.message_changed.emit(
+            self.tr("Opened saved translation.")
+            if saved
+            else self.tr("Opened translation from history.")
+        )
 
     # Provider configuration
 
@@ -603,9 +600,17 @@ class TranslationController(QObject):
         return worker
 
     def translate_apart(
-        self, text: str, source: Language, target: Language, options: TranslationOptions
+        self,
+        text: str,
+        source: Language,
+        target: Language,
+        options: TranslationOptions,
+        finished: Callable[[JobResult], None],
     ) -> TranslationWorker | None:
-        """Translate a text of another page. The documents of the Text page stay as they are."""
+        """Translate a text of another page. The documents of the Text page stay as they are.
+
+        ``finished`` is a slot of a QObject in the thread of the interface.
+        """
         if not self.can_start:
             return None
         worker = self._make_worker(text, source, target, options)
@@ -613,14 +618,43 @@ class TranslationController(QObject):
             return None
         # A slot of this object runs in the thread of the interface. A lambda would not.
         worker.progress.connect(self._show_progress_apart)
+        # An answer from the cache can come before the start returns.
+        worker.finished.connect(finished)
+        # The label names the provider of the translation on the Text page, which stays.
+        worker.provider_changed.disconnect(self._show_provider)
+        provider = self.provider
         self.message_changed.emit("")
         self.clear_status()
+        self.provider = provider
+        self.status_changed.emit()
         self.operations.start(worker, self.tr("Starting translation…"), cancellable=True)
         return worker
 
-    def show_translation(self, translation: Translation) -> None:
+    def show_translation(self, shown: Translation, result: JobResult) -> None:
         """Put a finished translation of another page into the text documents."""
-        self._show_translation(translation)
+        self.source_language, self.target_language = shown.source_lang, shown.target_lang
+        self.languages_changed.emit()
+        self._clear_detected()
+        cursor = QTextCursor(self.source_document)
+        cursor.select(QTextCursor.SelectionType.Document)
+        # Undo brings back the text that was there.
+        cursor.insertText(shown.source_text)
+        self.text_replaced.emit(self.source_document)
+        self.replace_text(self.result_document, shown.target_text)
+        self.clear_status()
+        self._show_provider(shown.provider)
+        detected = result.detected_source
+        if shown.source_lang == Language.AUTO and detected is not None and detected.can_be_target:
+            self.detected_source = detected
+        # A skipped part is still in the source language.
+        if None not in result.chunk_providers:
+            self._mark_current(
+                shown.source_text,
+                shown.target_text,
+                shown.provider,
+                missing_terms=result.missing_terms,
+            )
+        self.state_changed.emit()
         self.message_changed.emit(self.tr("Translation complete."))
 
     @Slot(int, int, str)

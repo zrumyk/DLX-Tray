@@ -58,18 +58,23 @@ def read_image(path: Path) -> QImage:
     return image
 
 
+def on_white(image: QImage) -> QImage:
+    """Replace a transparent background, where dark text would become black on black."""
+    if not image.hasAlphaChannel():
+        return image
+    opaque = QImage(image.size(), QImage.Format.Format_RGB32)
+    opaque.fill(Qt.GlobalColor.white)
+    painter = QPainter(opaque)
+    painter.drawImage(opaque.rect(), image)
+    painter.end()
+    return opaque
+
+
 class ScaledPicture:
     """Give the engine grey pixels in the size that it asks for."""
 
     def __init__(self, image: QImage) -> None:
-        if image.hasAlphaChannel():
-            # Dark text on a transparent background would become black on black.
-            opaque = QImage(image.size(), QImage.Format.Format_RGB32)
-            opaque.fill(Qt.GlobalColor.white)
-            painter = QPainter(opaque)
-            painter.drawImage(opaque.rect(), image)
-            painter.end()
-            image = opaque
+        image = on_white(image)
         self._image = image.convertToFormat(QImage.Format.Format_Grayscale8)
 
     @property
@@ -163,6 +168,8 @@ class _Recognition(QThread):
                 raise ocr.OcrCancelledError
             if image.width() * image.height() > MAX_PIXELS:
                 raise ImageTooLargeError
+            # The places, their colours and the drawing need the same background as the engine.
+            image = on_white(image)
             preview = image
             if max(image.width(), image.height()) > _PREVIEW_SIDE:
                 preview = image.scaled(
@@ -177,7 +184,12 @@ class _Recognition(QThread):
             )
             if self.cancel.is_set():
                 raise ocr.OcrCancelledError
-            self.result = _divided(recognition, image, preview)
+            try:
+                self.result = _divided(recognition, image, preview)
+            except Exception as exc:
+                log.warning("Could not find the places of a text (%s)", type(exc).__name__)
+                text = recognition.text
+                self.result = ReadPicture((Paragraph(text),) if text else (), (), True)
         except ocr.OcrCancelledError:
             self.error = ocr.OcrCancelledError
         except Exception as exc:
