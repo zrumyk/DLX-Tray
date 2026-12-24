@@ -350,7 +350,16 @@ def test_retried_request_is_not_shared_with_a_later_job(
 ) -> None:
     text = "\n\n".join(text for group in groups for text in group)
     with fake_dlx(["503"]) as server, DeeplxTranslator(server.url, server.token) as translator:
-        requests = record(server)
+        requests: list[list[str]] = []
+        refused: list[list[str]] = []
+
+        def receive(texts: list[str], step: str) -> str:
+            requests.append(texts)
+            if step == "503":
+                refused.append(texts)
+            return step
+
+        server.on_request = receive
         job = TranslationJob(
             translator=translator,
             concurrency=concurrency,
@@ -369,7 +378,9 @@ def test_retried_request_is_not_shared_with_a_later_job(
                 )
         finally:
             gc.enable()
-    assert sorted(requests) == sorted([groups[0], *groups, *groups])
+    # Of two requests at the same time either can come first and get the error.
+    assert len(refused) == 1 and refused[0] in groups[:concurrency]
+    assert sorted(requests) == sorted([*refused, *groups, *groups])
 
 
 def test_skip_keeps_the_group_when_a_duplicate_is_retried(fake_dlx: FakeDLXFactory) -> None:
