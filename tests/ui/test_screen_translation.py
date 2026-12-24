@@ -769,7 +769,7 @@ def test_every_button_closes_the_language_list(desk: Desk) -> None:
         view.show_languages(True)
         desk.press(name)
         assert not view.choosing and view.is_active
-    assert said == ["Original", "German → Ukrainian"]
+    assert said == ["Original", "Translation"]
     view.show_languages(True)
     desk.press("overlay_repeat")
     desk.wait_for("done")
@@ -805,5 +805,7 @@ def test_the_lost_monitor_is_named_during_another_message(
     desk.provider.gate.set()
     desk.wait_for("done")
     assert view.message.startswith("The monitor has changed")
+    assert desk.part("overlay_status").property("text") == view.message
     desk.press("overlay_copy")
+    assert desk.part("overlay_status").property("text") == "German →"
     assert view.message == "German → Polish"
