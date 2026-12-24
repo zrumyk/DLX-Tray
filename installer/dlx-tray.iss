@@ -138,7 +138,7 @@ end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  if IsUpdate and (CurPageID = wpInstalling) then
+  if IsUpdate and ((CurPageID = wpPreparing) or (CurPageID = wpInstalling)) then
   begin
     WizardForm.PageNameLabel.Caption := CustomMessage('UpdateTitle');
     WizardForm.PageDescriptionLabel.Caption := CustomMessage('UpdateText');

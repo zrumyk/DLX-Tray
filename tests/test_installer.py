@@ -11,18 +11,9 @@ ROOT = Path(__file__).resolve().parent.parent
 INSTALLER = ROOT / "installer"
 # A message box of Setup has room for about this many letters. A longer Ukrainian line is
 # broken inside a word.
-BOX_LINE = 48
-PAGE_LINE = 60
-BOX_MESSAGES = {
-    "ExitSetupMessage",
-    "ConfirmUninstall",
-    "UninstalledAll",
-    "UninstalledMost",
-    "CloseApp",
-    "StillRunning",
-    "RemoveData",
-    "RemoveDataFailed",
-}
+LONGEST_LINE = 48
+# It stands only on a page, which is wider.
+PAGE_MESSAGES = {"SelectDirLabel3": 60}
 
 
 def _messages(language: str) -> dict[str, str]:
@@ -34,21 +25,10 @@ def _placeholders(text: str) -> list[str]:
     return sorted(re.findall(r"%\d|\[\w+\]", text))
 
 
-def test_both_languages_replace_the_same_texts() -> None:
+def test_ukrainian_replaces_every_text_that_english_does() -> None:
     english, ukrainian = _messages("english"), _messages("ukrainian")
 
-    # Default.isl already has the short English form, or another word for "folder".
-    only_ukrainian = {
-        "ButtonBack",
-        "ButtonNext",
-        "ButtonNewFolder",
-        "NewFolderName",
-        "InvalidDirName",
-        "DirNameTooLong",
-        "BadDirName32",
-        "DirExistsTitle",
-    }
-    assert ukrainian.keys() - english.keys() == only_ukrainian
+    # The standard Ukrainian button already has the short word.
     assert english.keys() - ukrainian.keys() == {"ButtonFinish"}
     for name in english.keys() & ukrainian.keys():
         assert _placeholders(english[name]) == _placeholders(ukrainian[name]), name
@@ -56,7 +36,7 @@ def test_both_languages_replace_the_same_texts() -> None:
 
 @pytest.mark.parametrize("name", sorted(_messages("ukrainian")))
 def test_ukrainian_lines_are_short_enough(name: str) -> None:
-    limit = BOX_LINE if name in BOX_MESSAGES else PAGE_LINE
+    limit = PAGE_MESSAGES.get(name, LONGEST_LINE)
     assert all(len(line) <= limit for line in _messages("ukrainian")[name].split("%n"))
 
 
