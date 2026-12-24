@@ -51,6 +51,8 @@ class _Request(QThread):
         self.cancel = Event()
         self.result: TranslationResult | None = None
         self.missing_terms: tuple[MissingTerm, ...] = ()
+        # The text fits one request only without its glossary terms.
+        self.too_long = False
         self._glossaries = glossaries
         self.error: Exception | None = None
         self._request = request
@@ -60,6 +62,10 @@ class _Request(QThread):
         try:
             text, source, target = self.content
             terms = _insertable_terms(self._glossaries, source, target)
+            # The search for many terms takes too long for the thread of the interface.
+            if terms and not self._request.fits(text, terms):
+                self.too_long = True
+                return
             result = self._request.translate(*self.content, self._formality, self.cancel, terms)
             self.missing_terms = ChosenTerms(self._glossaries, source, target).missing(
                 (text,), result.text, result.detected_source
@@ -310,9 +316,7 @@ class AutomaticTranslation(QObject):
         if not text.strip():
             self._result.clear()
             self._set_state("")
-        elif not self._make_request.fits(
-            text, _insertable_terms(self._glossaries, *translation.languages)
-        ):
+        elif not self._make_request.fits(text):
             self._set_state("too_long")
         elif self._last is not None and self._last[0] == content:
             self._show(*self._last)
@@ -344,6 +348,8 @@ class AutomaticTranslation(QObject):
         if not request.cancel.is_set():
             if request.result is not None:
                 self._show(request.content, request.result, request.missing_terms)
+            elif request.too_long:
+                self._set_state("too_long")
             elif isinstance(request.error, RateLimitedError):
                 self._rate_limited(request.error)
             else:

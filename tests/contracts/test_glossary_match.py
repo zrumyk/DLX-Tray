@@ -56,7 +56,6 @@ def test_wire_glossary_matches_like_domain_glossary() -> None:
         ("Haus", "Häusern"),
         ("Gezeitenbuch", "Gezeitenbücher"),
         ("Garten", "Gärten"),
-        ("Kind", "Kindern"),
         ("kleine Fracht", "kleiner Fracht"),
     ],
 )
@@ -83,7 +82,13 @@ def test_requires_complete_words_and_preserves_acronyms() -> None:
 
 @pytest.mark.parametrize(
     ("term", "word"),
-    [("office", "officer"), ("day", "daies"), ("Haus", "Hausboot"), ("книга", "книжка")],
+    [
+        ("office", "officer"),
+        ("west", "western"),
+        ("day", "daies"),
+        ("Haus", "Hausboot"),
+        ("книга", "книжка"),
+    ],
 )
 def test_other_words_are_no_forms(term: str, word: str) -> None:
     assert matched_glossary(word, [GlossaryEntry(term, "x")]) == ()

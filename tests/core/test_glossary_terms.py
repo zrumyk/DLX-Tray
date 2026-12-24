@@ -5,10 +5,12 @@ The sentences and the answers come from the live check of 24 December 2026 (ADR-
 
 # ruff: noqa: RUF001
 
+from time import perf_counter
+
 import pytest
 
 from dlx_tray.core.chunker import utf16_len
-from dlx_tray.core.glossary_terms import ChosenTerms, split_with_terms
+from dlx_tray.core.glossary_terms import ChosenTerms, InsertedTerms, split_with_terms
 from dlx_tray.core.models import GlossaryEntry, Language, MissingTerm, TermGlossary
 
 EN, DE, UK, US, AUTO = Language.EN, Language.DE, Language.UK, Language.EN_US, Language.AUTO
@@ -138,10 +140,21 @@ def test_these_texts_stay_as_they_are(source: Language, target: Language, text: 
         ("Autos sind teuer.", False),
         ("Am Tag der Arbeit ruht alles.", True),
         ("Die Tage der Arbeit sind lang.", False),
+        ("Wir brauchen ein paar Fenster.", False),
+        ("Er putzt im Sommer Fenster.", False),
+        ("Viele Beamte warten.", False),
+        ("Ein Beamter wartet.", False),
+        ("Der Brief eines Beamte", True),
     ],
 )
 def test_german_number_has_to_be_clear(text: str, inserted: bool) -> None:
-    pairs = ("Fenster", "a"), ("Gebäude", "b"), ("Auto", "c"), ("Tag der Arbeit", "d")
+    pairs = (
+        ("Fenster", "a"),
+        ("Gebäude", "b"),
+        ("Auto", "c"),
+        ("Tag der Arbeit", "d"),
+        ("Beamte", "e"),
+    )
     assert (_one(DE, UK, *pairs).insert(text) is not None) is inserted
 
 
@@ -183,6 +196,9 @@ def test_places_and_capitals(text: str, sent: str | None) -> None:
         ("“Yes”, said the office", "«Так», – сказали в “Конторі”", "«Так», – сказали в “Конторі”"),
         # Without marks in the text, all of them come from the app.
         ("in the office", "у «конторці»", "у конторці"),
+        ("the office", "the ‘бюро’.", "the бюро."),
+        ("“The office” twice", "«Бюро» двічі", "«Бюро» двічі"),
+        ("the 'office'", "у 'бюро'", "у 'бюро'"),
         # DLX can drop them.
         ("in the office", "у бюро", "у бюро"),
         ("the office", "«Одне» або «друге»", "«Одне» або «друге»"),
@@ -244,3 +260,53 @@ def test_parts_fit_with_their_terms() -> None:
     huge = _one(EN, UK, ("pier", "ж" * 400))
     chunks, inserted = split_with_terms(text, 300, huge)
     assert not inserted and max(len(chunk.text) for chunk in chunks) > 200
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Write to office@example.com",
+        "See www.example.com/office?x=1",
+        "https://office.example",
+        "example.office",
+        "office.example",
+        "C:\\office\\plan",
+        "<a href='office'>",
+        "the office-goer",
+        "back_office a_b",
+        "home/office",
+    ],
+)
+def test_addresses_paths_and_compounds_stay(text: str) -> None:
+    terms = _one(EN, UK, ("office", "бюро"))
+    assert terms.insert(text) is None
+    inserted = terms.insert("Our office. Next")
+    assert inserted is not None and inserted.text == "Our “бюро”. Next"
+
+
+def test_performance_of_many_terms() -> None:
+    entries = tuple(
+        GlossaryEntry(f"word{chr(97 + n % 26)}{n} pier", f"слово{n}") for n in range(300)
+    )
+    terms = ChosenTerms([TermGlossary(EN, UK, entries)], EN, UK)
+    text = " ".join(f"The {entry.source_term} is old." for entry in entries)
+    started = perf_counter()
+    assert len(terms.missing([text], "Зовсім інший текст. " * 20_000, EN)) == 300
+    assert perf_counter() - started < 5
+
+
+def test_long_sentences_are_split_in_few_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    terms = _one(EN, UK, ("pier", "дуже довга назва причалу"))
+    calls: list[str] = []
+    insert = ChosenTerms.insert
+
+    def count(self: ChosenTerms, text: str) -> InsertedTerms | None:
+        calls.append(text)
+        return insert(self, text)
+
+    monkeypatch.setattr(ChosenTerms, "insert", count)
+    text = ("we met at the old pier by the calm river " * 8 + "ends here. ") * 6
+    chunks, inserted = split_with_terms(text, 1000, terms)
+    assert "".join(chunk.text + chunk.separator for chunk in chunks) == text
+    assert inserted and all(utf16_len(item.text) <= 1000 for item in inserted.values())
+    assert len(calls) < 5 * len(chunks)

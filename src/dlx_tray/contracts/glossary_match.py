@@ -17,7 +17,7 @@ _MIN_STEM_CHARS = 4
 _LETTERS = re.compile(r"[^\W\d_]+")
 _LATIN = re.compile(r"[a-zà-öø-ÿ]+")
 _UKRAINIAN = re.compile(r"[а-щьюяєіїґ]+")
-_LATIN_ENDINGS = ("est", "ing", "ed", "em", "en", "er", "ern", "es", "e", "n", "s")
+_LATIN_ENDINGS = ("est", "ing", "ed", "em", "en", "er", "es", "e", "n", "s")
 # "Haus" becomes "Häuser", "Garten" becomes "Gärten".
 _UMLAUT = re.compile(r"(.*?)(au|[aou])([^aeiouyäöü]*(?:e[lnr])?)")
 _UMLAUTS = {"a": "ä", "o": "ö", "u": "ü", "au": "äu"}

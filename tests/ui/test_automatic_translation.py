@@ -27,12 +27,13 @@ from tests.ui.qml_view import (
 )
 
 from dlx_tray.config import Settings
-from dlx_tray.core.models import Language, RateLimitedError
+from dlx_tray.core.models import GlossaryEntry, Language, RateLimitedError
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RetryPolicy
 from dlx_tray.core.single_request import SingleRequest
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services.cache import TranslationCache
+from dlx_tray.services.glossary import Glossary
 from dlx_tray.services.history import HistoryEntry, HistoryStore
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.translation_controller import document_text
@@ -483,3 +484,17 @@ def test_app_uses_only_dlx_and_remembers_the_option(
     official.assert_not_called()
     assert HistoryStore(tmp_path / "history.sqlite3", 5).list() == []
     assert Settings.load(path, env_file=None).translate_while_typing
+
+
+def test_terms_that_do_not_fit_are_reported(shell: Shell, connect: Connect, qtbot: QtBot) -> None:
+    typing = connect()
+    shell.translation.choose_source("EN")
+    entries = (GlossaryEntry("pier", "p" * 300),)
+    shell.glossary.use((Glossary("Long", Language.EN, Language.UK, id=1), entries))
+    write(shell, "\n\n".join(f"Pier {number}." for number in range(8)))
+    _wait(qtbot, typing, "too_long")
+    assert typing.requests == []
+    shell.glossary.use(None)
+    write(shell, "Pier 1.")
+    _wait(qtbot, typing)
+    assert typing.requests == [["Pier 1."]]

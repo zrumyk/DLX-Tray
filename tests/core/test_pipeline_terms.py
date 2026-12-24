@@ -155,11 +155,35 @@ def test_official_api_gets_the_original_text(desk: Desk) -> None:
     result = job.run(TEXT, EN, UK, options=options)
     assert desk.requests == [[SENT]] and official.translate.call_args.args[0] == [TEXT]
     assert result.missing_terms == (MissingTerm("boathouse", "елінг"),)
-    # The answer is stored as a plain one of that API, and DLX is asked again.
-    assert (
-        desk.job(FallbackTranslator(desk.dlx, official)).run(TEXT, EN, UK, options=options).text
-        == "Елінг старий."
+    # DLX is asked again, and its failure does not use the quota of that API twice.
+    desk.steps = ["503"]
+    names: list[str] = []
+    again = desk.job(FallbackTranslator(desk.dlx, official)).run(
+        TEXT, EN, UK, options=options, on_provider=names.append
     )
+    assert again.text == "Сарай старий." and names == ["dlx", "deepl"]
+    assert len(desk.requests) == 2 and official.translate.call_count == 1
+    job = desk.job(FallbackTranslator(desk.dlx, official))
+    assert job.run(TEXT, EN, UK, options=options).text == "Елінг старий."
+
+
+def test_paragraph_in_two_languages_is_stored(desk: Desk) -> None:
+    """The first part has the language of the glossary, the second one has not."""
+    first, second = "Das Depot. " + "x " * 740 + "y.", "Vom Depot. " + "z " * 700 + "w."
+    detected = iter(["DE", "EN", "EN"])
+
+    def receive(texts: list[str], step: str) -> str:
+        desk.requests.append(texts)
+        desk.server.detected = next(detected)
+        return step
+
+    desk.server.on_request = receive
+    text = f"{first} {second}"
+    german = TermGlossary(DE, UK, (GlossaryEntry("Depot", "склад"),))
+    result = desk.run(text, AUTO, german)
+    assert len(desk.requests) == 3 and result.error is None
+    assert desk.run(text, AUTO, german).text == result.text
+    assert len(desk.requests) == 3
 
 
 def test_no_request_exceeds_the_limit(desk: Desk) -> None:

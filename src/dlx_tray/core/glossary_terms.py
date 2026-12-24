@@ -18,9 +18,12 @@ _INSERTING_SOURCES = {Language.EN: ("\u201c", "\u201d"), Language.DE: ("\u201e",
 _INSERTING_TARGETS = (*_ENGLISH, Language.DE, Language.UK)
 
 _MARKS = '\u00ab\u00bb\u201e\u201c\u201d"'
+# DLX can answer with these although it got the others.
+_SINGLE_MARKS = "\u2018\u2019\u201a\u2039\u203a'"
 _ANY_MARK = re.compile(f"[{_MARKS}]")
+_USER_MARKS = frozenset(_MARKS + _SINGLE_MARKS)
 _QUOTED = re.compile(f"[{_MARKS}]([^{_MARKS}\\n]+)[{_MARKS}]")
-_CLOSING = re.compile(rf"[.,;:!?\u2026]*[{_MARKS}]")
+_CLOSING = re.compile(rf"[.,;:!?\u2026]*([{_MARKS}{_SINGLE_MARKS}])(?!\w)")
 _SENTENCE_START = re.compile(rf"(?:^|[.!?\u2026:\n])[\s{_MARKS}(]*$")
 
 # English nouns whose plural looks like the singular.
@@ -28,8 +31,13 @@ _SAME_PLURAL = frozenset(
     ("aircraft", "series", "species", "sheep", "fish", "deer", "means", "offspring")
 )
 _POSSESSIVE = re.compile(r"['\u2019]s\b")
+# An address, a path or code, where every letter counts.
+_LITERAL = re.compile(r"@|://|www\.|[\\=<>]")
+_JOINING = frozenset("-\u2011@/_&#")
 # German nouns with these endings can look the same in the plural.
-_UNCLEAR_NUMBER = re.compile(r"(?:er|el|en|chen|lein|ge[^\W\d_]{2,}e)$")
+_UNCLEAR_NUMBER = re.compile(
+    r"(?:er|el|en|chen|lein|ge[^\W\d_]{2,}e|ende|amte|ellte|ndte|annte|ierte|nete)$"
+)
 _GENITIVE = frozenset(("des", "eines", "dieses", "jenes", "jedes", "keines")).union(
     ("meines", "deines", "seines", "ihres", "unseres", "eures")
 )
@@ -54,10 +62,6 @@ def _inserts(source: Language, target: Language) -> bool:
 @lru_cache(maxsize=16)
 def _finder(terms: tuple[str, ...]) -> TermFinder:
     return TermFinder(terms)
-
-
-def _is_present(target_term: str, text: str) -> bool:
-    return bool(_finder((canonical_term(target_term),)).places(text))
 
 
 class _Entries:
@@ -119,19 +123,22 @@ class InsertedTerms:
     pairs: tuple[tuple[str, str], ...]
     # How many of them got quotation marks from the app.
     _marked: int
-    _text_has_marks: bool
+    # The quotation marks in the text itself.
+    _own_marks: int
     # Terms that the user has quoted in one of their places.
     _quoted_by_user: frozenset[str]
 
     def clean(self, answer: str) -> str:
         """Remove the quotation marks that the app has added."""
         pairs = [match.span() for match in _QUOTED.finditer(answer)]
-        if self._text_has_marks or len(pairs) != self._marked:
+        if self._own_marks or len(pairs) != self._marked:
             ours = {target for _, target in self.pairs} - self._quoted_by_user
-            pairs = [pair for target in ours for pair in _marks_around(target, answer)]
-        for position in sorted({position for start, end in pairs for position in (start, end - 1)})[
-            ::-1
-        ]:
+            pairs = sorted({pair for target in ours for pair in _marks_around(target, answer)})
+            if self._own_marks:
+                # DLX can drop one of two nested pairs. The rest is what the user wrote.
+                added = (len(_ANY_MARK.findall(answer)) - self._own_marks) // 2
+                pairs = pairs[: max(0, added)]
+        for position in sorted({edge for start, end in pairs for edge in (start, end - 1)})[::-1]:
             answer = answer[:position] + answer[position + 1 :]
         return answer
 
@@ -140,8 +147,30 @@ def _marks_around(target_term: str, text: str) -> Iterator[tuple[int, int]]:
     """Find the forms of a term in quotation marks. Some languages put a comma inside."""
     for place in _finder((canonical_term(target_term),)).places(text):
         closing = _CLOSING.match(text, place.end)
-        if closing is not None and place.start and text[place.start - 1] in _MARKS:
+        if closing is None or not place.start:
+            continue
+        opening = text[place.start - 1]
+        kind = _MARKS if closing[1] in _MARKS else _SINGLE_MARKS
+        if opening in kind:
             yield place.start - 1, closing.end()
+
+
+def _is_literal(text: str, place: TermPlace) -> bool:
+    """Whether the place is a part of an address, a path, code or a compound with a hyphen."""
+    before, after = text[: place.start][-1:], text[place.end : place.end + 2]
+    if (
+        before in _JOINING
+        or after[:1] in _JOINING
+        or before == "."
+        or (after[:1] == "." and after[1:].isalnum())
+    ):
+        return True
+    start, end = place.start, place.end
+    while start and not text[start - 1].isspace():
+        start -= 1
+    while end < len(text) and not text[end].isspace():
+        end += 1
+    return _LITERAL.search(text, start, end) is not None
 
 
 def _has_dictionary_form(
@@ -162,7 +191,12 @@ def _has_dictionary_form(
         if canonical_term(word) != canonical_term(term) and not (word.islower() and term.islower()):
             return False
     before = _WORDS_BEFORE.search(text, max(0, place.start - 80), place.start)
-    near = {word.casefold() for word in before.groups() if word} if before else set[str]()
+    near = set[str]()
+    if before is not None:
+        near.add(before[2].casefold())
+        # "Ein altes Fenster", but neither "ein paar Fenster" nor "im Sommer Fenster".
+        if before[1] and before[2].islower() and before[2] != "paar":
+            near.add(before[1].casefold())
     last, term = canonical_term(words[-1]), canonical_term(terms[-1])
     if last == term:
         return not _UNCLEAR_NUMBER.search(term) or bool(near & _SINGULAR)
@@ -196,6 +230,11 @@ class ChosenTerms:
             next((item for item in self._glossaries if item.source is Language.AUTO), None),
         )
 
+    @property
+    def language(self) -> Language:
+        """The source language of the inserted terms."""
+        return self._language
+
     def fits(self, detected: Language | None) -> bool:
         """Whether an answer to a text with terms can stay."""
         return self._source is not Language.AUTO or detected in (None, self._language)
@@ -209,7 +248,9 @@ class ChosenTerms:
         quoted: set[str] = set()
         marked = offset = 0
         for place, entry in _prepared(self._inserting.entries).find(text):
-            if not _has_dictionary_form(self._language, entry, text, place):
+            if _is_literal(text, place) or not _has_dictionary_form(
+                self._language, entry, text, place
+            ):
                 continue
             found = text[place.start : place.end]
             source, target = entry.source_term.strip(), entry.target_term.strip()
@@ -221,9 +262,10 @@ class ChosenTerms:
                 or _SENTENCE_START.search(text, max(0, place.start - 20), place.start)
             ):
                 term = term[0].upper() + term[1:]
-            if text[place.start - 1 : place.start] in tuple(_MARKS) and text[
-                place.end : place.end + 1
-            ] in tuple(_MARKS):
+            if (
+                text[: place.start][-1:] in _USER_MARKS
+                and text[place.end : place.end + 1] in _USER_MARKS
+            ):
                 quoted.add(target)
             else:
                 opening, closing = _INSERTING_SOURCES[self._language]
@@ -238,7 +280,7 @@ class ChosenTerms:
             "".join(parts) + text[offset:],
             tuple(pairs),
             marked,
-            _ANY_MARK.search(text) is not None,
+            len(_ANY_MARK.findall(text)),
             frozenset(quoted),
         )
 
@@ -257,7 +299,9 @@ class ChosenTerms:
             for text in sources
             for _, entry in entries.find(text)
         )
-        return tuple(term for term in found if not _is_present(term.target_term, answer))
+        targets = {term: canonical_term(term.target_term) for term in found}
+        present = {place.term for place in TermFinder(targets.values()).places(answer)}
+        return tuple(term for term, target in targets.items() if target not in present)
 
 
 def split_with_terms(
@@ -265,15 +309,20 @@ def split_with_terms(
 ) -> tuple[list[Chunk], dict[str, InsertedTerms]]:
     """Split a segment so that every part fits also with the terms in it."""
     budget = max_units
+    known: dict[str, InsertedTerms | None] = {}
     while True:
         chunks = chunker.split_segment(text, budget)
-        inserted = {
-            chunk.text: item for chunk in chunks if (item := terms.insert(chunk.text)) is not None
-        }
-        longest = max((chunker.utf16_len(item.text) for item in inserted.values()), default=0)
-        if longest <= max_units:
+        for chunk in chunks:
+            if chunk.text not in known:
+                known[chunk.text] = terms.insert(chunk.text)
+        inserted = {chunk.text: item for chunk in chunks if (item := known[chunk.text])}
+        units, longest = max(
+            ((chunker.utf16_len(item.text), part) for part, item in inserted.items()),
+            default=(0, ""),
+        )
+        if units <= max_units:
             return chunks, inserted
-        budget = min(budget - 1, budget * max_units // longest)
+        budget = min(budget * max_units // units, chunker.utf16_len(longest) - 1)
         if budget < max_units // 2:
             # Small parts would lose their sentence, so the longest ones go without terms.
             return chunks, {

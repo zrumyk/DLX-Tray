@@ -282,6 +282,8 @@ class TranslationJob:
             clock=RequestStartClock(monotonic) if block_translator else None,
         )
         batch_size = profile.max_segments if profile is not None else 1
+        # What the official API has answered before, in case DLX fails.
+        known_answers: dict[str, TranslationResult] = {}
         provider_names = (
             translator.provider_names()
             if isinstance(translator, FallbackTranslator)
@@ -364,6 +366,7 @@ class TranslationJob:
                     on_rate_limit=on_rate_limit,
                     dispatch=attempt if dlx else None,
                     inserted=inserted,
+                    known_answers=known_answers,
                 )
             if on_provider is not None:
                 on_provider(translator.name)
@@ -597,6 +600,20 @@ class TranslationJob:
                     yield Work(_Piece(segment, group, first=True, last=True, cached=hit))
                     continue
                 requested.add(segment.text)
+                if cache is not None and group.inserted and len(provider_names) > 1:
+                    answer = self._cached_segment(
+                        segment.text,
+                        source,
+                        target,
+                        formality,
+                        cache,
+                        provider_names[1:],
+                        options,
+                        epoch,
+                        group.preceding_source,
+                    )
+                    if answer is not None:
+                        known_answers[segment.text] = answer
                 # Let a serial job store this segment before looking up a later copy.
                 next_segment_can_hit_cache = (
                     batch_size > 1
@@ -712,7 +729,6 @@ class TranslationJob:
                     and not cancel.is_set()
                     and piece.cached is None
                     and len(group.cloud_epochs) <= 1
-                    and len(group.has_terms) <= 1
                 ):
                     names = set(providers[group.first_provider :])
                     if len(names) == 1:
@@ -731,8 +747,12 @@ class TranslationJob:
                                 preceding_source=group.preceding_source,
                                 inserted_terms=group.inserted if True in group.has_terms else (),
                             )
+                            detected = group.detected
+                            if True in group.has_terms and not terms.fits(detected):
+                                # Only some parts have the language of the glossary.
+                                detected = terms.language
                             cache.store(
-                                key, TranslationResult(translated, group.detected, provider, notes)
+                                key, TranslationResult(translated, detected, provider, notes)
                             )
             group.scope.close()
 
@@ -866,8 +886,8 @@ class TranslationJob:
         options: TranslationOptions,
         cloud_cache_epoch: str,
         preceding_source: str,
-        terms: ChosenTerms,
-        inserted: tuple[tuple[str, str], ...],
+        terms: ChosenTerms | None = None,
+        inserted: tuple[tuple[str, str], ...] = (),
     ) -> TranslationResult | None:
         def lookup(provider: str, pairs: tuple[tuple[str, str], ...]) -> TranslationResult | None:
             key = translation_key(
@@ -883,14 +903,16 @@ class TranslationJob:
             )
             return cache.lookup(key, provider)
 
-        if inserted:
+        if terms is not None and inserted:
             result = lookup(DLX_PROFILE.provider, inserted)
             if result is not None and terms.fits(result.detected_source):
                 return result
         for provider in provider_names:
             result = lookup(provider, ())
             # A plain entry has no terms. It counts only if they do not belong into this text.
-            if result is not None and not (inserted and terms.fits(result.detected_source)):
+            if result is not None and not (
+                terms is not None and inserted and terms.fits(result.detected_source)
+            ):
                 return result
         return None
 
