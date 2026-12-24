@@ -10,6 +10,7 @@ import lxml.etree as etree
 
 from .docx_io import sanitize_xml_text
 from .office import OfficePackage, has_letters, relation_id, tag
+from .txt import write_txt
 
 
 class Presentation:
@@ -33,7 +34,13 @@ class Presentation:
             raise ValueError("Invalid file translation export.")
         remaining = iter(translations)
         changed = self._translate(lambda _text: next(remaining))
-        self._package.write(destination, changed)
+        if destination.suffix.lower() == ".txt":
+            from .plain import slides_text
+
+            slides = (changed.get(name, self._package.xml(name)) for name in self._parts)
+            write_txt(destination, slides_text(slides))
+        else:
+            self._package.write(destination, changed)
 
     def _text_parts(self) -> Iterator[str]:
         """Follow the order of the slides, each with its charts and its notes."""
