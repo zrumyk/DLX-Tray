@@ -203,6 +203,8 @@ class GlossariesPage(QObject):
         self._operations = operations
         self._translation = translation
         self._visited = False
+        # The glossary whose switch was used while the library was busy.
+        self._wanted: Glossary | None = None
         # Whether the list has been read, so an empty one is really empty.
         self._listed = False
         self._glossary = glossary
@@ -226,6 +228,7 @@ class GlossariesPage(QObject):
         self.library.added.connect(glossary.adopt)
         # The library announces its state before it hands over a result.
         self.library.changed.connect(self._load_entries, Qt.ConnectionType.QueuedConnection)
+        self.library.changed.connect(self._toggle_wanted, Qt.ConnectionType.QueuedConnection)
         glossary.changed.connect(self.changed)
         glossary.changed.connect(self.usage_changed)
         glossary.changed.connect(self._model.update_use)
@@ -258,7 +261,8 @@ class GlossariesPage(QObject):
 
     @qt_property(bool, notify=changed)
     def is_empty(self) -> bool:
-        return self._listed and not self._model.glossaries and not self.library.message
+        failed = bool(self.library.message) and not self.library.is_busy
+        return self._listed and not self._model.glossaries and not failed
 
     @Slot(int)
     def _show_glossaries(self, row: int) -> None:
@@ -415,10 +419,13 @@ class GlossariesPage(QObject):
     def usage_action(self) -> str:
         """The button beside the usage, or nothing."""
         glossary, kind = self._selected(), self.usage_kind
-        if glossary is None or kind in ("on", "hint"):
+        if glossary is None:
             return ""
-        if kind == "off":
-            return self.tr("Turn on")
+        if self._glossary.paused:
+            # While everything is off the choice can only be read.
+            return self.tr("Turn on") if self.is_used else ""
+        if self.is_used:
+            return ""
         if kind == "asks":
             return self.tr("Use anyway")
         return self.tr("Replace") if self._glossary.replaced_by(glossary) else self.tr("Use")
@@ -426,7 +433,7 @@ class GlossariesPage(QObject):
     @Slot()
     def act(self) -> None:
         """Do what the button beside the usage says."""
-        if self.usage_kind == "off":
+        if self._glossary.paused:
             self._glossary.set_paused(False)
         else:
             self.use()
@@ -434,9 +441,19 @@ class GlossariesPage(QObject):
     @Slot(int)
     def toggle(self, row: int) -> None:
         """Use a glossary of the list, or stop using it."""
-        if not self.can_create or not 0 <= row < len(self._model.glossaries):
+        if self._glossary.paused or not 0 <= row < len(self._model.glossaries):
             return
-        glossary = self._model.glossaries[row]
+        self._wanted = self._model.glossaries[row]
+        self._toggle_wanted()
+
+    @Slot()
+    def _toggle_wanted(self) -> None:
+        """Do what the user wanted while the library was reading the terms of a row."""
+        if self._wanted is None or self.library.is_busy:
+            return
+        glossary, self._wanted = self._wanted, None
+        if glossary not in self._model.glossaries:
+            return
         if self._glossary.is_chosen(glossary):
             self._glossary.stop_using(glossary)
         else:

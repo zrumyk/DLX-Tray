@@ -5,14 +5,17 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 from tests.ui.qml_view import choose_file, click, click_item, item, list_item, type_text
 
+from dlx_tray.config import UiLanguage
 from dlx_tray.core.models import GlossaryEntry, Language
 from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.ui.glossaries_page import GlossaryEditor, _Role
+from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.term_model import TermModel
 
@@ -381,3 +384,75 @@ def test_a_term_is_added_in_the_editor(
     idle()
     (glossary,) = store.list()
     assert GlossaryEntry("x", "y") in store.entries(glossary.id or 0)
+
+
+def test_the_focus_follows_the_first_and_the_last_glossary(
+    shell: Shell, qtbot: QtBot, store: GlossaryStore, idle: Callable[[], None]
+) -> None:
+    click(shell, "nav_glossaries")
+    idle()
+    click(shell, "glossary_first")
+    qtbot.waitUntil(item(shell, "glossary_name").hasActiveFocus)
+    type_text(shell, "glossary_name", "A")
+    click(shell, "glossary_save")
+    idle()
+    qtbot.waitUntil(item(shell, "glossary_list_view").hasActiveFocus)
+    QTest.keyClick(shell.window, Qt.Key.Key_Delete)
+    qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
+    click(shell, "question_accept")
+    idle()
+    qtbot.waitUntil(item(shell, "glossary_first").hasActiveFocus)
+
+
+def test_space_right_after_an_arrow_counts(
+    shell: Shell, qtbot: QtBot, store: GlossaryStore, idle: Callable[[], None]
+) -> None:
+    for name, target in (("A", Language.UK), ("B", Language.DE)):
+        store.save(Glossary(name, Language.EN, target), [GlossaryEntry("tide", name)])
+    click(shell, "nav_glossaries")
+    idle()
+    item(shell, "glossary_list_view").forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Down)
+    QTest.keyClick(shell.window, Qt.Key.Key_Space)
+    idle()
+    qtbot.waitUntil(lambda: [item.name for item in shell.glossary.chosen] == ["B"])
+    # While the terms are loading, a used glossary offers nothing.
+    page, actions = shell.glossaries, []
+    page.usage_changed.connect(lambda: actions.append(page.usage_action if page.is_used else ""))
+    page.select(0)
+    page.select(1)
+    idle()
+    assert not any(actions)
+    shell.glossary.set_paused(True)
+    page.select(0)
+    idle()
+    assert not page.is_used and page.usage_action == ""
+
+
+@pytest.mark.parametrize("language", ["en", "uk"])
+def test_the_usage_fits_the_smallest_window(
+    qapp: QApplication,
+    shell: Shell,
+    store: GlossaryStore,
+    idle: Callable[[], None],
+    language: UiLanguage,
+) -> None:
+    for name, source in (("A", Language.EN), ("B", Language.DE)):
+        store.save(Glossary(name, source, Language.UK), [GlossaryEntry("tide", name)])
+    first = store.list()[0]
+    shell.glossary.use((first, store.entries(first.id or 0)))
+    shell.window.resize(640, 480)
+    with interface_language(qapp, language):
+        shell._engine.retranslate()
+        click(shell, "nav_glossaries")
+        idle()
+        shell.glossaries.select(1)
+        idle()
+        QTest.qWait(50)
+        assert shell.glossaries.usage_kind == "asks"
+        details, button = item(shell, "glossary_usage_details"), item(shell, "glossary_use")
+        lower = button.mapToScene(QPointF(0, button.height())).y()
+        assert details.width() > 180 and button.width() < details.width() + 60
+        assert lower < item(shell, "shown_terms").mapToScene(QPointF(0, 0)).y()
+        new = item(shell, "glossary_new_term")
+        assert new.mapToScene(QPointF(0, new.height())).y() <= shell.window.height() - 32
