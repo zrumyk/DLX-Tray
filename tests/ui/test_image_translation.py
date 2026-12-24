@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Event, get_ident
 from time import sleep
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from PySide6.QtCore import QRect, Qt
@@ -15,11 +16,20 @@ from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.core.test_pipeline import FakeTranslator
+from tests.fakes.fake_dlx import FakeDLXFactory
+from tests.ui.conftest import RunShell
 from tests.ui.qml_view import click, item, open_page, write
 
-from dlx_tray.core.models import GlossaryEntry, Language, ProviderUnavailableError
+from dlx_tray import app
+from dlx_tray.config import Settings
+from dlx_tray.core.models import (
+    GlossaryEntry,
+    Language,
+    ProviderUnavailableError,
+    TranslationResult,
+)
 from dlx_tray.core.pipeline import TranslationJob
-from dlx_tray.core.retry import RetryPolicy
+from dlx_tray.core.retry import RequestDispatch, RetryPolicy
 from dlx_tray.services import ocr
 from dlx_tray.services.glossary import Glossary
 from dlx_tray.services.history import HistoryStore
@@ -497,3 +507,43 @@ def test_the_text_page_drops_a_text_that_is_still_loading(
     shell.open_image_text()
     qtbot.waitUntil(lambda: not controller.is_loading)
     assert controller.source_document.toPlainText() == "\n\n".join(LINES)
+
+
+@pytest.mark.parametrize("mode", ["official_only", "dlx_with_deepl_fallback"])
+def test_the_modes_with_the_official_api(
+    run_shell: RunShell,
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_dlx: FakeDLXFactory,
+    vault: Mock,
+    mode: str,
+) -> None:
+    vault.get_password.return_value = "test-key:fx"
+    official = Mock(spec=app.DeepLOfficialTranslator)
+    official.name = "deepl"
+    sent: list[str] = []
+
+    def answer(texts: list[str], *_args: object, dispatch: RequestDispatch) -> list[Any]:
+        dispatch.on_start()
+        sent.extend(texts)
+        return [TranslationResult(words.upper(), Language.EN, "deepl") for words in texts]
+
+    official.translate.side_effect = answer
+    monkeypatch.setattr(app, "DeepLOfficialTranslator", Mock(return_value=official))
+    monkeypatch.setattr(ocr, "recognize", lambda *_args, **_options: recognition())
+
+    def check(shell: Shell) -> None:
+        qtbot.waitUntil(lambda: shell.translation.can_start)
+        open_page(shell, "images")
+        shell.images.open_image(picture())
+        qtbot.waitUntil(lambda: shell.images.stage == "text")
+        assert not sent
+        translate(shell, qtbot)
+        assert shell.image_result.has_picture and not shell.failure
+        assert text(shell, "image_result_text") == "\n\n".join(LINES).upper()
+
+    with fake_dlx(["429"]) as server:
+        monkeypatch.setenv("DLX_DEEPLX_URL", server.url)
+        monkeypatch.setenv("DLX_DEEPLX_TOKEN", server.token)
+        run_shell(Settings.model_validate({"dlx_mode": mode, "selection_hotkey": ""}), check)
+    assert "\n\n".join(sent) == "\n\n".join(LINES)
