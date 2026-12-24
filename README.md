@@ -28,7 +28,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 - Translate text on the screen in its place: press `Ctrl+Shift+Y` and select an area. The recognised text goes
   to DLX at once. PNG, JPG, and BMP images can be opened, dropped, or pasted and are reviewed first. Their translation
   appears in the image. Recognition runs on your computer, and the image is neither saved nor sent.
-- Use your own terms: a [glossary](#glossaries) puts them into translations from English and German, and names the ones that are missing.
+- Use your own terms: a [glossary](#glossaries) puts them into translations from English and German to English,
+  German, or Ukrainian, and a hint names the ones that are missing.
 - Optionally start DLX Tray in the notification area when you sign in to Windows.
 - Install for the current Windows user without administrator rights, with a Start menu shortcut
   and an optional desktop shortcut.
@@ -129,7 +130,7 @@ To check the text before it is sent:
 1. Choose **Images → Capture the screen**, or open, drop, or paste an image.
 2. Compare the recognised text with the image and correct it.
 3. Choose **Translate** or press **Ctrl+Enter**. Only then is the text sent.
-4. The translation appears in the image and beside it. Go back to the text to correct it, or choose **To "Text"** to open it on the **Text** page.
+4. The translation appears in the image and beside it. Go back to the text to correct it, or choose **To “Text”** to open it on the **Text** page.
 
 A paragraph that you delete stays as it was in the image. Text without a place in the image is translated beside it only.
 
@@ -148,8 +149,9 @@ Open the **Glossaries** page to create a glossary or to exchange it as a CSV or 
 | From English or German to English, German, or Ukrainian | DLX gets them inside the text and puts them into the right form |
 | Other languages, terms in the plural, and the official DeepL API | A hint names the terms that the translation lacks |
 
-DLX can still choose another word, so the hint also appears there. Files and the screen show one line instead of the list. A source language chosen by
-hand is more reliable than **Auto-detect**.
+DLX can still choose another word, so the hint also appears there. Files and the screen show one line instead of the list. Choose the source
+language by hand if you can. With **Auto-detect**, terms go into the text only if one glossary in use has this target language and a fixed
+source language, and translation while typing only shows the hint.
 
 ## Start with Windows
 
