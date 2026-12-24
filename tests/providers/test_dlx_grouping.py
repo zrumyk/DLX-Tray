@@ -369,7 +369,10 @@ def test_retried_request_is_not_shared_with_a_later_job(
                 )
         finally:
             gc.enable()
-    assert sorted(requests) == sorted([groups[0], *groups, *groups])
+    # Of two requests at the same time either can come first and get the error.
+    refused = requests[0]
+    assert refused in groups[:concurrency]
+    assert sorted(requests) == sorted([refused, *groups, *groups])
 
 
 def test_skip_keeps_the_group_when_a_duplicate_is_retried(fake_dlx: FakeDLXFactory) -> None:
