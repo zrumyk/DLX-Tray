@@ -16,7 +16,7 @@ from tests.ui.qml_view import choose_file, click, item, open_page, result, trans
 from dlx_tray.config import Settings
 from dlx_tray.core.models import GlossaryEntry, Language, MissingTerm
 from dlx_tray.services import ocr
-from dlx_tray.services.glossary import Glossary
+from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.services.ocr import Fragment
 from dlx_tray.ui import overlay_window
 from dlx_tray.ui.overlay_window import arrange
@@ -130,6 +130,52 @@ def test_every_route_uses_the_glossary(
 
         run_shell(_settings(server.url, source), check)
     assert "елінг" not in caplog.text.casefold() and "boathouse" not in caplog.text
+
+
+def test_the_choice_survives_a_restart(
+    run_shell: RunShell, fake_dlx: FakeDLXFactory, qtbot: QtBot, tmp_path: Path
+) -> None:
+    store = GlossaryStore(tmp_path / "glossaries.sqlite3")
+    saved = store.save(Glossary("Harbor", Language.EN, Language.UK), ENTRIES)
+    other = store.save(
+        Glossary("Hafen", Language.DE, Language.UK), [GlossaryEntry("Bootshaus", "елінг")]
+    )
+    settings_file = tmp_path / "settings.json"
+    with fake_dlx([]) as server:
+        requests: list[list[str]] = []
+        server.on_request = lambda texts, step: requests.append(texts) or step
+
+        def start() -> Settings:
+            """The settings of a real start with the address of the server."""
+            stored = Settings.load(settings_file, env_file=None) if settings_file.exists() else None
+            settings = _settings(server.url, Language.AUTO)
+            settings.cache_enabled = True
+            settings.chosen_glossaries = stored.chosen_glossaries if stored else ()
+            return settings
+
+        def first(shell: Shell) -> None:
+            # Nothing is in use until the user chooses it.
+            assert shell.chosen_glossaries == ()
+            shell.glossary.use((saved, ENTRIES))
+            assert Settings.load(settings_file, env_file=None).chosen_glossaries == (saved.id,)
+
+        def second(shell: Shell) -> None:
+            qtbot.waitUntil(lambda: bool(shell.glossary.term_glossaries))
+            write(shell, TEXT)
+            translate(shell, qtbot)
+            translate(shell, qtbot)
+            assert requests == [[SENT]]
+            # A second glossary for this target leaves only the hint.
+            shell.glossary.use((other, store.entries(other.id or 0)))
+            translate(shell, qtbot)
+            translate(shell, qtbot)
+            assert requests == [[SENT], [TEXT]]
+            shell.glossaries.library.delete(saved)
+            qtbot.waitUntil(lambda: not shell.glossaries.library.is_busy)
+
+        run_shell(start(), first)
+        run_shell(start(), second)
+    assert Settings.load(settings_file, env_file=None).chosen_glossaries == (other.id,)
 
 
 def test_the_list_opens_copies_and_closes(shell: Shell, qtbot: QtBot) -> None:

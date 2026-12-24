@@ -59,6 +59,10 @@ class Glossary:
     description: str = ""
     id: int | None = None
 
+    @property
+    def languages(self) -> tuple[Language, Language]:
+        return self.source, self.target
+
     def supports(self, source: Language, target: Language) -> bool:
         return self.target == target and self.source in (Language.AUTO, source)
 

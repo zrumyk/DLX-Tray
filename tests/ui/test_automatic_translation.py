@@ -490,11 +490,12 @@ def test_terms_that_do_not_fit_are_reported(shell: Shell, connect: Connect, qtbo
     typing = connect()
     shell.translation.choose_source("EN")
     entries = (GlossaryEntry("pier", "p" * 300),)
-    shell.glossary.use((Glossary("Long", Language.EN, Language.UK, id=1), entries))
+    glossary = Glossary("Long", Language.EN, Language.UK, id=1)
+    shell.glossary.use((glossary, entries))
     write(shell, "\n\n".join(f"Pier {number}." for number in range(8)))
     _wait(qtbot, typing, "too_long")
     assert typing.requests == []
-    shell.glossary.use(None)
+    shell.glossary.stop_using(glossary)
     write(shell, "Pier 1.")
     _wait(qtbot, typing)
     assert typing.requests == [["Pier 1."]]

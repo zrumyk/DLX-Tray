@@ -394,3 +394,18 @@ def test_a_cleared_capture_hotkey_does_not_come_back(tmp_path: Path) -> None:
     updated.save(path, changes_from=settings)
 
     assert Settings.load(path, env_file=None).capture_hotkey == ""
+
+
+@pytest.mark.parametrize(
+    ("saved", "expected"),
+    [([3, 5], (3, 5)), (None, ()), ("3", ()), ([3, "x", True, -1, 2.5], (3,)), ({}, ())],
+)
+def test_chosen_glossaries_survive_a_damaged_list(
+    tmp_path: Path, saved: object, expected: tuple[int, ...]
+) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"settings_version": 3, "chosen_glossaries": saved}), "utf-8")
+    settings = Settings.load(path, env_file=None)
+    assert settings.chosen_glossaries == expected
+    settings.save(path)
+    assert Settings.load(path, env_file=None).chosen_glossaries == expected

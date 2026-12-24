@@ -389,6 +389,50 @@
         <translation>Термінів: {count}</translation>
     </message>
     <message>
+        <source>Not used</source>
+        <translation>Не використовується</translation>
+    </message>
+    <message>
+        <source>Used for translation</source>
+        <translation>Використовується для перекладу</translation>
+    </message>
+    <message>
+        <source>Used as a hint</source>
+        <translation>Використовується як підказка</translation>
+    </message>
+    <message>
+        <source>“{name}” is in use for these languages. This glossary would replace it.</source>
+        <translation>Для цієї пари мов діє «{name}». Вибір цього глосарія замінить його.</translation>
+    </message>
+    <message>
+        <source>Its terms have no effect on translations yet.</source>
+        <translation>Його терміни поки не впливають на переклад.</translation>
+    </message>
+    <message>
+        <source>Terms are put into the text. If one is not used, a hint appears under the translation.</source>
+        <translation>Терміни вставляються в текст. Якщо термін не вжито, під перекладом буде підказка.</translation>
+    </message>
+    <message>
+        <source>Terms from Ukrainian are not put into the text, because DLX changes their form. A hint appears under the translation.</source>
+        <translation>З української терміни не вставляються: DLX міняє їхню форму. Підказка буде під перекладом.</translation>
+    </message>
+    <message>
+        <source>Terms from English and German are put into the text. Other languages get a hint.</source>
+        <translation>З англійської та німецької терміни вставляються, для інших мов оригіналу буде підказка.</translation>
+    </message>
+    <message>
+        <source>Terms from English are put into the text. Other languages get a hint.</source>
+        <translation>З англійської терміни вставляються, для інших мов оригіналу буде підказка.</translation>
+    </message>
+    <message>
+        <source>Terms from German are put into the text. Other languages get a hint.</source>
+        <translation>З німецької терміни вставляються, для інших мов оригіналу буде підказка.</translation>
+    </message>
+    <message>
+        <source>Terms are not put into the text for these languages. A hint appears under the translation.</source>
+        <translation>Для цих мов терміни не вставляються. Підказка буде під перекладом.</translation>
+    </message>
+    <message>
         <source>Import glossary</source>
         <translation>Імпорт глосарія</translation>
     </message>
@@ -413,6 +457,10 @@
         <translation>Збережені глосарії</translation>
     </message>
     <message>
+        <source>In use</source>
+        <translation>Використовується</translation>
+    </message>
+    <message>
         <source>Create…</source>
         <translation>Створити…</translation>
     </message>
@@ -433,12 +481,12 @@
         <translation>Видалити…</translation>
     </message>
     <message>
-        <source>Use for translation</source>
-        <translation>Використати для перекладу</translation>
+        <source>Use</source>
+        <translation>Використовувати</translation>
     </message>
     <message>
-        <source>Stop using %1</source>
-        <translation>Не використовувати «%1»</translation>
+        <source>Stop using</source>
+        <translation>Не використовувати</translation>
     </message>
 </context>
 <context>

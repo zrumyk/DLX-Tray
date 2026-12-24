@@ -162,6 +162,8 @@ class Settings(BaseSettings):
     # The language that the Images page reads.
     image_lang: Language = Language.AUTO
     check_updates: bool = True
+    # The saved glossaries in use, one for each pair of languages.
+    chosen_glossaries: tuple[int, ...] = ()
 
     deepl_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
     cloud_api_token: SecretStr | None = Field(default=None, exclude=True, repr=False)
@@ -286,6 +288,14 @@ class Settings(BaseSettings):
     def max_attempts(self) -> int:
         """Convert retries into the total attempt budget expected by RetryPolicy."""
         return 1 + self.retries
+
+    @field_validator("chosen_glossaries", mode="before")
+    @classmethod
+    def _optional_glossaries(cls, value: object) -> object:
+        # A damaged list must not keep the app from starting.
+        if not isinstance(value, list | tuple):
+            return ()
+        return tuple(item for item in value if type(item) is int and item > 0)
 
     @field_validator("window_geometry", mode="before")
     @classmethod

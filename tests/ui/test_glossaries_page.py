@@ -12,7 +12,7 @@ from tests.ui.qml_view import choose_file, click, item, type_text
 
 from dlx_tray.core.models import GlossaryEntry, Language
 from dlx_tray.services.glossary import Glossary, GlossaryStore
-from dlx_tray.ui.glossaries_page import GlossaryEditor
+from dlx_tray.ui.glossaries_page import GlossaryEditor, _Role
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.term_model import TermModel
 
@@ -141,11 +141,67 @@ def test_browse_edit_and_lock(
     assert renamed.id is not None and len(store.entries(renamed.id)) == 300
     assert _text(shell, "glossary_title") == "Renamed"
 
+    assert _text(shell, "glossary_usage") == "Not used"
     click(shell, "glossary_use")
-    assert shell.glossary.active is not None and len(shell.glossary.active[1]) == 300
+    assert len(shell.glossary.terms(Language.EN, Language.UK)) == 300
+    assert _text(shell, "glossary_usage") == "Used for translation"
     QTest.qWait(50)
+    assert item(shell, "glossary_clear").hasActiveFocus()
     click(shell, "glossary_clear")
-    assert shell.glossary.active is None and not item(shell, "glossary_clear").isVisible()
+    assert not shell.glossary.chosen_ids and not item(shell, "glossary_clear").isVisible()
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "usage", "details"),
+    [
+        (Language.EN, Language.UK, "Used for translation", "Terms are put into the text."),
+        (Language.UK, Language.EN_US, "Used as a hint", "Terms from Ukrainian are not"),
+        (Language.AUTO, Language.UK, "Used for translation", "Terms from English and German"),
+        (Language.AUTO, Language.DE, "Used for translation", "Terms from English are"),
+        (Language.AUTO, Language.EN_GB, "Used for translation", "Terms from German are"),
+        (Language.AUTO, Language.PL, "Used as a hint", "Terms are not put"),
+        (Language.EN, Language.FR, "Used as a hint", "Terms are not put"),
+    ],
+)
+def test_the_page_says_how_a_glossary_is_used(
+    shell: Shell,
+    store: GlossaryStore,
+    idle: Callable[[], None],
+    source: Language,
+    target: Language,
+    usage: str,
+    details: str,
+) -> None:
+    for name in ("First", "Second"):
+        store.save(Glossary(name, source, target), [GlossaryEntry("tide", "x")])
+    click(shell, "nav_glossaries")
+    idle()
+    assert _text(shell, "glossary_usage_details").startswith("Its terms have no effect")
+    click(shell, "glossary_use")
+    assert _text(shell, "glossary_usage") == usage
+    assert _text(shell, "glossary_usage_details").startswith(details)
+    model = shell.glossaries._model
+    roles = [model.data(model.index(row), _Role.IN_USE) for row in range(2)]
+    assert roles == [True, False]
+    shell.glossaries.select(1)
+    idle()
+    assert _text(shell, "glossary_usage_details").startswith("“First” is in use")
+    click(shell, "glossary_use")
+    assert shell.glossary.chosen_for(source, target) is not None
+    assert [model.data(model.index(row), _Role.IN_USE) for row in range(2)] == [False, True]
+
+
+def test_the_page_opens_on_a_glossary_in_use(
+    shell: Shell, store: GlossaryStore, idle: Callable[[], None]
+) -> None:
+    for name, target in (("A", Language.UK), ("B", Language.DE), ("C", Language.UK)):
+        store.save(Glossary(name, Language.EN, target), [GlossaryEntry("tide", name)])
+    for glossary in store.list()[1:]:
+        shell.glossary.use((glossary, store.entries(glossary.id or 0)))
+    # The source is detected, so none of them fits exactly.
+    click(shell, "nav_glossaries")
+    idle()
+    assert _text(shell, "glossary_title") == "C"
 
 
 def test_unreadable_database_is_reported(

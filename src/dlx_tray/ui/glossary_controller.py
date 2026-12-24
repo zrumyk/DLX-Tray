@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from contextlib import suppress
 from functools import partial
 from pathlib import Path
 
@@ -183,9 +184,11 @@ class GlossaryLibrary(QObject):
 
 
 class GlossaryController(QObject):
-    """Hold the glossary chosen for translation and extract document terms."""
+    """Hold the glossaries chosen for translation and extract document terms."""
 
     changed = Signal()
+    # The user, a deletion or a restart changed which glossaries are in use.
+    choice_changed = Signal()
     message_changed = Signal(str)
     settings_requested = Signal()
     # The content with its languages, and the extracted terms to review.
@@ -197,7 +200,11 @@ class GlossaryController(QObject):
         super().__init__(parent)
         self._operations = operations
         self.path = path
-        self.active: GlossarySelection | None = None
+        # The glossaries in use by their id, one for each pair of languages.
+        self._chosen: dict[int, GlossarySelection] = {}
+        # Remembered glossaries that were not read yet.
+        self._unread: tuple[int, ...] = ()
+        self._reading: _StoreTask[list[GlossarySelection]] | None = None
         self._cloud: CloudAiTranslator | None = None
         self._budget = EXTRACT_TERMS_MAX_UNITS
         self._snapshot: TranslationSnapshot | None = None
@@ -210,34 +217,143 @@ class GlossaryController(QObject):
         self._budget = budget
         self.changed.emit()
 
-    @property
-    def active_id(self) -> int | None:
-        return self.active[0].id if self.active is not None else None
+    # Chosen glossaries
 
-    def applies_to(self, source: Language, target: Language) -> bool:
-        return self.active is not None and self.active[0].supports(source, target)
+    @property
+    def chosen_ids(self) -> tuple[int, ...]:
+        """What to remember, also for glossaries that could not be read this time."""
+        return (*self._unread, *self._chosen)
+
+    @property
+    def chosen(self) -> tuple[Glossary, ...]:
+        return tuple(glossary for glossary, _ in self._chosen.values())
+
+    def is_chosen(self, glossary: Glossary) -> bool:
+        return glossary.id in self._chosen
+
+    def chosen_for(self, source: Language, target: Language) -> GlossarySelection | None:
+        """The glossary in use for these languages. The exact source language goes first."""
+        return next(
+            (item for item in self._chosen.values() if item[0].languages == (source, target)),
+            next(
+                (item for item in self._chosen.values() if item[0].supports(source, target)), None
+            ),
+        )
 
     def terms(self, source: Language, target: Language) -> tuple[GlossaryEntry, ...]:
-        active = self.active
-        return active[1] if active is not None and self.applies_to(source, target) else ()
+        chosen = self.chosen_for(source, target)
+        return chosen[1] if chosen is not None else ()
 
     @property
     def term_glossaries(self) -> tuple[TermGlossary, ...]:
         """What the user chose, for a translation outside the AI mode."""
-        if self.active is None:
-            return ()
-        glossary, entries = self.active
-        return (TermGlossary(glossary.source, glossary.target, entries),)
+        return tuple(
+            TermGlossary(glossary.source, glossary.target, entries)
+            for glossary, entries in self._chosen.values()
+        )
 
-    def use(self, selection: GlossarySelection | None) -> None:
-        self.active = selection
+    def _choose(self, selection: GlossarySelection) -> None:
+        """Put a glossary in use, instead of another one for the same languages."""
+        glossary = selection[0]
+        self._chosen = {
+            key: item
+            for key, item in self._chosen.items()
+            if key != glossary.id and item[0].languages != glossary.languages
+        }
+        self._chosen[_saved_id(glossary)] = selection
+
+    def _forget_unread(self, glossary_id: int) -> bool:
+        """What happens now is newer than what a running read will bring."""
+        known = glossary_id in self._unread
+        self._unread = tuple(item for item in self._unread if item != glossary_id)
+        return known
+
+    def use(self, selection: GlossarySelection) -> None:
+        self._forget_unread(_saved_id(selection[0]))
+        self._choose(selection)
         self.changed.emit()
+        self.choice_changed.emit()
+
+    def stop_using(self, glossary: Glossary) -> None:
+        glossary_id = _saved_id(glossary)
+        unread = self._forget_unread(glossary_id)
+        if self._chosen.pop(glossary_id, None) is not None or unread:
+            self.changed.emit()
+            self.choice_changed.emit()
 
     @Slot(int, object)
     def update_saved(self, glossary_id: int, selection: GlossarySelection | None) -> None:
-        """Keep the active glossary in step with a change in the library."""
-        if self.active is not None and self.active_id == glossary_id:
+        """Keep the chosen glossaries in step with a change in the library."""
+        if glossary_id not in self.chosen_ids:
+            return
+        if selection is None:
+            self._chosen.pop(glossary_id, None)
+            self._forget_unread(glossary_id)
+            self.changed.emit()
+            self.choice_changed.emit()
+        else:
+            # New languages can meet those of another chosen glossary.
             self.use(selection)
+
+    def restore(self, ids: Sequence[int]) -> None:
+        """Read the remembered glossaries in the background. Deleted ones are forgotten."""
+        path = self.path
+        if not ids or path is None or self._reading is not None:
+            return
+        self._unread = tuple(ids)
+
+        def read() -> list[GlossarySelection]:
+            store = GlossaryStore(path)
+            saved = {glossary.id: glossary for glossary in store.list()}
+            found = []
+            for glossary_id in ids:
+                # One that is deleted right now must not take the others with it.
+                with suppress(GlossaryFormatError):
+                    if glossary_id in saved:
+                        found.append((saved[glossary_id], store.entries(glossary_id)))
+            return found
+
+        self._reading = task = _StoreTask(self, read)
+        task.finished.connect(self._restored, Qt.ConnectionType.QueuedConnection)
+        task.start()
+
+    @Slot()
+    def _restored(self) -> None:
+        task, self._reading = self._reading, None
+        if task is None:
+            return
+        task.wait()
+        task.setParent(None)
+        task.deleteLater()
+        if task.result is None:
+            # The next start tries again.
+            return
+        remembered = self.chosen_ids
+        waiting, self._unread = self._unread, ()
+        newer, self._chosen = self._chosen, {}
+        # A later choice is behind an earlier one, and the choices of this session come last.
+        for selection in (*task.result[0], *newer.values()):
+            glossary = selection[0]
+            if glossary.id in waiting or glossary.id in newer:
+                self._choose(selection)
+        self.changed.emit()
+        if self.chosen_ids != remembered:
+            self.choice_changed.emit()
+
+    def _chosen_exactly(self, glossary: Glossary) -> GlossarySelection | None:
+        return next(
+            (item for item in self._chosen.values() if item[0].languages == glossary.languages),
+            None,
+        )
+
+    def replaced_by(self, glossary: Glossary) -> str:
+        """The name of the glossary that is in use for the languages of this one."""
+        other = self._chosen_exactly(glossary)
+        return other[0].name if other is not None and other[0].id != glossary.id else ""
+
+    def wait(self) -> None:
+        if self._reading is not None:
+            self._reading.wait()
 
     def extract(
         self, content: str | SourceFile, source: Language, target: Language, *, deep: bool

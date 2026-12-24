@@ -63,6 +63,11 @@ def _inserts(source: Language, target: Language) -> bool:
     )
 
 
+def inserting_sources(target: Language) -> tuple[Language, ...]:
+    """The source languages whose terms go into the text for this target language."""
+    return tuple(source for source in _INSERTING_SOURCES if _inserts(source, target))
+
+
 @lru_cache(maxsize=16)
 def _finder(terms: tuple[str, ...]) -> TermFinder:
     return TermFinder(terms)

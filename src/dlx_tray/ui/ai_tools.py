@@ -135,9 +135,8 @@ class AiTools(QObject):
     @qt_property(str, notify=changed)
     def glossary_name(self) -> str:
         """The glossary that applies to the chosen languages."""
-        active = self._glossary.active
-        applies = self._glossary.applies_to(*self._translation.languages)
-        return active[0].name if active is not None and applies else ""
+        chosen = self._glossary.chosen_for(*self._translation.languages)
+        return chosen[0].name if chosen is not None else ""
 
     @qt_property(bool, notify=changed)
     def can_extract(self) -> bool:
