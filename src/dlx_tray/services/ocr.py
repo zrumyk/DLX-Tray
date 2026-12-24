@@ -593,7 +593,8 @@ def _more_attempts(
 def _parts(clean: Pixels) -> list[Part]:
     from dlx_tray.services.picture_parts import divide
 
-    count = clean.width * clean.height // _PART_PIXELS
+    # Rounded up. A picture with one part less waits for a part that is twice as large.
+    count = math.ceil(clean.width * clean.height / _PART_PIXELS)
     return divide(_image(clean), count)
 
 
