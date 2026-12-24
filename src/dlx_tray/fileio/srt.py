@@ -21,7 +21,8 @@ def parse_srt(content: str) -> Pieces:
     found = False
     while index < len(lines):
         line = lines[index]
-        pieces.keep(line)
+        # As plain text a subtitle is one line, without its number and its time.
+        pieces.keep(line, "\n")
         index += 1
         if not _TIMING.match(line):
             continue
@@ -47,7 +48,8 @@ def _add_subtitle(pieces: Pieces, text: str) -> None:
     start = 0
     for kept in _KEPT.finditer(text):
         _add(pieces, text[start : kept.start()])
-        pieces.keep(kept.group())
+        is_tag = kept.group()[0] in "<{"
+        pieces.keep(kept.group(), "" if is_tag else "\n" + kept.group().strip())
         start = kept.end()
     _add(pieces, text[start:])
 
@@ -55,7 +57,7 @@ def _add_subtitle(pieces: Pieces, text: str) -> None:
 def _add(pieces: Pieces, raw: str) -> None:
     lines = raw.strip().splitlines()
     newline = "\r\n" if "\r\n" in raw else "\n"
-    pieces.add(raw, partial(wrap_lines, count=len(lines), newline=newline))
+    pieces.add(raw, partial(wrap_lines, count=len(lines), newline=newline), joins_lines=True)
 
 
 def wrap_lines(text: str, count: int, newline: str) -> str:
