@@ -12,6 +12,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A hint under the translation names the glossary terms that are not in it, with a button that copies them. For other languages and for terms in the plural
   you only get the hint. Files and the screen say that some terms were not used.
 
+### Changed
+- A large area of the screen is read about three times as fast. A line that runs under two columns is no longer cut off.
+
 ## [4.4.0] - 2026-12-24
 
 ### Added

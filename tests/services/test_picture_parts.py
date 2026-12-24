@@ -65,6 +65,26 @@ def test_a_thin_border_does_not_stop_a_cut() -> None:
     assert len(divide(image, 4)) == 4
 
 
+def test_a_line_across_the_space_of_two_columns_is_not_cut() -> None:
+    image, draw = _paper(3000, 1600)
+    _lines(draw, 20, 460, range(10, 1400, 40), height=28)
+    _lines(draw, 560, 2960, range(30, 1400, 40), height=28)
+    # Letters of a status line, with small gaps.
+    for left in range(20, 1500, 20):
+        draw.rectangle((left, 1540, left + 11, 1563), fill=0)
+    parts = divide(image, 6)
+    assert len(parts) > 2
+    _covers(parts, image)
+    assert len([part for part in parts if part.top <= 1540 < part.bottom]) == 1
+
+
+def test_a_space_that_follows_the_words_is_not_a_column() -> None:
+    image, draw = _paper(2000, 1600)
+    for left, right in ((20, 960), (990, 1900)):
+        _lines(draw, left, right, range(20, 1560, 40))
+    assert {(part.left, part.right) for part in divide(image, 4)} == {(0, 2000)}
+
+
 @pytest.mark.parametrize("fill", [0, 255])
 def test_a_picture_without_spaces_stays_whole(fill: int) -> None:
     """An empty one can be cut anywhere, a dark one nowhere."""
@@ -76,7 +96,7 @@ def test_a_picture_without_spaces_stays_whole(fill: int) -> None:
 
 def test_a_small_rest_is_not_cut_off() -> None:
     image, draw = _paper(1600, 1200)
-    _lines(draw, 20, 1580, range(20, 60, 40))
-    draw.rectangle((0, 80, 1599, 1199), fill=0)
+    _lines(draw, 20, 1580, range(6, 26, 40), height=10)
+    draw.rectangle((0, 40, 1599, 1199), fill=0)
     assert divide(image, 4) == [Part(0, 0, 1600, 1200)]
     assert len(divide(image, 1)) == 1

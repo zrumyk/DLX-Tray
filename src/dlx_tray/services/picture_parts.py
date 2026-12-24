@@ -14,18 +14,27 @@ from PIL import Image
 _REDUCTION = 4
 # A pixel that differs this much from its surroundings belongs to a letter or a border.
 _INK = [255 if value < 150 else 0 for value in range(256)]
-# The mean of a row or a column that only a thin border crosses.
+# The mean of a row that only a thin border crosses.
 _EMPTY = 1
-# In reduced pixels. The engine reads one or two lines alone badly.
+# All sizes below are in reduced pixels.
+_BORDER = 2
+# The engine reads one or two lines alone badly.
 _LEAST_SIDE = 40
-_LINE_SPACE = 2
+_LEAST_EDGE = 10
+_TURN = Image.Transpose.TRANSPOSE
+
+
+class _Space(NamedTuple):
+    least: int
+    # A wider space is a better place for a cut, up to this width.
+    widest: int
+    # How much width a cut at the edge has to make up for.
+    uneven: int
+
+
+_ROW = _Space(2, 12, 20)
 # In a list the spaces between words can stand below each other, so a column needs more.
-_COLUMN_SPACE = 12
-# A wider space is a better place for a cut, up to this width.
-_WIDEST_ROW, _WIDEST_COLUMN = 6, 24
-# How much an uneven cut costs, in reduced pixels of space.
-_UNEVEN_ROW, _UNEVEN_COLUMN = 10, 4
-_MOST_UNEVEN = 0.35
+_COLUMN = _Space(12, 24, 4)
 
 
 class Part(NamedTuple):
@@ -62,46 +71,58 @@ def _divide(ink: Image.Image, part: Part, largest: float) -> Iterator[Part]:
         yield part
         return
     left, top, right, bottom = part
-    width, height = right - left, bottom - top
+    # Columns go first, because the engine confuses the lines of two columns in a low part.
     content = ink.crop(part)
-    rows = content.resize((1, height), Image.Resampling.BOX).tobytes()
-    y = _best_cut(rows, _LINE_SPACE, _WIDEST_ROW, _UNEVEN_ROW)
-    x = None
-    if y is None or abs(y / height - 0.5) > _MOST_UNEVEN:
-        columns = content.resize((width, 1), Image.Resampling.BOX).tobytes()
-        x = _best_cut(columns, _COLUMN_SPACE, _WIDEST_COLUMN, _UNEVEN_COLUMN)
+    # Turned by a quarter, a column is a row.
+    x = _best_cut(content.transpose(_TURN), _COLUMN)
     if x is not None:
         yield from _divide(ink, Part(left, top, left + x, bottom), largest)
         yield from _divide(ink, Part(left + x, top, right, bottom), largest)
-    elif y is not None:
+        return
+    y = _best_cut(content, _ROW)
+    if y is None:
+        # A line below two columns can be all that keeps them together.
+        y = _best_cut(content, _ROW, _LEAST_EDGE)
+    if y is not None:
         yield from _divide(ink, Part(left, top, right, top + y), largest)
         yield from _divide(ink, Part(left, top + y, right, bottom), largest)
-    else:
-        yield part
+        return
+    yield part
 
 
-def _best_cut(ink: bytes, least: int, widest: int, uneven: int) -> int | None:
-    """Find the middle of a wide space that is not far from the middle of the part."""
-    size = len(ink)
-    spaces = [
-        (
-            min(end - start, widest) - uneven * abs((start + end) / 2 / size - 0.5),
-            (start + end) // 2,
-        )
-        for start, end in _spaces(ink)
-        if end - start >= least and _LEAST_SIDE <= (start + end) // 2 <= size - _LEAST_SIDE
-    ]
-    return max(spaces)[1] if spaces else None
+def _best_cut(ink: Image.Image, space: _Space, least_side: int = _LEAST_SIDE) -> int | None:
+    """Find a row in the middle of a wide space that is not far from the middle of the picture."""
+    height = ink.height
+    rows = _profile(ink)
+    found = []
+    for start, end in _runs(rows, empty=True):
+        middle = (start + end) // 2
+        if end - start < space.least or not least_side <= middle <= height - least_side:
+            continue
+        value = min(end - start, space.widest) - space.uneven * abs(middle / height - 0.5)
+        found.append((value, middle, start, end))
+    for _, middle, start, end in sorted(found, reverse=True):
+        # Only a border may cross the space, and not a line of another column.
+        crossing = _profile(ink.crop((0, start, ink.width, end)).transpose(_TURN))
+        if all(right - left <= _BORDER for left, right in _runs(crossing, empty=False)):
+            return middle
+    return None
 
 
-def _spaces(ink: bytes) -> Iterator[tuple[int, int]]:
+def _profile(ink: Image.Image) -> bytes:
+    """The mean of each row."""
+    return ink.resize((1, ink.height), Image.Resampling.BOX).tobytes()
+
+
+def _runs(rows: bytes, *, empty: bool) -> Iterator[tuple[int, int]]:
+    """Find where empty rows, or the others, follow each other."""
     start = None
-    for index, value in enumerate(ink):
-        if value > _EMPTY:
-            if start is not None:
-                yield start, index
+    for index, value in enumerate(rows):
+        if (value <= _EMPTY) is empty:
+            if start is None:
+                start = index
+        elif start is not None:
+            yield start, index
             start = None
-        elif start is None:
-            start = index
     if start is not None:
-        yield start, len(ink)
+        yield start, len(rows)

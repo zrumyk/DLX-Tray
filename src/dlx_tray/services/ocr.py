@@ -53,7 +53,7 @@ _INK = [max(0, 255 - round(value * 1.6)) for value in range(256)]
 _WIDE_GAP = 1.4
 # A larger picture is divided, in enlarged pixels. Starting more engines costs a smaller one more.
 _LARGEST_WHOLE = 4_000_000
-_PART_PIXELS = 1_000_000
+_PART_PIXELS = 2_000_000
 # Keeps the blocks of different parts apart.
 _MOST_BLOCKS = 10_000
 
@@ -470,7 +470,9 @@ def read_fragments(
             elif len(rivals) == 1:
                 other = found[rivals[0]]
                 # The place from the first reading can include the border of a button.
-                if other.text == fragment.text and other.height > 1.2 * fragment.height:
+                if (
+                    other.text == fragment.text and other.height > 1.2 * fragment.height
+                ) or _is_cut_off(other, fragment):
                     found[rivals[0]] = fragment
     log.info(
         "Read the places in an image of %d x %d pixels in %.1f s (%d lines, confidence %.0f)",
@@ -620,6 +622,17 @@ def _overlap(one: Fragment, other: Fragment) -> bool:
     height = min(one.bottom, other.bottom) - max(one.top, other.top)
     smaller = min(one.width * one.height, other.width * other.height)
     return width > 0 and height > 0 and width * height > 0.2 * smaller
+
+
+def _is_cut_off(short: Fragment, whole: Fragment) -> bool:
+    """Whether the first reading ended a line where another column begins above it."""
+    return (
+        whole.confidence >= _DOUBTFUL_CONFIDENCE
+        and whole.width > 1.3 * short.width
+        and whole.left <= short.left + short.height
+        and whole.right >= short.right - short.height
+        and whole.height < 1.5 * short.height
+    )
 
 
 def _fragments(reading: _Reading, scale: float) -> list[Fragment]:

@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 from dlx_tray.core.models import Language
 from dlx_tray.services import ocr
 from dlx_tray.services.ocr import (
+    Fragment,
     Line,
     OcrCancelledError,
     OcrTimeoutError,
@@ -367,3 +368,25 @@ def test_waiting_for_an_engine_ends(monkeypatch: pytest.MonkeyPatch) -> None:
 )
 def test_engines_follow_the_processor(processors: int | None, engines: int) -> None:
     assert ocr._engine_count(processors) == engines
+
+
+@pytest.mark.parametrize(
+    ("whole", "expected"),
+    [
+        (Fragment("In fog the ferry leaves", 10, 100, 200, 114, 10, 95), "In fog the ferry leaves"),
+        # A texture beside the text, another line and an uncertain reading.
+        (Fragment("In fog the ferry leaves", 10, 100, 200, 114, 10, 75), "In fog the f"),
+        (Fragment("fog the ferry leaves", 60, 100, 250, 114, 10, 95), "In fog the f"),
+        (Fragment("In fog the ferry leaves", 10, 90, 200, 130, 10, 95), "In fog the f"),
+    ],
+)
+def test_a_line_cut_by_the_layout_comes_from_the_second_reading(
+    monkeypatch: pytest.MonkeyPatch, whole: Fragment, expected: str
+) -> None:
+    cut = Fragment("In fog the f", 10, 100, 100, 114, 10, 95)
+    reading = ocr._Reading((), (), (95.0,), 100)
+    monkeypatch.setattr(ocr, "_parts", lambda _clean: [Mock(), Mock()])
+    monkeypatch.setattr(ocr, "_read_parts", lambda *_args: (reading, reading))
+    monkeypatch.setattr(ocr, "_fragments", Mock(side_effect=[[cut], [whole]]))
+    found = read_fragments(Drawing(Image.new("L", (1920, 1080), 255)), Language.EN, cancel=Event())
+    assert [item.text for item in found] == [expected]
