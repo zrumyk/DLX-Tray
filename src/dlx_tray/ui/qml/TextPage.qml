@@ -33,10 +33,6 @@ ColumnLayout {
             Layout.fillHeight: true
             shell: page.shell
             active: !translation.in_file
-            automatic: page.shell.automatic_translation
-            savable: true
-            termHint: page.shell.text_hint
-            termChanges: page.shell.term_changes
             onGlossariesRequested: page.glossariesRequested()
             onCopyRequested: page.shell.copy_result()
             onInspected: (position, inSource) => page.shell.text_notes.inspect(position, inSource)

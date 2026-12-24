@@ -42,10 +42,18 @@ class _Files:
 
     @property
     def source(self) -> str:
+        """The segments of the file, or the text draft without one."""
+        file = self.files.file
+        if file is not None:
+            assert self.translation.source_document.isEmpty()
+            return file.assemble(file.segments)
         return document_text(self.translation.source_document)
 
     @property
     def result(self) -> str:
+        if self.files.file is not None:
+            done = self.files._translated
+            return done.result.preview.text if done is not None else ""
         return document_text(self.translation.result_document)
 
     def wait(self) -> None:
@@ -92,7 +100,7 @@ def test_text_file_round_trip(make: MakeFiles, fake_dlx: FakeDLXFactory, tmp_pat
         view = make(TranslationJob(translator=translator, request_delay=0))
         view.open(source)
         files = view.files
-        assert view.source == "One\n\nTwo\n"
+        assert view.source == "One\r\n\r\nTwo\r\n"
         assert view.translation.counter_text == "File translation"
         assert files.can_close and not files.can_save and not view.translation.can_swap
         view.translate()

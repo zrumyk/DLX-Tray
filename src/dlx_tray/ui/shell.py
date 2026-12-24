@@ -75,7 +75,7 @@ from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_window import SelectionWindow
 from dlx_tray.ui.settings_page import MakeController, SettingsPage
 from dlx_tray.ui.status_controller import StatusController
-from dlx_tray.ui.term_changes import TermChanges
+from dlx_tray.ui.term_changes import Shown, TermChanges
 from dlx_tray.ui.term_hint import TermHint
 from dlx_tray.ui.term_review import TermReview
 from dlx_tray.ui.text_loader import IMMEDIATE_CHARS, TextLoader
@@ -227,6 +227,7 @@ class Shell(QObject):
         self._discard_confirmed = False
         self._diagnostics_message = ""
         names = language_names(ui_language)
+        self._language_names = dict(names)
         self.saved = SavedTranslations(self)
         self.saved.message_changed.connect(self.status.show_message)
         self.saved.changed.connect(self.star_changed)
@@ -255,7 +256,20 @@ class Shell(QObject):
             self.automatic,
             self,
         )
-        self._term_changes = TermChanges(self._source_text, self.translation, self.glossary, self)
+        self._term_changes = TermChanges(
+            self._shown_text,
+            partial(self.translation.set_missing_terms, self._source_text),
+            self.translation.state_changed,
+            self.glossary,
+            self,
+        )
+        self._file_term_changes = TermChanges(
+            lambda: self.files.shown,
+            self.files.show_missing_terms,
+            self.files.changed,
+            self.glossary,
+            self,
+        )
         self.glossaries.delete_requested.connect(self._ask_to_delete_glossary)
         self.glossaries.editor_changed.connect(self.dialog_changed)
         self.settings = SettingsPage(self.operations, self)
@@ -282,9 +296,6 @@ class Shell(QObject):
         self.dialog_changed.connect(self._update_selection)
         self.busy_changed.connect(self._update_selection)
         self.notes = NotesController(self)
-        self._file_notes = NotesController(self)
-        self._noted_file: SourceFile | None = None
-        self.files.changed.connect(self._file_changed)
         self._source_text.contentsChanged.connect(self._source_changed)
         self.translation.annotated.connect(self._show_notes)
         self.translation.started.connect(self._translation_started)
@@ -350,9 +361,6 @@ class Shell(QObject):
         self._panes: dict[QTextDocument, QQuickItem] = {}
         self._attach(self._source_text, "source")
         self._attach(self._result_text, "result")
-        previews = self.files.previews
-        self._attach(previews[0], "file_source")
-        self._attach(previews[1], "file_result")
         self.files.show_file(False)
         self._attach(self.history.source_document, "history_source")
         self._attach(self.history.target_document, "history_target")
@@ -493,10 +501,6 @@ class Shell(QObject):
     @Slot()
     def copy_result(self) -> None:
         QGuiApplication.clipboard().setText(document_text(self._result_text))
-
-    @Slot()
-    def copy_file_result(self) -> None:
-        QGuiApplication.clipboard().setText(document_text(self.files.previews[1]))
 
     # Files
 
@@ -838,6 +842,33 @@ class Shell(QObject):
         return self._term_changes
 
     @qt_property(QObject)
+    def file_term_changes(self) -> QObject:
+        return self._file_term_changes
+
+    @qt_property(str, notify=file_changed)
+    def file_target(self) -> str:
+        """The language of the finished translation of a file."""
+        language = self.files.translated_into
+        return self._language_names[language] if language is not None else ""
+
+    def _shown_text(self) -> Shown | None:
+        shown = self.translation.present(self._source_text)
+        made_with = self.translation.made_with(self._source_text)
+        if shown is None or made_with is None:
+            return None
+        return Shown(
+            shown,
+            shown.source_lang,
+            shown.target_lang,
+            self.translation.detected_for(self._source_text),
+            made_with,
+            lambda: (
+                [part.text for part in chunker.paragraphs(shown.source_text)],
+                shown.target_text,
+            ),
+        )
+
+    @qt_property(QObject)
     def text_hint(self) -> QObject:
         return self._text_hint
 
@@ -1016,26 +1047,17 @@ class Shell(QObject):
     def text_notes(self) -> QObject:
         return self.notes
 
-    @qt_property(QObject)
-    def file_notes(self) -> QObject:
-        return self._file_notes
-
-    def _current_notes(self) -> NotesController:
-        return self._file_notes if self.translation.in_file else self.notes
-
     @Slot()
     def _translation_started(self) -> None:
-        self._current_notes().clear()
+        if not self.translation.in_file:
+            self.notes.clear()
 
     @Slot(object, str, str, bool)
     def _show_notes(
         self, annotations: TranslationAnnotations, source: str, target: str, from_history: bool
     ) -> None:
-        notes = self._current_notes()
-        notes.show(annotations, source, target, from_history)
-        if self.translation.in_file:
-            self._noted_file = self.files.file
-        if notes.has_notes:
+        self.notes.show(annotations, source, target, from_history)
+        if self.notes.has_notes:
             self.tools.show_inspector(True)
 
     @Slot()
@@ -1043,12 +1065,6 @@ class Shell(QObject):
         # The loader still puts in the text that the notes describe.
         if not self.translation.is_loading:
             self.notes.clear()
-
-    @Slot()
-    def _file_changed(self) -> None:
-        if self.files.file is not self._noted_file:
-            self._noted_file = self.files.file
-            self._file_notes.clear()
 
     # Questions
 
@@ -1546,6 +1562,7 @@ class Shell(QObject):
         self.glossaries.library.wait()
         self.glossary.wait()
         self._term_changes.stop()
+        self._file_term_changes.stop()
         if self._frame is not None:
             self._frame.release()
         shiboken6.delete(self._engine)

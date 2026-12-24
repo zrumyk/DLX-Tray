@@ -90,8 +90,16 @@ def write(shell: Shell, text: str) -> None:
     shell.translation.source_document.setPlainText(text)
 
 
+def file_result(shell: Shell) -> str:
+    """The finished translation of the open file. The page shows only that it is ready."""
+    done = shell.files._translated
+    return done.result.preview.text if done is not None else ""
+
+
 def result(shell: Shell) -> str:
     """The translation on the open page."""
+    if shell.translation.in_file:
+        return file_result(shell)
     return document_text(shell.translation.result_document)
 
 

@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
-// The source and the result as two sheets, for a text or a file. Each has its language as the heading.
+// The source and the result as two sheets. Each has its language as the heading.
 Item {
     id: panes
 
@@ -13,20 +13,11 @@ Item {
     readonly property var sourceLanguages: shell.source_languages
     // Whether the controller works on these texts and not on those of the other page.
     property bool active: true
-    property bool editable: true
-    // False once another action is the obvious next step.
-    property bool translateFirst: true
-    // The translation while typing, only for a text.
-    property var automatic: null
-    // Whether the result can be starred.
-    property bool savable: false
+    readonly property var automatic: shell.automatic_translation
     // Glossary terms that the result does not have.
-    property var termHint: null
+    readonly property var termHint: shell.text_hint
     // Whether other glossaries than those of the translation are in use now.
-    property var termChanges: null
-    readonly property bool termsDiffer: termChanges?.differs ?? false
-    // Distinguishes the object names of the two pages.
-    property string prefix
+    readonly property bool termsDiffer: shell.term_changes.differs
     // The part of the width that the source takes. The user can drag the border.
     property real share: 0.5
     readonly property real sourceWidth: allowedWidth((width - Theme.sheetGap) * share)
@@ -35,7 +26,7 @@ Item {
     // An unknown code finds nothing.
     readonly property string detected: languageName(translation.detected_code)
     // While the user types, the last found language stays in the heading until the next answer.
-    readonly property bool expectsAnswer: automatic !== null && automatic.outdated && source.length > 0 && !["paused", "stopped", "too_long", "failed", "outdated"].includes(automatic.state)
+    readonly property bool expectsAnswer: automatic.outdated && source.length > 0 && !["paused", "stopped", "too_long", "failed", "outdated"].includes(automatic.state)
     // Only from an answer to this text, also when that names no language.
     readonly property bool answered: active && translation.is_current
     property string lastDetected
@@ -98,7 +89,7 @@ Item {
             anchors.right: parent.right
             anchors.rightMargin: 22
             y: 10
-            visible: panes.editable && source.length > 0
+            visible: source.length > 0
             enabled: panes.translation.can_choose_languages && !panes.translation.is_loading
             quiet: true
             glyph: "\uE711"
@@ -116,16 +107,15 @@ Item {
 
             TextPane {
                 id: source
-                objectName: panes.prefix + "source_pane"
+                objectName: "source_pane"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.leftMargin: 1
                 Layout.rightMargin: 1
                 upperMargin: Theme.gapSmall
-                editorName: panes.prefix + "source_text"
+                editorName: "source_text"
                 label: qsTr("Source text")
-                placeholder: panes.editable ? qsTr("Enter or paste a text") : ""
-                readOnly: !panes.editable
+                placeholder: qsTr("Enter or paste a text")
                 // Nothing may change while a translation or a file operation runs.
                 locked: panes.translation.is_loading || !panes.translation.can_choose_languages
                 insert: (start, end, text) => panes.shell.insert_text(start, end, text)
@@ -139,11 +129,10 @@ Item {
                 Layout.leftMargin: Theme.gapLarge
                 Layout.rightMargin: Theme.gapLarge
                 Layout.topMargin: Theme.gapSmall
-                objectName: panes.prefix + "typing_state"
-                prefix: panes.prefix
+                objectName: "typing_state"
                 // The controller counts only the text that it currently works on.
                 count: panes.active && source.length > 0 ? panes.translation.counter_text : ""
-                hint: panes.editable ? qsTr("Characters are counted in UTF-16 code units.") : ""
+                hint: qsTr("Characters are counted in UTF-16 code units.")
                 automatic: panes.automatic
             }
             RowLayout {
@@ -153,42 +142,36 @@ Item {
                 Layout.topMargin: Theme.gapSmall
                 spacing: Theme.gap
 
-                Loader {
+                HintArea {
                     Layout.fillWidth: true
-                    active: panes.automatic !== null
-                    sourceComponent: HintArea {
-                        hint: panes.automatic.locked || panes.automatic.note || (panes.working ? qsTr("Wait until the current operation ends.") : "")
+                    hint: panes.automatic.locked || panes.automatic.note || (panes.working ? qsTr("Wait until the current operation ends.") : "")
 
-                        ToggleSwitch {
-                            id: option
-                            objectName: "translate_while_typing"
-                            readonly property string hint: qsTr("After each pause in typing, the text is sent to DLX without pressing Translate.")
+                    ToggleSwitch {
+                        id: option
+                        objectName: "translate_while_typing"
+                        readonly property string hint: qsTr("After each pause in typing, the text is sent to DLX without pressing Translate.")
 
-                            width: parent.width
-                            enabled: panes.automatic.available && !panes.automatic.locked && !panes.working
-                            checked: panes.automatic.enabled
-                            text: qsTr("Translate while typing")
-                            Accessible.description: hint
-                            ToolTip.visible: hovered || visualFocus
-                            ToolTip.delay: 600
-                            ToolTip.text: hint
-                            onToggled: {
-                                panes.automatic.set_enabled(checked);
-                                checked = Qt.binding(() => panes.automatic.enabled);
-                            }
+                        width: parent.width
+                        enabled: panes.automatic.available && !panes.automatic.locked && !panes.working
+                        checked: panes.automatic.enabled
+                        text: qsTr("Translate while typing")
+                        Accessible.description: hint
+                        ToolTip.visible: hovered || visualFocus
+                        ToolTip.delay: 600
+                        ToolTip.text: hint
+                        onToggled: {
+                            panes.automatic.set_enabled(checked);
+                            checked = Qt.binding(() => panes.automatic.enabled);
                         }
                     }
-                }
-                Item {
-                    Layout.fillWidth: panes.automatic === null
                 }
                 HintArea {
                     hint: panes.translation.unavailable_text
 
                     ActionButton {
                         id: translate
-                        objectName: panes.prefix + "translate"
-                        primary: panes.translateFirst
+                        objectName: "translate"
+                        primary: true
                         enabled: panes.active && panes.translation.can_translate
                         text: qsTr("Translate")
                         hint: panes.translation.unavailable_text || qsTr("Translate (Ctrl+Enter)")
@@ -223,37 +206,10 @@ Item {
         border.width: Theme.contrast ? 1 : 0
         border.color: Theme.line
 
-        LanguageHeading {
-            id: targetHeading
-            objectName: "target_languages"
-            x: Theme.resultMargin - Theme.gap
-            y: 8
-            most: parent.width - x - 14 - Theme.gap - glossaryButton.width
-            label: qsTr("Target language")
-            model: panes.shell.target_languages
-            code: panes.translation.target_code
-            enabled: panes.translation.can_choose_languages
-            onChosen: code => panes.translation.choose_target(code)
-        }
-        GlossaryButton {
-            id: glossaryButton
-            objectName: "glossary_button"
-            anchors.right: parent.right
-            anchors.rightMargin: 14
-            y: 10
-            glossaries: panes.shell.glossary_panel
-            // The name of the language goes first.
-            collapsed: targetHeading.x + targetHeading.wanted + Theme.gap + fullWidth + 14 > parent.width
-            onClicked: glossaryPanel.visible ? glossaryPanel.close() : glossaryPanel.open()
-
-            GlossaryPanel {
-                id: glossaryPanel
-                objectName: "glossary_panel"
-                x: glossaryButton.width - width
-                y: glossaryButton.height + 6
-                glossaries: panes.shell.glossary_panel
-                onAllRequested: panes.glossariesRequested()
-            }
+        ResultHead {
+            width: parent.width
+            shell: panes.shell
+            onGlossariesRequested: panes.glossariesRequested()
         }
         ColumnLayout {
             anchors.fill: parent
@@ -262,21 +218,21 @@ Item {
 
             TextPane {
                 id: result
-                objectName: panes.prefix + "result_pane"
+                objectName: "result_pane"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 upperMargin: Theme.gapSmall
                 sideMargin: Theme.resultMargin
-                editorName: panes.prefix + "result_text"
+                editorName: "result_text"
                 label: qsTr("Translation result")
-                outdated: panes.automatic?.outdated ?? false
-                placeholder: panes.editable ? qsTr("Translation") : ""
+                outdated: panes.automatic.outdated
+                placeholder: qsTr("Translation")
                 onCursorMoved: position => panes.inspected(position, false)
                 readOnly: true
             }
             Loader {
                 // Most translations have no hint.
-                active: panes.termHint !== null && panes.termHint.text && !panes.termsDiffer
+                active: panes.termHint.text && !panes.termsDiffer
                 visible: active
                 Layout.fillWidth: true
                 Layout.margins: 14
@@ -285,51 +241,22 @@ Item {
                 sourceComponent: TermHint {
                     color: Theme.surface
                     hint: panes.termHint
-                    prefix: panes.prefix
                     visibleRows: panes.height < 420 ? 2 : 4
                 }
             }
             // It replaces the hint, which belonged to the other terms.
-            Rectangle {
-                objectName: panes.prefix + "terms_differ"
+            PageNote {
+                objectName: "terms_differ"
                 visible: panes.termsDiffer && !panes.working
                 Layout.fillWidth: true
                 Layout.leftMargin: 14
                 Layout.rightMargin: 14
-                implicitHeight: Math.max(44, differText.implicitHeight + 2 * Theme.gap)
-                radius: Theme.radius
-                color: Theme.surface
-                border.width: Theme.contrast ? 1 : 0
-                border.color: Theme.line
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 14
-                    anchors.rightMargin: 5
-                    spacing: Theme.gap
-
-                    Icon {
-                        size: 14
-                        text: "\uE82D"
-                        color: Theme.accent
-                    }
-                    ThemedText {
-                        id: differText
-                        Layout.fillWidth: true
-                        text: qsTr("Translated with other terms.")
-                        wrapMode: Text.Wrap
-                        font.pixelSize: Theme.noteText
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
-                    }
-                    ActionButton {
-                        objectName: panes.prefix + "translate_again"
-                        quiet: true
-                        enabled: panes.translation.can_translate
-                        text: qsTr("Translate again")
-                        onClicked: panes.shell.translate()
-                    }
-                }
+                glyph: "\uE82D"
+                text: qsTr("Translated with other terms.")
+                action: qsTr("Translate again")
+                actionName: "translate_again"
+                actionEnabled: panes.translation.can_translate
+                onTriggered: panes.shell.translate()
             }
             // The progress takes the place of the buttons, so nothing jumps.
             ProgressRow {
@@ -351,7 +278,7 @@ Item {
                 readonly property bool tight: resultSheet.width < 380
 
                 ActionButton {
-                    objectName: panes.prefix + "copy_result"
+                    objectName: "copy_result"
                     enabled: result.length > 0 && !panes.translation.is_loading
                     raised: true
                     glyph: "\uE8C8"
@@ -359,8 +286,7 @@ Item {
                     onClicked: panes.copyRequested()
                 }
                 StarButton {
-                    objectName: panes.prefix + "star"
-                    visible: panes.savable
+                    objectName: "star"
                     bare: footer.tight
                     quiet: true
                     saved: panes.shell.is_starred
@@ -375,7 +301,7 @@ Item {
     }
 
     PaneDivider {
-        objectName: panes.prefix + "divider"
+        objectName: "divider"
         x: panes.sourceWidth
         width: Theme.sheetGap
         height: parent.height

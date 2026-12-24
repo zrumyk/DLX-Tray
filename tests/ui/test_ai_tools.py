@@ -16,7 +16,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.conftest import FIXTURES_DIR, FakeDLXFactory
-from tests.ui.qml_view import choose_file, click, drag, item, press_keys, type_text
+from tests.ui.qml_view import choose_file, click, drag, file_result, item, press_keys, type_text
 
 from dlx_tray.contracts.cloud_v1 import ExtractedTerm, ExtractTermsResponse
 from dlx_tray.core.models import (
@@ -34,7 +34,6 @@ from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui.shell import Shell
-from dlx_tray.ui.translation_controller import document_text
 from dlx_tray.ui.workers import FileJobResult
 
 pytestmark = pytest.mark.usefixtures("ai_available")
@@ -88,10 +87,6 @@ def _save(shell: Shell, idle: Callable[[], None], path: Path) -> None:
     if shell.question:
         click(shell, "question_accept")
     idle()
-
-
-def _file_result(shell: Shell) -> str:
-    return document_text(shell.files.previews[1])
 
 
 def _term(source: str, target: str, count: int = 1, **details: str) -> dict[str, object]:
@@ -322,7 +317,7 @@ def test_reviewed_file_snapshot_reaches_pass_two(
     assert terms.property("count") == 1
     click(shell, "review_translate")
     qtbot.waitUntil(lambda: shell.files.can_save, timeout=5000)
-    assert "Translated Tide returns." in _file_result(shell)
+    assert "Translated Tide returns." in file_result(shell)
     assert json.loads(extraction.calls.last.request.content)["segments"] == list(
         dict.fromkeys(paragraphs)
     )
@@ -483,8 +478,6 @@ def test_docx_links_and_the_editorial_check(
     assert editorial.isVisible() and not editorial.property("checked")
     click(shell, "ai_editorial")
     _open(shell, idle, path)
-    source_document = shell.files.previews[0]
-    assert "<hl" not in document_text(source_document)
     click(shell, "file_translate")
     qtbot.waitUntil(lambda: shell.files.can_save)
     assert json.loads(draft.calls.last.request.content)["segments"] == [
@@ -498,7 +491,7 @@ def test_docx_links_and_the_editorial_check(
     assert polish.call_count == 1
     source = "See the appendix for details.\n\nSecond paragraph."
     target = "\n\n".join(("Подробиці див. в додатку.", "Другий абзац."))
-    assert document_text(source_document) == source and _file_result(shell) == target
+    assert file_result(shell) == target
     (entry,) = HistoryStore(history, 20).list()
     assert (entry.source_text, entry.target_text) == (source, target)
     assert entry.annotations is not None
@@ -527,7 +520,7 @@ def test_docx_links_and_the_editorial_check(
         click(shell, "file_translate")
         qtbot.waitUntil(lambda: shell.files.can_save and shell.files.unsaved)
     assert sent == ["See", "the appendix", "for details.", "Second paragraph."]
-    assert "<hl" not in _file_result(shell) and polish.call_count == 1
+    assert "<hl" not in file_result(shell) and polish.call_count == 1
     _save(shell, idle, tmp_path / "dlx.docx")
     translated = Document(str(tmp_path / "dlx.docx")).paragraphs[0]
     assert [link.fragment for link in translated.hyperlinks] == ["appendix"]
@@ -568,7 +561,6 @@ def test_word_notes_export_is_opt_in(
     _open(shell, idle, source)
     click(shell, "file_translate")
     qtbot.waitUntil(lambda: shell.files.can_save, timeout=5000)
-    assert item(shell, "file_notes_text").isVisible()
     plain, annotated = tmp_path / "plain.docx", tmp_path / "annotated.docx"
     for path in (plain, annotated):
         choose_file(shell, "save_dialog", path)
@@ -587,35 +579,6 @@ def test_word_notes_export_is_opt_in(
     assert not list(without_comments.comments)
 
 
-def test_file_notes_start_at_the_first_segment_and_stay_with_the_file(
-    shell: Shell, cloud: CloudAiTranslator, idle: Callable[[], None], tmp_path: Path
-) -> None:
-    path = tmp_path / "windows.txt"
-    path.write_bytes(b"One\r\n\r\nTwo")
-    _open(shell, idle, path)
-    segments = tuple(
-        SegmentAnnotation(start, start, ("cloud_ai",), (), (PhilologicalNote(NoteKind.IDIOM, "x"),))
-        for start in (0, 7)
-    )
-    annotations = TranslationAnnotations(StylisticRegister.NEUTRAL, segments)
-    preview = JobResult("Uno\r\n\r\nDos", None, annotations=annotations)
-    shell.translation._show_finished(FileJobResult(preview, ("Uno", "Dos")))
-    panel = item(shell, "file_notes_text")
-    assert panel.isVisible() and panel.property("text").startswith("Segment 1")
-    source = item(shell, "file_source_text")
-    source.forceActiveFocus()
-    source.setProperty("cursorPosition", source.property("length"))
-    assert panel.property("text").startswith("Segment 2")
-    click(shell, "nav_text")
-    assert not item(shell, "notes_text").isVisible()
-    shell.translation.replace_text(shell.translation.source_document, "Draft")
-    click(shell, "nav_files")
-    assert panel.property("text").startswith("Segment 2")
-    shell.files.unsaved = False
-    shell.close_file()
-    assert not panel.property("text")
-
-
 def test_selection_opens_on_the_text_page_and_waits(
     shell: Shell, idle: Callable[[], None], tmp_path: Path
 ) -> None:
@@ -629,7 +592,7 @@ def test_selection_opens_on_the_text_page_and_waits(
     assert item(shell, "result_text").property("text") == ""
     # The file stays open on its own page.
     click(shell, "nav_files")
-    assert item(shell, "file_source_text").property("text") == "File text"
+    assert item(shell, "file_name").property("text") == "file.txt"
 
 
 @pytest.mark.parametrize("action", ["translate", "ai_extract"])
@@ -656,22 +619,24 @@ def test_texts_stay_usable_in_the_smallest_window(
     path = tmp_path / "file.txt"
     path.write_text("One", encoding="utf-8")
     view = item(shell, "page_view")
-    for prefix in ("", "file_"):
-        if prefix:
+    for in_file in (False, True):
+        if in_file:
             _open(shell, idle, path)
-            preview = JobResult("Uno", None, annotations=_notes())
-            shell.translation._show_finished(FileJobResult(preview, ("Uno",)))
+            shell.translation._show_finished(FileJobResult(JobResult("Uno", None), ("Uno",)))
             shell.files.unsaved = False
+            names = ("file_translate", "save_file", "source_languages")
         else:
             shell.translation.replace_text(shell.translation.source_document, "One")
             shell.translation._show_finished(JobResult("Uno", None, annotations=_notes()))
+            names = ("translate", "source_text", "notes_text")
         QTest.qWait(100)
-        assert item(shell, prefix + "notes_text").isVisible()
-        assert item(shell, prefix + "source_pane").height() >= 100
+        if not in_file:
+            assert item(shell, "notes_text").isVisible()
+            assert item(shell, "source_pane").height() >= 100
         # The keyboard brings every part into view.
-        for name in ("translate", "source_text", "notes_text"):
+        for name in names:
             view.setProperty("contentY", 0)
-            target = item(shell, prefix + name)
+            target = item(shell, name)
             window.requestActivate()
             item(shell, "nav_text").forceActiveFocus()
             target.forceActiveFocus(Qt.FocusReason.TabFocusReason)

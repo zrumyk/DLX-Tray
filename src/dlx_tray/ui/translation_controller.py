@@ -163,7 +163,7 @@ class TranslationController(QObject):
         source_document: QTextDocument,
         result_document: QTextDocument,
     ) -> None:
-        """Switch between the text documents and the preview documents of a file."""
+        """Switch between the text documents and the empty ones that stand for a file."""
         self.source_document.contentsChanged.disconnect(self._source_edited)
         self._detected[self.source_document] = self.languages, self.detected_source
         self.source_file = source
@@ -344,6 +344,10 @@ class TranslationController(QObject):
             and not self.is_loading
             and self.source_file is None
         )
+
+    def forget_detected(self) -> None:
+        """Another file has another language."""
+        self._clear_detected()
 
     def _clear_detected(self) -> None:
         self.detected_source = None
@@ -712,7 +716,8 @@ class TranslationController(QObject):
             else self._progress_text(processed, total)
         )
         self.operations.report(processed, total, label)
-        self._append_result(text)
+        if self.source_file is None:
+            self._append_result(text)
 
     def _append_result(self, text: str) -> None:
         if len(text) > self._rendered_chars:
@@ -723,19 +728,11 @@ class TranslationController(QObject):
 
     @Slot(object)
     def _show_finished(self, result: JobResult | FileJobResult) -> None:
-        source_text = document_text(self.source_document)
+        file_result = result if isinstance(result, FileJobResult) else None
         if isinstance(result, FileJobResult):
-            self.file_finished.emit(result)
-            source = self.source_file
-            if source is not None:
-                rendered = result.source_preview or source.assemble(source.segments)
-                if rendered != source_text:
-                    self.replace_text(self.source_document, rendered)
-                source_text = rendered
             result = result.preview
-        self._append_result(result.text)
-        if result.annotations is not None and not result.cancelled:
-            self.annotated.emit(result.annotations, source_text, result.text, False)
+        else:
+            self._show_text_result(result)
         detected = result.detected_source
         if (
             not result.cancelled
@@ -745,25 +742,37 @@ class TranslationController(QObject):
         ):
             self.detected_source = detected
             self.state_changed.emit()
-        # A skipped part is still in the source language.
-        if not result.cancelled and None not in result.chunk_providers:
-            providers = dict.fromkeys(filter(None, result.chunk_providers))
-            self._mark_current(
-                source_text,
-                result.text,
-                ", ".join(providers),
-                result.annotations,
-                missing_terms=result.missing_terms,
-                # Only DLX gets the terms.
-                made_with=MadeWith(self._running_glossaries)
-                if self._running_glossaries is not None and set(providers) <= {DLX_NAME}
-                else None,
-            )
+        if file_result is not None:
+            self.file_finished.emit(file_result)
         self.message_changed.emit(
             self.tr("Translation cancelled.")
             if result.cancelled
             else self.tr("Translation complete.")
         )
+
+    def _show_text_result(self, result: JobResult) -> None:
+        source_text = document_text(self.source_document)
+        self._append_result(result.text)
+        if result.cancelled:
+            return
+        if result.annotations is not None:
+            self.annotated.emit(result.annotations, source_text, result.text, False)
+        # A skipped part is still in the source language.
+        if None not in result.chunk_providers:
+            self._mark_current(
+                source_text,
+                result.text,
+                ", ".join(dict.fromkeys(filter(None, result.chunk_providers))),
+                result.annotations,
+                missing_terms=result.missing_terms,
+                made_with=self.glossaries_of(result),
+            )
+
+    def glossaries_of(self, result: JobResult) -> MadeWith | None:
+        """The glossaries behind the last translation. Only DLX gets their terms."""
+        if self._running_glossaries is None or set(result.chunk_providers) - {DLX_NAME, None}:
+            return None
+        return MadeWith(self._running_glossaries)
 
     @Slot()
     def _show_failure(self) -> None:

@@ -11,7 +11,7 @@ from docx import Document
 from pytestqt.qtbot import QtBot
 from tests.conftest import FIXTURES_DIR
 from tests.fakes.fake_dlx import FakeDLXFactory
-from tests.ui.qml_view import choose_file, click, item
+from tests.ui.qml_view import choose_file, click, file_result, item
 
 from dlx_tray.core.chunker import join, split
 from dlx_tray.core.pipeline import TranslationJob
@@ -161,7 +161,7 @@ def test_txt_reuses_paragraphs_after_offsets_and_chunk_limit_change(
         click(shell, "file_translate")
         _wait(shell, qtbot)
         expected = f"\r\n  [UK] {opening}\r\n\r\n\t{translated_long}\n \n[UK] Closing\r\n"
-        assert _text(shell, "file_result_text") == expected.replace("\r\n", "\n")
+        assert file_result(shell) == expected
         _save(shell, qtbot, output)
         assert output.read_bytes() == expected.encode()
 
@@ -318,7 +318,7 @@ def test_pdf_exports_and_scanned_file_error_preserves_current_result(
     assert [paragraph.text for paragraph in Document(str(docx)).paragraphs] == paragraphs
 
 
-def test_file_failure_dialog_uses_document_progress_and_cancel_preserves_preview(
+def test_file_failure_dialog_uses_document_progress_and_cancel_empties_the_page(
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -344,12 +344,12 @@ def test_file_failure_dialog_uses_document_progress_and_cancel_preserves_preview
         assert shell.operations.text == "File translation · Segments completed 1 of 2"
         click(shell, "failure_cancel")
         _wait(shell, qtbot)
-        assert _text(shell, "file_result_text") == f"[UK] {first}"
-        assert not item(shell, "save_file").isEnabled()
+        # The finished part is lost with the drawing, and the cache keeps it.
+        assert not file_result(shell) and not item(shell, "save_file").isVisible()
         assert shell.status.text == "Translation cancelled."
 
 
-def test_cancel_during_retry_preserves_file_preview(
+def test_cancel_during_retry_sends_nothing_more(
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -381,7 +381,7 @@ def test_cancel_during_retry_preserves_file_preview(
         qtbot.waitUntil(lambda: _text(shell, "status_text") == "Rate limited. Retrying in 9 s.")
         click(shell, "cancel")
         _wait(shell, qtbot)
-        assert _text(shell, "file_result_text") == f"[UK] {first}"
+        assert not file_result(shell)
         assert shell.operations.value == 1
         assert not item(shell, "save_file").isEnabled()
         assert shell.status.text == "DLX rate limit reached."

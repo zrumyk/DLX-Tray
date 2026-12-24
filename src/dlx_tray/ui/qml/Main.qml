@@ -140,6 +140,7 @@ ApplicationWindow {
         }
     }
     DropArea {
+        id: drop
         objectName: "file_drop"
         anchors.fill: parent
         onEntered: drag => drag.accepted = (drag.supportedActions & Qt.CopyAction) && root.shell.can_drop(drag.urls)
@@ -216,16 +217,9 @@ ApplicationWindow {
                         return 0;
                     const tools = aiTools.visible ? aiTools.implicitHeight + spacing : 0;
                     const page = root.page === Main.Text ? text.neededHeight : files.neededHeight;
-                    return (languages.visible ? languages.implicitHeight + spacing : 0) + tools + page;
+                    return tools + page;
                 }
 
-                LanguageBar {
-                    id: languages
-                    Layout.fillWidth: true
-                    // With a file the two sheets have the languages.
-                    visible: root.page === Main.Files && !root.shell.file_controller.file_name
-                    shell: root.shell
-                }
                 AiToolsPanel {
                     id: aiTools
                     Layout.fillWidth: true
@@ -244,6 +238,7 @@ ApplicationWindow {
                     FilesPage {
                         id: files
                         shell: root.shell
+                        dropping: drop.containsDrag
                         onOpening: root.page = Main.Files
                         onGlossariesRequested: root.show(Main.Glossaries)
                     }
