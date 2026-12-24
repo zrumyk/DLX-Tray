@@ -164,17 +164,18 @@ ModalDialog {
             Layout.fillWidth: true
         }
         ActionButton {
-            objectName: "update_retry"
-            visible: dialog.texts.can_retry ?? false
-            text: qsTr("Try again")
-            onClicked: dialog.updates.start()
-        }
-        ActionButton {
             id: close
             objectName: "update_close"
             enabled: dialog.stage !== "starting"
             text: dialog.stage === "offer" ? qsTr("Later") : dialog.stage === "error" ? qsTr("Close") : qsTr("Cancel")
             onClicked: dialog.updates.dismiss()
+        }
+        ActionButton {
+            objectName: "update_retry"
+            visible: dialog.texts.can_retry ?? false
+            primary: true
+            text: qsTr("Try again")
+            onClicked: dialog.updates.start()
         }
         ActionButton {
             objectName: "update_start"

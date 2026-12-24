@@ -64,9 +64,10 @@ ModalDialog {
             Layout.fillWidth: true
         }
         ActionButton {
-            objectName: "failure_continue"
-            text: qsTr("Continue")
-            onClicked: dialog.answer("continue")
+            id: cancel
+            objectName: "failure_cancel"
+            text: qsTr("Cancel")
+            onClicked: dialog.answer("cancel")
         }
         ActionButton {
             objectName: "failure_skip"
@@ -74,10 +75,10 @@ ModalDialog {
             onClicked: dialog.answer("skip")
         }
         ActionButton {
-            id: cancel
-            objectName: "failure_cancel"
-            text: qsTr("Cancel")
-            onClicked: dialog.answer("cancel")
+            objectName: "failure_continue"
+            primary: true
+            text: qsTr("Continue")
+            onClicked: dialog.answer("continue")
         }
     }
 }

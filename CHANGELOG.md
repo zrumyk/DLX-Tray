@@ -15,6 +15,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   It no longer names chunks, segments or paragraphs.
 - The progress and **Cancel** appear under the translation, in the place of its buttons.
 - The star is named **Add to Saved**.
+- The buttons of all dialogs have one order: **Cancel** first, and the action at the right. Actions that lose something are red.
+- **About** has two cards, and an update can be started there. The small window for a selection names its language, and tooltips follow the theme of the app.
 - **AI** is named only in the settings until it returns.
 - The cursor in the text is as high as the letters and no longer crosses the hint of an empty field.
 - **Files** shows a file as a large drawing of its kind instead of its text. The drawing of the translation fills with the real progress. With the history on, the text can still be read and copied there.

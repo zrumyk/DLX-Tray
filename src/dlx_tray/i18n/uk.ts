@@ -12,20 +12,32 @@
         <translation>Перевірити оновлення</translation>
     </message>
     <message>
-        <source>DLX Tray: MIT License</source>
-        <translation>DLX Tray: ліцензія MIT</translation>
+        <source>Update…</source>
+        <translation>Оновити…</translation>
     </message>
     <message>
-        <source>Bundled DLX: MIT License</source>
-        <translation>Комплектний DLX: ліцензія MIT</translation>
+        <source>Licences</source>
+        <translation>Ліцензії</translation>
     </message>
     <message>
-        <source>Tesseract and its language models: Apache License 2.0</source>
-        <translation>Tesseract і його мовні моделі: ліцензія Apache 2.0</translation>
+        <source>Bundled DLX</source>
+        <translation>Комплектний DLX</translation>
     </message>
     <message>
-        <source>Qt and PySide6: GNU Lesser General Public License, version 3 (LGPLv3).</source>
-        <translation>Qt і PySide6: Мала загальна публічна ліцензія GNU, версія 3 (LGPLv3).</translation>
+        <source>Tesseract and its language models</source>
+        <translation>Tesseract і його мовні моделі</translation>
+    </message>
+    <message>
+        <source>Qt and PySide6</source>
+        <translation>Qt і PySide6</translation>
+    </message>
+    <message>
+        <source>GNU Lesser General Public License, version 3</source>
+        <translation>GNU Lesser General Public License, версія 3</translation>
+    </message>
+    <message>
+        <source>Diagnostics</source>
+        <translation>Діагностика</translation>
     </message>
     <message>
         <source>Diagnostics contain versions, service states and recent log entries, without your texts or keys.</source>
@@ -2169,6 +2181,10 @@
     <message>
         <source>Cloud AI · Coming soon</source>
         <translation>Cloud AI · Скоро</translation>
+    </message>
+    <message>
+        <source>AI translation is off for now. The address and the token that are saved here stay.</source>
+        <translation>Переклад зі штучним інтелектом поки вимкнено. Збережені тут адреса й токен лишаються.</translation>
     </message>
     <message>
         <source>Cloud AI server URL</source>

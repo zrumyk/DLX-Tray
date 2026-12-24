@@ -40,16 +40,19 @@ ModalDialog {
             Layout.fillWidth: true
         }
         ActionButton {
-            id: accept
-            objectName: "question_accept"
-            text: dialog.question.accept ?? ""
-            onClicked: dialog.answer(true)
-        }
-        ActionButton {
             id: cancel
             objectName: "question_cancel"
             text: qsTr("Cancel")
             onClicked: dialog.answer(false)
+        }
+        ActionButton {
+            id: accept
+            objectName: "question_accept"
+            // Every question without an option would lose something.
+            dangerous: !dialog.question.option
+            primary: !dangerous
+            text: dialog.question.accept ?? ""
+            onClicked: dialog.answer(true)
         }
     }
 }
