@@ -132,7 +132,7 @@ def test_text_and_file_are_translated_side_by_side(
     click(shell, "nav_text")
     assert _text(shell, "source_text") == "dr"
     assert not item(shell, "source_text").property("readOnly")
-    assert _text(shell, "counter") == "2 characters · 1 chunks"
+    assert _text(shell, "counter") == "Characters: 2"
     _translate(shell, qtbot, "translate")
     assert _text(shell, "result_text") == "[UK] dr"
     # The text left the file translation alone.
@@ -152,7 +152,7 @@ def test_text_and_file_are_translated_side_by_side(
     _idle(shell, qtbot)
     assert _text(shell, "result_text") == "[UK] dr"
     assert _text(shell, "file_result_text") == "[UK] File"
-    assert _text(shell, "counter") == "2 characters · 1 chunks"
+    assert _text(shell, "counter") == "Characters: 2"
     assert item(shell, "translate").isEnabled()
 
 

@@ -242,24 +242,18 @@ class TranslationController(QObject):
         return self._counter_text
 
     def _count_text(self, text: str) -> None:
-        chars = chunker.utf16_len(text)
         official = self.job is not None and self.job.translator.name == DEEPL_NAME
+        paragraphs = chunker.paragraphs(text)
         if self.ai_mode or official:
-            self._pieces = sum(bool(segment.text.strip()) for segment in chunker.paragraphs(text))
-            if official:
-                label = self.tr("{chars} characters · Segments: {segments}")
-                self._counter_text = label.format(chars=chars, segments=self._pieces)
-            else:
-                label = self.tr("{chars} characters · Paragraphs: {paragraphs}")
-                self._counter_text = label.format(chars=chars, paragraphs=self._pieces)
+            self._pieces = sum(bool(segment.text.strip()) for segment in paragraphs)
         else:
             self._pieces = sum(
                 chunk.translatable
-                for paragraph in chunker.paragraphs(text)
+                for paragraph in paragraphs
                 for chunk in chunker.split_segment(paragraph.text, self._chunk_size)
             )
-            label = self.tr("{chars} characters · {chunks} chunks")
-            self._counter_text = label.format(chars=chars, chunks=self._pieces)
+        chars = chunker.utf16_len(text)
+        self._counter_text = self.tr("Characters: {chars}").format(chars=chars)
 
     # Languages
 

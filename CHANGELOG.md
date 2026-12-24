@@ -10,10 +10,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **The pages stand at the top**, in the row of the window buttons, and the sidebar is gone. The free part of the row moves the window. In a narrow window
   the names become icons with tooltips. **Settings** and **About** are at the right, and a new version appears beside them.
 - New colours in the light and the dark theme.
+- **Two sheets** show the text and its translation. The language is the heading of its sheet, and the detected language stands there too. The reading text is larger.
+- **Translate while typing** is a switch beside **Translate**. The count of the text stands above it, together with every note about the translation while typing.
+- The progress and **Cancel** appear under the translation, in the place of its buttons.
+- The star is named **Add to Saved**.
 - **AI** is named only in the settings until it returns.
 - The cursor in the text is as high as the letters and no longer crosses the hint of an empty field.
 
 ### Added
+- A cross clears the text and its translation. `Ctrl+Z` brings the text back.
 - `Ctrl+1` to `Ctrl+6` open the pages. In the row of the pages Tab stops once, and the arrow keys, Home and End move between the entries.
 
 ## [4.5.0] - 2026-12-24

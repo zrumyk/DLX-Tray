@@ -227,7 +227,7 @@ Item {
 
             TextPanes {
                 id: panes
-                Layout.minimumHeight: 180
+                Layout.minimumHeight: 260
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 shell: page.shell
@@ -251,10 +251,6 @@ Item {
                 controller: page.shell.file_notes
                 tools: page.shell.ai_tools
             }
-        }
-        ProgressRow {
-            Layout.fillWidth: true
-            operations: page.shell.operations_controller
         }
     }
 }

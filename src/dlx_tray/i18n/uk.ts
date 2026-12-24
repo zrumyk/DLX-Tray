@@ -923,6 +923,21 @@
     </message>
 </context>
 <context>
+    <name>LanguageHeading</name>
+    <message>
+        <source>Detected: %1</source>
+        <translation>Визначено мову: %1</translation>
+    </message>
+    <message>
+        <source>auto</source>
+        <translation>авто</translation>
+    </message>
+    <message>
+        <source>detected</source>
+        <translation>визначено</translation>
+    </message>
+</context>
+<context>
     <name>Languages</name>
     <message>
         <source>Arabic</source>
@@ -1070,7 +1085,7 @@
     </message>
     <message>
         <source>Auto-detect</source>
-        <translation>Визначити автоматично</translation>
+        <translation>Автовизначення</translation>
     </message>
 </context>
 <context>
@@ -1881,12 +1896,12 @@
 <context>
     <name>StarButton</name>
     <message>
-        <source>Saved</source>
-        <translation>Збережено</translation>
+        <source>In Saved</source>
+        <translation>У збережених</translation>
     </message>
     <message>
-        <source>Save</source>
-        <translation>Зберегти</translation>
+        <source>Add to Saved</source>
+        <translation>До збережених</translation>
     </message>
     <message>
         <source>Remove from saved translations</source>
@@ -2128,6 +2143,14 @@
 <context>
     <name>TextPanes</name>
     <message>
+        <source>Source language</source>
+        <translation>Мова оригіналу</translation>
+    </message>
+    <message>
+        <source>Clear the text</source>
+        <translation>Очистити текст</translation>
+    </message>
+    <message>
         <source>Source text</source>
         <translation>Початковий текст</translation>
     </message>
@@ -2140,12 +2163,24 @@
         <translation>Символи рахуються в кодових одиницях UTF-16.</translation>
     </message>
     <message>
+        <source>After each pause in typing, the text is sent to DLX without pressing Translate.</source>
+        <translation>Після кожної паузи в наборі текст надсилається до DLX без натискання «Перекласти».</translation>
+    </message>
+    <message>
+        <source>Translate while typing</source>
+        <translation>Перекладати під час набору</translation>
+    </message>
+    <message>
         <source>Translate</source>
         <translation>Перекласти</translation>
     </message>
     <message>
         <source>Translate (Ctrl+Enter)</source>
         <translation>Перекласти (Ctrl+Enter)</translation>
+    </message>
+    <message>
+        <source>Target language</source>
+        <translation>Мова перекладу</translation>
     </message>
     <message>
         <source>Translation result</source>
@@ -2156,8 +2191,12 @@
         <translation>Переклад</translation>
     </message>
     <message>
-        <source>Copy result</source>
-        <translation>Копіювати результат</translation>
+        <source>Swap languages and texts</source>
+        <translation>Поміняти місцями мови й тексти</translation>
+    </message>
+    <message>
+        <source>Translate to detect the source language, or choose it to swap.</source>
+        <translation>Перекладіть текст, щоб визначити його мову, або виберіть її вручну, щоб поміняти мови місцями.</translation>
     </message>
     <message>
         <source>Copy</source>
@@ -2169,10 +2208,6 @@
     <message>
         <source>File translation</source>
         <translation>Переклад файлу</translation>
-    </message>
-    <message>
-        <source>{chars} characters · {chunks} chunks</source>
-        <translation>Символів: {chars} · Фрагментів: {chunks}</translation>
     </message>
     <message>
         <source>DeepL API</source>
@@ -2191,20 +2226,16 @@
         <translation>Оброблено абзаців {processed} з {total}</translation>
     </message>
     <message>
+        <source>Characters: {chars}</source>
+        <translation>Символів: {chars}</translation>
+    </message>
+    <message>
         <source>Saving translation to history…</source>
         <translation>Збереження перекладу в історії…</translation>
     </message>
     <message>
         <source>Translation complete. Could not save to history.</source>
         <translation>Переклад завершено. Не вдалося зберегти його в історії.</translation>
-    </message>
-    <message>
-        <source>{chars} characters · Segments: {segments}</source>
-        <translation>{chars} симв. · Сегменти: {segments}</translation>
-    </message>
-    <message>
-        <source>{chars} characters · Paragraphs: {paragraphs}</source>
-        <translation>Символів: {chars} · Абзаців: {paragraphs}</translation>
     </message>
     <message>
         <source>Opened saved translation.</source>
@@ -2268,17 +2299,6 @@
     <message>
         <source>Selection hotkey: {status}</source>
         <translation>Гаряча клавіша перекладу виділення: {status}</translation>
-    </message>
-</context>
-<context>
-    <name>TypingRow</name>
-    <message>
-        <source>After each pause in typing, the text is sent to DLX without pressing Translate.</source>
-        <translation>Після кожної паузи в наборі текст надсилається до DLX без натискання «Перекласти».</translation>
-    </message>
-    <message>
-        <source>Translate while typing</source>
-        <translation>Перекладати під час набору</translation>
     </message>
 </context>
 <context>

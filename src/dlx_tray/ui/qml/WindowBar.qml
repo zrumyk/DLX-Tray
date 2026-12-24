@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 
 // The pages in the row of the window buttons. The free part between them moves the window.
 Rectangle {

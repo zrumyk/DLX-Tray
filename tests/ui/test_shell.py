@@ -8,8 +8,9 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QByteArray, QObject, QPoint, QRect, Qt, QTimer
-from PySide6.QtGui import QAccessible, QColor, QFontMetricsF, QGuiApplication, QIcon, QPixmap
+from PySide6.QtCore import QByteArray, QObject, QPoint, QPointF, QRect, Qt, QTimer
+from PySide6.QtGui import QAccessible, QColor, QGuiApplication, QIcon, QPixmap
+from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QWidget
 from pytestqt.qtbot import QtBot
@@ -181,16 +182,16 @@ def test_dialogs_leave_the_window_buttons_free(shell: Shell, qtbot: QtBot) -> No
 
 def test_language_bar_follows_the_controller(shell: Shell) -> None:
     source, target = item(shell, "source_languages"), item(shell, "target_languages")
-    swap, detected = item(shell, "swap"), item(shell, "detected_language")
+    swap = item(shell, "swap")
     assert source.property("displayText") == "Auto-detect"
     assert target.property("displayText") == "Ukrainian"
     assert not swap.isEnabled()
     shell.translation._show_finished(JobResult("Text", Language.EN))
-    assert detected.property("sentence") == "Detected: English" and swap.isEnabled()
+    assert source.property("sentence") == "Detected: English" and swap.isEnabled()
     click(shell, "swap")
     assert source.property("displayText") == "Ukrainian"
     assert target.property("displayText") == "English"
-    assert not detected.property("sentence")
+    assert not source.property("sentence")
     source.forceActiveFocus()
     before = shell.selected_languages
     QTest.keyClick(shell.window, Qt.Key.Key_Up)
@@ -295,22 +296,39 @@ def test_status_and_detected_language_fit_a_narrow_window(shell: Shell, qtbot: Q
     shell.translation.detected_source = Language.PT
     shell.translation.state_changed.emit()
     text, details = item(shell, "status_text"), item(shell, "status_details")
-    detected = item(shell, "detected_language")
-    sentence = "Detected: Portuguese"
-
-    def is_shown_as_it_fits() -> bool:
-        # Another test can have loaded a real font, whose letters are narrower.
-        width = QFontMetricsF(detected.property("font")).horizontalAdvance(sentence)
-        fits = width <= detected.width()
-        shown = detected.property("text"), detected.property("hint")
-        return shown == ((sentence, "") if fits else ("Portuguese", sentence))
-
-    qtbot.waitUntil(is_shown_as_it_fits)
     # The offscreen platform has only wide placeholder glyphs, so check the shares.
     qtbot.waitUntil(lambda: 0 < details.width() <= 0.35 * 640)
     assert text.width() >= 150
-    shell.window.setWidth(1800)
-    qtbot.waitUntil(lambda: detected.property("text") == "Detected: Portuguese")
+    heading = item(shell, "source_languages")
+    assert heading.property("shown") == "Portuguese" and heading.property("note")
+    name = QAccessible.queryAccessibleInterface(heading).text(QAccessible.Text.Name)
+    assert name == "Source language: Auto-detect. Detected: Portuguese"
+
+
+@pytest.mark.parametrize("language", ["en", "uk"])
+def test_headings_of_the_sheets_leave_each_other_room(
+    qapp: QApplication, shell: Shell, qtbot: QtBot, language: UiLanguage
+) -> None:
+    source, target = item(shell, "source_languages"), item(shell, "target_languages")
+    clear, swap = item(shell, "clear_source"), item(shell, "swap")
+
+    def left(control: QQuickItem) -> float:
+        return control.mapToScene(QPointF(0, 0)).x()
+
+    def right(control: QQuickItem) -> float:
+        return left(control) + control.width()
+
+    shell.translation.replace_text(shell.translation.source_document, "One")
+    shell.translation.choose_target("PT-BR")
+    shell.translation.detected_source = Language.PT
+    shell.translation.state_changed.emit()
+    with interface_language(qapp, language):
+        shell._engine.retranslate()
+        for width in (640, 900, 1100, 1800):
+            shell.window.setWidth(width)
+            qtbot.waitUntil(lambda width=width: right(target) <= width - 12)
+            assert right(source) <= left(clear) and right(clear) <= left(swap)
+            assert right(swap) <= left(target)
 
 
 def test_placement_is_compatible_with_widgets(qtbot: QtBot, shell: Shell) -> None:

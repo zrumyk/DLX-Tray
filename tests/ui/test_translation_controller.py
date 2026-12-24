@@ -232,4 +232,4 @@ def test_connection_controls_availability(make: MakeController) -> None:
     assert controller.can_translate
     controller.source_document.setPlainText(" \n")
     assert not controller.can_translate
-    assert controller.counter_text == "2 characters · 0 chunks"
+    assert controller.counter_text == "Characters: 2"

@@ -1599,9 +1599,9 @@ def test_settings_save_applies_to_next_job_and_reloads(
     def check(shell: Shell) -> None:
         nonlocal now
         write(shell, source)
-        assert "1 chunks" in shell.translation.counter_text
+        assert shell.translation._pieces == 1
         edit_settings(shell, edit)
-        assert "2 chunks" in shell.translation.counter_text
+        assert shell.translation._pieces == 2
         job_arguments = job_factory.call_args.kwargs
         assert job_arguments["max_units"] == 200
         assert job_arguments["request_delay"] == 0

@@ -29,7 +29,9 @@ RowLayout {
         background: Rectangle {
             implicitHeight: 4
             radius: 2
-            color: Theme.line
+            color: Theme.surface
+            border.width: Theme.contrast ? 1 : 0
+            border.color: Theme.line
         }
         contentItem: Item {
             clip: true

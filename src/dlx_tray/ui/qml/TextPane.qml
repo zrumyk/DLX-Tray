@@ -14,6 +14,10 @@ Item {
     property bool locked: false
     // The text no longer matches the other pane.
     property bool outdated: false
+    property int textSize: Theme.readingText
+    // The head of the sheet already leaves room above.
+    property int upperMargin: Theme.gapLarge
+    property int sideMargin: Theme.gapLarge
     readonly property alias length: area.length
     // Laying out a longer text again takes too long for every step of a window resize.
     readonly property int smoothResizeLength: 50000
@@ -89,9 +93,9 @@ Item {
             id: area
             objectName: pane.editorName
             height: Math.max(flick.height, contentHeight + topPadding + bottomPadding)
-            leftPadding: Theme.gapLarge
-            rightPadding: Theme.gapLarge
-            topPadding: Theme.gapLarge
+            leftPadding: pane.sideMargin
+            rightPadding: pane.sideMargin
+            topPadding: pane.upperMargin
             bottomPadding: Theme.gapLarge
             readonly property bool blocked: pane.readOnly || pane.locked
             // TextEdit moves the cursor to the end when it becomes editable again.
@@ -122,7 +126,7 @@ Item {
                 textFont: area.font
             }
             font.family: Theme.textFont
-            font.pixelSize: Theme.readingText
+            font.pixelSize: pane.textSize
             Accessible.role: Accessible.EditableText
             Accessible.name: pane.label
             Accessible.multiLine: true
@@ -179,11 +183,11 @@ Item {
         objectName: pane.editorName + "_hint"
         visible: area.length === 0 && !area.preeditText
         // Beside the cursor, about where the first letter will stand.
-        x: Theme.gapLarge + 2
-        y: Theme.gapLarge
+        x: pane.sideMargin + 2
+        y: pane.upperMargin
         text: pane.placeholder
         color: Theme.muted
-        font.pixelSize: Theme.readingText
+        font.pixelSize: pane.textSize
         Accessible.ignored: true
     }
     DropArea {

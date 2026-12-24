@@ -212,17 +212,18 @@ ApplicationWindow {
                 readonly property real needed: {
                     if (root.page === Main.Images)
                         return images.content?.neededHeight ?? 0;
-                    if (!languages.visible)
+                    if (root.page !== Main.Text && root.page !== Main.Files)
                         return 0;
                     const tools = aiTools.visible ? aiTools.implicitHeight + spacing : 0;
                     const page = root.page === Main.Text ? text.neededHeight : files.neededHeight;
-                    return languages.implicitHeight + spacing + tools + page;
+                    return (languages.visible ? languages.implicitHeight + spacing : 0) + tools + page;
                 }
 
                 LanguageBar {
                     id: languages
                     Layout.fillWidth: true
-                    visible: root.page === Main.Text || root.page === Main.Files
+                    // With a file the two sheets have the languages.
+                    visible: root.page === Main.Files && !root.shell.file_controller.file_name
                     shell: root.shell
                 }
                 AiToolsPanel {

@@ -13,7 +13,7 @@ ColumnLayout {
         panes.focusTranslate();
     }
 
-    readonly property real neededHeight: panes.Layout.minimumHeight + (notes.visible && width < 800 ? notes.Layout.preferredHeight + spacing : 0) + Theme.controlHeight + (typing.narrow ? Theme.gapHuge : 0) + spacing
+    readonly property real neededHeight: panes.Layout.minimumHeight + (notes.visible && width < 800 ? notes.Layout.preferredHeight + spacing : 0)
 
     spacing: Theme.gapMedium
     Component.onCompleted: takeFocus()
@@ -26,12 +26,12 @@ ColumnLayout {
 
         TextPanes {
             id: panes
-            Layout.minimumHeight: 180
+            Layout.minimumHeight: 260
             Layout.fillWidth: true
             Layout.fillHeight: true
             shell: page.shell
             active: !translation.in_file
-            outdated: page.shell.automatic_translation.outdated
+            automatic: page.shell.automatic_translation
             savable: true
             termHint: page.shell.text_hint
             onCopyRequested: page.shell.copy_result()
@@ -49,17 +49,5 @@ ColumnLayout {
             controller: page.shell.text_notes
             tools: page.shell.ai_tools
         }
-    }
-    TypingRow {
-        id: typing
-        Layout.fillWidth: true
-        visible: !progress.visible
-        narrow: page.width < 660
-        automatic: page.shell.automatic_translation
-    }
-    ProgressRow {
-        id: progress
-        Layout.fillWidth: true
-        operations: page.shell.operations_controller
     }
 }
