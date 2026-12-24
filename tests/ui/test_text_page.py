@@ -1,6 +1,7 @@
 """Translate a text on the QML page with a scripted DLX server."""
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from threading import Event
 from time import perf_counter
 
@@ -25,6 +26,7 @@ from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import JobResult, TranslationJob
 from dlx_tray.core.retry import RetryPolicy
 from dlx_tray.providers.deeplx import DeeplxTranslator
+from dlx_tray.services.history import HistoryEntry
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.translation_controller import document_text
@@ -564,7 +566,43 @@ def test_heading_keeps_the_language_while_an_answer_is_expected(shell: Shell, qt
     assert not heading.property("detected")
 
 
-def test_switch_keeps_its_words_in_the_smallest_sheet(
+def test_heading_never_names_the_language_of_another_text(shell: Shell, qtbot: QtBot) -> None:
+    heading, translation = item(shell, "source_languages"), shell.translation
+    shell.automatic.set_enabled(True)
+
+    def translated(detected: Language | None) -> None:
+        translation.replace_text(translation.source_document, "One")
+        translation._show_finished(JobResult("Один", detected))
+        _press(shell, Qt.Key.Key_A)
+
+    translated(Language.EN)
+    assert heading.property("detected") == "English"
+    # An answer without a language is newer than one with it.
+    translated(None)
+    assert not heading.property("detected")
+
+    translated(Language.EN)
+    entry = HistoryEntry(
+        source_lang=Language.AUTO,
+        target_lang=Language.UK,
+        source_text="Привіт",
+        target_text="Привіт",
+        provider="dlx",
+        id=1,
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    translation.show_entry(entry)
+    _press(shell, Qt.Key.Key_A)
+    assert not heading.property("detected")
+
+    translated(Language.EN)
+    # Nothing is on its way after a cancelled translation.
+    shell.automatic._drop()
+    shell.automatic.changed.emit()
+    assert shell.automatic.state == "outdated" and not heading.property("detected")
+
+
+def test_smallest_sheet_has_room_for_the_switch_and_its_button(
     qapp: QApplication, shell: Shell, qtbot: QtBot
 ) -> None:
     with interface_language(qapp, "uk"):

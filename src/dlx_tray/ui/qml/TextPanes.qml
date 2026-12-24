@@ -30,11 +30,23 @@ Item {
     // Also for an operation of the other page, which locks this one.
     readonly property bool working: shell.operations_controller.is_busy
     // An unknown code finds nothing.
-    readonly property string detected: sourceLanguages.find(item => item.code === translation.detected_code)?.name ?? ""
+    readonly property string detected: languageName(translation.detected_code)
     // While the user types, the last found language stays in the heading until the next answer.
-    readonly property bool expectsAnswer: automatic !== null && automatic.outdated && source.length > 0 && !["paused", "stopped", "too_long", "failed"].includes(automatic.state)
+    readonly property bool expectsAnswer: automatic !== null && automatic.outdated && source.length > 0 && !["paused", "stopped", "too_long", "failed", "outdated"].includes(automatic.state)
+    // Only from an answer to this text, also when that names no language.
+    readonly property bool answered: active && translation.is_current
     property string lastDetected
-    onDetectedChanged: if (detected) lastDetected = detected
+    onAnsweredChanged: rememberLanguage()
+    onDetectedChanged: rememberLanguage()
+
+    function languageName(code: string): string {
+        return sourceLanguages.find(item => item.code === code)?.name ?? "";
+    }
+    // Asks the controller itself, because only one of the two properties can have its new value yet.
+    function rememberLanguage(): void {
+        if (active && translation.is_current)
+            lastDetected = languageName(translation.detected_code);
+    }
 
     // Both sheets keep room for their buttons.
     function allowedWidth(wanted: real): real {
