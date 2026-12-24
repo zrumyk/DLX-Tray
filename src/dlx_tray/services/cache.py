@@ -25,7 +25,7 @@ from dlx_tray.core.models import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
     from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -34,6 +34,8 @@ TTL_NS = 30 * 24 * 60 * 60 * 10**9
 _SCHEMA_VERSION = 1
 _NOTES = TypeAdapter(tuple[PhilologicalNote, ...])
 DESKTOP_PROMPT_EPOCH = "v3"
+# Change this with the way that terms are put into a text.
+INSERTED_TERMS_VERSION = "dlx-terms-1"
 
 
 def translation_key(
@@ -46,7 +48,9 @@ def translation_key(
     *,
     cloud_cache_epoch: str = DEFAULT_CLOUD_CACHE_EPOCH,
     preceding_source: str = "",
+    inserted_terms: Iterable[tuple[str, str]] = (),
 ) -> bytes:
+    """Identify a translation. Inserted terms count, because DLX got another text."""
     if provider == "cloud_ai":
         formality = Formality.DEFAULT
     fields = (provider, source.value, target.value, formality.value, text)
@@ -76,6 +80,8 @@ def translation_key(
         fields = (*context_fields, *fields)
     if options.hyperlink_markup:
         fields += ("docx-hyperlinks",)
+    if inserted := tuple(term for pair in inserted_terms for term in pair):
+        fields += (INSERTED_TERMS_VERSION, *inserted)
     digest = hashlib.sha256()
     for field in fields:
         encoded = field.encode("utf-8", "surrogatepass")

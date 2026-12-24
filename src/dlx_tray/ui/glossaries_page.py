@@ -305,14 +305,7 @@ class GlossariesPage(QObject):
 
     @qt_property(bool, notify=changed)
     def can_use(self) -> bool:
-        glossary = self._selected()
-        return (
-            self.can_change
-            and self._entries is not None
-            and self._translation.ai_mode
-            and glossary is not None
-            and glossary.supports(*self._translation.languages)
-        )
+        return self.can_change and self._entries is not None
 
     @property
     def active_id(self) -> int | None:

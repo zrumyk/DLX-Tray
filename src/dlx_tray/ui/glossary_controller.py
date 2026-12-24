@@ -10,7 +10,13 @@ from pathlib import Path
 from PySide6.QtCore import QCoreApplication, QObject, Qt, QThread, Signal, Slot
 
 from dlx_tray.contracts.cloud_v1 import EXTRACT_TERMS_MAX_UNITS, ExtractTermsResponse
-from dlx_tray.core.models import CloudAuthError, CloudQuotaExceededError, GlossaryEntry, Language
+from dlx_tray.core.models import (
+    CloudAuthError,
+    CloudQuotaExceededError,
+    GlossaryEntry,
+    Language,
+    TermGlossary,
+)
 from dlx_tray.fileio.translation import SourceFile
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.services.glossary import Glossary, GlossaryFormatError, GlossaryStore
@@ -214,6 +220,14 @@ class GlossaryController(QObject):
     def terms(self, source: Language, target: Language) -> tuple[GlossaryEntry, ...]:
         active = self.active
         return active[1] if active is not None and self.applies_to(source, target) else ()
+
+    @property
+    def term_glossaries(self) -> tuple[TermGlossary, ...]:
+        """What the user chose, for a translation outside the AI mode."""
+        if self.active is None:
+            return ()
+        glossary, entries = self.active
+        return (TermGlossary(glossary.source, glossary.target, entries),)
 
     def use(self, selection: GlossarySelection | None) -> None:
         self.active = selection

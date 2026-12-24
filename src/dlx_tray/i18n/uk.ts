@@ -373,6 +373,10 @@
         <source>Formulas are not changed. Some look for words in the cells, so check their results.</source>
         <translation>Формули не змінено. Деякі шукають слова в клітинках, тож перевірте їхні результати.</translation>
     </message>
+    <message>
+        <source>Some glossary terms were not used.</source>
+        <translation>Частину термінів глосарія не використано.</translation>
+    </message>
 </context>
 <context>
     <name>GlossariesPage</name>
@@ -403,10 +407,6 @@
     <message>
         <source>TSV glossary (*.tsv)</source>
         <translation>Глосарій TSV (*.tsv)</translation>
-    </message>
-    <message>
-        <source>Glossaries work only in AI mode, which is off for now. You can still edit, import and export them.</source>
-        <translation>Глосарії діють лише в режимі AI, який поки вимкнено. Редагувати, імпортувати й експортувати їх можна.</translation>
     </message>
     <message>
         <source>Saved glossaries</source>
@@ -1044,6 +1044,10 @@
     <message>
         <source>Translation over the screen</source>
         <translation>Переклад поверх екрана</translation>
+    </message>
+    <message>
+        <source>Some glossary terms were not used</source>
+        <translation>Частину термінів глосарія не використано</translation>
     </message>
     <message>
         <source>Try again</source>
@@ -1886,6 +1890,41 @@
     <message>
         <source>Remove selected terms</source>
         <translation>Видалити вибрані терміни</translation>
+    </message>
+</context>
+<context>
+    <name>TermHint</name>
+    <message>
+        <source>These terms are not in the translation</source>
+        <translation>Цих термінів немає в перекладі</translation>
+    </message>
+    <message>
+        <source>Copy %1</source>
+        <translation>Копіювати: %1</translation>
+    </message>
+    <message>
+        <source>Check the form of the word before you use it.</source>
+        <translation>Перевірте форму слова перед вставленням.</translation>
+    </message>
+    <message>
+        <source>Hide</source>
+        <translation>Сховати</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Показати</translation>
+    </message>
+    <message>
+        <source>Glossary terms that are not in the translation</source>
+        <translation>Терміни глосарія, яких немає в перекладі</translation>
+    </message>
+    <message>
+        <source>The glossary suggests: {pair}</source>
+        <translation>Глосарій радить: {pair}</translation>
+    </message>
+    <message>
+        <source>The glossary suggests: {pair} and {count} more</source>
+        <translation>Глосарій радить: {pair} та ще {count}</translation>
     </message>
 </context>
 <context>

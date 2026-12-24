@@ -119,6 +119,23 @@ class GlossaryEntry:
 
 
 @dataclass(frozen=True, slots=True)
+class TermGlossary:
+    """A glossary that the user chose for a pair of languages. AUTO stands for any source."""
+
+    source: Language
+    target: Language
+    entries: tuple[GlossaryEntry, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MissingTerm:
+    """A glossary term of the source whose translation is not in the result."""
+
+    source_term: str
+    target_term: str
+
+
+@dataclass(frozen=True, slots=True)
 class SegmentAnnotation:
     """Philology details and segment starts in the displayed source and result."""
 
@@ -156,6 +173,8 @@ class TranslationOptions:
     document_brief: str = ""
     hyperlink_markup: bool = False
     editorial_check: bool = False
+    # For DLX and the official API. The glossary of the AI mode is above.
+    term_glossaries: tuple[TermGlossary, ...] = ()
 
     def __post_init__(self) -> None:
         style_context = " ".join(self.style_context.split())
@@ -209,6 +228,8 @@ class TranslationResult:
     provider: str
     notes: tuple[PhilologicalNote, ...] = ()
     cloud_cache_epoch: str | None = None
+    # Whether DLX got the text with glossary terms in it.
+    has_terms: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -9,6 +9,7 @@ Window {
     required property rect pictureArea
     // The largest size of the bar. It is as wide as its content.
     required property rect barArea
+    required property rect noteArea
     required property real pixelScale
     required property bool animated
     readonly property color labelBackground: Theme.surface
@@ -189,6 +190,41 @@ Window {
                     width: parent.width - 2 * Theme.gapMedium
                     wrapMode: Text.Wrap
                     text: tip.text
+                }
+            }
+        }
+        Rectangle {
+            objectName: "overlay_note"
+            visible: root.view.lacks_terms
+            x: root.noteArea.x
+            y: root.noteArea.y
+            width: Math.min(root.noteArea.width, noteRow.implicitWidth + 2 * Theme.gapMedium)
+            height: root.noteArea.height
+            radius: Theme.panelRadius
+            color: Theme.surface
+            border.color: Theme.control
+
+            Row {
+                id: noteRow
+                x: Theme.gapMedium
+                height: parent.height
+                spacing: Theme.gap
+
+                Icon {
+                    height: parent.height
+                    size: 13
+                    text: "\uE82D"
+                    color: Theme.accent
+                }
+                ThemedText {
+                    height: parent.height
+                    width: Math.min(implicitWidth, root.noteArea.width - 50)
+                    elide: Text.ElideRight
+                    verticalAlignment: Text.AlignVCenter
+                    text: qsTr("Some glossary terms were not used")
+                    font.pixelSize: Theme.noteText
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
                 }
             }
         }

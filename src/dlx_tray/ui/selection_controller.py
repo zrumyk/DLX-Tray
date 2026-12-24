@@ -13,6 +13,7 @@ from dlx_tray.core.models import ProviderUnavailableError, RateLimitedError, Tra
 from dlx_tray.core.pipeline import FailureAction, JobResult
 from dlx_tray.core.retry import whole_seconds
 from dlx_tray.ui.qt_property import qt_property
+from dlx_tray.ui.term_hint import TermHint
 from dlx_tray.ui.translation_controller import document_text
 from dlx_tray.ui.workers import TranslationWorker
 
@@ -39,6 +40,7 @@ class SelectionController(QObject):
     ) -> None:
         super().__init__(parent)
         self.document = QTextDocument(self)
+        self.hint = TermHint(self)
         self._worker = worker
         self._thread: QThread | None = None
         self._translates = worker is not None
@@ -86,6 +88,10 @@ class SelectionController(QObject):
     @qt_property(bool, notify=changed)
     def can_copy(self) -> bool:
         return not self.document.isEmpty()
+
+    @qt_property(QObject)
+    def term_hint(self) -> QObject:
+        return self.hint
 
     @qt_property(bool)
     def offers_ai(self) -> bool:
@@ -164,6 +170,7 @@ class SelectionController(QObject):
         if self._close_result is not None:
             return
         self.document.setPlainText(result.text)
+        self.hint.show(result.missing_terms)
         self.changed.emit()
         if not result.cancelled and not self._translation_error:
             self._cooldown_timer.stop()

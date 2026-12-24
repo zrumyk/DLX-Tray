@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from threading import Condition, Event
 from time import monotonic
 from types import TracebackType
@@ -14,6 +15,7 @@ import httpx
 from dlx_tray.config import is_loopback_host
 from dlx_tray.core.chunker import DLX_MAX_UNITS, utf16_len
 from dlx_tray.core.diagnostics import DiagnosticTimeline, ProviderAttempt
+from dlx_tray.core.glossary_terms import InsertedTerms
 from dlx_tray.core.models import (
     BlankTranslationError,
     DlxAuthError,
@@ -126,14 +128,19 @@ class DeeplxTranslator:
         *,
         dispatch: RequestDispatch | None = None,
         minimum_cooldown: float = 0.0,
+        inserted: Mapping[str, InsertedTerms] | None = None,
     ) -> list[TranslationResult]:
+        """Translate a batch. ``inserted`` maps a text to its version with glossary terms."""
         if not texts:
             return []
         if not target.can_be_target:
             raise ValueError(f"{target.value!r} is not a valid target language")
         if not source.can_be_source:
             raise ValueError(f"{source.value!r} is not a valid source language")
-        batch = list(texts)
+        terms = [inserted.get(text) if inserted else None for text in texts]
+        batch = [
+            text if item is None else item.text for text, item in zip(texts, terms, strict=True)
+        ]
         units = sum(utf16_len(text) for text in batch if text.strip(_DLX_WHITESPACE))
         if units > DLX_MAX_UNITS:
             raise TextTooLongError(
@@ -149,7 +156,7 @@ class DeeplxTranslator:
             dispatch = RequestDispatch(Event(), 0, 1, event_sleep)
         generation = self._start(dispatch)
         try:
-            results = self._request(payload, batch)
+            results = _clean_all(self._request(payload, batch), terms)
         except RateLimitedError as error:
             with self._dispatch:
                 cooldown = max(minimum_cooldown, error.retry_after or self._next_cooldown)
@@ -161,9 +168,10 @@ class DeeplxTranslator:
             if self._diagnostics is not None:
                 self._diagnostics.cooldown(cooldown)
             raise RateLimitedError(str(error), retry_after=cooldown) from error
-        except PartialTranslationError:
+        except PartialTranslationError as partial:
             self._recovered(generation)
-            raise
+            results = _clean_all(partial.results, terms)
+            raise PartialTranslationError(results, partial.take_error()) from None
         else:
             self._recovered(generation)
             return results
@@ -250,6 +258,17 @@ class DeeplxTranslator:
                 texts=texts,
             )
         )
+
+
+def _clean_all[T: TranslationResult | None](
+    results: Sequence[T], terms: Sequence[InsertedTerms | None]
+) -> list[T | TranslationResult]:
+    return [
+        result
+        if result is None or item is None
+        else replace(result, text=item.clean(result.text), has_terms=True)
+        for result, item in zip(results, terms, strict=True)
+    ]
 
 
 def _json_or_none(response: httpx.Response) -> Any:

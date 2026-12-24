@@ -19,6 +19,7 @@ _FRAME = 2
 _GAP = 8
 _BAR_HEIGHT = 46
 _WIDEST_BAR = 760
+_NOTE_HEIGHT = 34
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +29,8 @@ class Layout:
     window: QRect
     picture: QRectF
     bar: QRect
+    # A line about the translation beside the bar.
+    note: QRect
 
 
 def arrange(area: QRect, scale: float, available: QRect) -> Layout:
@@ -42,14 +45,19 @@ def arrange(area: QRect, scale: float, available: QRect) -> Layout:
     if bar_y < available.top():
         bar_y = min(math.floor(bottom), available.bottom() + 1) - _GAP - _BAR_HEIGHT
     bar = QRect(bar_x, bar_y, bar_width, _BAR_HEIGHT)
+    note_y = bar_y + _BAR_HEIGHT + _GAP
+    if note_y + _NOTE_HEIGHT > available.bottom() + 1:
+        note_y = bar_y - _GAP - _NOTE_HEIGHT
+    note = QRect(bar_x, note_y, bar_width, _NOTE_HEIGHT)
     region = QRectF(left, top, right - left, bottom - top)
     frame = region.adjusted(-_FRAME, -_FRAME, _FRAME, _FRAME).toAlignedRect()
-    window = frame.united(bar)
+    window = frame.united(bar).united(note)
     # Windows puts the window on a whole pixel, so the picture makes up for the difference.
     shift_x = area.x() - round(window.x() * scale)
     shift_y = area.y() - round(window.y() * scale)
     picture = QRectF(shift_x / scale, shift_y / scale, region.width(), region.height())
-    return Layout(window, picture, bar.translated(-window.topLeft()))
+    origin = -window.topLeft()
+    return Layout(window, picture, bar.translated(origin), note.translated(origin))
 
 
 def animations_enabled() -> bool:
@@ -71,7 +79,8 @@ class OverlayWindow:
         # Compiled with the first region.
         self._component: QQmlComponent | None = None
         self.window: QQuickWindow | None = None
-        self._bar: QQuickItem | None = None
+        # What takes clicks beside the region.
+        self._controls: list[QQuickItem] = []
         self._layout: Layout | None = None
         self.scale = 1.0
 
@@ -98,6 +107,7 @@ class OverlayWindow:
                 "view": self._view,
                 "pictureArea": layout.picture,
                 "barArea": QRectF(layout.bar),
+                "noteArea": QRectF(layout.note),
                 "pixelScale": self.scale,
                 "animated": animations_enabled(),
             }
@@ -107,10 +117,12 @@ class OverlayWindow:
         self.window = window
         window.setScreen(screen)
         window.setGeometry(layout.window.translated(origin))
-        bar = window.findChild(QQuickItem, "overlay_bar")
-        assert bar is not None
-        self._bar = bar
-        bar.widthChanged.connect(self._mask)
+        for name in ("overlay_bar", "overlay_note"):
+            control = window.findChild(QQuickItem, name)
+            assert control is not None
+            self._controls.append(control)
+            control.widthChanged.connect(self._mask)
+            control.visibleChanged.connect(self._mask)
         self._mask()
         window.setVisible(True)
         window.raise_()
@@ -118,14 +130,19 @@ class OverlayWindow:
 
     def _mask(self) -> None:
         """Leave the clicks beside the bar to the windows below."""
-        if self.window is None or self._bar is None or self._layout is None:
+        if self.window is None or self._layout is None:
             return
         frame = self._layout.picture.adjusted(-_FRAME, -_FRAME, _FRAME, _FRAME).toAlignedRect()
-        bar = QRectF(self._bar.x(), self._bar.y(), self._bar.width(), self._bar.height())
-        self.window.setMask(QRegion(frame).united(QRegion(bar.toAlignedRect())))
+        region = QRegion(frame)
+        for item in self._controls:
+            if item.isVisible() or item.objectName() == "overlay_bar":
+                area = QRectF(item.x(), item.y(), item.width(), item.height())
+                region = region.united(QRegion(area.toAlignedRect()))
+        self.window.setMask(region)
 
     def close(self) -> None:
-        window, self.window, self._bar = self.window, None, None
+        window, self.window = self.window, None
+        self._controls.clear()
         if window is not None:
             # Closing would end the app while the main window is hidden.
             window.setVisible(False)

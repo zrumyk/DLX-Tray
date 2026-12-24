@@ -48,7 +48,6 @@ def test_create_export_import_and_delete(
     click(shell, "nav_glossaries")
     idle()
     assert _text(shell, "glossary_message") == "No glossaries yet."
-    assert item(shell, "glossaries_note").isVisible()
     click(shell, "glossary_create")
     name = item(shell, "glossary_name")
     qtbot.waitUntil(name.hasActiveFocus)
@@ -142,12 +141,6 @@ def test_browse_edit_and_lock(
     assert renamed.id is not None and len(store.entries(renamed.id)) == 300
     assert _text(shell, "glossary_title") == "Renamed"
 
-    # Without AI mode a glossary cannot be chosen.
-    assert not item(shell, "glossary_use").isEnabled()
-    shell.translation.set_ai_mode(True)
-    assert not shell.glossaries.can_use
-    shell.translation.source_language = Language.EN
-    shell.translation.languages_changed.emit()
     click(shell, "glossary_use")
     assert shell.glossary.active is not None and len(shell.glossary.active[1]) == 300
     QTest.qWait(50)

@@ -57,6 +57,7 @@ class FileController(QObject):
         self._translations: tuple[str, ...] | None = None
         self._hyperlink_budget = 0
         self._notes: tuple[tuple[PhilologicalNote, ...], ...] = ()
+        self._lacks_terms = False
         self._confirmed: Callable[[], None] | None = None
         self._destination: Path | None = None
         translation.started.connect(self._replace_translation)
@@ -81,6 +82,11 @@ class FileController(QObject):
     def compares_words(self) -> bool:
         """Whether formulas of a workbook can give another result after the translation."""
         return self.file is not None and self.file.compares_words
+
+    @qt_property(bool, notify=changed)
+    def lacks_terms(self) -> bool:
+        """Whether glossary terms of the source are not in the translation."""
+        return self._lacks_terms
 
     @qt_property(str, notify=changed)
     def progress(self) -> str:
@@ -209,6 +215,7 @@ class FileController(QObject):
         self._destination = None
         self._translations = None
         self._notes = ()
+        self._lacks_terms = False
         self.unsaved = False
         self.changed.emit()
 
@@ -217,6 +224,7 @@ class FileController(QObject):
         self._translations = result.translations
         self._hyperlink_budget = result.hyperlink_budget
         self._notes = result.preview.segment_notes
+        self._lacks_terms = bool(result.preview.missing_terms)
         self.unsaved = result.translations is not None
         self.changed.emit()
 

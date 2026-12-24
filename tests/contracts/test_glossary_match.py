@@ -3,7 +3,7 @@
 import pytest
 
 from dlx_tray.contracts.cloud_v1 import GlossaryTerm
-from dlx_tray.contracts.glossary_match import matched_glossary
+from dlx_tray.contracts.glossary_match import TermFinder, canonical_term, matched_glossary
 from dlx_tray.core.models import GlossaryEntry
 from dlx_tray.services.glossary import GlossaryMatcher
 
@@ -47,6 +47,17 @@ def test_wire_glossary_matches_like_domain_glossary() -> None:
         ("tide-ledger", "tide-ledgers"),
         ("метрична книга", "метричні книги"),
         ("метрична книга", "метричними книгами"),
+        ("портова контора", "портової контори"),
+        ("припливна книга", "припливній книзі"),
+        ("сторона", "сторін"),
+        ("дрібний вантаж", "дрібним вантажем"),
+        ("Сіровик", "Сіровиком"),
+        ("party", "parties"),
+        ("Haus", "Häusern"),
+        ("Gezeitenbuch", "Gezeitenbücher"),
+        ("Garten", "Gärten"),
+        ("Kind", "Kindern"),
+        ("kleine Fracht", "kleiner Fracht"),
     ],
 )
 def test_inflections_keep_the_same_glossary_metadata_across_the_wire(
@@ -68,3 +79,39 @@ def test_requires_complete_words_and_preserves_acronyms() -> None:
         "eu",
         "foo foo",
     ]
+
+
+@pytest.mark.parametrize(
+    ("term", "word"),
+    [("office", "officer"), ("day", "daies"), ("Haus", "Hausboot"), ("книга", "книжка")],
+)
+def test_other_words_are_no_forms(term: str, word: str) -> None:
+    assert matched_glossary(word, [GlossaryEntry(term, "x")]) == ()
+
+
+def test_places_belong_to_the_original_text() -> None:
+    finder = TermFinder(
+        map(canonical_term, ("Straße", "café", "tide ledger", "ledger", "2nd bell"))
+    )
+    # Folding makes the first word longer and joins the accent of the second.
+    text = "Große STRASSE, Straße am Cafe\u0301; tide LEDGERS (2nd bell) ledger2"
+    found = [(place.term, text[place.start : place.end]) for place in finder.places(text)]
+    assert found == [
+        ("strasse", "STRASSE"),
+        ("strasse", "Straße"),
+        ("café", "Cafe\u0301"),
+        ("tide ledger", "tide LEDGERS"),
+        ("ledger", "LEDGERS"),
+        ("2nd bell", "2nd bell"),
+    ]
+    assert TermFinder([]).places(text) == [] and finder.places("") == []
+
+
+def test_finder_agrees_with_the_cloud_matcher() -> None:
+    terms = ("Арка", "Ніч", "Ärzte", "äußere Hafen", "C++", ".NET", "Öl", "node-js")
+    text = "Арки вночі. Die Ärzten, äußerer Hafen, C++ .NET Öl node-js"
+    entries = [GlossaryEntry(term, "x") for term in terms]
+    places = TermFinder(map(canonical_term, terms)).places(text)
+    assert {place.term for place in places} == {
+        term.source for term in matched_glossary(text, entries)
+    }
