@@ -56,18 +56,29 @@ ColumnLayout {
 
                     required property string name
                     required property string languages
+                    required property bool in_use
 
                     owner: list
-                    label: name + ". " + languages
+                    label: name + ". " + languages + (in_use ? ". " + qsTr("In use") : "")
 
+                    Icon {
+                        // Beside both lines, which leave room for it.
+                        parent: entry
+                        visible: entry.in_use
+                        anchors.right: parent.right
+                        anchors.rightMargin: Theme.gapLarge
+                        height: parent.height
+                        text: "\uE73E"
+                        color: Theme.accent
+                    }
                     ElidedText {
-                        width: parent.width
+                        width: parent.width - (entry.in_use ? 24 : 0)
                         text: entry.name
                         font.weight: Font.DemiBold
                         Accessible.ignored: true
                     }
                     ElidedText {
-                        width: parent.width
+                        width: parent.width - (entry.in_use ? 24 : 0)
                         text: entry.languages
                         color: Theme.muted
                         font.pixelSize: Theme.noteText
@@ -150,6 +161,48 @@ ColumnLayout {
                         Accessible.name: text
                     }
                 }
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: usage.height + 2 * Theme.gap
+                    radius: Theme.radius
+                    color: page.glossaries.is_used ? Theme.accentSoft : Theme.sunken
+                    border.width: Theme.contrast ? 1 : 0
+                    border.color: Theme.line
+
+                    Icon {
+                        x: Theme.gapMedium
+                        height: parent.height
+                        size: 14
+                        text: page.glossaries.is_used ? "\uE73E" : "\uE946"
+                        color: page.glossaries.is_used ? Theme.accent : Theme.muted
+                    }
+                    Column {
+                        id: usage
+                        x: 40
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - x - Theme.gapMedium
+
+                        ThemedText {
+                            objectName: "glossary_usage"
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            text: page.glossaries.usage
+                            font.weight: Font.DemiBold
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: text
+                        }
+                        ThemedText {
+                            objectName: "glossary_usage_details"
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            text: page.glossaries.usage_details
+                            color: Theme.muted
+                            font.pixelSize: Theme.noteText
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: text
+                        }
+                    }
+                }
                 TermList {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -180,17 +233,27 @@ ColumnLayout {
                         onClicked: page.glossaries.ask_to_delete()
                     }
                     ActionButton {
+                        id: useButton
                         objectName: "glossary_use"
+                        visible: !page.glossaries.is_used
+                        primary: true
                         enabled: page.glossaries.can_use
-                        text: qsTr("Use for translation")
-                        onClicked: page.glossaries.use()
+                        text: qsTr("Use")
+                        onClicked: {
+                            page.glossaries.use();
+                            stopButton.forceActiveFocus(Qt.OtherFocusReason);
+                        }
                     }
                     ActionButton {
+                        id: stopButton
                         objectName: "glossary_clear"
-                        visible: page.glossaries.active_name
-                        enabled: page.glossaries.can_create
-                        text: qsTr("Stop using %1").arg(page.glossaries.active_name)
-                        onClicked: page.glossaries.stop_using()
+                        visible: page.glossaries.is_used
+                        enabled: page.glossaries.can_change
+                        text: qsTr("Stop using")
+                        onClicked: {
+                            page.glossaries.stop_using();
+                            useButton.forceActiveFocus(Qt.OtherFocusReason);
+                        }
                     }
                 }
             }

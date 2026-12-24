@@ -19,6 +19,7 @@ from PySide6.QtCore import (
     Slot,
 )
 
+from dlx_tray.core.glossary_terms import inserting_sources
 from dlx_tray.core.models import GlossaryEntry, Language
 from dlx_tray.services.glossary import Glossary
 from dlx_tray.ui.glossary_controller import GlossaryController, GlossaryLibrary
@@ -33,18 +34,28 @@ type _Save = Callable[[Glossary, tuple[GlossaryEntry, ...]], None]
 class _Role(IntEnum):
     NAME = Qt.ItemDataRole.UserRole
     LANGUAGES = Qt.ItemDataRole.UserRole + 1
+    IN_USE = Qt.ItemDataRole.UserRole + 2
 
 
 class GlossaryModel(QAbstractListModel):
-    def __init__(self, names: dict[Language, str], parent: QObject) -> None:
+    def __init__(
+        self, names: dict[Language, str], is_used: Callable[[Glossary], bool], parent: QObject
+    ) -> None:
         super().__init__(parent)
         self._names = names
+        self._is_used = is_used
         self.glossaries: tuple[Glossary, ...] = ()
 
     def replace(self, glossaries: tuple[Glossary, ...]) -> None:
         self.beginResetModel()
         self.glossaries = glossaries
         self.endResetModel()
+
+    @Slot()
+    def update_use(self) -> None:
+        if self.glossaries:
+            last = self.index(len(self.glossaries) - 1)
+            self.dataChanged.emit(self.index(0), last, [_Role.IN_USE])
 
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
         return 0 if parent.isValid() else len(self.glossaries)
@@ -54,12 +65,14 @@ class GlossaryModel(QAbstractListModel):
 
     def data(
         self, index: QModelIndex | QPersistentModelIndex, role: int = Qt.ItemDataRole.DisplayRole
-    ) -> str | None:
+    ) -> str | bool | None:
         if not index.isValid():
             return None
         glossary = self.glossaries[index.row()]
         if role == _Role.NAME:
             return glossary.name
+        if role == _Role.IN_USE:
+            return self._is_used(glossary)
         return self.languages(glossary) if role == _Role.LANGUAGES else None
 
     def languages(self, glossary: Glossary) -> str:
@@ -154,6 +167,8 @@ class GlossaryEditor(QObject):
 class GlossariesPage(QObject):
     changed = Signal()
     selection_changed = Signal()
+    # Another glossary is selected or in use.
+    usage_changed = Signal()
     editor_changed = Signal()
     # The name of the glossary to delete.
     delete_requested = Signal(str)
@@ -172,7 +187,7 @@ class GlossariesPage(QObject):
         self._translation = translation
         self._glossary = glossary
         self.library = GlossaryLibrary(path, self)
-        self._model = GlossaryModel(names, self)
+        self._model = GlossaryModel(names, glossary.is_chosen, self)
         self._terms = TermModel((), self)
         self._visible = False
         self._row = -1
@@ -191,6 +206,9 @@ class GlossariesPage(QObject):
         # The library announces its state before it hands over a result.
         self.library.changed.connect(self._load_entries, Qt.ConnectionType.QueuedConnection)
         glossary.changed.connect(self.changed)
+        glossary.changed.connect(self.usage_changed)
+        glossary.changed.connect(self._model.update_use)
+        self.selection_changed.connect(self.usage_changed)
         translation.languages_changed.connect(self.changed)
         translation.state_changed.connect(self.changed)
         operations.busy_changed.connect(self.changed)
@@ -200,7 +218,7 @@ class GlossariesPage(QObject):
         self._visible = visible
         if visible and not self.library.is_busy:
             selected = self._selected()
-            self.library.refresh(selected.id if selected is not None else self._glossary.active_id)
+            self.library.refresh(selected.id if selected is not None else self.active_id)
 
     # List
 
@@ -309,13 +327,9 @@ class GlossariesPage(QObject):
 
     @property
     def active_id(self) -> int | None:
-        return self._glossary.active_id
-
-    @qt_property(str, notify=changed)
-    def active_name(self) -> str:
-        """The glossary chosen for translation."""
-        active = self._glossary.active
-        return active[0].name if active is not None else ""
+        """The glossary in use for the languages of the translation."""
+        chosen = self._glossary.chosen_for(*self._translation.languages)
+        return chosen[0].id if chosen is not None else None
 
     @Slot()
     def use(self) -> None:
@@ -325,8 +339,63 @@ class GlossariesPage(QObject):
 
     @Slot()
     def stop_using(self) -> None:
-        if not self._operations.is_busy:
-            self._glossary.use(None)
+        glossary = self._selected()
+        if self.can_change and glossary is not None:
+            self._glossary.stop_using(glossary)
+
+    # How the selected glossary is used
+
+    @qt_property(bool, notify=usage_changed)
+    def is_used(self) -> bool:
+        glossary = self._selected()
+        return glossary is not None and self._glossary.is_chosen(glossary)
+
+    @qt_property(str, notify=usage_changed)
+    def usage(self) -> str:
+        if not self.is_used:
+            return self.tr("Not used")
+        glossary = self._selected()
+        assert glossary is not None
+        inserting = inserting_sources(glossary.target)
+        if glossary.source in inserting or (glossary.source is Language.AUTO and inserting):
+            return self.tr("Used for translation")
+        return self.tr("Used as a hint")
+
+    @qt_property(str, notify=usage_changed)
+    def usage_details(self) -> str:
+        glossary = self._selected()
+        if glossary is None:
+            return ""
+        if not self.is_used:
+            if other := self._glossary.replaced_by(glossary):
+                text = self.tr(
+                    "“{name}” is in use for these languages. This glossary would replace it."
+                )
+                return text.format(name=other)
+            return self.tr("Its terms have no effect on translations yet.")
+        inserting = inserting_sources(glossary.target)
+        if glossary.source in inserting:
+            return self.tr(
+                "Terms are put into the text. "
+                "If one is not used, a hint appears under the translation."
+            )
+        if glossary.source is Language.UK:
+            return self.tr(
+                "Terms from Ukrainian are not put into the text, because DLX changes their form. "
+                "A hint appears under the translation."
+            )
+        if glossary.source is Language.AUTO and inserting == (Language.EN, Language.DE):
+            return self.tr(
+                "Terms from English and German are put into the text. Other languages get a hint."
+            )
+        if glossary.source is Language.AUTO and inserting == (Language.EN,):
+            return self.tr("Terms from English are put into the text. Other languages get a hint.")
+        if glossary.source is Language.AUTO and inserting == (Language.DE,):
+            return self.tr("Terms from German are put into the text. Other languages get a hint.")
+        return self.tr(
+            "Terms are not put into the text for these languages. "
+            "A hint appears under the translation."
+        )
 
     @qt_property(QObject, notify=editor_changed)
     def editor(self) -> QObject | None:

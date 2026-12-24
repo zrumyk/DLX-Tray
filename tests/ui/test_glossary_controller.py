@@ -59,7 +59,6 @@ def test_library_changes_reach_the_active_glossary(qtbot: QtBot, tmp_path: Path)
 
     active.use((created, _TERMS))
     assert active.terms(Language.EN, Language.UK) == _TERMS
-    assert not active.applies_to(Language.DE, Language.UK)
     assert active.terms(Language.DE, Language.UK) == ()
     merged: list[bool] = []
     library.merge(created, (GlossaryEntry("Tide", "reviewed"),), lambda: merged.append(True))
@@ -79,8 +78,66 @@ def test_library_changes_reach_the_active_glossary(qtbot: QtBot, tmp_path: Path)
 
     library.delete(created)
     qtbot.waitUntil(lambda: len(library.glossaries) == 1)
-    assert active.active is None and active.active_id is None
+    assert active.chosen_ids == () and active.term_glossaries == ()
     assert [glossary.name for glossary in GlossaryStore(path).list()] == ["Imported"]
+
+
+def test_one_glossary_for_each_pair_is_remembered(qtbot: QtBot, tmp_path: Path) -> None:
+    path = tmp_path / "glossaries.sqlite3"
+    store = GlossaryStore(path)
+    pairs = [
+        ("English", Language.EN, Language.UK),
+        ("Any", Language.AUTO, Language.UK),
+        ("German", Language.DE, Language.UK),
+        ("Second", Language.EN, Language.UK),
+    ]
+    saved = [store.save(Glossary(*pair), [GlossaryEntry("tide", pair[0])]) for pair in pairs]
+    english, general, german, second = [(item, store.entries(item.id or 0)) for item in saved]
+    controller = GlossaryController(Operations(), path)
+    choices: list[tuple[int, ...]] = []
+    controller.choice_changed.connect(lambda: choices.append(controller.chosen_ids))
+    for selection in (general, english, german):
+        controller.use(selection)
+
+    def term(source: Language) -> str:
+        return next((entry.target_term for entry in controller.terms(source, Language.UK)), "")
+
+    assert [term(Language.EN), term(Language.DE), term(Language.PL)] == ["English", "German", "Any"]
+    assert controller.terms(Language.EN, Language.DE) == ()
+    assert controller.replaced_by(second[0]) == "English"
+    assert controller.replaced_by(english[0]) == ""
+    controller.use(second)
+    assert term(Language.EN) == "Second" and not controller.is_chosen(english[0])
+    controller.stop_using(german[0])
+    controller.stop_using(german[0])
+    assert term(Language.DE) == "Any" and len(choices) == 5
+    remembered = choices[-1]
+
+    # After a restart one of them is gone.
+    assert second[0].id is not None and general[0].id is not None
+    store.delete(second[0].id)
+    restored = GlossaryController(Operations(), path)
+    restored.choice_changed.connect(lambda: choices.append(restored.chosen_ids))
+    restored.restore(remembered)
+    assert restored.chosen_ids == remembered and restored.term_glossaries == ()
+    qtbot.waitUntil(lambda: restored.chosen_ids == (general[0].id,))
+    assert choices[-1] == (general[0].id,)
+    assert restored.terms(Language.EN, Language.UK)[0].target_term == "Any"
+    # A glossary that gets the languages of another one takes its place.
+    restored.use(german)
+    moved = Glossary("Moved", Language.AUTO, Language.UK, id=german[0].id)
+    restored.update_saved(german[0].id or 0, (moved, german[1]))
+    assert restored.chosen_ids == (german[0].id,)
+
+
+def test_unreadable_glossaries_stay_remembered(qtbot: QtBot, tmp_path: Path) -> None:
+    (tmp_path / "glossaries.sqlite3").mkdir()
+    controller = GlossaryController(Operations(), tmp_path / "glossaries.sqlite3")
+    controller.restore((3, 5))
+    controller.restore((7,))
+    qtbot.waitUntil(lambda: controller._reading is None)
+    assert controller.chosen_ids == (3, 5) and controller.term_glossaries == ()
+    controller.wait()
 
 
 def test_library_can_be_destroyed_right_after_an_operation(qtbot: QtBot, tmp_path: Path) -> None:

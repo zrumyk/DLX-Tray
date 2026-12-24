@@ -414,7 +414,7 @@ def test_reviewed_terms_are_saved_to_glossaries(
     idle()
     reviewed = (GlossaryEntry("port", "harbor"), GlossaryEntry("Tide", "reviewed"))
     assert store.entries(existing.id) == reviewed
-    assert shell.glossary.active is not None and shell.glossary.active[1] == reviewed
+    assert shell.glossary.terms(Language.EN, Language.UK) == reviewed
     QTest.qWait(50)
     assert item(shell, "review_translate").isVisible()
     assert not item(shell, "terms_merge").isVisible()
@@ -441,7 +441,7 @@ def test_glossary_button_follows_the_languages(shell: Shell, cloud: CloudAiTrans
     button = item(shell, "ai_glossary")
     shell.translation.choose_source("DE")
     shell.translation.choose_target("EN")
-    shell.glossary.use((Glossary("Terms", Language.DE, Language.EN), ()))
+    shell.glossary.use((Glossary("Terms", Language.DE, Language.EN, id=1), ()))
     assert button.property("hint") == "Terms"
     click(shell, "swap")
     assert not button.property("hint")

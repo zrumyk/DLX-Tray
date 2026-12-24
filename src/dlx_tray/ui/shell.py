@@ -1215,6 +1215,10 @@ class Shell(QObject):
         return self.tools.options
 
     @property
+    def chosen_glossaries(self) -> tuple[int, ...]:
+        return self.glossary.chosen_ids
+
+    @property
     def term_options(self) -> TranslationOptions:
         """The chosen glossaries, for a translation outside the pages of the window."""
         return TranslationOptions(term_glossaries=self.glossary.term_glossaries)
@@ -1459,4 +1463,5 @@ class Shell(QObject):
         self.saved.wait()
         self.settings.controller.wait()
         self.glossaries.library.wait()
+        self.glossary.wait()
         shiboken6.delete(self._engine)
