@@ -4,10 +4,11 @@ import logging
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from threading import Event
+from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import QMimeData, Qt, QUrl
-from PySide6.QtGui import QClipboard, QColor, QGuiApplication, QImage
+from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
+from PySide6.QtGui import QClipboard, QColor, QGuiApplication, QImage, QWheelEvent
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -15,8 +16,10 @@ from pytestqt.qtbot import QtBot
 from tests.core.test_pipeline import FakeTranslator
 from tests.ui.qml_view import choose_file, click, item, open_page, result, write
 
-from dlx_tray.core.models import Language
+from dlx_tray.core.models import Language, TranslationResult
 from dlx_tray.core.pipeline import TranslationJob
+from dlx_tray.core.single_request import SingleRequest
+from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services import ocr
 from dlx_tray.services.ocr import OcrTimeoutError, OcrUnavailableError, Recognition
 from dlx_tray.ui import images_page
@@ -66,13 +69,16 @@ def translator(shell: Shell) -> FakeTranslator:
 
 @pytest.fixture
 def show(shell: Shell, qtbot: QtBot, engine: FakeOcr) -> Show:
-    """Open an image that gets the given answer."""
+    """Open an image and show its text, which is the given answer."""
 
     def show(answer: Answer | None = None) -> None:
         if answer is not None:
             engine.answers.append(answer)
         shell.page_requested.emit("images")
         shell.images.open_image(picture())
+        finish(shell, qtbot)
+        assert shell.images.stage == "ready"
+        shell.images.read_text()
         finish(shell, qtbot)
 
     return show
@@ -122,6 +128,74 @@ def test_the_page_is_created_with_the_first_visit(shell: Shell) -> None:
     assert "Ctrl" not in text(shell, "image_privacy")
 
 
+def test_an_image_is_read_only_on_request(
+    shell: Shell, qtbot: QtBot, engine: FakeOcr, translator: FakeTranslator
+) -> None:
+    open_page(shell, "images")
+    shell.images.open_image(picture())
+    finish(shell, qtbot)
+    assert not engine.languages and shell.images.stage == "ready"
+    assert not item(shell, "image_text_panel").isVisible()
+    assert item(shell, "image_translate").isEnabled()
+    assert text(shell, "image_text_button") == "Read the text"
+
+    click(shell, "image_text_button")
+    finish(shell, qtbot)
+    assert item(shell, "image_text_panel").isVisible() and not translator.calls
+    assert item(shell, "image_text").hasActiveFocus()
+    click(shell, "image_text_button")
+    QTest.qWait(30)
+    assert not item(shell, "image_text_panel").isVisible()
+    assert text(shell, "image_text_button") == "Show text"
+
+    # The text is known now, so only another language reads the image again.
+    click(shell, "image_translate")
+    qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
+    assert len(engine.languages) == 1 and [call[0] for call in translator.calls] == [["Hafen"]]
+    assert not item(shell, "image_text_panel").isVisible()
+    shell.images.choose_language("PL")
+    assert shell.image_result.outdated == "language" and len(engine.languages) == 1
+    QTest.qWait(50)
+    click(shell, "image_translate")
+    qtbot.waitUntil(lambda: len(translator.calls) == 2 and not shell.is_busy)
+    assert engine.languages == [Language.AUTO, Language.PL]
+    assert translator.calls[1][1] is Language.PL
+
+
+def test_a_target_language_sends_nothing(
+    shell: Shell, qtbot: QtBot, engine: FakeOcr, translator: FakeTranslator
+) -> None:
+    requests: list[str] = []
+
+    class Request(SingleRequest):
+        def translate(self, text: str, *_args: object, **_options: object) -> TranslationResult:
+            requests.append(text)
+            return TranslationResult(text.upper(), Language.EN, "dlx")
+
+    shell.automatic.set_connection(Request(Mock(spec=DeeplxTranslator)))
+    shell.automatic._typing.setInterval(10)
+    shell.automatic.set_enabled(True)
+    write(shell, "draft")
+    qtbot.waitUntil(lambda: requests == ["draft"] and shell.automatic.state == "current")
+
+    open_page(shell, "images")
+    shell.images.open_image(picture())
+    finish(shell, qtbot)
+    shell.translation.choose_target("DE")
+    QTest.qWait(100)
+    assert requests == ["draft"] and not translator.calls
+    click(shell, "image_translate")
+    qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
+    shell.translation.choose_target("PL")
+    QTest.qWait(100)
+    assert requests == ["draft"] and len(translator.calls) == 1
+    assert text(shell, "image_state").startswith("Another language is chosen")
+
+    # The Text page translates its draft once the user sees it again.
+    open_page(shell, "text")
+    qtbot.waitUntil(lambda: requests == ["draft", "draft"])
+
+
 def test_only_the_button_sends_the_checked_text(
     shell: Shell, qtbot: QtBot, show: Show, translator: FakeTranslator
 ) -> None:
@@ -129,7 +203,6 @@ def test_only_the_button_sends_the_checked_text(
     shell.translation.choose_source("EN")
     show()
     assert text(shell, "image_text") == "Hafen"
-    assert text(shell, "image_state") == "Not sent yet · Translation: Ukrainian"
     correct(shell, qtbot, "x")
     QTest.qWait(50)
     assert not translator.calls
@@ -144,7 +217,7 @@ def test_only_the_button_sends_the_checked_text(
     # The translation stays here, and the draft on the Text page stays there.
     assert item(shell, "nav_images").property("checked")
     assert text(shell, "image_result_text") == "XHAFEN"
-    assert shell.translation.source_document.toPlainText() == "older"
+    assert shell._source_text.toPlainText() == "older"
     assert shell.selected_languages[0] is Language.EN
     # The text has corrections, so closing the image asks first.
     shell.images.close()
@@ -168,13 +241,11 @@ def test_ctrl_enter_translates_with_the_chosen_language(
 ) -> None:
     show()
     shell.images.choose_language("PL")
-    finish(shell, qtbot)
-    assert engine.languages == [Language.AUTO, Language.PL]
-
     QTest.keyClick(shell.window, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
     qtbot.waitUntil(lambda: bool(translator.calls) and not shell.is_busy)
 
     assert translator.calls[0][1] is Language.PL
+    assert engine.languages == [Language.AUTO, Language.PL]
 
 
 def test_translate_waits_for_a_provider_or_opens_settings(shell: Shell, show: Show) -> None:
@@ -196,25 +267,31 @@ def test_corrections_are_dropped_only_after_a_question(
     show()
     correct(shell, qtbot, "a")
 
+    # The first step back only hides the text.
+    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    assert not shell.question
     QTest.keyClick(shell.window, Qt.Key.Key_Escape)
     assert shell.question["title"] == "Discard your corrections?"
     click(shell, "question_cancel")
     assert text(shell, "image_text") == "aHafen"
 
-    # The picker returns to the language of the text that stays.
+    # Another language alone changes nothing. The corrections are asked about before the reading.
     picker = item(shell, "image_languages")
     picker.forceActiveFocus()
     QTest.keyClick(shell.window, Qt.Key.Key_Down)
+    assert not shell.question and shell.images.needs_reading
+    click(shell, "image_text_button")
     assert shell.question
     click(shell, "question_cancel")
-    assert shell.images.language is Language.AUTO
-    assert picker.property("currentIndex") == 0
+    assert text(shell, "image_text") == "aHafen" and len(engine.languages) == 1
+    QTest.keyClick(shell.window, Qt.Key.Key_Up)
+    shell.images.choose_language("auto")
+    assert not shell.images.needs_reading
 
     shell.images.open_image(picture())
     click(shell, "question_accept")
     finish(shell, qtbot)
-    assert text(shell, "image_text") == "Hafen"
-    assert len(engine.languages) == 2
+    assert shell.images.stage == "ready" and not text(shell, "image_text")
 
 
 def test_escape_stops_reading_and_a_late_answer_is_ignored(
@@ -223,26 +300,39 @@ def test_escape_stops_reading_and_a_late_answer_is_ignored(
     engine.held.clear()
     shell.page_requested.emit("images")
     shell.images.open_image(picture())
+    finish(shell, qtbot)
+    click(shell, "image_text_button")
     qtbot.waitUntil(lambda: bool(engine.languages))
     assert shell.images.stage == "reading"
+    assert text(shell, "image_state") == "Reading the text…"
 
     QTest.keyClick(shell.window, Qt.Key.Key_Escape)
-    assert shell.images.stage == "empty"
+    assert shell.images.stage == "ready" and shell.images.picture
     engine.held.set()
     shell.images.wait()
     QTest.qWait(20)
+    assert shell.images.stage == "ready"
 
+    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
     assert shell.images.stage == "empty"
     assert not shell.images.picture and not shell._pictures.images
 
 
-def test_doubtful_text_shows_a_warning(shell: Shell, show: Show) -> None:
-    show(Recognition("Hafcn", doubtful=True))
-    assert item(shell, "image_doubt").isVisible()
-    assert "another language" in text(shell, "image_doubt")
-
-    show()
-    assert not item(shell, "image_doubt").isVisible()
+def test_doubtful_text_shows_a_warning(
+    shell: Shell, qtbot: QtBot, show: Show, translator: FakeTranslator
+) -> None:
+    for answer, warning in (
+        (Recognition("Hafcn", doubtful=True), "The text is uncertain. Compare it with the image."),
+        (None, ""),
+    ):
+        show(answer)
+        click(shell, "image_translate")
+        qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
+        QTest.qWait(30)
+        # Both tests have no places, which is said first.
+        shell.image_result._note = ""
+        shell.image_result.changed.emit()
+        assert text(shell, "image_state") == warning
 
 
 @pytest.mark.parametrize(
@@ -261,8 +351,9 @@ def test_a_problem_is_explained_beside_the_image(
 
     assert shell.images.stage == "nothing"
     assert shell.images.notice["title"] == title
-    assert item(shell, "image_nothing").isVisible()
-    assert not item(shell, "image_translate").isEnabled()
+    assert item(shell, "image_notice").isVisible()
+    # Another language can still help.
+    assert text(shell, "image_text_button") == "Read the text"
     assert item(shell, "image_preview").property("source").toString().startswith("image://")
 
 
@@ -276,6 +367,8 @@ def test_a_chosen_file_is_read_and_not_changed(
     open_page(shell, "images")
 
     choose_file(shell, "image_dialog", path)
+    finish(shell, qtbot)
+    shell.images.read_text()
     finish(shell, qtbot)
 
     assert engine.sizes == [(60, 40)]
@@ -336,7 +429,7 @@ def test_one_dropped_image_opens_on_its_page(
 
     assert drop(shell, second)
     finish(shell, qtbot)
-    assert text(shell, "image_text") == "Hafen"
+    assert shell.images.stage == "ready" and shell.images.path == second
     assert not item(shell, "image_notice").isVisible()
 
 
@@ -351,6 +444,8 @@ def test_an_image_is_pasted_on_both_pages(
 
     clipboard.setImage(picture())
     QTest.keyClick(shell.window, *paste)
+    finish(shell, qtbot)
+    click(shell, "image_text_button")
     finish(shell, qtbot)
     assert engine.sizes == [(60, 40)]
     # A text goes into the focused editor.
@@ -368,7 +463,7 @@ def test_an_image_is_pasted_on_both_pages(
     item(shell, "source_text").forceActiveFocus()
     QTest.keyClick(shell.window, *paste)
     finish(shell, qtbot)
-    assert engine.sizes[-1] == (30, 20)
+    assert shell.images.picture_size.toTuple() == (30, 20)
     assert item(shell, "nav_images").property("checked")
     assert shell.translation.source_document.isEmpty()
 
@@ -426,6 +521,8 @@ def test_the_real_engine_reads_a_picture(
 
     shell.images.open_image(image)
     finish(shell, qtbot)
+    shell.images.read_text()
+    finish(shell, qtbot)
 
     assert shell.images.text == "The harbour office"
     assert "harbour" not in caplog.text
@@ -456,6 +553,8 @@ def test_a_new_language_during_loading_reads_the_new_file(
     shell.images.choose_language("PL")
     held.set()
     finish(shell, qtbot)
+    shell.images.read_text()
+    finish(shell, qtbot)
 
     assert engine.sizes[-1] == (30, 20) and engine.languages[-1] is Language.PL
     assert shell.images.picture_size.toTuple() == (30, 20)
@@ -469,3 +568,82 @@ def test_the_largest_image_with_deep_colours_is_accepted(tmp_path: Path) -> None
     del image
 
     assert read_image(path).width() == 7000
+
+
+def test_the_picture_can_be_enlarged_and_moved(shell: Shell, qtbot: QtBot, engine: FakeOcr) -> None:
+    open_page(shell, "images")
+    shell.images.open_image(picture(3000, 1500))
+    finish(shell, qtbot)
+    view, inside = item(shell, "image_area"), item(shell, "image_view")
+    large = item(shell, "image_large")
+    fit = view.property("magnification")
+    assert view.property("fitted") and fit < 1 and not item(shell, "zoom_out").isEnabled()
+    assert text(shell, "zoom_percent") == f"{round(100 * fit)}%"
+    assert not large.property("source").toString()
+
+    middle = view.mapToScene(QPointF(view.width() / 2, view.height() / 2))
+    for _ in range(8):
+        click(shell, "zoom_in")
+    grown = view.property("magnification")
+    assert grown == pytest.approx(fit * 1.25**8)
+    # The middle stays, and the whole picture is loaded for the sharp view.
+    assert inside.property("contentX") == pytest.approx(
+        (inside.property("contentWidth") - inside.width()) / 2, abs=2
+    )
+    assert "page-large" in large.property("source").toString()
+    qtbot.waitUntil(lambda: large.property("sourceSize").width() == 3000)
+
+    control = Qt.KeyboardModifier.ControlModifier
+    left = inside.property("contentX")
+    QTest.mousePress(shell.window, Qt.MouseButton.LeftButton, pos=middle.toPoint())
+    QTest.mouseMove(shell.window, middle.toPoint() - QPoint(50, 0))
+    QTest.mouseRelease(
+        shell.window, Qt.MouseButton.LeftButton, pos=middle.toPoint() - QPoint(50, 0)
+    )
+    assert inside.property("contentX") == pytest.approx(left + 50)
+    QTest.keyClick(shell.window, Qt.Key.Key_Left)
+    assert inside.property("contentX") == pytest.approx(left - 10)
+    QTest.keyClick(shell.window, Qt.Key.Key_Minus, control)
+    assert view.property("magnification") == pytest.approx(grown * 0.8)
+    QTest.keyClick(shell.window, Qt.Key.Key_0, control)
+    assert view.property("magnification") == fit and inside.property("contentX") == 0
+    # Another size of the window keeps the whole picture in sight.
+    shell.window.resize(800, 500)
+    QTest.qWait(50)
+    assert view.property("magnification") < fit and view.property("fitted")
+
+
+def test_the_wheel_keeps_the_point_under_the_pointer(
+    shell: Shell, qtbot: QtBot, engine: FakeOcr
+) -> None:
+    open_page(shell, "images")
+    shell.images.open_image(picture(1000, 800))
+    finish(shell, qtbot)
+    view, inside = item(shell, "image_area"), item(shell, "image_view")
+    image = item(shell, "image_preview")
+    point = QPointF(view.width() / 2 + 60, view.height() / 2 - 40)
+
+    def under() -> tuple[float, float]:
+        size = view.property("magnification")
+        place = image.mapFromItem(view, point)
+        return place.x() / size, place.y() / size
+
+    # A picture that is smaller than the page always stands in its middle.
+    for _ in range(3):
+        click(shell, "zoom_in")
+    before = under()
+    scene = view.mapToScene(point)
+    for turn in (120, 120, 120, 120, 120, -120):
+        event = QWheelEvent(
+            scene,
+            QPointF(shell.window.mapToGlobal(scene.toPoint())),
+            QPoint(),
+            QPoint(0, turn),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.ControlModifier,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,
+        )
+        QApplication.sendEvent(shell.window, event)
+    assert view.property("magnification") > 1 and inside.property("contentX") > 0
+    assert under() == pytest.approx(before, abs=1)

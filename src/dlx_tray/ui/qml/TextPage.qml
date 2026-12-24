@@ -32,7 +32,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             shell: page.shell
-            active: !translation.in_file
+            active: translation.shows_text
             onGlossariesRequested: page.glossariesRequested()
             onCopyRequested: page.shell.copy_result()
             onInspected: (position, inSource) => page.shell.text_notes.inspect(position, inSource)

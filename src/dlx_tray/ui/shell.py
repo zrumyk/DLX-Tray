@@ -318,6 +318,14 @@ class Shell(QObject):
         self.image_result = ImageTranslation(
             self.images, self.translation, self._pictures, dict(names), self
         )
+        self.image_result.saved.connect(self._show_image_saved)
+        self._image_term_changes = TermChanges(
+            lambda: self.image_result.shown,
+            self.image_result.show_missing_terms,
+            self.image_result.changed,
+            self.glossary,
+            self,
+        )
         self.exit_action = QAction(self.tr("E&xit"), self)
         self.exit_action.triggered.connect(self.exit_application)
         self._tray: TrayIcon | None = None
@@ -513,6 +521,10 @@ class Shell(QObject):
     def show_file(self, shown: bool) -> None:
         self.files.show_file(shown)
 
+    @Slot()
+    def show_neither(self) -> None:
+        self.files.show_neither()
+
     @Slot("QVariantList", result=bool)
     def can_drop(self, urls: list[QUrl]) -> bool:
         if self.are_images(urls):
@@ -699,7 +711,7 @@ class Shell(QObject):
 
     @Slot(QImage, object)
     def _edit_screen_text(self, image: QImage, known: Recognition | None) -> None:
-        self._show_images(partial(self.images.open_image, image, known))
+        self._show_images(partial(self.images.open_text, image, known))
 
     @Slot(QImage, QScreen, QRect)
     def _show_capture(self, image: QImage, screen: QScreen, area: QRect) -> None:
@@ -736,14 +748,52 @@ class Shell(QObject):
 
     @Slot()
     def translate_image(self) -> None:
-        """Translate the checked text. Nothing is sent before this."""
+        """Read the image if necessary, and translate its text. Nothing is sent before this."""
         self.finish_input()
-        if not self.images.has_text or not self.translation.can_start:
+        if not self.translation.can_start:
             return
         if self.translation.requires_settings:
             self.settings_requested.emit()
             return
-        self.image_result.start(self.term_options)
+        self.images.read(lambda: self.image_result.start(self.term_options))
+
+    @Slot(result="QStringList")
+    def image_filters(self) -> list[str]:
+        filters = [self.tr("PNG image (*.png)"), self.tr("JPG image (*.jpg *.jpeg)")]
+        is_photo = self.image_result.suggested_path.suffix.lower() != ".png"
+        return filters[::-1] if is_photo else filters
+
+    @Slot(result=QUrl)
+    def suggested_image_url(self) -> QUrl:
+        return QUrl.fromLocalFile(str(self.image_result.suggested_path))
+
+    @Slot(QUrl, int)
+    def save_image(self, url: QUrl, selected_filter: int) -> None:
+        path = Path(url.toLocalFile())
+        if path.suffix.lower() in (".png", ".jpg", ".jpeg"):
+            self.image_result.save(path)
+            return
+        suffix = ".jpg" if "jpg" in self.image_filters()[max(0, selected_filter)] else ".png"
+        path = path.with_name(path.name + suffix)
+
+        def answer(accepted: bool, _option: bool) -> None:
+            if accepted:
+                self.image_result.save(path)
+
+        # The dialog of Windows has asked only about the name without the extension.
+        if path.exists():
+            text = self.tr("Replace the existing file {name}?").format(name=path.name)
+            self._ask(self.tr("Replace file?"), text, self.tr("Replace"), answer)
+        else:
+            self.image_result.save(path)
+
+    @Slot(bool)
+    def _show_image_saved(self, saved: bool) -> None:
+        self.status.show_message(
+            self.tr("Translated image saved.")
+            if saved
+            else self.tr("Could not save the image. Check the destination and try again.")
+        )
 
     @Slot()
     def open_image_text(self) -> None:
@@ -836,8 +886,7 @@ class Shell(QObject):
 
     def _types_with_terms(self) -> bool:
         """Whether translation while typing is on for the page with the panel."""
-        shows_text = self.translation.source_document is self._source_text
-        return self.automatic.enabled and shows_text
+        return self.automatic.enabled and self.translation.shows_text
 
     @qt_property(QObject)
     def glossary_panel(self) -> QObject:
@@ -850,6 +899,10 @@ class Shell(QObject):
     @qt_property(QObject)
     def file_term_changes(self) -> QObject:
         return self._file_term_changes
+
+    @qt_property(QObject)
+    def image_term_changes(self) -> QObject:
+        return self._image_term_changes
 
     @qt_property(str, notify=file_changed)
     def file_target(self) -> str:
@@ -1570,6 +1623,7 @@ class Shell(QObject):
         self.glossary.wait()
         self._term_changes.wait()
         self._file_term_changes.wait()
+        self._image_term_changes.wait()
         if self._frame is not None:
             self._frame.release()
         shiboken6.delete(self._engine)

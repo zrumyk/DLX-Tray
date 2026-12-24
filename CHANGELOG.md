@@ -18,6 +18,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **AI** is named only in the settings until it returns.
 - The cursor in the text is as high as the letters and no longer crosses the hint of an empty field.
 - **Files** shows a file as a large drawing of its kind instead of its text. The drawing of the translation fills with the real progress. With the history on, the text can still be read and copied there.
+- **Images** shows the picture on the whole page. A new picture is not read by itself: **Translate** reads and translates it, and **Read the text** only shows its text, which can be corrected.
 - Why a file could not be opened or saved, skipped parts and formulas stand on the page.
 - A new or imported glossary is used at once, unless another one is in use for its languages or **Auto-detect** would then only hint at terms.
 
@@ -26,6 +27,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and see whether the terms are put into the text or why there is only a hint.
 - **Use glossaries** switches all of them off and on everywhere. The choice is kept, also after a restart.
 - **Translated with other terms** appears under a translation when the glossaries in use would now give another text. Nothing is sent until you press **Translate again**.
+- **A translated image can be saved** as PNG or JPG in its full size.
+- **Images can be enlarged and moved**, with the buttons, the wheel and `Ctrl`, `Ctrl` with `+`, `-` and `0`, the mouse and the arrow keys.
+- The target language stands on **Images** too. Choosing it sends nothing.
 - **The format of a translated file** can be chosen beside **Save…**. Word, PowerPoint, subtitles and Markdown can also be saved as plain text.
 - **Show in folder** opens the folder of a saved translation. Another language or other terms offer **Translate again** on **Files** too.
 - A cross clears the text and its translation. `Ctrl+Z` brings the text back.

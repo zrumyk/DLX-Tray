@@ -106,6 +106,10 @@ class DrawnText:
     # Not all of it could be drawn.
     cut: bool
     doubtful: bool
+    # How it was fitted, to draw the same again in another size.
+    place: Place
+    room: Room
+    fitted: _Fitted
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,11 +212,7 @@ def draw_translations(
     cleaned = picture.convertToFormat(QImage.Format.Format_RGB32)
     painter = QPainter(cleaned)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    for place in (*places, *erased):
-        if place.plain:
-            for line in place.lines:
-                area = QRectF(line.left - 2, line.top - 2, line.width + 5, line.height + 5)
-                painter.fillRect(area.toAlignedRect(), QColor(*place.background))
+    _erase(painter, (*places, *erased))
     space = FreeSpace(pixels)
     drawn: list[DrawnText] = []
     for place, text in zip(places, texts, strict=True):
@@ -223,20 +223,58 @@ def draw_translations(
             room = Room(Box(box.left, box.top, max(box.right, last), box.bottom))
         fitted = _fit(place, room, text, scale)
         rect, image = _draw(place, room, fitted, label)
-        if not place.plain:
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(label.background)
-            box = place.box
-            old = QRect(box.left, box.top, box.width, box.height)
-            area = rect.united(old).adjusted(-_LABEL_PADDING, -3, _LABEL_PADDING, 3)
-            painter.drawRoundedRect(QRectF(area), 5, 5)
+        _draw_label(painter, place, rect, label)
         space.take(Box(rect.left(), rect.top(), rect.right() + 1, rect.bottom() + 1))
-        drawn.append(DrawnText(rect, image, text, fitted.cut, place.doubtful))
+        drawn.append(DrawnText(rect, image, text, fitted.cut, place.doubtful, place, room, fitted))
     painter.end()
     return cleaned, drawn
 
 
-def _draw(place: Place, room: Room, fitted: _Fitted, label: Label) -> tuple[QRect, QImage]:
+def draw_enlarged(
+    picture: QImage,
+    factor: float,
+    drawn: Sequence[DrawnText],
+    label: Label,
+    erased: Sequence[Place] = (),
+) -> QImage:
+    """Draw the same translations into a larger copy of their picture, with sharp letters."""
+    result = picture.convertToFormat(QImage.Format.Format_RGB32)
+    painter = QPainter(result)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+    painter.scale(factor, factor)
+    _erase(painter, (*(item.place for item in drawn), *erased))
+    for item in drawn:
+        _draw_label(painter, item.place, item.rect, label)
+        layout, origin, _ = _placed(item.place, item.room, item.fitted)
+        painter.setPen(QColor(*item.place.ink) if item.place.plain else label.ink)
+        layout.draw(painter, origin)
+    painter.end()
+    return result
+
+
+def _erase(painter: QPainter, places: Sequence[Place]) -> None:
+    for place in places:
+        if place.plain:
+            for line in place.lines:
+                area = QRectF(line.left - 2, line.top - 2, line.width + 5, line.height + 5)
+                painter.fillRect(area.toAlignedRect(), QColor(*place.background))
+
+
+def _draw_label(painter: QPainter, place: Place, rect: QRect, label: Label) -> None:
+    """Cover a background that cannot be painted over."""
+    if place.plain:
+        return
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(label.background)
+    box = place.box
+    old = QRect(box.left, box.top, box.width, box.height)
+    area = rect.united(old).adjusted(-_LABEL_PADDING, -3, _LABEL_PADDING, 3)
+    painter.drawRoundedRect(QRectF(area), 5, 5)
+
+
+def _placed(place: Place, room: Room, fitted: _Fitted) -> tuple[QTextLayout, QPointF, QRect]:
+    """The lines of a translation with the point where they begin and the area that they take."""
     right_to_left = _is_right_to_left(fitted.text)
     alignment = (
         Qt.AlignmentFlag.AlignHCenter
@@ -256,11 +294,16 @@ def _draw(place: Place, room: Room, fitted: _Fitted, label: Label) -> tuple[QRec
     layout, height, _ = _arrange(fitted.text, fitted.font, fitted.used_width + 1, alignment)
     top = place.baseline - QFontMetricsF(fitted.font).ascent()
     rect = QRectF(left - 1, top, fitted.used_width + 3, height).toAlignedRect()
+    return layout, QPointF(left, top), rect
+
+
+def _draw(place: Place, room: Room, fitted: _Fitted, label: Label) -> tuple[QRect, QImage]:
+    layout, origin, rect = _placed(place, room, fitted)
     image = QImage(rect.size(), QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(0)
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
     painter.setPen(QColor(*place.ink) if place.plain else label.ink)
-    layout.draw(painter, QPointF(left - rect.left(), top - rect.top()))
+    layout.draw(painter, origin - QPointF(rect.topLeft()))
     painter.end()
     return rect, image
