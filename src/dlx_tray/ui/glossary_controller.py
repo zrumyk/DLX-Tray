@@ -254,6 +254,8 @@ class GlossaryController(QObject):
         # Remembered glossaries that were not read yet.
         self._unread: tuple[int, ...] = ()
         self._reading: _StoreTask[list[GlossarySelection]] | None = None
+        # They do not come back by themselves.
+        self._stopped_ids: set[int] = set()
         # New glossaries that wait until the remembered ones are known.
         self._waiting: list[GlossarySelection] = []
         # The switch for all glossaries. It keeps the choice.
@@ -348,7 +350,7 @@ class GlossaryController(QObject):
         others = [
             item
             for item in self._chosen.values()
-            if item[0].id != glossary.id and item[0].languages != glossary.languages
+            if item[1] and item[0].id != glossary.id and item[0].languages != glossary.languages
         ]
         before = ChosenTerms(_term_glossaries(others), Language.AUTO, glossary.target)
         after = ChosenTerms(_term_glossaries([*others, selection]), Language.AUTO, glossary.target)
@@ -358,7 +360,7 @@ class GlossaryController(QObject):
 
     def adopt(self, selection: GlossarySelection) -> None:
         """Use a new glossary at once, unless that would replace or weaken another one."""
-        if not selection[1]:
+        if not selection[1] or selection[0].id in self._stopped_ids:
             # Its first terms would change something without a question.
             return
         if self._unread:
@@ -383,6 +385,7 @@ class GlossaryController(QObject):
         return known
 
     def use(self, selection: GlossarySelection) -> None:
+        self._stopped_ids.discard(_saved_id(selection[0]))
         self._forget_unread(_saved_id(selection[0]))
         self._choose(selection)
         self.changed.emit()
@@ -390,6 +393,7 @@ class GlossaryController(QObject):
 
     def stop_using(self, glossary: Glossary) -> None:
         glossary_id = _saved_id(glossary)
+        self._stopped_ids.add(glossary_id)
         unread = self._forget_unread(glossary_id)
         if self._chosen.pop(glossary_id, None) is not None or unread:
             self.changed.emit()
@@ -443,7 +447,8 @@ class GlossaryController(QObject):
         task.setParent(None)
         task.deleteLater()
         if task.result is None:
-            # The next start tries again.
+            # The next start tries again. Until then a new glossary would replace unknown ones.
+            self._waiting = []
             return
         remembered = self.chosen_ids
         waiting, self._unread = self._unread, ()
@@ -461,8 +466,12 @@ class GlossaryController(QObject):
             self.adopt(selection)
 
     def _chosen_exactly(self, glossary: Glossary) -> GlossarySelection | None:
+        return self.chosen_pair(*glossary.languages)
+
+    def chosen_pair(self, source: Language, target: Language) -> GlossarySelection | None:
+        """The glossary in use for exactly these languages, also without terms."""
         return next(
-            (item for item in self._chosen.values() if item[0].languages == glossary.languages),
+            (item for item in self._chosen.values() if item[0].languages == (source, target)),
             None,
         )
 

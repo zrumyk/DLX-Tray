@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Literal
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QTextDocument
 
-from dlx_tray.core.models import Language, TranslationOptions
+from dlx_tray.core.models import Language, TermGlossary, TranslationOptions
 from dlx_tray.core.pipeline import JobResult
 from dlx_tray.services.history import Translation
 from dlx_tray.services.picture_text import PARAGRAPH, Paragraph
@@ -36,6 +36,7 @@ class _Request:
     # As they were when the user pressed the button.
     places: tuple[Place, ...]
     preview: QImage
+    glossaries: tuple[TermGlossary, ...]
 
     @property
     def text(self) -> str:
@@ -182,8 +183,8 @@ class ImageTranslation(QObject):
     # Interface for the shell
 
     @property
-    def result(self) -> tuple[Translation, JobResult] | None:
-        """What the Text page can take over."""
+    def result(self) -> tuple[Translation, JobResult, tuple[TermGlossary, ...]] | None:
+        """What the Text page can take over, with the glossaries of the translation."""
         if self._stage != "done" or self._request is None or self._answer is None:
             return None
         providers = dict.fromkeys(filter(None, self._answer.chunk_providers))
@@ -194,7 +195,7 @@ class ImageTranslation(QObject):
             target_text=document_text(self.document),
             provider=", ".join(providers),
         )
-        return shown, self._answer
+        return shown, self._answer, self._request.glossaries
 
     def start(self, options: TranslationOptions) -> None:
         paragraphs = tuple(self._page.paragraphs)
@@ -206,6 +207,7 @@ class ImageTranslation(QObject):
             paragraphs,
             self._page.places,
             self._page.preview,
+            options.term_glossaries,
         )
         worker = self._translation.translate_apart(
             request.text, request.source, request.target, options, self._finished

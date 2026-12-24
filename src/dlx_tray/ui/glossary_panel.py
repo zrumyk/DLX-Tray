@@ -258,7 +258,8 @@ class GlossaryPanel(QObject):
     def _receiver(self) -> Glossary | None:
         """The glossary in use for the text, or an old one of this panel, gets a new term."""
         source, target = self._pair
-        chosen = self._glossary.chosen_for(source, target)
+        chosen = self._glossary.chosen_pair(source, target)
+        chosen = chosen or self._glossary.chosen_for(source, target)
         if chosen is not None:
             return chosen[0]
         used = self._in_use
@@ -291,7 +292,7 @@ class GlossaryPanel(QObject):
     def receiver_note(self) -> str:
         """What the use of another glossary would end."""
         glossary = self._receiver() or Glossary(self._new_name(), *self._pair)
-        if self._glossary.is_chosen(glossary):
+        if self._glossary.is_chosen(glossary) and self._library.sizes.get(glossary.id or 0):
             return ""
         other = self._glossary.ends_insertion((glossary, (GlossaryEntry("a", "a"),)))
         if not other:

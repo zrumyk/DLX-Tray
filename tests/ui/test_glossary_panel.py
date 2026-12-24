@@ -18,8 +18,8 @@ from tests.ui.qml_view import click, click_item, item, list_item
 
 from dlx_tray.config import UiLanguage
 from dlx_tray.core.glossary_terms import ChosenTerms
-from dlx_tray.core.models import GlossaryEntry, Language, TermGlossary
-from dlx_tray.core.pipeline import TranslationJob
+from dlx_tray.core.models import GlossaryEntry, Language, MissingTerm, TermGlossary
+from dlx_tray.core.pipeline import JobResult, TranslationJob
 from dlx_tray.core.single_request import SingleRequest
 from dlx_tray.providers.deepl_official import DeepLOfficialTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
@@ -66,7 +66,7 @@ def requests(ids: dict[str, int], shell: Shell, fake_dlx: FakeDLXFactory) -> Ite
 
 def _idle(shell: Shell, qtbot: QtBot) -> None:
     qtbot.waitUntil(lambda: not shell.is_busy and not shell.panel._library.is_busy)
-    qtbot.waitUntil(lambda: shell._term_changes._threads == set())
+    qtbot.waitUntil(lambda: shell._term_changes._running is None)
 
 
 def _spoken(target: QQuickItem) -> str:
@@ -459,13 +459,16 @@ def test_a_long_comparison_never_stops_the_window(
     try:
         shell.glossary.use(glossary)
         assert reached.wait(5)
+        first = changes._running
         started = perf_counter()
         shell.glossary.set_paused(True)
         shell.translation.source_document.setPlainText("Another text.")
-        assert perf_counter() - started < 1 and changes._running is None
+        shell.glossary.set_paused(False)
+        # Only one thread at a time, and the interface waits for none of them.
+        assert perf_counter() - started < 1 and changes._running is first
     finally:
         release.set()
-    qtbot.waitUntil(lambda: changes._threads == set())
+    qtbot.waitUntil(lambda: changes._running is None)
     assert not changes.differs
 
 
@@ -539,3 +542,90 @@ def test_panel_fits_the_smallest_window(
         lower = button.mapToScene(QPointF(0, button.height())).y()
         assert button.isVisible() and lower <= shell.window.height() - 8
         assert item(shell, "glossary_choices").height() >= 75
+
+
+def test_a_cancelled_comparison_is_made_again(
+    shell: Shell, qtbot: QtBot, requests: Requests, ids: dict[str, int]
+) -> None:
+    glossary = Glossary("Sea", EN, UK, id=ids["Sea"]), (GlossaryEntry("harbour", "гавань"),)
+    shell.translation.choose_source("EN")
+    _translate(shell, qtbot, "The harbour is old.")
+    shell.glossary.use(glossary)
+    shell.glossary.set_paused(True)
+    shell.glossary.set_paused(False)
+    _idle(shell, qtbot)
+    assert shell._term_changes.differs and "гавань" in shell._text_hint.text
+
+
+def test_the_hint_follows_the_switch_also_after_the_deepl_api(
+    shell: Shell, qtbot: QtBot, ids: dict[str, int]
+) -> None:
+    glossary = Glossary("Sea", EN, UK, id=ids["Sea"]), (GlossaryEntry("harbour", "гавань"),)
+    shell.glossary.use(glossary)
+    shell.translation.choose_source("EN")
+    shell.translation.replace_text(shell.translation.source_document, "The harbour is old.")
+    shell.translation._running_glossaries = shell.glossary.term_glossaries
+    result = JobResult(
+        "Порт старий.",
+        EN,
+        chunk_providers=("deepl",),
+        missing_terms=(MissingTerm("harbour", "гавань"),),
+    )
+    shell.translation._show_finished(result)
+    assert "гавань" in shell._text_hint.text
+    shell.glossary.set_paused(True)
+    qtbot.waitUntil(lambda: not shell._text_hint.text)
+    # The API would send the same text again.
+    assert not shell._term_changes.differs
+
+
+def test_a_stopped_glossary_stays_out_of_use(
+    shell: Shell, qtbot: QtBot, ids: dict[str, int]
+) -> None:
+    library = shell.glossaries.library
+    terms = (GlossaryEntry("ship", "корабель"),)
+    library.save(Glossary("Ships", EN, UK), terms)
+    qtbot.waitUntil(lambda: not library.is_busy and bool(library.glossaries))
+    ships = next(item for item in library.glossaries if item.name == "Ships")
+    assert shell.glossary.is_chosen(ships)
+    shell.glossary.stop_using(ships)
+    for entries in ((), terms):
+        library.save(ships, entries)
+        qtbot.waitUntil(lambda: not library.is_busy)
+    assert not shell.glossary.is_chosen(ships)
+
+
+def test_the_first_visit_shows_the_glossary_in_use(
+    shell: Shell, qtbot: QtBot, requests: Requests, ids: dict[str, int]
+) -> None:
+    _choose(shell, qtbot, ids["Sea"])
+    page = shell.glossaries
+    click(shell, "nav_glossaries")
+    qtbot.waitUntil(lambda: page.can_use)
+    assert page.name == "Sea" and page.usage == "Used for translation"
+    official = Mock(spec=DeepLOfficialTranslator)
+    official.name = "deepl"
+    shell.set_dlx_connection("", TranslationJob(translator=official))
+    assert page.usage == "Used as a hint" and "DeepL API" in page.usage_details
+
+
+def test_warnings_name_a_glossary_with_terms(qapp: QApplication) -> None:
+    controller = GlossaryController(Operations(), None)
+    terms = (GlossaryEntry("harbour", "гавань"),)
+    controller.use((Glossary("Empty", DE, UK, id=1), ()))
+    controller.use((Glossary("Sea", EN, UK, id=2), terms))
+    assert controller.ends_insertion((Glossary("New", FR, UK, id=3), terms)) == "Sea"
+
+
+def test_the_first_term_goes_into_the_empty_glossary_of_the_pair(
+    shell: Shell, qtbot: QtBot, requests: Requests, ids: dict[str, int]
+) -> None:
+    empty = Glossary("Empty", FR, UK, id=77)
+    shell.glossary.use((empty, ()))
+    _choose(shell, qtbot, ids["Museum"])
+    _choose(shell, qtbot, ids["Sea"])
+    shell.glossary.stop_using(Glossary("Museum", AUTO, UK, id=ids["Museum"]))
+    shell.translation.choose_source("FR")
+    assert shell.panel.receiver == "Glossary: “Empty”"
+    assert "“Sea”" in shell.panel.receiver_note
+    assert shell.panel.state == "none" and "no terms yet" in shell.panel.explanation
