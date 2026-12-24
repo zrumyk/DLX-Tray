@@ -26,8 +26,10 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   shortcut (`Ctrl+C` twice by default, or `Ctrl+Shift+<letter>`).
   The popup uses DLX.
 - Translate text on the screen in its place: press `Ctrl+Shift+Y` and select an area. The recognised text goes
-  to DLX at once. PNG, JPG, and BMP images can be opened, dropped, or pasted and are reviewed first. Recognition
-  runs on your computer, and the image is neither saved nor sent.
+  to DLX at once. PNG, JPG, and BMP images can be opened, dropped, or pasted and are reviewed first. Their translation
+  appears in the image. Recognition runs on your computer, and the image is neither saved nor sent.
+- Use your own terms: a [glossary](#glossaries) puts them into translations from English and German to English,
+  German, or Ukrainian, and a hint names the ones that are missing.
 - Optionally start DLX Tray in the notification area when you sign in to Windows.
 - Install for the current Windows user without administrator rights, with a Start menu shortcut
   and an optional desktop shortcut.
@@ -114,23 +116,42 @@ lies on one monitor. The recognised text is sent to DLX at once, and the transla
 |---|---|
 | Show the original or the translation | **Space** |
 | Copy the translation | **Ctrl+C** |
+| Choose another language, for the screen only | **L** |
+| Read the same place again | **R** |
 | Correct the recognised text on the **Images** page | **Enter** |
 | Close, also from another app | **Esc** |
 
 An amber frame means that the recognition is uncertain. A shortened text appears in full under the pointer. The view is
-a picture, so it does not follow a window that moves. Busy photos often give no text, and a dense full screen takes some
-seconds. With "Official DeepL API only" the shortcut opens the **Images** page instead.
+a picture, so it does not follow a window that moves. While you select an area, **R** takes the last one again. Busy photos often give
+no text, and a dense full screen takes some seconds. With "Official DeepL API only" the shortcut opens the **Images** page instead.
 
 To check the text before it is sent:
 
 1. Choose **Images → Capture the screen**, or open, drop, or paste an image.
 2. Compare the recognised text with the image and correct it.
 3. Choose **Translate** or press **Ctrl+Enter**. Only then is the text sent.
+4. The translation appears in the image and beside it. Go back to the text to correct it, or choose **To “Text”** to open it on the **Text** page.
+
+A paragraph that you delete stays as it was in the image. Text without a place in the image is translated beside it only.
 
 **Automatic** reads Ukrainian, English, and German. For another language choose it above the image. Recognition uses
 [Tesseract](https://github.com/tesseract-ocr/tesseract) and makes mistakes: `Ґ` can become `Г`, and letters of 14 pixels or
 less are harder in Arabic, Chinese, and Japanese. Photos may work, without a promise. Handwriting does not.
 Change or clear the shortcut in **Settings → General → Screen capture hotkey**.
+
+## Glossaries
+
+Open the **Glossaries** page to create a glossary or to exchange it as a CSV or TSV file. Files use UTF-8 and the headers `source_term` and
+`target_term`. Optional headers are `pos`, `notes`, and `priority`. Choose **Use** to keep a glossary in use until you stop it, one for each pair of languages.
+
+| Translation | What happens to your terms |
+|---|---|
+| From English or German to English, German, or Ukrainian | DLX gets them inside the text and puts them into the right form |
+| Other languages, terms in the plural, and the official DeepL API | A hint names the terms that the translation lacks |
+
+DLX can still choose another word, so the hint also appears there. Files and the screen show one line instead of the list. Choose the source
+language by hand if you can. With **Auto-detect**, terms go into the text only if one glossary in use has this target language and a fixed
+source language, and translation while typing only shows the hint.
 
 ## Start with Windows
 
@@ -162,12 +183,9 @@ briefs, AI Word hyperlink handling, or **Editorial check**.
 - **Quota.** Hydrogen uses one quota unit per metered UTF-16 unit. Neon uses 2.5, rounded up per
   dispatch. New team tokens default to 900,000 units per day and 1,800,000 per month.
 
-### Glossaries and notes
+### Terms and notes
 
-- **Document terminology.** Open the **Glossaries** page to create or exchange
-  local glossaries. CSV and TSV files use UTF-8 and the headers `source_term` and `target_term`.
-  Optional headers are `pos`, `notes`, and `priority`. Choose **Use for translation** to apply
-  a glossary that supports the selected languages. A glossary with automatic source detection
+- **Document terminology.** AI mode applies the same [glossaries](#glossaries). A glossary with automatic source detection
   can be used with any source language.
 - **Two-pass translation.** Select **AI**, open a file or enter text, then choose **Extract terms**.
   Pass 1 uses Hydrogen with a standard Cloud AI token. Edit the document brief and suggested
@@ -283,7 +301,8 @@ and maximum are 45,000.
 | `4.1.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.1.0) | Translation while typing and saved translations with a star |
 | `4.2.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.2.0) | Updates from inside the app |
 | `4.3.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.3.0) | Text from the screen and from images |
-| `4.4.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Translation over the screen, and SRT, Markdown, PPTX, and XLSX files |
+| `4.4.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.4.0) | Translation over the screen, and SRT, Markdown, PPTX, and XLSX files |
+| `4.5.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Glossaries with DLX, language choice and repeat over the screen, and translation in opened images |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 

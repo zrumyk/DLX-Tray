@@ -1,14 +1,14 @@
-<!-- v4.4.0 -->
+<!-- v4.5.0 -->
 ## English
 
-- **Ctrl+Shift+Y** now translates in place: select an area, and the translation appears over the same text. Escape closes it.
-- The recognised text goes to DLX at once. The image never leaves your computer. The **Images** page and the mode "Official DeepL API only" still let you check the text first.
-- Show the original, copy the translation, or correct the text with one press. An amber frame marks an uncertain recognition.
-- New file formats: **SRT**, **Markdown**, **PPTX**, and **XLSX**. Times, code, links, charts, and formulas stay as they were.
+- **Glossaries work without AI.** From English and German to English, German, or Ukrainian, DLX puts your terms into the translation. A hint names the ones that are missing. Choose **Use** on the **Glossaries** page to start.
+- **Images**: the translation now appears in the opened image. You still check the text first, and nothing is sent before **Translate**.
+- **Over the screen**: press **L** for another language and **R** to read the same place again.
+- A large area with much text is read more than twice as fast.
 
 ## Українська
 
-- **Ctrl+Shift+Y** тепер перекладає на місці: виділіть ділянку, і переклад з'явиться поверх того самого тексту. Escape закриває його.
-- Розпізнаний текст надсилається до DLX одразу. Зображення не залишає комп'ютер. На сторінці **«Зображення»** і в режимі «Лише офіційний API DeepL» текст і далі можна спершу перевірити.
-- Однією дією можна побачити оригінал, скопіювати переклад або виправити текст. Жовта рамка позначає непевне розпізнавання.
-- Нові формати файлів: **SRT**, **Markdown**, **PPTX** і **XLSX**. Час, код, посилання, діаграми й формули лишаються без змін.
+- **Глосарії працюють без AI.** З англійської та німецької на англійську, німецьку чи українську DLX вставляє ваші терміни в переклад. Підказка називає ті, яких бракує. Щоб почати, натисніть **«Використовувати»** на сторінці **«Глосарії»**.
+- **Зображення**: переклад тепер з'являється на відкритому зображенні. Текст і далі спершу перевіряєте ви, і до натискання **«Перекласти»** нічого не надсилається.
+- **Над екраном**: **L** вибирає іншу мову, **R** читає те саме місце ще раз.
+- Велика ділянка, де багато тексту, читається більш ніж удвічі швидше.
