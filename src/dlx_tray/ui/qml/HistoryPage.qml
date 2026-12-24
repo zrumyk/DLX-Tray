@@ -6,6 +6,7 @@ EntriesPage {
     required property var shell
     readonly property var history: shell.history_page
 
+    asking: shell.dialog_open
     entries: history
     name: "history"
     listLabel: qsTr("Translation history")

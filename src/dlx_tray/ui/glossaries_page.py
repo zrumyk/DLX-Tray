@@ -203,8 +203,9 @@ class GlossariesPage(QObject):
         self._operations = operations
         self._translation = translation
         self._visited = False
-        # The glossary whose switch was used while the library was busy.
-        self._wanted: Glossary | None = None
+        # The switches that the library has no time for yet, and the one whose terms it reads.
+        self._wanted: dict[int, bool] = {}
+        self._adding: int | None = None
         # Whether the list has been read, so an empty one is really empty.
         self._listed = False
         self._glossary = glossary
@@ -443,23 +444,44 @@ class GlossariesPage(QObject):
         """Use a glossary of the list, or stop using it."""
         if self._glossary.paused or not 0 <= row < len(self._model.glossaries):
             return
-        self._wanted = self._model.glossaries[row]
+        glossary = self._model.glossaries[row]
+        assert glossary.id is not None
+        self._wanted[glossary.id] = not self._wanted.get(
+            glossary.id, self._glossary.is_chosen(glossary)
+        )
         self._toggle_wanted()
 
     @Slot()
     def _toggle_wanted(self) -> None:
-        """Do what the user wanted while the library was reading the terms of a row."""
-        if self._wanted is None or self.library.is_busy:
+        """Do one after another what the user wanted while the library was busy."""
+        if self.library.is_busy:
             return
-        glossary, self._wanted = self._wanted, None
-        if glossary not in self._model.glossaries:
-            return
-        if self._glossary.is_chosen(glossary):
-            self._glossary.stop_using(glossary)
-        else:
-            self.library.load_entries(
-                glossary, lambda entries: self._glossary.use((glossary, entries))
-            )
+        if self._adding is not None:
+            # Its terms could not be read. The library shows why, and nothing tries again by itself.
+            self._wanted.pop(self._adding, None)
+            self._adding = None
+        if self._glossary.paused:
+            self._wanted.clear()
+        listed = {glossary.id: glossary for glossary in self._model.glossaries}
+        while self._wanted:
+            glossary_id, use = next(iter(self._wanted.items()))
+            glossary = listed.get(glossary_id)
+            if glossary is not None and use and not self._glossary.is_chosen(glossary):
+                self._adding = glossary_id
+                self.library.load_entries(
+                    glossary, lambda entries, glossary=glossary: self._add(glossary, entries)
+                )
+                return
+            del self._wanted[glossary_id]
+            if glossary is not None and not use and self._glossary.is_chosen(glossary):
+                self._glossary.stop_using(glossary)
+
+    def _add(self, glossary: Glossary, entries: tuple[GlossaryEntry, ...]) -> None:
+        self._adding = None
+        # The switch can be off again, or all glossaries.
+        wanted = glossary.id is not None and self._wanted.pop(glossary.id, False)
+        if wanted and not self._glossary.paused:
+            self._glossary.use((glossary, entries))
 
     @property
     def _is_empty(self) -> bool:
