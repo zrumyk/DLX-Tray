@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **Setup has the look of the app**: its colours, its icon and a picture, in the light or the dark theme that Windows uses. Its texts are shorter in both languages. The window of an update and
+  the uninstaller look the same.
+
 ## [4.6.0] - 2026-12-24
 
 ### Changed

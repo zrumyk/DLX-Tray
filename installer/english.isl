@@ -1,0 +1,50 @@
+; Texts of DLX Tray in place of the standard ones of Inno Setup.
+[Messages]
+SetupWindowTitle=%1 Setup
+UninstallAppFullTitle=Uninstall %1
+SelectLanguageTitle=DLX Tray Setup
+SelectLanguageLabel=Choose a language
+ButtonFinish=&Done
+ExitSetupTitle=Exit Setup
+ExitSetupMessage=DLX Tray is not installed yet.%n%nExit Setup?
+WizardSelectDir=Folder
+SelectDirDesc=Where should [name] be installed?
+SelectDirLabel3=Only for your Windows account, without administrator rights.
+SelectDirBrowseLabel=Folder for the app:
+DiskSpaceMBLabel=Needs at least [mb] MB of free space.
+DiskSpaceGBLabel=Needs at least [gb] GB of free space.
+BrowseDialogTitle=Choose a folder
+BrowseDialogLabel=Folder for the app:
+DirExists=This folder already exists:%n%n%1%n%nInstall there anyway?
+WizardSelectTasks=Shortcut
+SelectTasksDesc=The Start menu always gets one.
+SelectTasksLabel2=You can add one more:
+WizardReady=Ready to install
+ReadyLabel1=Check your choices.
+ReadyLabel2a=To change something, click Back.
+ReadyLabel2b=Everything is ready.
+ReadyMemoDir=Folder:
+ReadyMemoTasks=Shortcut:
+WizardInstalling=Installing
+InstallingLabel=Please wait a moment.
+StatusExtractFiles=Copying files...
+FinishedHeadingLabel=[name] is installed
+FinishedLabel=You can find the app in the Start menu.
+FinishedLabelNoIcons=You can find the app in the Start menu.
+ClickFinish=
+ConfirmUninstall=Remove %1 from this computer?
+WizardUninstalling=Uninstalling
+UninstallStatusLabel=Please wait a moment.
+StatusUninstalling=Removing files...
+UninstalledAll=%1 is removed.
+UninstalledMost=%1 is removed.%n%nSome files could not be removed.%nYou can delete them yourself.
+
+[CustomMessages]
+CreateDesktopIcon=On the &desktop
+LaunchProgram=Open %1
+UpdateTitle=Updating DLX Tray
+UpdateText=The app will open again by itself.
+CloseApp=DLX Tray is still open.%n%nChoose Exit in the menu of its icon%nin the notification area, then try again.
+StillRunning=The update was cancelled, or DLX Tray%ndid not close within a minute.%n%nNothing was changed. Update again from the app.
+RemoveData=Also remove settings, translation history and logs?%n%nThey are in:%n%1
+RemoveDataFailed=Some data could not be removed from:%n%1
