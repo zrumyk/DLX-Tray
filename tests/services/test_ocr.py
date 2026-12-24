@@ -378,6 +378,8 @@ def test_engines_follow_the_processor(processors: int | None, engines: int) -> N
         (Fragment("In fog the ferry leaves", 10, 100, 200, 114, 10, 75), "In fog the f"),
         (Fragment("fog the ferry leaves", 60, 100, 250, 114, 10, 95), "In fog the f"),
         (Fragment("In fog the ferry leaves", 10, 90, 200, 130, 10, 95), "In fog the f"),
+        # An icon after the text is no text.
+        (Fragment("In fog the f @ *", 10, 100, 200, 114, 10, 95), "In fog the f"),
     ],
 )
 def test_a_line_cut_by_the_layout_comes_from_the_second_reading(
@@ -390,3 +392,40 @@ def test_a_line_cut_by_the_layout_comes_from_the_second_reading(
     monkeypatch.setattr(ocr, "_fragments", Mock(side_effect=[[cut], [whole]]))
     found = read_fragments(Drawing(Image.new("L", (1920, 1080), 255)), Language.EN, cancel=Event())
     assert [item.text for item in found] == [expected]
+
+
+@needs("eng")
+def test_a_part_does_not_wait_for_an_engine_that_it_no_longer_needs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    free = BoundedSemaphore(3)
+    monkeypatch.setattr(ocr, "_FREE_ENGINES", free)
+    monkeypatch.setattr(ocr, "ENGINES", 3)
+    # Another reading keeps two of the engines.
+    free.acquire()
+    free.acquire()
+    started = Mock(wraps=ocr._started_engine)
+    monkeypatch.setattr(ocr, "_started_engine", started)
+    assert len(read_fragments(screen(), Language.EN, cancel=Event())) == 32
+    assert started.call_count == 1
+    free.release()
+    free.release()
+
+
+@needs("eng")
+@pytest.mark.parametrize(("ink", "back"), [(184, 255), (90, 30), (79, 32)])
+def test_pale_text_is_not_cut(ink: int, back: int) -> None:
+    font = ImageFont.truetype("segoeui.ttf", 15)
+    image = Image.new("L", (1920, 1080), back)
+    pen = ImageDraw.Draw(image)
+    tops = [16 + 30 * row for row in range(35)]
+    for row, top in enumerate(tops):
+        pen.text((30, top), " ".join([row_text(row)] * 4), fill=ink, font=font)
+    picture = Drawing(image)
+    clean = ocr._without_background(picture.pixels(2))
+    parts = ocr._parts(clean)
+    assert len(parts) > 2
+    for part in parts:
+        for edge in {part.top, part.bottom} - {0, 2160}:
+            assert not any(2 * top + 6 < edge < 2 * top + 40 for top in tops), edge
+        assert (part.left, part.right) == (0, 3840)

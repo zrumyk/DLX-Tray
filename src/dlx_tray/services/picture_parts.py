@@ -12,8 +12,9 @@ from PIL import Image
 
 # Letters are at least twice as high, so a space between lines is still visible.
 _REDUCTION = 4
-# A pixel that differs this much from its surroundings belongs to a letter or a border.
-_INK = [255 if value < 150 else 0 for value in range(256)]
+# A pixel that differs from its surroundings belongs to a letter or a border. The engine also
+# reads pale letters, so little is enough.
+_INK = [255 if value < 220 else 0 for value in range(256)]
 # The mean of a row that only a thin border crosses.
 _EMPTY = 1
 # All sizes below are in reduced pixels.
@@ -51,7 +52,8 @@ class Part(NamedTuple):
 def divide(ink: Image.Image, count: int) -> list[Part]:
     """Cut a picture with dark letters on white into about so many parts, or leave it whole.
 
-    A cut never crosses a letter. Texts without a common space stay together.
+    A cut crosses no letters, apart from a lone thin stroke. Texts without a common space stay
+    together.
     """
     small = ink.point(_INK).reduce(_REDUCTION)
     whole = Part(0, 0, small.width, small.height)
@@ -71,23 +73,22 @@ def _divide(ink: Image.Image, part: Part, largest: float) -> Iterator[Part]:
         yield part
         return
     left, top, right, bottom = part
-    # Columns go first, because the engine confuses the lines of two columns in a low part.
     content = ink.crop(part)
+    halves = None
+    # Rows go first. A column alone can lose the lines that its parts have beside it.
+    if (y := _best_cut(content, _ROW)) is not None:
+        halves = Part(left, top, right, top + y), Part(left, top + y, right, bottom)
     # Turned by a quarter, a column is a row.
-    x = _best_cut(content.transpose(_TURN), _COLUMN)
-    if x is not None:
-        yield from _divide(ink, Part(left, top, left + x, bottom), largest)
-        yield from _divide(ink, Part(left + x, top, right, bottom), largest)
+    elif (x := _best_cut(content.transpose(_TURN), _COLUMN)) is not None:
+        halves = Part(left, top, left + x, bottom), Part(left + x, top, right, bottom)
+    # A line below two columns can be all that keeps them together.
+    elif (y := _best_cut(content, _ROW, _LEAST_EDGE)) is not None:
+        halves = Part(left, top, right, top + y), Part(left, top + y, right, bottom)
+    if halves is None:
+        yield part
         return
-    y = _best_cut(content, _ROW)
-    if y is None:
-        # A line below two columns can be all that keeps them together.
-        y = _best_cut(content, _ROW, _LEAST_EDGE)
-    if y is not None:
-        yield from _divide(ink, Part(left, top, right, top + y), largest)
-        yield from _divide(ink, Part(left, top + y, right, bottom), largest)
-        return
-    yield part
+    for half in halves:
+        yield from _divide(ink, half, largest)
 
 
 def _best_cut(ink: Image.Image, space: _Space, least_side: int = _LEAST_SIDE) -> int | None:
