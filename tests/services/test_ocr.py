@@ -2,9 +2,13 @@
 
 import logging
 import shutil
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
-from threading import Event
+from threading import BoundedSemaphore, Event, Lock
+from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from PIL import Image, ImageDraw, ImageFont
@@ -240,3 +244,126 @@ def test_reading_places_stops_when_nobody_waits() -> None:
         read_fragments(dialog(), Language.EN, cancel=cancelled)
     with pytest.raises(OcrTimeoutError):
         read_fragments(dialog(), Language.EN, cancel=Event(), timeout=0)
+
+
+def row_text(row: int) -> str:
+    words = SENTENCE.rstrip(".").split()
+    # In rows with the same words the engine itself would see columns.
+    return " ".join(words[row % 8 :] + words[: row % 8]) + f" in the year {1900 + row}."
+
+
+def screen(columns: int = 1, rows: int = 32) -> Drawing:
+    """A full screen of text, large enough to be divided."""
+    font = ImageFont.truetype("segoeui.ttf", 18)
+    image = Image.new("L", (1920, 1080), 255)
+    pen = ImageDraw.Draw(image)
+    for column in range(columns):
+        for row in range(rows):
+            # The lines of the second column stand between those of the first one.
+            place = 30 + 960 * column, 20 + 32 * row + 16 * column
+            pen.text(place, row_text(row), fill=0, font=font)
+    return Drawing(image)
+
+
+@needs("eng")
+@pytest.mark.parametrize("columns", [1, 2])
+def test_a_large_picture_is_divided_and_read_completely(
+    monkeypatch: pytest.MonkeyPatch, columns: int
+) -> None:
+    read = ocr._read_parts
+    parts: list[int] = []
+
+    def count(*args: Any) -> Any:
+        parts.append(len(args[2]))
+        return read(*args)
+
+    monkeypatch.setattr(ocr, "_read_parts", count)
+    found = read_fragments(screen(columns), Language.EN, cancel=Event())
+    assert parts and parts[0] > 2
+    expected = {row_text(row) for row in range(32)}
+    assert {item.text for item in found} == expected and len(found) == 32 * columns
+    for item in found:
+        row = int(item.text[-5:-1]) - 1900
+        column = item.left > 900
+        assert item.left == pytest.approx(30 + 960 * column, abs=4)
+        assert item.top == pytest.approx(20 + 32 * row + 16 * column + 6, abs=5)
+
+
+@needs("eng")
+def test_a_small_picture_is_not_divided(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ocr, "_parts", Mock(side_effect=AssertionError))
+    assert read_fragments(draw(SENTENCE), Language.EN, cancel=Event())
+
+
+@needs("eng")
+def test_a_poor_reading_of_the_parts_tries_the_whole_picture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The confidence of single parts does not matter, for some have hardly any text."""
+    poor = ocr._Reading((), (), (), 0)
+    monkeypatch.setattr(ocr, "_read_parts", lambda *_args: (poor, poor))
+    found = read_fragments(screen(), Language.EN, cancel=Event())
+    assert len(found) > 25
+
+
+@needs("eng")
+def test_one_limit_counts_all_engines(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = ocr._started_engine
+    lock = Lock()
+    running = most = 0
+
+    @contextmanager
+    def counted(*args: Any) -> Iterator[Any]:
+        nonlocal running, most
+        with lock:
+            running += 1
+            most = max(most, running)
+        try:
+            with started(*args) as api:
+                yield api
+        finally:
+            with lock:
+                running -= 1
+
+    monkeypatch.setattr(ocr, "_started_engine", counted)
+    # Nobody waits for the first readings any more.
+    cancels = [Event() for _ in range(4)]
+    picture = screen()
+    with ThreadPoolExecutor(4) as pool:
+        jobs = [
+            pool.submit(read_fragments, picture, Language.EN, cancel=cancel) for cancel in cancels
+        ]
+        for cancel in cancels[:-1]:
+            cancel.set()
+        for job in jobs[:-1]:
+            with pytest.raises(OcrCancelledError):
+                job.result(20)
+        assert len(jobs[-1].result(20)) == 32
+    assert 2 <= most <= ocr.ENGINES and running == 0
+
+
+@needs("eng")
+def test_a_failed_engine_gives_its_place_back(tmp_path: Path) -> None:
+    (tmp_path / "eng.traineddata").write_bytes(b"no model")
+    for _ in range(ocr.ENGINES + 1):
+        with pytest.raises(OcrUnavailableError):
+            read_fragments(screen(rows=4), Language.EN, cancel=Event(), models=tmp_path)
+    assert read_fragments(draw(SENTENCE), Language.EN, cancel=Event())
+
+
+def test_waiting_for_an_engine_ends(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ocr, "_FREE_ENGINES", BoundedSemaphore(1))
+    ocr._FREE_ENGINES.acquire()
+    cancelled = Event()
+    cancelled.set()
+    with pytest.raises(OcrCancelledError):
+        recognize(draw("x"), Language.EN, cancel=cancelled)
+    with pytest.raises(OcrTimeoutError):
+        recognize(draw("x"), Language.EN, cancel=Event(), timeout=0.05)
+
+
+@pytest.mark.parametrize(
+    ("processors", "engines"), [(None, 2), (1, 2), (4, 2), (8, 5), (12, 8), (32, 8)]
+)
+def test_engines_follow_the_processor(processors: int | None, engines: int) -> None:
+    assert ocr._engine_count(processors) == engines
