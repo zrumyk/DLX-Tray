@@ -11,7 +11,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the names become icons with tooltips. **Settings** and **About** are at the right, and a new version appears beside them.
 - New colours in the light and the dark theme.
 - **Two sheets** show the text and its translation. The language is the heading of its sheet, and the detected language stands there too. The reading text is larger.
-- **Translate while typing** is a switch beside **Translate**. The count of the text stands above it, together with every note about the translation while typing.
+- **Translate while typing** is a switch beside **Translate**. The count of the characters stands above it, together with every note about the translation while typing.
+  It no longer names chunks, segments or paragraphs.
 - The progress and **Cancel** appear under the translation, in the place of its buttons.
 - The star is named **Add to Saved**.
 - **AI** is named only in the settings until it returns.

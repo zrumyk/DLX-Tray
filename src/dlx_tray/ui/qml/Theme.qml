@@ -61,6 +61,10 @@ QtObject {
     readonly property int radius: 8
     readonly property int panelRadius: 14
     readonly property int sheetGap: 10
+    // The switch and Translate fit side by side in it, in both languages.
+    readonly property int leastSheetWidth: 303
+    // With notes beside the sheets. A narrower page puts them below.
+    readonly property int notesBesideWidth: 2 * leastSheetWidth + sheetGap + gapMedium + 200
     // What the head and the foot of a sheet take.
     readonly property int sheetHead: 56
     // The swap button reaches into the sheet of the result.

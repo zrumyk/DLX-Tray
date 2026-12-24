@@ -27,12 +27,19 @@ Item {
     // The part of the width that the source takes. The user can drag the border.
     property real share: 0.5
     readonly property real sourceWidth: allowedWidth((width - Theme.sheetGap) * share)
-    readonly property bool working: active && shell.operations_controller.is_busy
+    // Also for an operation of the other page, which locks this one.
+    readonly property bool working: shell.operations_controller.is_busy
+    // An unknown code finds nothing.
+    readonly property string detected: sourceLanguages.find(item => item.code === translation.detected_code)?.name ?? ""
+    // While the user types, the last found language stays in the heading until the next answer.
+    readonly property bool expectsAnswer: automatic !== null && automatic.outdated && source.length > 0 && !["paused", "stopped", "too_long", "failed"].includes(automatic.state)
+    property string lastDetected
+    onDetectedChanged: if (detected) lastDetected = detected
 
     // Both sheets keep room for their buttons.
     function allowedWidth(wanted: real): real {
         const all = width - Theme.sheetGap;
-        const least = Math.min(290, all / 2);
+        const least = Math.min(Theme.leastSheetWidth, all / 2);
         return Math.round(Math.max(least, Math.min(all - least, wanted)));
     }
 
@@ -65,8 +72,7 @@ Item {
             model: panes.sourceLanguages
             code: panes.translation.source_code
             enabled: panes.translation.can_choose_languages
-            // An unknown code finds nothing.
-            detected: panes.sourceLanguages.find(item => item.code === panes.translation.detected_code)?.name ?? ""
+            detected: panes.detected || (panes.expectsAnswer && code === "auto" ? panes.lastDetected : "")
             onChosen: code => panes.translation.choose_source(code)
         }
         ActionButton {
@@ -102,13 +108,14 @@ Item {
                 upperMargin: Theme.gapSmall
                 editorName: panes.prefix + "source_text"
                 label: qsTr("Source text")
-                placeholder: panes.editable ? qsTr("Enter text to translate") : ""
+                placeholder: panes.editable ? qsTr("Enter or paste a text") : ""
                 readOnly: !panes.editable
                 // Nothing may change while a translation or a file operation runs.
                 locked: panes.translation.is_loading || !panes.translation.can_choose_languages
                 insert: (start, end, text) => panes.shell.insert_text(start, end, text)
                 finishInput: () => panes.shell.finish_input()
                 onCursorMoved: position => panes.inspected(position, true)
+                onLengthChanged: if (length === 0) panes.lastDetected = ""
                 paste: (start, end) => panes.shell.paste_text(start, end)
             }
             TypingState {
@@ -119,7 +126,7 @@ Item {
                 objectName: panes.prefix + "typing_state"
                 prefix: panes.prefix
                 // The controller counts only the text that it currently works on.
-                count: panes.active ? panes.translation.counter_text : ""
+                count: panes.active && source.length > 0 ? panes.translation.counter_text : ""
                 hint: panes.editable ? qsTr("Characters are counted in UTF-16 code units.") : ""
                 automatic: panes.automatic
             }
@@ -134,7 +141,7 @@ Item {
                     Layout.fillWidth: true
                     active: panes.automatic !== null
                     sourceComponent: HintArea {
-                        hint: panes.automatic.locked || panes.automatic.note
+                        hint: panes.automatic.locked || panes.automatic.note || (panes.working ? qsTr("Wait until the current operation ends.") : "")
 
                         ToggleSwitch {
                             id: option

@@ -13,14 +13,14 @@ ColumnLayout {
         panes.focusTranslate();
     }
 
-    readonly property real neededHeight: panes.Layout.minimumHeight + (notes.visible && width < 800 ? notes.Layout.preferredHeight + spacing : 0)
+    readonly property real neededHeight: panes.Layout.minimumHeight + (notes.visible && width < Theme.notesBesideWidth ? notes.Layout.preferredHeight + spacing : 0)
 
     spacing: Theme.gapMedium
     Component.onCompleted: takeFocus()
 
     GridLayout {
         // A narrow window has no room for a third column.
-        columns: page.width < 800 ? 1 : 2
+        columns: page.width < Theme.notesBesideWidth ? 1 : 2
         columnSpacing: Theme.gapMedium
         rowSpacing: Theme.gapMedium
 
@@ -39,11 +39,11 @@ ColumnLayout {
         }
         NotesPanel {
             id: notes
-            Layout.fillWidth: page.width < 800
-            Layout.fillHeight: page.width >= 800
-            beside: page.width >= 800
+            Layout.fillWidth: page.width < Theme.notesBesideWidth
+            Layout.fillHeight: page.width >= Theme.notesBesideWidth
+            beside: page.width >= Theme.notesBesideWidth
             // The texts keep room for their buttons.
-            largestWidth: Math.max(260, page.width - 540)
+            largestWidth: Math.max(200, page.width - 2 * Theme.leastSheetWidth - Theme.sheetGap - Theme.gapMedium)
             Layout.preferredWidth: Math.min(chosenWidth, largestWidth)
             Layout.preferredHeight: 150
             controller: page.shell.text_notes

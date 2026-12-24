@@ -2,25 +2,19 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
-RowLayout {
+// A line over the whole width, with the text and Cancel below it.
+ColumnLayout {
     id: row
 
     required property var operations
 
     visible: operations.is_busy
-    spacing: Theme.gapMedium
+    spacing: Theme.gap
 
-    ElidedText {
-        objectName: "progress_text"
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
-        text: row.operations.text
-    }
     ProgressBar {
         id: bar
         objectName: "progress"
         Layout.fillWidth: true
-        Layout.preferredWidth: 1
         to: Math.max(1, row.operations.maximum)
         value: row.operations.value
         indeterminate: row.operations.maximum === 0
@@ -54,11 +48,30 @@ RowLayout {
             }
         }
     }
-    ActionButton {
-        objectName: "cancel"
-        visible: row.operations.cancellable
-        enabled: row.operations.can_cancel
-        text: qsTr("Cancel")
-        onClicked: row.operations.cancel()
+    RowLayout {
+        spacing: Theme.gap
+
+        ThemedText {
+            objectName: "progress_text"
+            Layout.fillWidth: true
+            Layout.minimumHeight: Theme.controlHeight
+            text: row.operations.text
+            color: Theme.muted
+            font.pixelSize: Theme.noteText
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
+            elide: Text.ElideRight
+            Accessible.role: Accessible.StaticText
+            Accessible.name: text
+        }
+        ActionButton {
+            objectName: "cancel"
+            visible: row.operations.cancellable
+            enabled: row.operations.can_cancel
+            quiet: true
+            raised: true
+            text: qsTr("Cancel")
+            onClicked: row.operations.cancel()
+        }
     }
 }

@@ -14,8 +14,6 @@ OptionPicker {
     readonly property string sentence: detected ? qsTr("Detected: %1").arg(detected) : ""
     readonly property string note: !detected ? "" : natural.advanceWidth + longNote.advanceWidth + sides <= most ? longNote.text : qsTr("auto")
     readonly property real sides: 2 * Theme.gap + 28 + (detected ? Theme.gap : 0)
-    // The width without a limit, for the controls that have to give way.
-    readonly property real wanted: natural.advanceWidth + sides + (detected ? longNote.advanceWidth : 0)
 
     implicitWidth: Math.min(most, Math.ceil(natural.advanceWidth + sides + (note ? noteText.implicitWidth : 0)) + 1)
     implicitHeight: 38

@@ -2155,12 +2155,12 @@
         <translation>Початковий текст</translation>
     </message>
     <message>
-        <source>Enter text to translate</source>
-        <translation>Введіть текст для перекладу</translation>
-    </message>
-    <message>
         <source>Characters are counted in UTF-16 code units.</source>
         <translation>Символи рахуються в кодових одиницях UTF-16.</translation>
+    </message>
+    <message>
+        <source>Wait until the current operation ends.</source>
+        <translation>Дочекайтеся завершення поточної дії.</translation>
     </message>
     <message>
         <source>After each pause in typing, the text is sent to DLX without pressing Translate.</source>
@@ -2193,6 +2193,10 @@
     <message>
         <source>Swap languages and texts</source>
         <translation>Поміняти місцями мови й тексти</translation>
+    </message>
+    <message>
+        <source>Enter or paste a text</source>
+        <translation>Введіть або вставте текст</translation>
     </message>
     <message>
         <source>Translate to detect the source language, or choose it to swap.</source>
