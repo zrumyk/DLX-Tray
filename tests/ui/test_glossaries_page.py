@@ -429,6 +429,48 @@ def test_space_right_after_an_arrow_counts(
     assert not page.is_used and page.usage_action == ""
 
 
+def test_every_quick_switch_counts(
+    shell: Shell,
+    store: GlossaryStore,
+    idle: Callable[[], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name, target in (("A", Language.UK), ("B", Language.DE), ("C", Language.FR)):
+        store.save(Glossary(name, Language.EN, target), [GlossaryEntry("tide", name)])
+    click(shell, "nav_glossaries")
+    idle()
+    page = shell.glossaries
+
+    def used() -> list[str]:
+        return sorted(glossary.name for glossary in shell.glossary.chosen)
+
+    for row in range(3):
+        page.toggle(row)
+    idle()
+    assert used() == ["A", "B", "C"]
+    # On and off again while its terms are loading.
+    page.toggle(0)
+    idle()
+    page.toggle(0)
+    page.toggle(0)
+    idle()
+    assert used() == ["B", "C"]
+    # The switch for all glossaries comes last.
+    page.toggle(0)
+    shell.glossary.set_paused(True)
+    idle()
+    assert used() == ["B", "C"]
+    shell.glossary.set_paused(False)
+    with monkeypatch.context() as patch:
+        patch.setattr(GlossaryStore, "entries", Mock(side_effect=OSError))
+        page.toggle(0)
+        idle()
+    page.select(1)
+    idle()
+    # What could not be read is not tried again by itself.
+    assert used() == ["B", "C"]
+
+
 @pytest.mark.parametrize("language", ["en", "uk"])
 def test_the_usage_fits_the_smallest_window(
     qapp: QApplication,

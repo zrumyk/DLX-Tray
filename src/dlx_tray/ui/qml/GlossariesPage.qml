@@ -12,9 +12,23 @@ ColumnLayout {
 
     // The button or the list that had the focus can be gone with the first or the last glossary.
     readonly property bool empty: glossaries.is_empty
-    onEmptyChanged: if (visible) Qt.callLater(keepFocus)
+    property bool unsettled: false
+    // An open question has the focus.
+    readonly property bool asking: shell.dialog_open
+    onEmptyChanged: {
+        unsettled = true;
+        Qt.callLater(keepFocus);
+    }
+    onAskingChanged: Qt.callLater(keepFocus)
+    Window.onActiveChanged: Qt.callLater(keepFocus)
 
     function keepFocus(): void {
+        // Without an active window nothing has the focus, which says nothing.
+        if (!unsettled || asking || !Window.active)
+            return;
+        unsettled = false;
+        if (!visible)
+            return;
         const focused = Window.activeFocusItem;
         let isLost = !focused?.visible;
         for (let item = page as Item; item && !isLost; item = item.parent)
