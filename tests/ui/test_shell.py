@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QByteArray, QObject, QPoint, QRect, Qt, QTimer
-from PySide6.QtGui import QAccessible, QColor, QGuiApplication, QIcon, QPixmap
+from PySide6.QtGui import QAccessible, QColor, QFontMetricsF, QGuiApplication, QIcon, QPixmap
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QWidget
 from pytestqt.qtbot import QtBot
@@ -296,8 +296,16 @@ def test_status_and_detected_language_fit_a_narrow_window(shell: Shell, qtbot: Q
     shell.translation.state_changed.emit()
     text, details = item(shell, "status_text"), item(shell, "status_details")
     detected = item(shell, "detected_language")
-    qtbot.waitUntil(lambda: detected.property("text") == "Portuguese")
-    assert detected.property("hint") == "Detected: Portuguese"
+    sentence = "Detected: Portuguese"
+
+    def is_shown_as_it_fits() -> bool:
+        # Another test can have loaded a real font, whose letters are narrower.
+        width = QFontMetricsF(detected.property("font")).horizontalAdvance(sentence)
+        fits = width <= detected.width()
+        shown = detected.property("text"), detected.property("hint")
+        return shown == ((sentence, "") if fits else ("Portuguese", sentence))
+
+    qtbot.waitUntil(is_shown_as_it_fits)
     # The offscreen platform has only wide placeholder glyphs, so check the shares.
     qtbot.waitUntil(lambda: 0 < details.width() <= 0.35 * 640)
     assert text.width() >= 150
