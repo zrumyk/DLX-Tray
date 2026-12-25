@@ -214,7 +214,8 @@ def test_a_second_file_of_the_same_kind_appears_too(
     for name in ("one.txt", "two.txt"):
         (tmp_path / name).write_text("One", encoding="utf-8")
     choose_file(shell, "open_dialog", tmp_path / "one.txt")
-    qtbot.waitUntil(lambda: item(shell, "file_name").property("text") == "one.txt")
+    # The name appears a moment before the end of the reading, which refuses another file.
+    qtbot.waitUntil(lambda: shell.files.file_name == "one.txt" and not shell.is_busy)
     card = item(shell, "file_name").parentItem().parentItem()
     art = next(c for c in card.childItems() if c.metaObject().className() == "QQuickLoader")
     QTest.qWait(400)
