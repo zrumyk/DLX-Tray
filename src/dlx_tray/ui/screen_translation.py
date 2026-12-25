@@ -26,7 +26,7 @@ from dlx_tray.services.ocr import Recognition
 from dlx_tray.ui.images_page import PictureProvider, ScaledPicture
 from dlx_tray.ui.overlay_window import OverlayWindow
 from dlx_tray.ui.qt_property import qt_property
-from dlx_tray.ui.workers import TranslationWorker
+from dlx_tray.ui.workers import TranslationWorker, WorkerThread
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -97,17 +97,12 @@ class _Request(QObject):
         super().__init__(parent)
         self._worker = worker
         self._error: TranslationError | None = None
-        self._thread = thread = QThread(self)
-        worker.moveToThread(thread)
-        thread.started.connect(worker.run)
+        self._thread = WorkerThread(worker, self)
         worker.chunk_failed.connect(self._chunk_failed)
         worker.dlx_rate_limited.connect(self.limited)
         worker.finished.connect(self._finished)
         worker.failed.connect(self._broken)
-        worker.finished.connect(thread.quit)
-        worker.failed.connect(thread.quit)
-        thread.finished.connect(worker.deleteLater)
-        thread.finished.connect(self.stopped)
+        self._thread.finished.connect(self.stopped)
 
     def start(self) -> None:
         self._thread.start()
@@ -116,7 +111,6 @@ class _Request(QObject):
         self._worker.cancel()
 
     def wait(self) -> None:
-        self._thread.quit()
         self._thread.wait()
 
     @Slot(object)

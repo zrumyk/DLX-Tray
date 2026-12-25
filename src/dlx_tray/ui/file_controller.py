@@ -566,7 +566,6 @@ class FileController(QObject):
             )
         )
         self._saving = destination
-        # The signals come from another thread, so a slot of this object has to take them.
         worker.finished.connect(self._show_saved)
         worker.failed.connect(self._show_save_failure)
         self._start(worker, self.tr("Saving translation…"))
