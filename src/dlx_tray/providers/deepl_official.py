@@ -9,6 +9,7 @@ from threading import Condition, Event
 from time import monotonic
 
 import deepl
+from requests.exceptions import ProxyError
 
 from dlx_tray.core.diagnostics import DiagnosticTimeline, ProviderAttempt
 from dlx_tray.core.models import (
@@ -160,7 +161,10 @@ def _translation_error(exc: deepl.DeepLException) -> TranslationError:
         return RateLimitedError("DeepL rate limit reached")
     if isinstance(exc, deepl.QuotaExceededException):
         return TranslationError("DeepL translation quota exceeded")
-    if isinstance(exc, deepl.ConnectionException) and not exc.should_retry:
+    # The SDK calls an unreachable proxy temporary, but a wrong address in the settings is likelier.
+    if isinstance(exc, deepl.ConnectionException) and (
+        not exc.should_retry or isinstance(exc.__cause__, ProxyError)
+    ):
         return TranslationError("Could not connect to DeepL. Check the network and proxy settings")
     if status == HTTPStatus.REQUEST_ENTITY_TOO_LARGE:
         return TextTooLongError("The translation request exceeds the DeepL size limit")
