@@ -60,7 +60,7 @@ ModalDialog {
             visible: text
             primary: true
             text: dialog.question.save ?? ""
-            onClicked: dialog.shell.save_and_exit()
+            onClicked: dialog.shell.save_from_question()
         }
     }
 }

@@ -1,0 +1,384 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Dialogs
+import QtQuick.Layouts
+
+// Several files, one row for each. They are translated one after the other.
+Rectangle {
+    id: sheet
+
+    required property var shell
+    readonly property var queue: shell.file_controller.file_queue
+    readonly property var translation: shell.translation_controller
+    readonly property bool busy: shell.operations_controller.is_busy
+    readonly property bool running: queue.running
+    readonly property bool narrow: width < 720
+    readonly property real neededHeight: Theme.sheetHead + 200 + foot.implicitHeight
+
+    // The buttons wait until the first files are open.
+    property bool opens: true
+
+    signal addRequested
+    signal glossariesRequested
+
+    // The button for the next step.
+    function takeFocus(): void {
+        const first = [cancel, start, save].find(button => button.visible && button.enabled) ?? add;
+        first.forceActiveFocus(Qt.OtherFocusReason);
+    }
+    // The keys follow the work, unless the user is at a row or somewhere else.
+    function followWork(): void {
+        const held = Window.activeFocusItem;
+        if (visible && (opens || !held || !held.visible || [add, cancel, save, start].includes(held)))
+            Qt.callLater(takeFocus);
+        opens = false;
+    }
+    function saveAll(): void {
+        folderDialog.currentFolder = shell.originals_folder(false);
+        folderDialog.open();
+    }
+    function saveRow(key: int): void {
+        rowDialog.key = key;
+        rowDialog.nameFilters = shell.listed_filters(key);
+        rowDialog.selectedFile = shell.listed_url(key);
+        rowDialog.selectedNameFilter.index = 0;
+        rowDialog.open();
+    }
+
+    onRunningChanged: followWork()
+    onBusyChanged: Qt.callLater(() => {
+        // Between two files it is free for a moment.
+        if (!busy && !running)
+            followWork();
+    })
+
+    radius: Theme.panelRadius
+    color: queue.finished ? Theme.result : Theme.surface
+    border.width: queue.finished && !Theme.contrast ? 0 : 1
+    border.color: Theme.line
+
+    FolderDialog {
+        id: folderDialog
+        objectName: "list_folder_dialog"
+        title: qsTr("Save all translations")
+        onVisibleChanged: sheet.shell.set_file_dialog_open(visible)
+        onAccepted: sheet.shell.save_all_files(selectedFolder)
+        onRejected: sheet.shell.save_rejected()
+    }
+    FileDialog {
+        id: rowDialog
+        objectName: "list_save_dialog"
+
+        property int key
+
+        fileMode: FileDialog.SaveFile
+        title: qsTr("Save translation")
+        onVisibleChanged: sheet.shell.set_file_dialog_open(visible)
+        onAccepted: sheet.shell.save_listed(key, selectedFile, selectedNameFilter.index)
+    }
+    LanguageHeading {
+        id: source
+        objectName: "source_languages"
+        x: Theme.gap
+        y: 8
+        most: (parent.width - glossaryButton.width - swap.width - 5 * Theme.gap - 14) / 2
+        label: qsTr("Source language")
+        model: sheet.shell.source_languages
+        code: sheet.translation.source_code
+        enabled: sheet.translation.can_choose_languages && !sheet.queue.running
+        onChosen: code => sheet.translation.choose_source(code)
+    }
+    SwapButton {
+        id: swap
+        objectName: "swap"
+        x: source.x + source.width + Theme.gap
+        y: 8
+        enabled: false
+        hint: qsTr("Only the languages of a text can be swapped.")
+    }
+    LanguageHeading {
+        objectName: "target_languages"
+        x: swap.x + swap.width + Theme.gapSmall
+        y: 8
+        most: source.most
+        label: qsTr("Target language")
+        model: sheet.shell.target_languages
+        code: sheet.translation.target_code
+        enabled: sheet.translation.can_choose_languages && !sheet.queue.running
+        onChosen: code => sheet.translation.choose_target(code)
+    }
+    GlossaryButton {
+        id: glossaryButton
+        objectName: "glossary_button"
+        anchors.right: parent.right
+        anchors.rightMargin: 14
+        y: 10
+        glossaries: sheet.shell.glossary_panel
+        collapsed: sheet.narrow
+        onClicked: glossaryPanel.visible ? glossaryPanel.close() : glossaryPanel.open()
+
+        GlossaryPanel {
+            id: glossaryPanel
+            objectName: "glossary_panel"
+            x: glossaryButton.width - width
+            y: glossaryButton.height + 6
+            glossaries: sheet.shell.glossary_panel
+            onAllRequested: sheet.glossariesRequested()
+        }
+    }
+
+    ListView {
+        id: rows
+        objectName: "file_rows"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: foot.top
+        anchors.margins: 14
+        anchors.topMargin: Theme.sheetHead
+        anchors.bottomMargin: Theme.gap
+        clip: true
+        spacing: Theme.gap
+        boundsBehavior: Flickable.StopAtBounds
+        // Tab goes through the buttons of the rows, so all of them have to exist. There are few.
+        keyNavigationEnabled: false
+        cacheBuffer: 100 * count
+        model: sheet.queue.rows
+        Accessible.role: Accessible.List
+        Accessible.name: qsTr("Files")
+        ScrollBar.vertical: ScrollBar {
+            Accessible.name: qsTr("Files")
+        }
+
+        delegate: Rectangle {
+            id: row
+
+            required property int index
+            required property int key
+            required property string kind
+            required property string name
+            required property string details
+            required property string state_name
+            required property string words
+            required property real share
+            required property bool outdated
+            readonly property bool works: ["working", "paused", "stopping"].includes(state_name)
+            readonly property bool warns: ["bad", "failed", "paused"].includes(state_name)
+            readonly property bool translated: state_name === "done" || state_name === "saved"
+
+            width: ListView.view.width
+            height: Math.max(54, texts.implicitHeight + 14)
+            radius: 10
+            color: works ? Theme.accentSoft : sheet.queue.finished ? Theme.surface : Theme.sunken
+            border.width: Theme.contrast ? 1 : 0
+            border.color: Theme.line
+            Accessible.role: Accessible.ListItem
+            Accessible.name: `${name}, ${words}`
+            // The button with the focus of the keys has to be seen. A click must not move it away.
+            function reveal(focused: bool): void {
+                if (focused)
+                    rows.positionViewAtIndex(index, ListView.Contain);
+            }
+
+            // The file that is translated stays in sight.
+            onWorksChanged: if (works) rows.positionViewAtIndex(index, ListView.Contain)
+
+            KindBadge {
+                x: 10
+                anchors.verticalCenter: parent.verticalCenter
+                kind: row.kind
+            }
+            Column {
+                id: texts
+                x: 62
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - x - actions.width - 14
+                spacing: row.works ? 2 : 0
+
+                ElidedText {
+                    objectName: "row_name"
+                    width: parent.width
+                    text: row.name
+                    elide: Text.ElideMiddle
+                    font.weight: Font.DemiBold
+                    Accessible.ignored: true
+                }
+                ThemedText {
+                    objectName: "row_words"
+                    width: parent.width
+                    text: row.warns || sheet.narrow ? row.words : `${row.details}  ·  ${row.words}`
+                    color: row.warns ? Theme.warn : Theme.muted
+                    font.pixelSize: Theme.noteText
+                    wrapMode: Text.Wrap
+                    Accessible.ignored: true
+                }
+                Rectangle {
+                    visible: row.works
+                    width: parent.width
+                    height: 4
+                    radius: 2
+                    color: Theme.surface
+
+                    Rectangle {
+                        width: parent.width * row.share
+                        height: parent.height
+                        radius: 2
+                        color: row.state_name === "paused" ? Theme.warn : Theme.accent
+                    }
+                }
+            }
+            Row {
+                id: actions
+                anchors.right: parent.right
+                anchors.rightMargin: 6
+                anchors.verticalCenter: parent.verticalCenter
+
+                Icon {
+                    visible: row.translated
+                    width: 26
+                    height: Theme.controlHeight
+                    size: 14
+                    text: "\uE73E"
+                    color: Theme.accent
+                }
+                ActionButton {
+                    objectName: "row_again"
+                    visible: row.state_name === "failed" || row.state_name === "cancelled" || row.outdated
+                    quiet: true
+                    glyph: "\uE72C"
+                    text: sheet.narrow || row.outdated ? "" : qsTr("Try again")
+                    hint: qsTr("Translate %1 again").arg(row.name)
+                    enabled: sheet.queue.running || sheet.translation.can_start
+                    onClicked: sheet.shell.translate_again(row.key)
+                    onVisualFocusChanged: row.reveal(visualFocus)
+                }
+                ActionButton {
+                    objectName: "row_save"
+                    visible: row.state_name === "done"
+                    quiet: true
+                    enabled: sheet.queue.can_save
+                    glyph: "\uE74E"
+                    hint: qsTr("Save %1…").arg(row.name)
+                    onClicked: sheet.saveRow(row.key)
+                    onVisualFocusChanged: row.reveal(visualFocus)
+                }
+                ActionButton {
+                    objectName: "row_show"
+                    visible: row.state_name === "saved"
+                    quiet: true
+                    glyph: "\uE838"
+                    hint: qsTr("Show %1 in its folder").arg(row.name)
+                    onClicked: sheet.queue.show_in_folder(row.key)
+                    onVisualFocusChanged: row.reveal(visualFocus)
+                }
+                ActionButton {
+                    objectName: "row_remove"
+                    quiet: true
+                    enabled: row.state_name !== "opening" && row.state_name !== "stopping"
+                    glyph: "\uE711"
+                    glyphColor: Theme.muted
+                    hint: row.works ? qsTr("Cancel %1").arg(row.name) : qsTr("Remove %1 from the list").arg(row.name)
+                    onClicked: sheet.queue.remove(row.key)
+                    onVisualFocusChanged: row.reveal(visualFocus)
+                }
+            }
+        }
+    }
+    ColumnLayout {
+        id: foot
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 14
+        spacing: Theme.gap
+
+        PageNote {
+            objectName: "list_copy_failed"
+            Layout.fillWidth: true
+            visible: sheet.shell.recovered_files.copy_failed
+            warns: true
+            glyph: "\uE7BA"
+            text: qsTr("Save the translations soon. No copy could be kept in case that the app is closed.")
+        }
+        PageNote {
+            objectName: "list_note"
+            Layout.fillWidth: true
+            visible: text
+            warns: sheet.queue.note_warns
+            color: warns ? Theme.warnSoft : sheet.queue.finished ? Theme.surface : Theme.sunken
+            glyph: warns ? "\uE7BA" : "\uE73E"
+            text: sheet.queue.note
+            actionName: "list_note_action"
+            action: sheet.queue.note_action === "folder" ? qsTr("Another folder…") : sheet.queue.note_action === "show" ? qsTr("Show") : ""
+            onTextChanged: if (text && sheet.visible)
+                Accessible.announce(text)
+            onTriggered: sheet.queue.note_action === "folder" ? sheet.saveAll() : sheet.queue.show_in_folder(0)
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.gap
+
+            ActionButton {
+                objectName: "list_clear"
+                visible: !sheet.queue.running
+                enabled: !sheet.busy
+                quiet: true
+                raised: sheet.queue.finished
+                glyph: "\uE894"
+                text: sheet.narrow ? "" : qsTr("Clear the list")
+                hint: text ? "" : qsTr("Clear the list")
+                onClicked: sheet.queue.clear()
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+            ActionButton {
+                id: add
+                objectName: "list_add"
+                visible: !sheet.queue.running
+                enabled: !sheet.busy
+                quiet: true
+                raised: sheet.queue.finished
+                glyph: "\uE710"
+                text: sheet.narrow ? "" : qsTr("Add files…")
+                hint: text ? "" : qsTr("Add files…")
+                onClicked: sheet.addRequested()
+            }
+            ActionButton {
+                id: cancel
+                objectName: "list_cancel"
+                visible: sheet.queue.running
+                text: qsTr("Cancel all")
+                onClicked: sheet.queue.cancel_all()
+            }
+            ActionButton {
+                id: save
+                objectName: "list_save"
+                visible: !sheet.queue.running && sheet.queue.has_results
+                enabled: sheet.queue.can_save
+                primary: sheet.queue.finished && sheet.shell.file_controller.has_unsaved
+                quiet: !primary
+                raised: true
+                glyph: "\uE74E"
+                text: qsTr("Save all…")
+                hint: qsTr("Save all translations (Ctrl+S)")
+                onClicked: sheet.saveAll()
+            }
+            HintArea {
+                visible: !sheet.queue.running && sheet.queue.waiting > 0
+                hint: sheet.translation.unavailable_text
+
+                ActionButton {
+                    id: start
+                    objectName: "list_translate"
+                    primary: true
+                    enabled: sheet.translation.can_start
+                    text: sheet.queue.stopped ? qsTr("Go on") : qsTr("Translate (%1)").arg(sheet.queue.waiting)
+                    hint: sheet.translation.unavailable_text || qsTr("Translate the waiting files (Ctrl+Enter)")
+                    onClicked: sheet.shell.translate()
+                }
+            }
+        }
+    }
+}

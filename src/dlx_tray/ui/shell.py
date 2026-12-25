@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from functools import partial
@@ -16,6 +17,7 @@ from PySide6.QtCore import (
     QMetaObject,
     QObject,
     QRect,
+    QStandardPaths,
     Qt,
     QTimer,
     QUrl,
@@ -108,6 +110,8 @@ log = logging.getLogger(__name__)
 _MAIN = Path(__file__).with_name("qml") / "Main.qml"
 _ICON = Path(__file__).parents[1] / "resources" / "dlx-tray.ico"
 _PLACEMENT_DELAY_MS = 100
+# How many file names a question has room for.
+_NAMED_FILES = 6
 # Windows needs a moment to draw the screen without the app.
 _CAPTURE_DELAY_MS = 150
 
@@ -222,12 +226,16 @@ class Shell(QObject):
             recovery=self.recovery,
         )
         self.files.save_ended.connect(self._save_ended)
+        self.files.queue.discard_requested.connect(self._ask_to_discard_listed)
         self.files.changed.connect(self._allow_end)
         self.glossary = GlossaryController(self.operations, glossary_path, self)
         self.status = StatusController(self.translation, self)
         self.automatic.pause_changed.connect(self.status.show_pause)
         self.automatic.translated.connect(self.status.drop_outcome)
         self.files.message_changed.connect(self.status.show_message)
+        self.files.queue.changed.connect(self._show_queue_status)
+        self.translation.languages_changed.connect(self._tell_queue_languages)
+        self._tell_queue_languages()
         self.glossary.message_changed.connect(self.status.show_message)
         self.glossary.changed.connect(self._glossary_changed)
         self._text_hint = TermHint(self)
@@ -247,6 +255,8 @@ class Shell(QObject):
         self.question_changed.connect(self.dialog_changed)
         self.files.changed.connect(self.file_changed)
         self._answer: Callable[[bool, bool], None] | None = None
+        # What the button that saves does, if it is not the end of the app.
+        self._save_answer: Callable[[], None] | None = None
         self._file_dialog_open = False
         self._left_shown = False
         self._discard_confirmed = False
@@ -536,6 +546,8 @@ class Shell(QObject):
         translation = self.translation
         if translation.requires_settings:
             self.settings_requested.emit()
+        elif self.files.queue.active and self.files.is_shown:
+            self._translate_queue()
         elif translation.source_file is not None:
             self.files.when_discardable(partial(self._translate, translation.source_file))
         else:
@@ -550,16 +562,50 @@ class Shell(QObject):
         document_brief: str = "",
     ) -> None:
         self._discard_confirmed = self._update_discards = False
-        languages = self.translation.languages
-        options = self.term_options
-        if self.ai_mode:
-            options = replace(
-                self.tools.options,
-                glossary=self.glossary.terms(*languages),
-                document_glossary=document_terms,
-                document_brief=document_brief,
-            )
-        self.translation.translate(content, *languages, options)
+        options = self._options(document_terms, document_brief)
+        self.translation.translate(content, *self.translation.languages, options)
+
+    def _options(
+        self, document_terms: tuple[GlossaryEntry, ...] = (), document_brief: str = ""
+    ) -> TranslationOptions:
+        if not self.ai_mode:
+            return self.term_options
+        return replace(
+            self.tools.options,
+            glossary=self.glossary.terms(*self.translation.languages),
+            document_glossary=document_terms,
+            document_brief=document_brief,
+        )
+
+    @Slot(int)
+    def translate_again(self, key: int) -> None:
+        """Try a failed file of the list once more, together with the ones that wait."""
+        if self.translation.requires_settings:
+            self.settings_requested.emit()
+            return
+        self.files.queue.wait_again(key)
+        if not self.files.queue.running:
+            self._translate_queue()
+
+    @Slot()
+    def _show_queue_status(self) -> None:
+        queue = self.files.queue
+        self.status.show_queue(queue.status, waits=queue.is_waiting)
+
+    @Slot()
+    def _tell_queue_languages(self) -> None:
+        self.files.queue.set_languages(self.translation.languages)
+
+    def _translate_queue(self) -> None:
+        if not self.translation.can_start:
+            return
+        self._discard_confirmed = self._update_discards = False
+        # The languages cannot change while it runs, and the glossaries stay as they are now.
+        options = self._options()
+        self.files.queue.start(
+            lambda source: self.translation.make_quiet_worker(source, options),
+            self.translation.languages,
+        )
 
     @Slot()
     def copy_result(self) -> None:
@@ -586,9 +632,11 @@ class Shell(QObject):
         if self.are_images(urls):
             return not self.dialog_open and not self.settings.dirty
         return (
-            len(urls) == 1
-            and urls[0].isLocalFile()
-            and Path(urls[0].toLocalFile()).suffix.lower() in FILE_SUFFIXES
+            all(url.isLocalFile() for url in urls)
+            # The others are named when they are not taken.
+            and any(Path(url.toLocalFile()).suffix.lower() in FILE_SUFFIXES for url in urls)
+            # An image has a page of its own.
+            and not any(self.are_images([url]) for url in urls)
             and not self.operations.is_busy
             and not self.dialog_open
             # Another page would open, which asks about the edited settings.
@@ -599,8 +647,70 @@ class Shell(QObject):
     def open_file(self, url: QUrl) -> None:
         self.files.open(Path(url.toLocalFile()))
 
+    @Slot("QVariantList")
+    def open_files(self, urls: list[QUrl]) -> None:
+        self.files.open_all([Path(url.toLocalFile()) for url in urls])
+
+    @Slot(QUrl)
+    def save_all_files(self, url: QUrl) -> None:
+        self.files.queue.save_all(Path(url.toLocalFile()))
+
+    @Slot(bool, result=QUrl)
+    def originals_folder(self, recovered: bool) -> QUrl:
+        """Where the dialog for all files begins, because Windows would offer the one of the app."""
+        file = next(iter(self.recovery.unsaved), None) if recovered else None
+        folder = file.source.parent if file is not None else self.files.queue.folder
+        if folder is None or not os.path.isdir(folder):  # noqa: PTH112 - never raises
+            documents = QStandardPaths.StandardLocation.DocumentsLocation
+            folder = Path(QStandardPaths.writableLocation(documents))
+        return QUrl.fromLocalFile(str(folder))
+
+    @Slot(int, result=QUrl)
+    def listed_url(self, key: int) -> QUrl:
+        return QUrl.fromLocalFile(str(self.files.queue.suggested(key)[0]))
+
+    @Slot(int, result="QStringList")
+    def listed_filters(self, key: int) -> list[str]:
+        return self._filters(self.files.queue.suggested(key)[1])
+
+    @Slot(int, QUrl, int)
+    def save_listed(self, key: int, url: QUrl, selected_filter: int) -> None:
+        suffixes = self.files.queue.suggested(key)[1]
+        if suffixes:
+            index = selected_filter if 0 <= selected_filter < len(suffixes) else 0
+            self.files.queue.save_one(key, Path(url.toLocalFile()), suffixes[index])
+
+    @Slot(object)
+    def _ask_to_discard_listed(self, keys: list[int] | None) -> None:
+        """Ask before rows go away, all of them without keys."""
+
+        def answer(accepted: bool, _option: bool) -> None:
+            if accepted:
+                self.files.queue.discard(keys)
+
+        names = self.files.unsaved_names
+        if keys is None and len(names) > 1:
+            self._ask(
+                self.tr("Discard unsaved translations?"),
+                self._list_unsaved(names),
+                self.tr("Discard"),
+                answer,
+                save=self.tr("Save all…"),
+                on_save=self.save_requested.emit,
+            )
+            return
+        self._ask(
+            self.tr("Discard file translation?"),
+            self.tr("The file translation has not been saved. Discard it?"),
+            self.tr("Discard"),
+            answer,
+        )
+
     @qt_property("QStringList", notify=file_changed)
     def save_filters(self) -> list[str]:
+        return self._filters(self.files.output_suffixes)
+
+    def _filters(self, suffixes: tuple[str, ...]) -> list[str]:
         filters = {
             ".docx": self.tr("Word document (*.docx)"),
             ".pptx": self.tr("PowerPoint presentation (*.pptx)"),
@@ -610,7 +720,7 @@ class Shell(QObject):
             ".markdown": self.tr("Markdown document (*.markdown)"),
             ".srt": self.tr("Subtitles (*.srt)"),
         }
-        return [filters[suffix] for suffix in self.files.output_suffixes]
+        return [filters[suffix] for suffix in suffixes]
 
     @Slot(result=QUrl)
     def suggested_url(self) -> QUrl:
@@ -655,7 +765,8 @@ class Shell(QObject):
     def _offer_recovered(self) -> None:
         """Show them at once, or after the dialog that is open now."""
         self._offer_waits = self.dialog_open
-        if not self._offer_waits and self.files.file is None and not self._closed:
+        has_file = self.files.file is not None or self.files.queue.active
+        if not self._offer_waits and not has_file and not self._closed:
             self.page_requested.emit("files")
 
     @Slot()
@@ -1393,6 +1504,7 @@ class Shell(QObject):
         *,
         option: str = "",
         save: str = "",
+        on_save: Callable[[], None] | None = None,
     ) -> None:
         if self._question:
             # The new question replaces the one that an exit was waiting for.
@@ -1405,6 +1517,7 @@ class Shell(QObject):
             "save": save,
         }
         self._answer = answer
+        self._save_answer = on_save
         self.question_changed.emit()
         if not self.window.isVisible():
             self.restore_from_tray()
@@ -1413,6 +1526,7 @@ class Shell(QObject):
     @Slot(bool, bool)
     def answer_question(self, accepted: bool, option: bool) -> None:
         answer, self._answer = self._answer, None
+        self._save_answer = None
         self._question = {}
         self.question_changed.emit()
         if answer is not None:
@@ -1433,6 +1547,17 @@ class Shell(QObject):
             text = self.tr("Replace the existing file {name}?").format(name=name)
             self._ask(title, text, self.tr("Replace"), answer)
         else:
+            names = self.files.unsaved_names
+            if len(names) > 1:
+                self._ask(
+                    self.tr("Discard unsaved translations?"),
+                    self._list_unsaved(names),
+                    self.tr("Discard"),
+                    answer,
+                    save=self.tr("Save all…"),
+                    on_save=self.save_requested.emit,
+                )
+                return
             title = self.tr("Discard file translation?")
             text = self.tr("The file translation has not been saved. Discard it?")
             self._ask(title, text, self.tr("Discard"), answer)
@@ -1519,6 +1644,7 @@ class Shell(QObject):
             return False
         if self.operations.is_busy:
             self._close_pending = True
+            self.files.queue.halt()
             self.operations.cancel()
             return False
         self._close_pending = False
@@ -1546,7 +1672,7 @@ class Shell(QObject):
         self.updates.stop()
         if self.files.unsaved:
             # The user has agreed to lose it.
-            self.files.forget_copy()
+            self.files.forget_copies()
         self._closed = True
         self.closed.emit()
         if self._exit_requested:
@@ -1591,26 +1717,46 @@ class Shell(QObject):
             else:
                 self._stay_open()
 
-        name = self.files.file_name
-        text = (
-            self.tr("The translated file “{name}” has not been saved.").format(name=name)
-            if name
-            else self.tr("The file translation has not been saved.")
-        )
+        names = self.files.unsaved_names
+        if len(names) > 1:
+            text = self._list_unsaved(names)
+        elif names:
+            text = self.tr("The translated file “{name}” has not been saved.").format(name=names[0])
+        else:
+            text = self.tr("The file translation has not been saved.")
         self._ask(
             title,
             f"{text} {advice}".strip(),
             self.tr("Close without saving"),
             answer,
-            save=self.tr("Save…"),
+            save=self.tr("Save all…") if len(names) > 1 else self.tr("Save…"),
         )
 
+    def _list_unsaved(self, names: list[str]) -> str:
+        """Name the first files, because a question with fifty names has no room."""
+        shown = names[:_NAMED_FILES]
+        text = self.tr("Translated files that are not saved: {count}. {names}").format(
+            count=len(names), names=", ".join(shown)
+        )
+        return f"{text}…" if len(shown) < len(names) else f"{text}."
+
     @Slot()
-    def save_and_exit(self) -> None:
-        """The answer to the question about an unsaved file that needs a name first."""
+    def save_from_question(self) -> None:
+        """The answer that keeps everything: choose a place for the files first."""
+        action, self._save_answer = self._save_answer, None
         self._answer = None
         self._question = {}
         self.question_changed.emit()
+        if action is None:
+            self._save_and_exit()
+            return
+        # Whatever asked has to be started again after the files are safe.
+        self.files.answer(False)
+        self._abandon_exit()
+        self.page_requested.emit("files")
+        action()
+
+    def _save_and_exit(self) -> None:
         self._exit_requested = False
         self._exit_after_save = True
         self.page_requested.emit("files")
@@ -1623,7 +1769,7 @@ class Shell(QObject):
         self._exit_after_save = False
         if written:
             self.exit_application()
-        elif self.files.problem:
+        elif self.files.problem or self.files.queue.note_warns:
             advice = self.tr("The app is still open. Choose another folder or name.")
             QTimer.singleShot(
                 0,
@@ -1664,6 +1810,7 @@ class Shell(QObject):
         self.cancel_capture()
         if self.operations.is_busy:
             self._end_pending = True
+            self.files.queue.halt()
             self.operations.cancel()
             return
         if self._selection is not None:

@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, QObject, Signal, Slot
+from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtGui import QTextDocument
 
-from dlx_tray.core import chunker
 from dlx_tray.core.models import Language, MissingTerm, PhilologicalNote, TermGlossary
-from dlx_tray.fileio.pdf_io import NoTextLayerError
-from dlx_tray.fileio.translation import EmptyFileError, SourceFile, SourceOverwriteError
+from dlx_tray.fileio.translation import SourceFile, SourceOverwriteError
 from dlx_tray.ui.explorer import select_in_explorer
+from dlx_tray.ui.file_queue import FileQueue
+from dlx_tray.ui.opened_file import OpenedFile, describe_size, file_kind, open_failure_text
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.recovery_controller import Recovery
@@ -27,20 +27,6 @@ from dlx_tray.ui.workers import FileIOWorker, FileJobResult
 class Confirmation(StrEnum):
     DISCARD = "discard"
     REPLACE = "replace"
-
-
-@dataclass(frozen=True, slots=True)
-class _Opened:
-    """What the page tells about a file. A thread finds it out."""
-
-    source: SourceFile
-    characters: int
-    size: int
-
-    @classmethod
-    def read(cls, path: Path) -> _Opened:
-        source = SourceFile.read(path)
-        return cls(source, sum(map(chunker.utf16_len, source.segments)), path.stat().st_size)
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +75,11 @@ class FileController(QObject):
         self._shown: bool | None = None
         self._aside = False
         self.file: SourceFile | None = None
-        self.unsaved = False
+        self._unsaved = False
+        # Several files have their own list, and then no single one is open.
+        self.queue = FileQueue(operations, recovery, self._name_for, self)
+        self.queue.changed.connect(self.changed)
+        self.queue.save_ended.connect(self._end_save_all)
         self._details = ""
         self._translated: _Translated | None = None
         self._lacks_terms = False
@@ -113,6 +103,24 @@ class FileController(QObject):
         self.changed.connect(self.state_changed)
         operations.busy_changed.connect(self.state_changed)
 
+    @property
+    def unsaved(self) -> bool:
+        """Whether a finished translation would be lost, of the open file or of the list."""
+        return self._unsaved or self.queue.unsaved
+
+    @unsaved.setter
+    def unsaved(self, unsaved: bool) -> None:
+        self._unsaved = unsaved
+
+    @qt_property(bool, notify=changed)
+    def has_unsaved(self) -> bool:
+        return self.unsaved
+
+    @property
+    def unsaved_names(self) -> list[str]:
+        names = [self.file.path.name] if self._unsaved and self.file is not None else []
+        return names + self.queue.unsaved_names
+
     @qt_property(bool, notify=state_changed)
     def can_save(self) -> bool:
         return self._translated is not None and not self._operations.is_busy
@@ -120,6 +128,10 @@ class FileController(QObject):
     @qt_property(bool, notify=state_changed)
     def can_close(self) -> bool:
         return self.file is not None and not self._operations.is_busy
+
+    @qt_property(QObject)
+    def file_queue(self) -> QObject:
+        return self.queue
 
     @qt_property(str, notify=changed)
     def file_name(self) -> str:
@@ -161,11 +173,11 @@ class FileController(QObject):
 
     @qt_property(str, notify=changed)
     def kind(self) -> str:
-        return _kind(self.file.path.suffix) if self.file is not None else ""
+        return file_kind(self.file.path.suffix) if self.file is not None else ""
 
     @qt_property(str, notify=changed)
     def result_kind(self) -> str:
-        return _kind(self._format)
+        return file_kind(self._format)
 
     @qt_property(str, notify=changed)
     def result_name(self) -> str:
@@ -253,7 +265,7 @@ class FileController(QObject):
             text = self.tr("{format} · only the text")
         else:
             text = self.tr("{format} · Word document")
-        return text.format(format=_kind(suffix).upper())
+        return text.format(format=file_kind(suffix).upper())
 
     @qt_property(str, notify=changed)
     def format(self) -> str:
@@ -280,6 +292,11 @@ class FileController(QObject):
         self._aside = False
         if not self._operations.is_busy:
             self._select_documents()
+
+    @property
+    def is_shown(self) -> bool:
+        """Whether the Files page is open."""
+        return bool(self._shown) and not self._aside
 
     @property
     def is_aside(self) -> bool:
@@ -338,8 +355,28 @@ class FileController(QObject):
         if not self._operations.is_busy:
             self.when_discardable(partial(self._read, path))
 
+    def open_all(self, paths: Sequence[Path]) -> None:
+        """Open one file on its own page, and several ones as a list. A list only grows."""
+        paths = [*dict.fromkeys(paths)]
+        if self._operations.is_busy or not paths:
+            return
+        if self.queue.active:
+            self.queue.add(paths)
+        elif len(paths) == 1:
+            self.open(paths[0])
+        else:
+
+            def confirmed() -> None:
+                if self.file is not None:
+                    self._show_text()
+                self._problem = ""
+                self.queue.add(paths)
+
+            self.when_discardable(confirmed)
+
     def _read(self, path: Path) -> None:
-        worker = FileIOWorker(partial(_Opened.read, path))
+        self.queue.discard()
+        worker = FileIOWorker(partial(OpenedFile.read, path))
         worker.finished.connect(self._show_opened)
         worker.failed.connect(self._show_open_failure)
         self._opening = path.name
@@ -351,23 +388,18 @@ class FileController(QObject):
         self.changed.emit()
         self._operations.start(worker, label, cancellable=False)
 
-    def _size_text(self, size: int) -> str:
-        if size < 1024 * 1024:
-            return self.tr("{size} KB").format(size=max(1, round(size / 1024)))
-        return self.tr("{size} MB").format(size=QLocale().toString(size / 1024**2, "f", 1))
-
     def _show_problem(self, message: str, name: str = "") -> None:
         self._problem = f"{name}: {message}" if name else message
         self.changed.emit()
         self.message_changed.emit(message)
 
     @Slot(object)
-    def _show_opened(self, opened: _Opened) -> None:
+    def _show_opened(self, opened: OpenedFile) -> None:
         translation = self._translation
         self.file = opened.source
         self._format = opened.source.output_suffixes[0]
         self._details = self.tr("Characters: {chars} · {size}").format(
-            chars=opened.characters, size=self._size_text(opened.size)
+            chars=opened.characters, size=describe_size(opened.size)
         )
         self._forget_translation()
         self._select_documents()
@@ -376,13 +408,7 @@ class FileController(QObject):
 
     @Slot(object)
     def _show_open_failure(self, error: type[Exception]) -> None:
-        if issubclass(error, NoTextLayerError):
-            message = self.tr("This PDF has no extractable text layer.")
-        elif issubclass(error, EmptyFileError):
-            message = self.tr("The file contains no text to translate.")
-        else:
-            message = self.tr("Could not open the file. Check its format and access permissions.")
-        self._show_problem(message, self._opening)
+        self._show_problem(open_failure_text(error), self._opening)
 
     def close(self, then: Callable[[], None] | None = None) -> None:
         """Return to the text draft and continue with an action that needs it."""
@@ -431,6 +457,11 @@ class FileController(QObject):
         """The translation is saved, or the user wants to lose it."""
         if self._recovery is not None:
             self._recovery.drop()
+
+    def forget_copies(self) -> None:
+        """The user has agreed to lose every translation."""
+        self.forget_copy()
+        self.queue.forget_copies()
 
     def _keep_copy(self, source: SourceFile, done: _Translated) -> None:
         """The app can end before the user saves the file."""
@@ -508,10 +539,13 @@ class FileController(QObject):
 
     def suggested_name(self, suffix: str) -> str:
         assert self.file is not None
-        own = self.file.path.suffix
+        return self._name_for(self.file.path, suffix)
+
+    def _name_for(self, path: Path, suffix: str) -> str:
+        own = path.suffix
         # The extension of the original keeps its capitals.
         return self.tr("{name}-translated{extension}").format(
-            name=self.file.path.stem, extension=own if own.lower() == suffix else suffix
+            name=path.stem, extension=own if own.lower() == suffix else suffix
         )
 
     def save(self, destination: Path, extension: str) -> None:
@@ -597,6 +631,10 @@ class FileController(QObject):
         self._destination = None
         self._end_save(written=False)
 
+    @Slot(bool)
+    def _end_save_all(self, written: bool) -> None:
+        self.save_ended.emit(written)
+
     def _end_save(self, *, written: bool) -> None:
         self._naming = False
         self.save_ended.emit(written)
@@ -612,8 +650,3 @@ class FileController(QObject):
             select_in_explorer(self._saved)
         except OSError:
             self._show_problem(self.tr("Could not open the folder."))
-
-
-def _kind(suffix: str) -> str:
-    """The name of the drawing for a file."""
-    return "md" if suffix.lower() == ".markdown" else suffix.lower().removeprefix(".")

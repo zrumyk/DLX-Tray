@@ -57,6 +57,9 @@ class Recovery(QObject):
         self._problem = ""
         # The copy of the translation that is open now.
         self._key = ""
+        # The copies of a list of files.
+        self._also: set[str] = set()
+        self._failed: set[str] = set()
         self._copy_failed = False
         # A copy is written with the key that it gets. The user can save before it is ready.
         self._writing: dict[_Work, str] = {}
@@ -77,6 +80,24 @@ class Recovery(QObject):
         work.finished.connect(partial(self._written, work))
         work.start()
 
+    def keep_also(self, name: str, source: Path, export: Callable[[Path], object]) -> str:
+        """Keep one of several translations. Its key is needed to drop it."""
+        key = new_key()
+        self._also.add(key)
+        work = _Work(partial(self._store.write, key, name, source, export), self)
+        self._writing[work] = key
+        work.finished.connect(partial(self._written, work))
+        work.start()
+        return key
+
+    def drop_also(self, key: str) -> None:
+        self._also.discard(key)
+        if key not in self._writing.values():
+            self._remove(key)
+        if key in self._failed:
+            self._failed.discard(key)
+            self.copy_changed.emit()
+
     def drop(self) -> None:
         """Forget the copy, because the translation is saved or no longer wanted."""
         key, self._key = self._key, ""
@@ -89,7 +110,11 @@ class Recovery(QObject):
         if not key:
             return
         work.wait()
-        if key != self._key:
+        if key in self._also:
+            if work.failed:
+                self._failed.add(key)
+                self.copy_changed.emit()
+        elif key != self._key:
             self._remove(key)
         elif work.failed:
             self._set_copy_failed(True)
@@ -123,8 +148,8 @@ class Recovery(QObject):
 
     @qt_property(bool, notify=copy_changed)
     def copy_failed(self) -> bool:
-        """Whether only the memory holds the open translation."""
-        return self._copy_failed
+        """Whether only the memory holds a finished translation."""
+        return self._copy_failed or bool(self._failed)
 
     def wait(self) -> None:
         """Join every thread before the app ends."""
@@ -164,6 +189,10 @@ class Recovery(QObject):
         if self._files:
             self.changed.emit()
             self.found.emit()
+
+    @property
+    def unsaved(self) -> tuple[UnsavedFile, ...]:
+        return self._files
 
     @qt_property("QVariantList", notify=changed)
     def files(self) -> list[dict[str, str]]:

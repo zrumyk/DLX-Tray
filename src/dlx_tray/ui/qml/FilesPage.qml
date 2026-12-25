@@ -11,16 +11,19 @@ Item {
     readonly property var translation: shell.translation_controller
     readonly property var file: shell.file_controller
 
-    readonly property bool empty: !file.file_name && !file.opening_name
+    readonly property bool lists: file.file_queue.active
+    readonly property bool empty: !file.file_name && !file.opening_name && !lists
     // Without an open file the page shows what an earlier start has left.
     readonly property bool recovers: empty && shell.recovered_files.files.length > 0
     readonly property bool finished: ["unsaved", "saved"].includes(file.progress)
     readonly property bool working: file.progress === "translating"
     readonly property bool outdated: finished && (file.other_language || shell.file_term_changes.differs)
     // Several notes can need more height than a small window has.
-    readonly property real neededHeight: recovers ? (recovered.item as RecoveredFiles)?.neededHeight ?? 0 : Theme.sheetHead + 14 + (empty ? place.neededHeight : resultColumn.implicitHeight)
+    readonly property real neededHeight: lists ? (files.item as FileList)?.neededHeight ?? 0 : recovers ? (recovered.item as RecoveredFiles)?.neededHeight ?? 0 : Theme.sheetHead + 14 + (empty ? place.neededHeight : resultColumn.implicitHeight)
     // Whether a file is held over the window.
     property bool dropping: false
+    // How many of them.
+    property int dropped: 1
     // The finished part of the translation.
     readonly property real done: {
         const operations = shell.operations_controller;
@@ -54,6 +57,12 @@ Item {
             openButton.forceActiveFocus(Qt.OtherFocusReason);
     }
 
+    onListsChanged: {
+        // The buttons of the other view are gone.
+        if (visible)
+            Qt.callLater(() => page.lists ? (files.item as FileList)?.takeFocus() : openButton.forceActiveFocus(Qt.OtherFocusReason));
+    }
+
     function chooseFile(): void {
         openDialog.open();
     }
@@ -61,12 +70,13 @@ Item {
     FileDialog {
         id: openDialog
         objectName: "open_dialog"
-        title: qsTr("Open file")
+        title: qsTr("Open files")
+        fileMode: FileDialog.OpenFiles
         onVisibleChanged: page.shell.set_file_dialog_open(visible)
         nameFilters: [qsTr("Supported files (*.docx *.pptx *.xlsx *.pdf *.txt *.md *.markdown *.srt)")]
         onAccepted: {
             page.opening();
-            page.shell.open_file(selectedFile);
+            page.shell.open_files(selectedFiles);
         }
     }
     FileDialog {
@@ -95,11 +105,15 @@ Item {
     }
     Shortcut {
         sequences: [StandardKey.Save]
-        enabled: page.file.can_save && !page.shell.dialog_open
+        enabled: (page.lists ? page.file.file_queue.can_save : page.file.can_save) && !page.shell.dialog_open
         onActivated: page.saveFile()
     }
 
     function saveFile(): void {
+        if (lists) {
+            (files.item as FileList).saveAll();
+            return;
+        }
         saveDialog.selectedFile = page.shell.suggested_url();
         // The chosen format is the first one, whatever the last dialog had.
         saveDialog.selectedNameFilter.index = 0;
@@ -117,9 +131,19 @@ Item {
         }
         onLoaded: if (page.visible) (item as RecoveredFiles).takeFocus()
     }
+    Loader {
+        id: files
+        active: page.lists
+        anchors.fill: parent
+        sourceComponent: FileList {
+            shell: page.shell
+            onAddRequested: page.chooseFile()
+            onGlossariesRequested: page.glossariesRequested()
+        }
+    }
     Rectangle {
         id: sourceSheet
-        visible: !page.recovers
+        visible: !page.recovers && !page.lists
         width: Math.floor((parent.width - Theme.sheetGap) / 2)
         height: parent.height
         radius: Theme.panelRadius
@@ -190,7 +214,7 @@ Item {
                 }
                 ThemedText {
                     Layout.fillWidth: true
-                    text: page.dropping ? qsTr("Drop the file to open it") : qsTr("Drop a file here")
+                    text: page.dropping ? page.dropped > 1 ? qsTr("Drop to add the files: %1").arg(page.dropped) : qsTr("Drop the file to open it") : qsTr("Drop one or more files here")
                     font.family: Theme.displayFont
                     font.pixelSize: 20
                     font.weight: Font.DemiBold
@@ -212,7 +236,7 @@ Item {
                     opacity: page.dropping ? 0 : 1
                     primary: true
                     enabled: page.translation.can_choose_languages
-                    text: qsTr("Open file…")
+                    text: qsTr("Open files…")
                     onClicked: page.chooseFile()
                 }
                 PageNote {
@@ -262,7 +286,7 @@ Item {
     }
     Rectangle {
         id: resultSheet
-        visible: !page.recovers
+        visible: !page.recovers && !page.lists
         anchors.right: parent.right
         width: parent.width - Theme.sheetGap - sourceSheet.width
         height: parent.height
@@ -458,7 +482,7 @@ Item {
         }
     }
     HintArea {
-        visible: !page.recovers
+        visible: !page.recovers && !page.lists
         x: sourceSheet.width + (Theme.sheetGap - width) / 2
         y: 8
         hint: swap.hint

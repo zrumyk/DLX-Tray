@@ -146,15 +146,22 @@ def save_copy(file: UnsavedFile, destination: Path) -> None:
 
 def save_beside_others(file: UnsavedFile, folder: Path) -> Path:
     """Write a kept file into a folder under a name that is still free."""
-    first = folder / file.name
-    temporary = _copy_beside(file.content, first)
+    return write_beside_others(folder, file.name, lambda path: shutil.copyfile(file.content, path))
+
+
+def write_beside_others(folder: Path, name: str, export: Callable[[Path], object]) -> Path:
+    """Let `export` write a file into a folder, and give it a name that is still free."""
+    first = folder / name
+    # The export looks at the extension.
+    temporary = folder / f"~{uuid4().hex}{first.suffix}"
     try:
+        export(temporary)
         for number in count(1):
             ending = f" ({number}){first.suffix}" if number > 1 else first.suffix
-            name = first.stem[: _LONGEST_NAME - len(ending)] + ending
+            free = first.stem[: _LONGEST_NAME - len(ending)] + ending
             try:
                 # On Windows this fails for a name that exists, so no other program can lose a file.
-                return temporary.rename(folder / name)
+                return temporary.rename(folder / free)
             except FileExistsError:
                 continue
         raise AssertionError

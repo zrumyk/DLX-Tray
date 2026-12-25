@@ -25,6 +25,10 @@ Rectangle {
         if (files.length && visible && !shell.dialog_open)
             takeFocus();
     }
+    function saveAll(): void {
+        folderDialog.currentFolder = shell.originals_folder(true);
+        folderDialog.open();
+    }
     function saveOne(key: string): void {
         const url = shell.recovered_url(key);
         saveDialog.key = key;
@@ -199,7 +203,7 @@ Rectangle {
                 enabled: !sheet.busy
                 glyph: "\uE74E"
                 text: sheet.single ? qsTr("Save…") : qsTr("Save all…")
-                onClicked: sheet.single ? sheet.saveOne(sheet.first.key) : folderDialog.open()
+                onClicked: sheet.single ? sheet.saveOne(sheet.first.key) : sheet.saveAll()
             }
         }
     }
