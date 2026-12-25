@@ -556,3 +556,11 @@ def test_a_failed_new_start_is_explained(
     monkeypatch.setattr(autostart, "start_again", Mock(side_effect=OSError))
     monkeypatch.setattr(app, "show_error", said.append)
     assert app.run(["dlx-tray"]) == 1 and "Open it yourself" in said[0]
+
+
+def test_a_copy_that_stays_for_now_is_named(shell: Shell, tmp_path: Path, other: Path) -> None:
+    restored(tmp_path, other)
+    shell.backups.load(lacks_key=False)
+    with (tmp_path / "restore" / "last" / "old" / backup.HISTORY).open("rb"):
+        shell.backups.forget_copies()
+    assert "at the next start" in shell.backups.note and not shell.backups.can_go_back

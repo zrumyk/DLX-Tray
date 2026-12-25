@@ -47,6 +47,8 @@ _MARKER = "marker.json"
 _RESULT = "result.json"
 _FAILURE = "failed.json"
 _BACKUP = "backup.dlxbackup"
+# The user has cleared the history, so the copies have to go as soon as possible.
+_FORGOTTEN = "forgotten"
 # The end of the app saves these, so they say nothing about a change by the user.
 _PASSING = LOCAL_PREFERENCES | {"source_lang", "target_lang", "image_lang", "settings_version"}
 # A virus scanner can hold a new file for a moment.
@@ -167,13 +169,26 @@ def mark_seen(data_dir: Path) -> None:
             _write(path, data | {"is_new": False})
 
 
-def forget_copies(data_dir: Path) -> None:
-    """Delete the files from before the last restore, which also hold the old history."""
-    _drop_copies(_last(data_dir))
+def forget_copies(data_dir: Path) -> bool:
+    """Delete the files from before the last restore, which also hold the old history.
+
+    Return False if another program holds them. Nobody can go back to them then either, and the
+    next start deletes them.
+    """
+    folder = _last(data_dir)
+    try:
+        (folder / _FORGOTTEN).touch()
+        _drop_copies(folder, patience=0.0)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return True
 
 
 def has_copies(data_dir: Path) -> bool:
-    return (_last(data_dir) / "old").is_dir()
+    folder = _last(data_dir)
+    return (folder / "old").is_dir() and not (folder / _FORGOTTEN).exists()
 
 
 def _is_complete(folder: Path, result: dict[str, Any]) -> bool:
@@ -183,11 +198,12 @@ def _is_complete(folder: Path, result: dict[str, Any]) -> bool:
     return (
         result["mode"] != "undo"
         and old.is_dir()
+        and not (folder / _FORGOTTEN).exists()
         and all((old / name).is_file() for name in present)
     )
 
 
-def _drop_copies(folder: Path) -> None:
+def _drop_copies(folder: Path, *, patience: float | None = None) -> None:
     """At once out of reach, and then deleted as far as other programs allow it."""
     dropped = folder / "dropped"
     _delete(dropped)
@@ -195,7 +211,7 @@ def _drop_copies(folder: Path) -> None:
     if old.is_dir():
         # A second name in case that something is still left under the first one.
         target = dropped if not dropped.exists() else folder / f"dropped-{uuid4().hex}"
-        _patiently(lambda: old.rename(target))
+        _patiently(lambda: old.rename(target), patience)
         _delete(target)
 
 
@@ -269,9 +285,9 @@ def carry_out(data_dir: Path, *, now: datetime | None = None) -> None:
             # The app ended while it was still preparing the restore.
             _delete(following)
     result = last_result(data_dir)
-    if result is not None and now - result.time > timedelta(days=UNDO_DAYS):
-        with suppress(OSError):
-            forget_copies(data_dir)
+    is_old = result is not None and now - result.time > timedelta(days=UNDO_DAYS)
+    if is_old or (_last(data_dir) / _FORGOTTEN).exists():
+        forget_copies(data_dir)
 
 
 def _restore(data_dir: Path, following: Path, marker: dict[str, Any], now: datetime) -> None:
@@ -577,8 +593,8 @@ def _delete(folder: Path) -> None:
     shutil.rmtree(folder, ignore_errors=True)
 
 
-def _patiently[T](action: Callable[[], T]) -> T:
-    deadline = monotonic() + _PATIENCE
+def _patiently[T](action: Callable[[], T], patience: float | None = None) -> T:
+    deadline = monotonic() + (_PATIENCE if patience is None else patience)
     while True:
         try:
             return action()

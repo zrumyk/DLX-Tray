@@ -306,7 +306,7 @@ class Backups(QObject):
             self._set_note(
                 self.tr(
                     "Could not make the backup: there is too much data for one file. "
-                    "Export the largest glossaries by themselves."
+                    "Leave out the history, or export the largest glossaries by themselves."
                 ),
                 warns=True,
             )
@@ -470,9 +470,17 @@ class Backups(QObject):
 
     def forget_copies(self) -> None:
         """The copies for an undo hold the old history too."""
-        restore.forget_copies(self._folder)
         self._result = None
-        self.changed.emit()
+        if restore.forget_copies(self._folder):
+            self.changed.emit()
+        else:
+            self._set_note(
+                self.tr(
+                    "Another program holds the copy of the data from before the restore. "
+                    "It is deleted at the next start."
+                ),
+                warns=True,
+            )
 
     # Work
 

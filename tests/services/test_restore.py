@@ -8,6 +8,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 import pytest
@@ -639,3 +640,23 @@ def test_a_damaged_result_does_not_stop_a_start(
     assert profiles.state() == state and restore.last_result(profiles.here) is None
     profiles.restore("merge")
     assert restore.last_result(profiles.here) is not None
+
+
+def test_a_cleared_history_goes_even_if_its_copy_is_held(profiles: Profiles) -> None:
+    profiles.restore("replace")
+    folder = profiles.here / "restore" / "last"
+    # Windows moves no folder with an open file.
+    with (folder / "old" / HISTORY).open("rb"):
+        start = monotonic()
+        assert not restore.forget_copies(profiles.here)
+        assert monotonic() - start < 1
+        assert (folder / "old").is_dir()
+        result = restore.last_result(profiles.here)
+        assert result is not None and not result.can_undo
+        assert not restore.has_copies(profiles.here)
+    restore.carry_out(profiles.here, now=NOW)
+    assert not (folder / "old").exists()
+    profiles.restore("merge")
+    assert restore.has_copies(profiles.here)
+    shutil.rmtree(profiles.here / "restore")
+    assert restore.forget_copies(profiles.here)
