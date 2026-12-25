@@ -397,7 +397,7 @@ class ScreenTranslation(QObject):
 
     @Slot(str)
     def show_languages(self, choice: Choice) -> None:
-        if choice != self._choosing:
+        if choice != self._choosing or self._offered:
             self._choosing = choice
             self._offered = False
             self.changed.emit()

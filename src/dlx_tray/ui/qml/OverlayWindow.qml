@@ -423,11 +423,19 @@ Window {
             border.color: Theme.control
             // One list can take the place of the other.
             readonly property string choice: root.view.choosing
+            readonly property bool offered: root.view.offered
+
+            function markChosen(): void {
+                // Nobody has asked for an offered list yet, so Enter must not choose from it.
+                list.currentIndex = root.view.offered ? -1 : root.view.languages.findIndex(item => item.code === root.view.chosen_code);
+                list.positionViewAtIndex(Math.max(0, list.currentIndex), ListView.Center);
+            }
+
+            onOfferedChanged: if (choice && !offered)
+                markChosen()
             onChoiceChanged: {
                 if (choice) {
-                    // Nobody has asked for this list yet, so Enter must not choose from it.
-                    list.currentIndex = root.view.offered ? -1 : root.view.languages.findIndex(item => item.code === root.view.chosen_code);
-                    list.positionViewAtIndex(Math.max(0, list.currentIndex), ListView.Center);
+                    markChosen();
                     list.forceActiveFocus(Qt.PopupFocusReason);
                 } else {
                     // Otherwise the scope would give the focus back to the list.

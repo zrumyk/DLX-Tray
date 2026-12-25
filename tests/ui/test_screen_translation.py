@@ -1124,3 +1124,16 @@ def test_the_other_list_stays_open_under_the_user(
     gate.set()
     desk.wait_for("empty")
     assert view.choosing == "target" and not view.offered
+
+
+def test_a_key_makes_an_offered_list_a_usual_one(desk: Desk, reader: Reader) -> None:
+    reader.doubt(Language.AUTO, None)
+    desk.capture("unsure")
+    view, items = desk.shell.screen_translation, desk.part("overlay_language_list")
+    assert view.offered and items.property("currentIndex") == -1
+    _press(desk.view, *KEY_S)
+    assert not view.offered and items.property("currentIndex") == 0
+    reader.doubt(Language.AUTO, None)
+    QTest.keyClick(desk.view, Qt.Key.Key_Return)
+    desk.qtbot.waitUntil(lambda: len(reader.languages) == 2)
+    assert view.is_active

@@ -303,22 +303,20 @@ def recognize(
     deadline = started + timeout
     used, unsure, suggestion = language, False, None
 
-    def read() -> tuple[Reading, float, list[Fragment]]:
-        return _read_twice(picture, used, cancel, models, deadline, reviewed=reviewed)
+    def read(language: Language) -> tuple[Reading, float, list[Fragment]]:
+        return _read_twice(picture, language, cancel, models, deadline, reviewed=reviewed)
 
-    best, scale, fragments = read()
+    best, scale, fragments = read(language)
     try:
         verdict = judge(picture, best, fragments, scale, language, cancel, models, deadline)
+        if verdict.better is not None and language is Language.AUTO:
+            best, scale, fragments = read(verdict.better)
+            used = verdict.better
+        else:
+            unsure, suggestion = verdict.unsure, verdict.better
     except OcrTimeoutError:
-        # The text is there, only nobody knows whether it is the right one.
+        # The first text is there, only nobody knows whether it is the right one.
         unsure = True
-    else:
-        unsure, suggestion = verdict.unsure, verdict.better
-        if suggestion is not None and language is Language.AUTO:
-            used, suggestion = suggestion, None
-            best, scale, fragments = read()
-    if trusted and suggestion is None and fragments:
-        unsure = False
     log.info(
         "Recognised an image of %d x %d pixels in %.1f s (%d lines, confidence %.0f, %s)",
         picture.width,
@@ -329,6 +327,8 @@ def recognize(
         used.value,
     )
     found = _with_text(best, scale, fragments)
+    if trusted and suggestion is None and (found.text or fragments):
+        unsure = False
     return replace(found, language=used, unsure=unsure, suggestion=suggestion)
 
 

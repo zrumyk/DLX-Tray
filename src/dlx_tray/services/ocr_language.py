@@ -37,6 +37,7 @@ _UNREADABLE = 80.0
 _LEAST = 82.0
 _LEAST_FAR = 70.0
 _LEAST_FIRST = 86.0
+_EVEN = 0.5
 # How much surer another model has to be than the first reading and than most of the others.
 # Several models read a clear English text equally well, and only one a text of its language.
 _LEAD = 2.5
@@ -144,12 +145,16 @@ def _compare(scores: list[_Score], language: Language, sure: float, was_cyrillic
         if best.confidence < _SURE:
             return Verdict(unsure=max(sure, of_own) < _LEAST_FIRST)
         if (
-            language is Language.AUTO
+            (language is Language.AUTO or language in _CYRILLIC)
             and latin
             and latin[0].confidence - max(sure, *cyrillic) >= _LEAD
             and best.confidence - latin[0].confidence < _LEAD
         ):
-            return Verdict(latin[0].language)
+            # A short word can be both, and then English is the better guess.
+            english = next((item for item in latin if item.language is Language.EN), latin[0])
+            is_even = latin[0].confidence - english.confidence < _EVEN
+            found = english if is_even else latin[0]
+            return Verdict(found.language, unsure=language is not Language.AUTO)
     is_far = best.language in _FAR
     if best.language not in own and best.confidence >= (_LEAST_FAR if is_far else _LEAST):
         lead = best.confidence - max(of_own, sure if language is Language.AUTO else 0.0)

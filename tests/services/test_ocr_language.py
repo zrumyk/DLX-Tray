@@ -157,6 +157,7 @@ def test_text_that_only_the_second_look_found_counts_too(monkeypatch: pytest.Mon
     [
         # "Port", which the three models together have read as "\u0420\u043e\u0433\u0456".
         ({"HU": 97, "DE": 96.9, "ES": 96.7, "UK": 89.5}, Verdict(DE)),
+        ({"HU": 97, "DE": 96.9, "EN": 96.6, "UK": 89.5}, Verdict(EN)),
         ({"HU": 97, "EN": 96.9, "ES": 96.7, "UK": 95}, Verdict()),
         # A Ukrainian word that another model turns into nonsense.
         ({"PT": 87.5, "UK": 87, "RU": 79}, Verdict()),
@@ -168,6 +169,22 @@ def test_short_words_are_not_read_in_the_wrong_script(
 ) -> None:
     Models(monkeypatch, **scores)
     assert verdict("\u0420\u043e\u0433\u0456", 83) == expected
+    if expected.better is not None:
+        # With Ukrainian chosen the app asks.
+        asked = Verdict(expected.better, unsure=True)
+        assert verdict("\u0420\u043e\u0433\u0456", 83, UK) == asked
+
+
+def only_once(action: Any) -> Any:
+    calls: list[int] = []
+
+    def limited(*args: Any, **options: Any) -> Any:
+        calls.append(1)
+        if len(calls) > 1:
+            raise ocr.OcrTimeoutError
+        return action(*args, **options)
+
+    return limited
 
 
 @needs("eng", "deu", "ukr")
@@ -178,6 +195,13 @@ def test_a_failed_check_keeps_the_text_and_sends_nothing(monkeypatch: pytest.Mon
     monkeypatch.setattr(ocr_language, "judge", fail)
     found = recognize(draw("Save changes"), AUTO, cancel=Event())
     assert found.text == "Save changes" and found.unsure
+    # Also if only the second reading, in the language that was found, takes too long.
+    monkeypatch.setattr(ocr_language, "judge", lambda *_args: Verdict(PL))
+    monkeypatch.setattr(ocr, "_read_twice", only_once(ocr._read_twice))
+    found = recognize(draw("Save changes"), AUTO, cancel=Event())
+    assert found.text == "Save changes" and found.unsure and found.language is AUTO
+    monkeypatch.undo()
+    monkeypatch.setattr(ocr_language, "judge", fail)
     # The user has just chosen this language, so there is nothing to ask.
     assert not recognize(draw("Save changes"), EN, cancel=Event(), trusted=True).unsure
 
