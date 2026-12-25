@@ -40,7 +40,7 @@ from dlx_tray.services.glossary import Glossary
 from dlx_tray.ui import file_controller
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.shell import Shell
-from dlx_tray.ui.workers import FileJobResult
+from dlx_tray.ui.workers import FileJobResult, TranslationWorker
 
 
 @pytest.fixture
@@ -133,7 +133,7 @@ def test_dropped_file_is_translated_and_saved(
 
 
 def test_text_and_file_are_translated_side_by_side(
-    connected: Shell, qtbot: QtBot, tmp_path: Path
+    connected: Shell, qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     shell = connected
     path = tmp_path / "notes.txt"
@@ -156,6 +156,13 @@ def test_text_and_file_are_translated_side_by_side(
     assert shell.files.can_save
 
     # Another page opened during a translation takes over once it ends.
+    release, translate = Event(), TranslationWorker._translate_file
+
+    def wait_and_translate(worker: TranslationWorker, source: SourceFile) -> FileJobResult:
+        release.wait(10)
+        return translate(worker, source)
+
+    monkeypatch.setattr(TranslationWorker, "_translate_file", wait_and_translate)
     click(shell, "file_translate")
     qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
     click(shell, "question_accept")
@@ -163,6 +170,7 @@ def test_text_and_file_are_translated_side_by_side(
     click(shell, "nav_text")
     assert not item(shell, "translate").isEnabled() and not _text(shell, "counter")
     assert item(shell, "source_text").property("readOnly")
+    release.set()
     _idle(shell, qtbot)
     assert _text(shell, "result_text") == "[UK] dr"
     assert file_result(shell) == "[UK] File"
