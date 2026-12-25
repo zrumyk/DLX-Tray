@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from threading import Event, Lock, get_ident
 from time import monotonic
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, QThread, Signal
 
 from dlx_tray.contracts.cloud_v1 import EXTRACT_TERMS_MAX_UNITS
 from dlx_tray.contracts.hyperlinks import (
@@ -42,6 +42,24 @@ from dlx_tray.services.term_extraction import extraction_request
 log = logging.getLogger(__name__)
 
 
+class WorkerThread(QThread):
+    """Runs a worker, which itself stays an object of the interface.
+
+    Never move a worker into its thread and delete it there. Qt holds a lock while it deletes an
+    object that listens to a signal, and PySide then waits for Python. The interface can hold
+    Python and wait for the same lock, and the app hangs.
+    """
+
+    def __init__(self, worker: Worker, parent: QObject) -> None:
+        super().__init__(parent)
+        self._worker = worker
+        # Both go together, in the thread of the interface.
+        worker.setParent(self)
+
+    def run(self) -> None:
+        self._worker.run()
+
+
 class FileIOWorker(QObject):
     finished = Signal(object)
     failed = Signal(object)
@@ -50,7 +68,6 @@ class FileIOWorker(QObject):
         super().__init__()
         self._operation = operation
 
-    @Slot()
     def run(self) -> None:
         try:
             result = self._operation()
@@ -88,7 +105,6 @@ class TermExtractionWorker(QObject):
         self._cancel.set()
         return True
 
-    @Slot()
     def run(self) -> None:
         try:
             segments = (
@@ -190,7 +206,6 @@ class TranslationWorker(QObject):
     def _finish_retry_wait(self) -> None:
         self.retry_wait_finished.emit(get_ident())
 
-    @Slot()
     def run(self) -> None:
         try:
             result = (
@@ -340,3 +355,6 @@ class TranslationWorker(QObject):
             budget,
             source.assemble(visible_sources) if linked else None,
         )
+
+
+type Worker = TranslationWorker | FileIOWorker | TermExtractionWorker

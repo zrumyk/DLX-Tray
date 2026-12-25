@@ -5,9 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 
 from dlx_tray.ui.qt_property import qt_property
-from dlx_tray.ui.workers import FileIOWorker, TermExtractionWorker, TranslationWorker
-
-type Worker = TranslationWorker | FileIOWorker | TermExtractionWorker
+from dlx_tray.ui.workers import FileIOWorker, Worker, WorkerThread
 
 
 class Operations(QObject):
@@ -56,18 +54,13 @@ class Operations(QObject):
 
     def start(self, worker: Worker, text: str, *, maximum: int = 0, cancellable: bool) -> None:
         assert self._thread is None
-        thread = QThread(self)
+        thread = WorkerThread(worker, self)
         self._thread = thread
         self._worker = worker
         self._text = text
         self._value = 0
         self._maximum = maximum
         self._cancellable = self._can_cancel = cancellable
-        worker.moveToThread(thread)
-        thread.started.connect(worker.run)
-        worker.finished.connect(thread.quit)
-        worker.failed.connect(thread.quit)
-        thread.finished.connect(worker.deleteLater)
         thread.finished.connect(self._worker_stopped)
         self.progress_changed.emit()
         self.busy_changed.emit(True)
@@ -110,5 +103,4 @@ class Operations(QObject):
         """Join an active worker after the event loop exits."""
         if self._thread is not None:
             self.cancel()
-            self._thread.quit()
             self._thread.wait()

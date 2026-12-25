@@ -15,7 +15,7 @@ from dlx_tray.core.retry import whole_seconds
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.term_hint import TermHint
 from dlx_tray.ui.translation_controller import document_text
-from dlx_tray.ui.workers import TranslationWorker
+from dlx_tray.ui.workers import TranslationWorker, WorkerThread
 
 Tone = Literal["done", "wait", "problem"]
 
@@ -58,18 +58,12 @@ class SelectionController(QObject):
         self._tone: Tone = "wait" if worker else "problem"
 
         if worker is not None:
-            thread = QThread(self)
-            self._thread = thread
-            worker.moveToThread(thread)
-            thread.started.connect(worker.run)
+            self._thread = thread = WorkerThread(worker, self)
             worker.chunk_failed.connect(self._chunk_failed)
             worker.dlx_rate_limited.connect(self._show_cooldown)
             worker.finished.connect(self._finished)
             worker.failed.connect(self._failed)
             worker.history_save_failed.connect(self._history_failed)
-            worker.finished.connect(thread.quit)
-            worker.failed.connect(thread.quit)
-            thread.finished.connect(worker.deleteLater)
             thread.finished.connect(self._stopped)
             thread.start()
 
@@ -229,5 +223,4 @@ class SelectionController(QObject):
         if self._thread is not None:
             if self._worker is not None:
                 self._worker.cancel()
-            self._thread.quit()
             self._thread.wait()
