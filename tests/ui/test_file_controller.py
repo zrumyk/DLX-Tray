@@ -9,6 +9,7 @@ from PySide6.QtGui import QTextCursor, QTextDocument
 from pytestqt.qtbot import QtBot
 from tests.conftest import FIXTURES_DIR
 from tests.fakes.fake_dlx import FakeDLXFactory
+from tests.fakes.pdf_files import make_pdf
 
 from dlx_tray.core.models import DEFAULT_TRANSLATION_OPTIONS, Language, NoteKind, PhilologicalNote
 from dlx_tray.core.pipeline import JobResult, TranslationJob
@@ -166,7 +167,7 @@ def test_unsaved_translation_and_text_draft_are_protected(
     [
         ("empty.txt", b" \n", "The file contains no text to translate."),
         ("broken.docx", b"broken", "Could not open the file."),
-        ("scanned_field_notes.pdf", None, "This PDF has no extractable text layer."),
+        ("empty.pdf", make_pdf(b""), "This PDF has no extractable text layer."),
     ],
 )
 def test_open_failure_keeps_the_draft(

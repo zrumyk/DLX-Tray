@@ -6,9 +6,11 @@ numbers of the old objects, which is how the format itself changes a document.
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import re
 import zlib
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
@@ -16,6 +18,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from hashlib import sha256
 from io import BytesIO
+from operator import itemgetter
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
@@ -43,9 +46,11 @@ _LOSSY = ("DCTDecode", "JPXDecode")
 # Less than this counts as the soft edge of a turned picture.
 _LEAST_EMPTY = 0.01
 _START = re.compile(rb"startxref\s+(\d+)")
+_OBJECT = re.compile(rb"(?<!\d)(\d{1,10})\s+\d{1,5}\s+obj\b")
 _JPEG_QUALITY = 85
 # The side of the small drawing that shows whether a picture has holes.
 _LOOK_SIDE = 400
+_COMPARED_SIDE = 64
 # The entries beside the data that change the look of a picture.
 _LOOKS = ("ColorSpace", "BitsPerComponent", "Decode", "ImageMask", "Filter", "DecodeParms")
 _KEPT = ("OC", "Interpolate", "Intent", "StructParent", "Metadata")
@@ -111,12 +116,20 @@ class _Found:
 
 @dataclass(slots=True)
 class _Shown:
-    """One place where a page shows a picture."""
+    """One place where a page shows a picture, still in the units of the page itself."""
 
-    found: _Found
+    page: int
+    index: int
     digest: bytes
-    place: PlacedPicture
-    tall: float
+    lossy: bool
+    # Where the corner, the right and the upper side of the picture are.
+    corner: Vector
+    right: Vector
+    up: Vector
+
+    @property
+    def name(self) -> str:
+        return f"{self.page}:{self.index}"
 
 
 class PdfPackage:
@@ -125,80 +138,102 @@ class PdfPackage:
     def __init__(self, data: bytes) -> None:
         self._data = data
         self._found: dict[str, _Found] = {}
+        # Names whose objects are looked up when the picture is read, because it takes time.
+        self._unsure: dict[str, bytes] = {}
+        self._objects: dict[int, tuple[bytes, str]] = {}
+        self._reader: Any = None
+        self._orders: dict[int, list[int]] = {}
 
     def find(self) -> PdfPictures:
         """List every different picture in the order of the pages."""
         with _PDFIUM, pdfium.PdfDocument(self._data) as document:
             # New objects would have to be encrypted too.
             is_closed = raw.FPDF_GetSecurityHandlerRevision(document.raw) != -1
-            shown = [item for number, page in enumerate(document) for item in _look(page, number)]
-        groups = self._group(shown) if shown and not is_closed else [()] * len(shown)
+            shown = [
+                item
+                for number, page in enumerate(document)
+                for item in _look(page, number, compares=is_closed)
+            ]
         result = PdfPictures()
+        if not shown:
+            return result
+        same: dict[bytes, dict[str, list[int]]] = {}
+        if not is_closed:
+            try:
+                self._objects = _Update(self._data).objects()
+            except Exception as exc:
+                log.warning("Could not look for the pictures of a PDF (%s)", type(exc).__name__)
+            for number, (digest, look) in self._objects.items():
+                same.setdefault(digest, {}).setdefault(look, []).append(number)
         known: dict[object, DocumentPicture] = {}
-        for item, numbers in zip(shown, groups, strict=True):
-            # Without its objects a picture can be seen but not replaced.
-            key = numbers or (item.digest, item.found.turn)
-            picture = known.get(key)
-            if picture is None:
-                name = item.place.name
-                self._found[name] = replace(item.found, numbers=numbers)
-                picture = DocumentPicture([name], partial(self.read, name))
-                picture.lossy = item.found.lossy
-                known[key] = picture
-                if numbers:
-                    result.pictures.append(picture)
-                else:
-                    result.left["others"] += 1
-            place = replace(item.place, name=picture.names[0])
-            picture.uses += 1
-            picture.height_cm = max(item.tall / _POINTS_PER_CM, picture.height_cm or 0.0)
-            # The same picture on two pages belongs to the paper.
-            picture.repeated = picture.repeated or any(
-                other.name == place.name and other.page != place.page for other in result.places
-            )
-            result.places.append(place)
+        first_pages: dict[str, int] = {}
+        with pdfplumber.open(BytesIO(self._data)) as document:
+            pages = document.pages
+            for item in shown:
+                found, place = _placed(item, pages[item.page])
+                looks = same.get(item.digest, {})
+                if len(looks) == 1:
+                    found = replace(found, numbers=tuple(next(iter(looks.values()))))
+                # The same data with another mask is another picture. Without its objects a picture
+                # can be seen but not replaced.
+                can_change = bool(looks)
+                key = found.numbers or ((item.digest, found.turn) if is_closed else item.name)
+                picture = known.get(key)
+                if picture is None:
+                    self._found[item.name] = found
+                    if len(looks) > 1:
+                        self._unsure[item.name] = item.digest
+                    picture = DocumentPicture([item.name], partial(self.read, item.name))
+                    picture.lossy = item.lossy
+                    known[key] = picture
+                    first_pages[item.name] = item.page
+                    if can_change:
+                        result.pictures.append(picture)
+                    else:
+                        result.left["others"] += 1
+                name = picture.names[0]
+                picture.uses += 1
+                tall = (place.bottom - place.top) / _POINTS_PER_CM
+                picture.height_cm = max(tall, picture.height_cm or 0.0)
+                # The same picture on two pages belongs to the paper.
+                picture.repeated = picture.repeated or first_pages[name] != item.page
+                result.places.append(replace(place, name=name))
         return result
 
-    def _group(self, shown: Sequence[_Shown]) -> list[tuple[int, ...]]:
-        """Give each place the objects that hold its picture, or none if that is not sure."""
-        try:
-            objects = _Update(self._data).objects()
-        except Exception as exc:
-            log.warning("Could not look for the pictures of a PDF (%s)", type(exc).__name__)
-            return [()] * len(shown)
-        same: dict[bytes, dict[str, list[int]]] = {}
-        for number, (digest, look) in objects.items():
-            same.setdefault(digest, {}).setdefault(look, []).append(number)
-        groups: list[tuple[int, ...]] = []
-        unsure: dict[int, list[int]] = {}
-        for position, item in enumerate(shown):
-            looks = same.get(item.digest, {})
-            groups.append(tuple(next(iter(looks.values()))) if len(looks) == 1 else ())
-            if len(looks) > 1:
-                # The same pixels with another mask or other colours are another picture.
-                unsure.setdefault(item.place.page, []).append(position)
-        for page, positions in unsure.items():
-            wanted = {shown[position].digest for position in positions}
-            numbers = [n for n in self._order(page) if n in objects and objects[n][0] in wanted]
-            digests = [shown[position].digest for position in positions]
-            if [objects[number][0] for number in numbers] != digests:
-                continue
-            for position, number in zip(positions, numbers, strict=True):
-                digest, look = objects[number]
-                groups[position] = tuple(same[digest][look])
-        return groups
-
-    def _order(self, page: int) -> list[int]:
-        """The numbers of the pictures in the order in which a page shows them."""
-        with pdfplumber.open(BytesIO(self._data), pages=[page + 1]) as document:
-            return [
-                getattr(image["stream"], "objid", None) or 0
-                for item in document.pages
-                for image in item.images
+    def _look_up(self, name: str) -> None:
+        """Find the object of a picture whose data stands in the file more than once."""
+        digest = self._unsure.get(name)
+        if digest is None:
+            return
+        page = self._found[name].page
+        if page not in self._orders:
+            if self._reader is None:
+                # It stays open, because every new one reads the tables of the file again.
+                self._reader = pdfplumber.open(BytesIO(self._data))
+            shown = self._reader.pages[page]
+            self._orders[page] = [
+                number
+                for image in shown.images
+                if (number := getattr(image["stream"], "objid", None) or 0) in self._objects
             ]
+            shown.close()
+        # Both readers show the pictures of a page in the same order.
+        numbers = [n for n in self._orders[page] if self._objects[n][0] == digest]
+        with _PDFIUM, pdfium.PdfDocument(self._data) as document:
+            places = [
+                item.index
+                for item in _look(document[page], page, compares=False)
+                if item.digest == digest
+            ]
+        if len(places) != len(numbers):
+            raise ValueError("The two readers do not agree.")
+        number = numbers[places.index(self._found[name].index)]
+        self._found[name] = replace(self._found[name], numbers=(number,))
+        del self._unsure[name]
 
     def read(self, name: str) -> bytes:
         """The picture as a reader sees it, in a format without a loss."""
+        self._look_up(name)
         stream = BytesIO()
         self._image(name).save(stream, "PNG", compress_level=1)
         return stream.getvalue()
@@ -207,7 +242,9 @@ class PdfPackage:
         """The same picture for another document, where a photo may lose a little."""
         image = self._image(name)
         if not self._found[name].lossy or image.mode not in ("L", "RGB"):
-            return self.read(name)
+            stream = BytesIO()
+            image.save(stream, "PNG")
+            return stream.getvalue()
         stream = BytesIO()
         image.save(stream, "JPEG", quality=_JPEG_QUALITY)
         return stream.getvalue()
@@ -219,6 +256,7 @@ class PdfPackage:
             width, height = item.get_px_size()
             # Without the turn of the page the drawing fits into the place of the old one.
             scale = min(1.0, _LOOK_SIDE / max(width, height))
+            _make_solid(item)
             item.set_matrix(pdfium.PdfMatrix(width * scale, 0, 0, height * scale, 0, 0))
             seen = item.get_bitmap(render=True, scale_to_original=False).to_pil()
             if _has_holes(seen):
@@ -260,44 +298,60 @@ class PdfPackage:
                 temporary.unlink(missing_ok=True)
 
 
-def _look(page: pdfium.PdfPage, number: int) -> list[_Shown]:
-    """Every picture of a page, with its place as pdfplumber measures it."""
-    quarters = page.get_rotation() // 90 % 4
-    left, bottom, right, top = page.get_mediabox() or (0, 0, *page.get_size())
-    width, height = right - left, top - bottom
+def _look(page: pdfium.PdfPage, number: int, *, compares: bool) -> list[_Shown]:
+    """Every picture of a page. A comparison also looks at how it is drawn, with its mask."""
     result = []
     for index, item in enumerate(_images(page)):
-        if min(item.get_px_size()) < _LEAST_SIDE:
+        size = item.get_px_size()
+        if min(size) < _LEAST_SIDE:
             continue
-        matrix = _matrix(item)
-        a, b, c, d, e, f = matrix.get()
-        corners = [
-            _turned(x - left, y - bottom, width, height, quarters)
-            for x, y in ((e, f), (e + a, f + b), (e + c, f + d), (e + a + c, f + b + d))
-        ]
-        across, up = [x for x, _y in corners], [y for _x, y in corners]
-        shown = width if quarters % 2 else height
-        area = (max(across) - min(across)) * (max(up) - min(up))
-        place = PlacedPicture(
-            f"{number}:{index}",
-            number,
-            shown - max(up),
-            shown - min(up),
-            min(across),
-            max(across),
-            area / max(width * height, 1.0),
-        )
-        directions = _direction((a, b), quarters), _direction((c, d), quarters)
-        found = _Found(
-            number,
-            index,
-            _TURNS.get(directions, _SAME),
-            any(name in _LOSSY for name in item.get_filters()),
-        )
-        digest = _digest(bytes(item.get_data(decode_simple=False)), *item.get_px_size())
-        result.append(_Shown(found, digest, place, max(up) - min(up)))
+        a, b, c, d, e, f = _matrix(item).get()
+        digest = _digest(bytes(item.get_data(decode_simple=False)), *size)
+        if compares:
+            item.set_matrix(pdfium.PdfMatrix(_COMPARED_SIDE, 0, 0, _COMPARED_SIDE, 0, 0))
+            drawn = item.get_bitmap(render=True, scale_to_original=False).to_pil()
+            digest += sha256(drawn.tobytes()).digest()
+            del drawn
+        lossy = any(name in _LOSSY for name in item.get_filters())
+        result.append(_Shown(number, index, digest, lossy, (e, f), (a, b), (c, d)))
     page.close()
     return result
+
+
+def _placed(item: _Shown, page: Any) -> tuple[_Found, PlacedPicture]:
+    """How a picture is turned, and where it stands, as pdfplumber measures its texts."""
+    quarters = int(page.rotation) // 90 % 4
+    left, bottom, right, top = page.page_obj.mediabox
+    left, right = sorted((left, right))
+    bottom, top = sorted((bottom, top))
+    width, height = right - left, top - bottom
+    (x, y), (a, b), (c, d) = item.corner, item.right, item.up
+    corners = [
+        _turned(x + across - left, y + up - bottom, width, height, quarters)
+        for across, up in ((0, 0), (a, b), (c, d), (a + c, b + d))
+    ]
+    columns, rows = [corner[0] for corner in corners], [corner[1] for corner in corners]
+    shown_height = width if quarters % 2 else height
+    area = (max(columns) - min(columns)) * (max(rows) - min(rows))
+    place = PlacedPicture(
+        item.name,
+        item.page,
+        shown_height - max(rows) + page.mediabox[1],
+        shown_height - min(rows) + page.mediabox[1],
+        min(columns) + page.mediabox[0],
+        max(columns) + page.mediabox[0],
+        area / max(width * height, 1.0),
+    )
+    turn = _TURNS.get((_direction(item.right, quarters), _direction(item.up, quarters)), _SAME)
+    return _Found(item.page, item.index, turn, item.lossy), place
+
+
+def _make_solid(item: Any) -> None:
+    """The page itself makes a pale picture pale, so its new version must not be pale already."""
+    colour = [ctypes.c_uint(0) for _ in range(4)]
+    if not raw.FPDFPageObj_GetFillColor(item.raw, *colour):
+        colour = [ctypes.c_uint(0) for _ in range(4)]
+    raw.FPDFPageObj_SetFillColor(item.raw, *(part.value for part in colour[:3]), 255)
 
 
 def _turned(x: float, y: float, width: float, height: float, quarters: int) -> Vector:
@@ -321,6 +375,7 @@ def pictures_between(
     pages: dict[str, set[int]] = {}
     for place in places:
         pages.setdefault(place.name, set()).add(place.page)
+    starts = [(item.page, item.top) for item in paragraphs]
     result: dict[int, list[tuple[str, float]]] = {}
     shown: set[str] = set()
     for place in sorted(places, key=lambda item: (item.page, item.top, item.left)):
@@ -332,16 +387,16 @@ def pictures_between(
         if is_paper or is_mark or is_repeated:
             continue
         shown.add(place.name)
-        before = next(
-            (
-                number
-                for number, item in enumerate(paragraphs)
-                if (item.page, item.top) > (place.page, place.top)
-            ),
-            len(paragraphs),
-        )
+        before = _first_after(starts, (place.page, place.top))
         result.setdefault(before, []).append((place.name, width / _POINTS_PER_CM))
     return result
+
+
+def _first_after(starts: Sequence[Vector], place: Vector) -> int:
+    """The first paragraph below a place. A page with two columns begins again at its top."""
+    first = bisect_left(starts, place[0], key=itemgetter(0))
+    last = bisect_right(starts, place[0], key=itemgetter(0))
+    return next((n for n in range(first, last) if starts[n] > place), last)
 
 
 def _images(page: pdfium.PdfPage) -> list[Any]:
@@ -392,6 +447,9 @@ class _Update:
         found = _START.findall(data)
         # A repaired file has no table that a new one could go on from, so it gets a whole one.
         is_repaired = any(type(table).__name__ == "PDFXRefFallback" for table in tables)
+        if is_repaired and {int(n) for n in _OBJECT.findall(data)} - self._old.keys():
+            # A whole table without some objects would hide them from every reader.
+            raise ValueError("The PDF has objects that cannot be listed.")
         self._previous = int(found[-1]) if found and not is_repaired else None
         size = self._trailer.get("Size", 0)
         self._next = max(max(self._old, default=0) + 1, size if isinstance(size, int) else 0)
@@ -424,7 +482,7 @@ class _Update:
         return item if hasattr(item, "rawdata") else None
 
     def _look(self, item: Any) -> str:
-        parts = [str(item.get(name)) for name in _LOOKS]
+        parts = [self._same(item.get(name)) for name in _LOOKS]
         for name in ("SMask", "Mask"):
             mask = item.get(name)
             if hasattr(mask, "objid"):
@@ -432,6 +490,16 @@ class _Update:
                 mask = sha256(mask.rawdata or b"").hexdigest() if mask is not None else None
             parts.append(str(mask))
         return " ".join(parts)
+
+    def _same(self, value: Any, depth: int = 5) -> str:
+        """Describe a value by what it holds, because joined files repeat equal objects."""
+        if hasattr(value, "resolve") and depth:
+            value = value.resolve()
+        if hasattr(value, "rawdata"):
+            return sha256(value.rawdata or b"").hexdigest()
+        if isinstance(value, list) and depth:
+            return " ".join(self._same(item, depth - 1) for item in value)
+        return str(value)
 
     def _head(self, place: int) -> bytes:
         return self._data[place : place + 4096].partition(b"stream")[0]

@@ -27,8 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from .office import OfficePackage
-    from .pdf_io import PdfParagraph
-    from .pdf_pictures import PdfPackage, PlacedPicture
+    from .pdf_pictures import PdfPackage
     from .pictures import DocumentPicture
     from .pieces import Piece
     from .pptx_io import Presentation
@@ -63,10 +62,10 @@ class SourceFile:
     pictures: tuple[DocumentPicture, ...] = ()
     pictures_left: tuple[tuple[str, int], ...] = ()
 
-    # Only for a PDF: where its paragraphs and its pictures stand.
+    # Only for a PDF.
     pdf: PdfPackage | None = None
-    paragraphs: tuple[PdfParagraph, ...] = ()
-    picture_places: tuple[PlacedPicture, ...] = ()
+    # The names and widths of its pictures before each paragraph.
+    picture_order: Mapping[int, Sequence[tuple[str, float]]] | None = None
 
     @property
     def picture_count(self) -> int:
@@ -276,7 +275,7 @@ class SourceFile:
 
     @classmethod
     def _read_pdf(cls, path: Path) -> SourceFile:
-        from .pdf_pictures import PdfPackage, PdfPictures
+        from .pdf_pictures import PdfPackage, PdfPictures, pictures_between
 
         check_input_file_size(path)
         data = path.read_bytes()
@@ -299,21 +298,13 @@ class SourceFile:
             pictures=tuple(found.pictures),
             pictures_left=tuple(found.left.items()),
             pdf=package,
-            paragraphs=paragraphs,
-            picture_places=tuple(found.places),
+            picture_order=pictures_between(paragraphs, found.places),
         )
 
     @property
     def places_pictures(self) -> bool:
         """Whether the Word document of a PDF gets pictures, and not only the text of its scans."""
-        return bool(self._order_of_pictures())
-
-    def _order_of_pictures(self) -> dict[int, list[tuple[str, float]]]:
-        if self.pdf is None:
-            return {}
-        from .pdf_pictures import pictures_between
-
-        return pictures_between(self.paragraphs, self.picture_places)
+        return bool(self.picture_order)
 
     def _pictures_between(
         self, pictures: Mapping[str, bytes]
@@ -321,7 +312,7 @@ class SourceFile:
         """All pictures of a PDF for its Word document, the translated and the other ones."""
         assert self.pdf is not None
         result: dict[int, list[tuple[bytes, float]]] = {}
-        for number, items in self._order_of_pictures().items():
+        for number, items in (self.picture_order or {}).items():
             for name, width in items:
                 try:
                     data = pictures.get(name) or self.pdf.read_small(name)

@@ -12,12 +12,12 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 from PySide6.QtCore import QUrl
 from pytestqt.qtbot import QtBot
 from tests.fakes.fake_dlx import FakeDLX, FakeDLXFactory
-from tests.fileio.test_pdf_pictures import make_pdf
+from tests.fakes.pdf_files import make_pdf
 from tests.ui.qml_view import choose_file, click, file_result, item, open_page
 
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import TranslationJob
-from dlx_tray.fileio.pdf_pictures import PdfPackage
+from dlx_tray.fileio.pdf_pictures import _Update
 from dlx_tray.fileio.pictures import DocumentPicture
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services import ocr
@@ -649,7 +649,7 @@ def test_a_locked_pdf_says_that_its_images_stay(
     path.write_bytes(
         make_pdf(b"q 300 0 0 80 50 200 cm /I Do Q BT /T 12 Tf 50 150 Td (A line of the page) Tj ET")
     )
-    monkeypatch.setattr(PdfPackage, "_group", lambda _package, shown: [()] * len(shown))
+    monkeypatch.setattr(_Update, "objects", lambda _update: {})
     choose_file_and_wait(shell, qtbot, path)
     click(shell, "file_pictures")
     click(shell, "file_translate")

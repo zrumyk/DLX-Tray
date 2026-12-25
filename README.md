@@ -361,4 +361,5 @@ may conflict with DeepL's terms of service. Use at your own risk.
 ## License
 
 [MIT](LICENSE). DLX is distributed under its own MIT license. The installer contains Tesseract and its language models
-under the Apache License 2.0. The licenses of its libraries are in the installation folder, in `_internal/tesserocr-licenses`.
+under the Apache License 2.0, and PDFium under BSD-3-Clause and Apache 2.0. The licenses of their libraries are in the installation
+folder, in `_internal/tesserocr-licenses` and `_internal/pypdfium2-licenses`.

@@ -1,10 +1,10 @@
 """Read the pictures of a PDF and append new ones to its bytes (ADR-088)."""
 
 import re
-import zlib
 from collections.abc import Callable, Sequence
 from io import BytesIO
 from pathlib import Path
+from time import perf_counter
 
 import pdfplumber
 import pypdfium2 as pdfium
@@ -12,70 +12,11 @@ import pytest
 from docx import Document
 from PIL import Image, ImageChops, ImageDraw
 from tests.conftest import FIXTURES_DIR
+from tests.fakes.pdf_files import BLUE, RED, make_image, make_pdf, make_stream, marked
 
 from dlx_tray.fileio.pdf_io import NoTextLayerError, PdfParagraph
 from dlx_tray.fileio.pdf_pictures import PdfPackage, PlacedPicture, pictures_between
 from dlx_tray.fileio.translation import SourceFile
-
-RED, BLUE = (200, 0, 0), (0, 0, 200)
-FORM = b"q 300 0 0 80 50 100 cm /I Do Q"
-
-
-def marked(size: tuple[int, int] = (120, 40), mark: tuple[int, int, int] = RED) -> Image.Image:
-    """A picture with a mark in its upper left corner, which shows how it is turned."""
-    image = Image.new("RGB", size, "white")
-    ImageDraw.Draw(image).rectangle((0, 0, size[0] // 4, size[1] // 2), fill=mark)
-    return image
-
-
-def _stream(head: bytes, data: bytes) -> bytes:
-    return b"<<%s/Length %d>>\nstream\n%s\nendstream" % (head, len(data), data)
-
-
-def _image(image: Image.Image, more: bytes = b"") -> bytes:
-    head = b"/Type/XObject/Subtype/Image/Width %d/Height %d/BitsPerComponent 8" % image.size
-    colours = b"/ColorSpace/DeviceRGB" if image.mode == "RGB" else b"/ColorSpace/DeviceGray"
-    return _stream(head + colours + b"/Filter/FlateDecode" + more, zlib.compress(image.tobytes()))
-
-
-def make_pdf(
-    content: bytes,
-    *,
-    page: bytes = b"",
-    image: bytes = b"",
-    streams: bool = False,
-    form: bytes = FORM,
-    more: Sequence[bytes] = (),
-) -> bytes:
-    """A page with the picture /I, a form /F that shows it too, and a font /T."""
-    resources = b"/Resources<</XObject<</I 5 0 R/F 6 0 R/J 9 0 R>>/Font<</T 7 0 R>>>>"
-    objects = [
-        b"<</Type/Catalog/Pages 2 0 R>>",
-        b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
-        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 300]/Contents 4 0 R%s%s>>" % (page, resources),
-        _stream(b"", content),
-        image or _image(marked()),
-        _stream(b"/Type/XObject/Subtype/Form/BBox[0 0 400 300]" + resources, form),
-        b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
-        _image(Image.linear_gradient("L").resize((120, 40))),
-        *more,
-    ]
-    data, places = b"%PDF-1.7\n", []
-    for number, item in enumerate(objects, 1):
-        places.append(len(data))
-        data += b"%d 0 obj\n%s\nendobj\n" % (number, item)
-    start, size = len(data), len(objects) + 1
-    if streams:
-        places.append(start)
-        rows = b"".join(b"\1" + place.to_bytes(4) + b"\0" for place in places)
-        head = b"/Type/XRef/W[1 4 1]/Index[1 %d]/Size %d/Root 1 0 R" % (size, size + 1)
-        data += b"%d 0 obj\n%s\nendobj\n" % (size, _stream(head, rows))
-    else:
-        rows = b"".join(b"%010d 00000 n \n" % place for place in places)
-        data += b"xref\n0 %d\n0000000000 65535 f \n%s" % (size, rows)
-        data += b"trailer\n<</Size %d/Root 1 0 R>>\n" % size
-    return data + b"startxref\n%d\n%%%%EOF" % start
-
 
 SHOWN = b"q 300 0 0 80 50 200 cm /I Do Q"
 WORDS = b" BT /T 12 Tf 50 150 Td (A line of the page) Tj ET"
@@ -171,7 +112,7 @@ def test_a_turned_picture_is_read_upright(tmp_path: Path, matrix: bytes, page: b
 
 def test_a_mask_keeps_the_page_behind_the_picture(tmp_path: Path) -> None:
     ground = b"0 0.5 0 rg 0 0 400 300 re f "
-    old = make_pdf(ground + SHOWN, image=_image(marked(), b"/SMask 8 0 R"))
+    old = make_pdf(ground + SHOWN, image=make_image(marked(), b"/SMask 8 0 R"))
     (picture,) = PdfPackage(old).find().pictures
     seen = opened(picture.read())
     lowest, highest = seen.getchannel("A").getextrema()
@@ -212,7 +153,7 @@ def test_the_same_picture_on_two_pages_is_repeated(tmp_path: Path) -> None:
 
 
 def test_small_marks_are_no_pictures() -> None:
-    small = make_pdf(SHOWN, image=_image(marked((12, 12))))
+    small = make_pdf(SHOWN, image=make_image(marked((12, 12))))
     found = PdfPackage(small).find()
     assert not found.pictures and not found.left
 
@@ -303,7 +244,7 @@ def is_same(before: Image.Image, after: Image.Image, near: int = 60) -> bool:
     return difference.point([255 * (value > near) for value in range(256)]).getbbox() is None
 
 
-MASKED = _image(marked(), b"/SMask 8 0 R")
+MASKED = make_image(marked(), b"/SMask 8 0 R")
 
 
 @pytest.mark.parametrize("image", [b"", MASKED])
@@ -334,8 +275,8 @@ def test_the_same_pixels_with_another_mask_are_another_picture(tmp_path: Path) -
         ImageDraw.Draw(mask).rectangle((60 * number, 0, 60 * number + 40, 39), fill=255)
     old = make_pdf(
         SHOWN + b" q 300 0 0 80 50 50 cm /J Do Q",
-        image=_image(black, b"/SMask 10 0 R"),
-        more=[_image(black, b"/SMask 11 0 R"), _image(masks[0]), _image(masks[1])],
+        image=make_image(black, b"/SMask 10 0 R"),
+        more=[make_image(black, b"/SMask 11 0 R"), make_image(masks[0]), make_image(masks[1])],
     )
     found = PdfPackage(old).find()
     assert [item.uses for item in found.pictures] == [1, 1] and not found.left
@@ -418,13 +359,13 @@ def test_the_order_follows_what_a_reader_sees(
         b"q %s cm /%s Do Q" % (matrix, name)
         for matrix, name in zip(matrices, (b"I", b"J"), strict=True)
     )
-    found = PdfPackage(make_pdf(content, page=page, more=[_image(marked(mark=BLUE))])).find()
+    found = PdfPackage(make_pdf(content, page=page, more=[make_image(marked(mark=BLUE))])).find()
     first, second = found.places
     assert first.top < first.bottom <= second.top < second.bottom
     assert first.right - first.left == pytest.approx(150)
     assert first.bottom - first.top == pytest.approx(40)
     # The place agrees with the one of the text.
-    data = make_pdf(content, page=page, more=[_image(marked(mark=BLUE))])
+    data = make_pdf(content, page=page, more=[make_image(marked(mark=BLUE))])
     with pdfplumber.open(BytesIO(data)) as document:
         seen = sorted(image["top"] for image in document.pages[0].images)
     assert seen == pytest.approx([first.top, second.top])
@@ -437,7 +378,7 @@ def test_photos_stay_small_in_the_word_file_and_a_bad_one_is_left_out(
     stream = BytesIO()
     photo.save(stream, "JPEG", quality=85)
     head = b"/Type/XObject/Subtype/Image/Width 600/Height 400/BitsPerComponent 8"
-    image = _stream(head + b"/ColorSpace/DeviceRGB/Filter/DCTDecode", stream.getvalue())
+    image = make_stream(head + b"/ColorSpace/DeviceRGB/Filter/DCTDecode", stream.getvalue())
     path = tmp_path / "photo.pdf"
     path.write_bytes(make_pdf(SHOWN + WORDS, image=image))
     source = SourceFile.read(path)
@@ -453,6 +394,70 @@ def test_photos_stay_small_in_the_word_file_and_a_bad_one_is_left_out(
 
 
 def test_a_hidden_layer_stays_hidden(tmp_path: Path) -> None:
-    old = make_pdf(SHOWN, image=_image(marked(), b"/OC 7 0 R/Interpolate true"))
+    old = make_pdf(SHOWN, image=make_image(marked(), b"/OC 7 0 R/Interpolate true"))
     new = replaced(old, marked(mark=BLUE), tmp_path)[len(old) :]
     assert b"/OC 7 0 R" in new and b"/Interpolate true" in new
+
+
+@pytest.mark.parametrize(
+    "box",
+    [b"/MediaBox[0 500 400 800]", b"/MediaBox[-50 0 350 300]", b"/MediaBox[0 0 400 842]", b""],
+)
+@pytest.mark.parametrize("turn", [b"", b"/Rotate 90", b"/Rotate 270"])
+def test_the_place_is_the_one_of_the_text(tmp_path: Path, box: bytes, turn: bytes) -> None:
+    # Without a box of its own the page has the one of all pages.
+    pages = b"" if box else b"/MediaBox[0 0 595 842]"
+    data = make_pdf(b"q 150 0 0 40 50 600 cm /I Do Q", page=turn, box=box, pages=pages)
+    (place,) = PdfPackage(data).find().places
+    with pdfplumber.open(BytesIO(data)) as document:
+        (image,) = document.pages[0].images
+    seen = [image[name] for name in ("top", "bottom", "x0", "x1")]
+    assert [place.top, place.bottom, place.left, place.right] == pytest.approx(seen, abs=0.01)
+
+
+def test_a_pale_picture_does_not_get_paler(tmp_path: Path) -> None:
+    pale = b"/GS<</CA 0.5/ca 0.5>>"
+    data = make_pdf(b"0 1 0 rg 0 0 400 300 re f /GS gs " + SHOWN)
+    data = data.replace(b"/Resources<<", b"/Resources<</ExtGState<<%s>>" % pale)
+    assert is_same(*unchanged(data, tmp_path), near=6)
+
+
+def test_a_file_with_lost_objects_keeps_its_pictures() -> None:
+    old = _wrong_start(make_pdf(SHOWN + WORDS)).replace(b"endobj\n4 0 obj", b"endobj 4 0 obj")
+    found = PdfPackage(old).find()
+    assert not found.pictures and found.left == {"others": 1}
+
+
+def test_equal_pictures_of_joined_files_are_one(tmp_path: Path) -> None:
+    space = b"[/ICCBased %d 0 R]"
+    profile = make_stream(b"/N 3/Alternate/DeviceRGB", b"the same profile")
+    old = make_pdf(
+        SHOWN + b" q 300 0 0 80 50 50 cm /J Do Q",
+        image=make_image(marked()).replace(b"/DeviceRGB", space % 10),
+        more=[make_image(marked()).replace(b"/DeviceRGB", space % 11), profile, profile],
+    )
+    (picture,) = PdfPackage(old).find().pictures
+    assert picture.uses == 2
+    new = replaced(old, marked(mark=BLUE), tmp_path)
+    assert [render(new).getpixel((60, row)) for row in (25, 175)] == [BLUE, BLUE]
+
+
+def test_performance_with_layers_on_many_pages(tmp_path: Path) -> None:
+    """The layers of a scan have the same bytes, and nobody may wait for them at the opening."""
+    black = Image.new("RGB", (120, 40))
+    data = make_pdf(
+        SHOWN + b" q 300 0 0 80 50 50 cm /J Do Q",
+        image=make_image(black, b"/SMask 8 0 R"),
+        more=[make_image(black)],
+    )
+    with pdfium.PdfDocument.new() as many, pdfium.PdfDocument(data) as one:
+        for _ in range(150):
+            many.import_pages(one)
+        many.save(tmp_path / "many.pdf")
+    package = PdfPackage((tmp_path / "many.pdf").read_bytes())
+    started = perf_counter()
+    found = package.find()
+    assert perf_counter() - started < 2
+    assert len(found.places) == 300
+    for picture in found.pictures[:2]:
+        assert opened(picture.read()).size[0] == 120
