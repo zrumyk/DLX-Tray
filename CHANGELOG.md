@@ -6,16 +6,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.7.0] - 2026-12-25
+
 ### Added
 - **An unsaved translation of a file is no longer lost** when Setup or Windows closes the app, also from the tray. The app asks first, and Windows shows why it waits. A copy of the finished file stays in
   the profile until it is saved or discarded, so the next start offers it even after a crash or a power cut.
 - **A backup**: **Settings → Backup** writes one file with the glossaries, saved translations and settings, and with the history if you want. It brings them to another computer, adds them to the data there
   or takes its place. You can go back for 7 days. Keys and tokens are never in the file.
-- **All text of a Word file is translated**: text boxes, form fields, footnotes, endnotes, tracked insertions, moved text and links made with fields. Before, a paragraph with a page break, a soft hyphen or
+- **More text of a Word file is translated**: text boxes, form fields, footnotes, endnotes, tracked insertions, moved text and links made with fields. Before, a paragraph with a page break, a soft hyphen or
   the mark of a note in the wrong place could stay in the original language without a word.
 - **The language of a text on the screen or in an image** is found among 30 languages, not only Ukrainian, English and German. If the app is not sure, it says so, sends nothing and lets you choose.
   The same place is then read again.
-- Over the screen you can choose the language of the text (**S**) and swap the languages (**X**) at any time. The choice stays for the next text. **Images** has the button to swap too.
+- Over the screen you can choose the language of the text (**S**) and swap the languages (**X**) at any time. A chosen language stays for the next text, a swap does not. **Images** has the button to swap too.
 - **Files** names what cannot be translated and how much of it there is, for example formulas, comments or charts. **Details** says why.
 
 ### Changed
@@ -501,7 +503,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.6.0...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.7.0...HEAD
+[4.7.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.6.0...v4.7.0
 [4.6.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.5.0...v4.6.0
 [4.5.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.4.0...v4.5.0
 [4.4.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.3.0...v4.4.0
