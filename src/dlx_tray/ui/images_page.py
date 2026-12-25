@@ -106,6 +106,10 @@ class ReadPicture:
     paragraphs: tuple[Paragraph, ...] = ()
     places: tuple[Place, ...] = ()
     doubtful: bool = False
+    # What the engine says about the language, see `Recognition`.
+    language: Language = Language.AUTO
+    unsure: bool = False
+    suggestion: Language | None = None
 
 
 def _divided(recognition: ocr.Recognition, picture: QImage, preview: QImage) -> ReadPicture:
@@ -159,10 +163,12 @@ class _Recognition(QThread):
         parent: QObject,
         *,
         reads: bool,
+        trusted: bool = False,
     ) -> None:
         super().__init__(parent)
         self._known = known
         self.reads = reads
+        self._trusted = trusted
         self._load = load
         self.language = language
         self.cancel = Event()
@@ -190,7 +196,7 @@ class _Recognition(QThread):
             if not self.reads:
                 return
             recognition = self._known or ocr.recognize(
-                ScaledPicture(image), self.language, cancel=self.cancel
+                ScaledPicture(image), self.language, cancel=self.cancel, trusted=self._trusted
             )
             if self.cancel.is_set():
                 raise ocr.OcrCancelledError
@@ -200,6 +206,12 @@ class _Recognition(QThread):
                 log.warning("Could not find the places of a text (%s)", type(exc).__name__)
                 text = recognition.text
                 self.result = ReadPicture((Paragraph(text),) if text else (), (), True)
+            self.result = replace(
+                self.result,
+                language=recognition.language,
+                unsure=recognition.unsure,
+                suggestion=recognition.suggestion,
+            )
         except ocr.OcrCancelledError:
             self.error = ocr.OcrCancelledError
         except Exception as exc:
@@ -248,6 +260,8 @@ class ImagesPage(QObject):
     text_wanted = Signal()
     stage_changed = Signal()
     notice_changed = Signal()
+    # The language of the text seems to be another one, and `doubt` has the question.
+    doubt_raised = Signal()
     # The page needs an answer before it can drop the corrections of the user.
     discard_requested = Signal(object)
 
@@ -273,14 +287,22 @@ class ImagesPage(QObject):
         self._tied = TiedText()
         self._places: tuple[Place, ...] = ()
         self._recognised = ""
-        # The language that the present text was read in.
+        # The chosen language when the present text was read.
         self._read_language = language
+        # The models that have read it, if the automatic mode found another language.
+        self._found_language: Language | None = None
+        # A reading that waits for the word of the user, because its language seems to be wrong.
+        self._unsure: ReadPicture | None = None
         # Loads the image that the page shows or still reads.
         self._load: Callable[[], QImage] | None = None
         self._image = QImage()
         self._path: Path | None = None
         # What to do with the text once it is read.
         self._after: Callable[[], None] | None = None
+        # The language was chosen for the present image and not for an earlier one.
+        self._chosen_here = False
+        # The same while the user is asked about the language.
+        self._after_doubt: Callable[[], None] | None = None
         self._has_picture = False
         self._picture_size = QSize()
         self._revision = 0
@@ -351,6 +373,53 @@ class ImagesPage(QObject):
     def is_automatic(self) -> bool:
         return self.language is Language.AUTO
 
+    @property
+    def found_language(self) -> Language | None:
+        """What the recognition has found out, as long as the language was not chosen."""
+        fits = self.is_automatic and self._stage == "text" and not self.needs_reading
+        return self._found_language if fits else None
+
+    @qt_property("QVariantMap", notify=changed)
+    def doubt(self) -> dict[str, object]:
+        """The question about the language of a text that was read but not used, or nothing."""
+        if self._unsure is None:
+            return {}
+        better = self._unsure.suggestion
+        names = {item["code"]: item["name"] for item in self._languages}
+        return {
+            "code": better.value if better is not None else "",
+            "name": names[better.value] if better is not None else "",
+            "can_keep": bool(self._unsure.paragraphs),
+            "is_empty": better is None and not self._unsure.paragraphs,
+        }
+
+    @Slot(str)
+    def read_as(self, code: str) -> None:
+        """Read the image again in another language, and go on with what the user wanted."""
+        after = self._after_doubt
+        self.choose_language(code)
+        if self._stage in ("ready", "text", "nothing") and self._has_picture:
+            self.read(after or self.text_wanted.emit)
+
+    @Slot()
+    def keep_reading(self) -> None:
+        """The user has looked at the image and trusts the reading."""
+        read, after = self._unsure, self._after_doubt
+        if read is None or not read.paragraphs:
+            return
+
+        def use() -> None:
+            self._take(read, self.language)
+            if after is not None:
+                after()
+
+        self.when_discardable(use)
+
+    def _take(self, read: ReadPicture, language: Language) -> None:
+        self._read_language = language
+        self._found_language = read.language if read.language is not language else None
+        self._show("text", read)
+
     @qt_property(str, notify=changed)
     def shortcut(self) -> str:
         return self._shortcut
@@ -359,6 +428,8 @@ class ImagesPage(QObject):
     def choose_language(self, code: str) -> None:
         """The next reading uses it. Only one that is running begins again at once."""
         self.language = Language(code)
+        self._chosen_here = self._has_picture
+        self._forget_doubt()
         self.clear_notice()
         if self._stage == "reading":
             self._start_reading()
@@ -514,7 +585,11 @@ class ImagesPage(QObject):
         self._set_stage("text")
         return True
 
+    def _forget_doubt(self) -> None:
+        self._unsure = self._after_doubt = None
+
     def _set_stage(self, stage: str) -> None:
+        self._forget_doubt()
         self._reads_again = False
         self._stage = stage
         self._notice = {}
@@ -567,7 +642,10 @@ class ImagesPage(QObject):
 
     def _start(self, known: ocr.Recognition | None, *, reads: bool, is_new: bool = False) -> None:
         assert self._load is not None
-        job = _Recognition(self._load, self.language, known, self, reads=reads)
+        if is_new:
+            self._chosen_here = False
+        trusted = self._chosen_here and not self.is_automatic
+        job = _Recognition(self._load, self.language, known, self, reads=reads, trusted=trusted)
         self._job = job
         self._running.add(job)
         job.image_read.connect(lambda image, preview: self._image_read(job, image, preview))
@@ -606,27 +684,23 @@ class ImagesPage(QObject):
             self._show_error(job.error)
         elif job.result is None:
             self._show("ready")
+        elif job.result.suggestion is not None or (job.result.unsure and job.result.paragraphs):
+            if not self._keep_old_text():
+                self._show("ready")
+            self._ask_about_language(job.result, after)
         elif job.result.paragraphs:
-            self._read_language = job.language
-            self._show("text", job.result)
+            self._take(job.result, job.language)
             if after is not None:
                 after()
         else:
-            hint = (
-                self.tr("If the text is in another language, choose it above.") + " "
-                if self.is_automatic
-                else ""
-            )
             if not self._keep_old_text():
                 self._show("nothing")
-            self.show_notice(
-                self.tr("No text found"),
-                hint
-                + self.tr(
-                    "Select an area that shows the whole text, or enlarge it on the screen and "
-                    "capture it again. Handwriting is not recognised."
-                ),
-            )
+            self._ask_about_language(job.result, after)
+
+    def _ask_about_language(self, read: ReadPicture, after: Callable[[], None] | None) -> None:
+        self._unsure, self._after_doubt = read, after
+        self.changed.emit()
+        self.doubt_raised.emit()
 
     def _show_error(self, error: type[Exception] | None) -> None:
         if error in (ImageUnreadableError, ImageTooLargeError):

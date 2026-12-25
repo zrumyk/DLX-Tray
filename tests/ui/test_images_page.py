@@ -38,11 +38,15 @@ class FakeOcr:
         self.answers: list[Answer] = []
         self.languages: list[Language] = []
         self.sizes: list[tuple[int, int]] = []
+        self.trusted: list[bool] = []
         self.held = Event()
         self.held.set()
 
-    def __call__(self, picture: ocr.Picture, language: Language, *, cancel: Event) -> Recognition:
+    def __call__(
+        self, picture: ocr.Picture, language: Language, *, cancel: Event, trusted: bool
+    ) -> Recognition:
         self.languages.append(language)
+        self.trusted.append(trusted)
         self.sizes.append((picture.width, picture.height))
         self.held.wait(5)
         if cancel.is_set():
@@ -339,7 +343,6 @@ def test_doubtful_text_shows_a_warning(
 @pytest.mark.parametrize(
     ("answer", "title"),
     [
-        (Recognition(""), "No text found"),
         (OcrTimeoutError(), "Reading takes too long"),
         (OcrUnavailableError(), "Could not start the text recognition"),
         (MemoryError(), "Could not read the image"),
@@ -667,11 +670,13 @@ def test_a_new_reading_keeps_the_old_text_until_it_succeeds(
     assert shell.images.text == "Hafen" and shell.image_result.stage == "done"
     engine.held.set()
 
-    for answer, title in ((Recognition(""), "No text found"), (OcrTimeoutError(), "Reading")):
+    for answer in (Recognition(""), OcrTimeoutError()):
         engine.answers.append(answer)
         shell.images.read_text()
         finish(shell, qtbot)
-        assert shell.images.notice["title"].startswith(title)
+        asked = bool(shell.images.doubt)
+        assert asked is isinstance(answer, Recognition)
+        assert bool(shell.images.notice) is not asked
         assert shell.images.text == "Hafen" and shell.image_result.stage == "done"
     # The next choice makes the notice old.
     shell.images.choose_language("auto")
@@ -757,3 +762,98 @@ def test_the_scroll_bar_moves_the_picture_with_the_bar(
     QTest.mouseMove(shell.window, start + QPoint(0, 30))
     QTest.mouseRelease(shell.window, Qt.MouseButton.LeftButton, pos=start + QPoint(0, 30))
     assert inside.property("contentY") > before
+
+
+def test_an_image_without_text_asks_for_its_language(
+    shell: Shell, qtbot: QtBot, show: Show, engine: FakeOcr
+) -> None:
+    show(Recognition(""))
+    assert shell.images.stage == "nothing" and not shell.images.notice
+    assert text(shell, "doubt_title") == "No text found"
+    qtbot.waitUntil(item(shell, "doubt_languages").hasActiveFocus)
+    assert not item(shell, "doubt_keep").isVisible()
+    assert not item(shell, "doubt_suggested").isVisible()
+    shell.images.read_as("JA")
+    finish(shell, qtbot)
+    assert engine.languages == [Language.AUTO, Language.JA]
+    assert shell.images.stage == "text" and not shell.images.doubt
+
+
+def test_a_doubtful_language_is_not_sent(
+    shell: Shell, qtbot: QtBot, show: Show, engine: FakeOcr, translator: FakeTranslator
+) -> None:
+    shell.page_requested.emit("images")
+    shell.images.choose_language("DE")
+    shell.images.open_image(picture())
+    finish(shell, qtbot)
+    engine.answers.append(Recognition("Mosf", unsure=True, suggestion=Language.PL))
+    click(shell, "image_translate")
+    finish(shell, qtbot)
+    assert text(shell, "doubt_title").endswith("another language: Polish")
+    assert not translator.calls and not shell.images.text
+    assert not item(shell, "image_translate").isEnabled()
+    qtbot.waitUntil(item(shell, "doubt_suggested").hasActiveFocus)
+    # The answer goes on with what the user wanted.
+    click(shell, "doubt_suggested")
+    qtbot.waitUntil(lambda: shell.image_result.stage == "done")
+    assert engine.languages == [Language.DE, Language.PL] and len(translator.calls) == 1
+    assert shell.images.language is Language.PL
+
+
+def test_a_doubtful_reading_can_be_used_anyway(
+    shell: Shell, qtbot: QtBot, show: Show, engine: FakeOcr, translator: FakeTranslator
+) -> None:
+    show(Recognition("Hafen", unsure=True))
+    assert text(shell, "doubt_title").startswith("Could not tell") and not translator.calls
+    click(shell, "doubt_keep")
+    assert shell.images.text == "Hafen" and not shell.images.doubt
+    assert not shell.images.needs_reading and len(engine.languages) == 1
+
+
+def test_the_languages_of_an_image_can_be_swapped(
+    shell: Shell, qtbot: QtBot, show: Show, engine: FakeOcr, translator: FakeTranslator
+) -> None:
+    show()
+    swap = item(shell, "image_swap")
+    assert not swap.isEnabled()
+    shell.images.close()
+    show(Recognition("Hafen", language=Language.PL))
+    assert shell.image_result.detected_name == "Polish" and swap.isEnabled()
+    click(shell, "image_swap")
+    assert shell.images.language is Language.UK
+    assert shell.translation.languages[1] is Language.PL
+    # The text stays, and nothing is read or sent before the next click.
+    QTest.qWait(30)
+    assert shell.images.text == "Hafen" and shell.images.needs_reading
+    assert len(engine.languages) == 2 and not translator.calls
+    click(shell, "image_translate")
+    qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
+    assert engine.languages[-1] is Language.UK
+    click(shell, "image_swap")
+    assert shell.images.language is Language.PL and shell.image_result.outdated == "language"
+    assert len(translator.calls) == 1
+
+
+def test_a_language_is_trusted_only_for_the_image_it_was_chosen_for(
+    shell: Shell, qtbot: QtBot, show: Show, engine: FakeOcr
+) -> None:
+    show(Recognition("Hafen", unsure=True))
+    shell.images.read_as("PL")
+    finish(shell, qtbot)
+    show()
+    assert engine.trusted == [False, True, False]
+
+
+def test_corrections_are_not_lost_to_a_doubtful_reading(
+    shell: Shell, qtbot: QtBot, show: Show, engine: FakeOcr
+) -> None:
+    show()
+    shell.images.choose_language("PL")
+    engine.answers.append(Recognition("Mosf", unsure=True))
+    shell.images.read_text()
+    finish(shell, qtbot)
+    shell.images.document.setPlainText("my own words")
+    click(shell, "doubt_keep")
+    assert shell.question and shell.images.text == "my own words"
+    shell.answer_question(True, False)
+    assert shell.images.text == "Mosf"

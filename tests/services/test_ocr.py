@@ -25,7 +25,6 @@ from dlx_tray.services.ocr import (
     Pixels,
     enlargement,
     join_lines,
-    read_fragments,
     recognize,
 )
 
@@ -216,6 +215,11 @@ def dialog() -> Drawing:
     return Drawing(image)
 
 
+def read_fragments(*args: Any, **options: Any) -> list[ocr.Fragment]:
+    """The places for a translation over the screen."""
+    return list(recognize(*args, **options, reviewed=False).fragments)
+
+
 @needs("eng")
 def test_buttons_are_found_with_their_places(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
@@ -302,7 +306,7 @@ def test_a_poor_reading_of_the_parts_tries_the_whole_picture(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The confidence of single parts does not matter, for some have hardly any text."""
-    poor = ocr._Reading((), (), (), 0)
+    poor = ocr.Reading((), (), (), 0)
     monkeypatch.setattr(ocr, "_read_parts", lambda *_args: (poor, poor))
     found = read_fragments(screen(), Language.EN, cancel=Event())
     assert len(found) > 25
@@ -387,7 +391,7 @@ def test_a_line_cut_by_the_layout_comes_from_the_second_reading(
     monkeypatch: pytest.MonkeyPatch, whole: Fragment, expected: str
 ) -> None:
     cut = Fragment("In fog the f", 10, 100, 100, 114, 10, 95)
-    reading = ocr._Reading((), (), (95.0,), 100)
+    reading = ocr.Reading((), (), (95.0,), 100)
     monkeypatch.setattr(ocr, "_parts", lambda _clean: [Mock(), Mock()])
     monkeypatch.setattr(ocr, "_read_parts", lambda *_args: (reading, reading))
     monkeypatch.setattr(ocr, "_fragments", Mock(side_effect=[[cut], [whole]]))
@@ -438,14 +442,14 @@ def test_a_slow_second_reading_does_not_hold_the_review_up(
 ) -> None:
     """As in a photo, where every texture looks like letters."""
     ended = Event()
-    read = ocr._read
+    read = ocr.read_pixels
 
     def slow(api: Any, pixels: Pixels, mode: Any, cancel: Event, deadline: float) -> Any:
         if int(mode) == 11 and pixels.height > ocr._FEW_LINES_HEIGHT:
             ended.wait(5)
         return read(api, pixels, mode, cancel, deadline)
 
-    monkeypatch.setattr(ocr, "_read", slow)
+    monkeypatch.setattr(ocr, "read_pixels", slow)
     picture = draw("\n".join(row_text(row) for row in range(8)))
     started = monotonic()
     result = recognize(picture, Language.EN, cancel=Event())

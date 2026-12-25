@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import QtQuick.Layouts
 
@@ -18,9 +17,11 @@ Item {
     readonly property bool working: reading || translation.stage === "translating"
     readonly property bool finished: translation.stage === "done"
     readonly property bool hasText: images.stage === "text" && !images.needs_reading
-    readonly property bool canTranslate: shell.translation_controller.can_start && !working && (images.needs_reading || images.has_text)
+    readonly property bool canTranslate: shell.translation_controller.can_start && !working && !asksLanguage && (images.needs_reading || images.has_text)
     // What the user changed after the translation.
     readonly property string outdated: translation.outdated || (finished && shell.image_term_changes.differs ? "terms" : "")
+    // The question about the language has its own buttons to go on.
+    readonly property bool asksLanguage: images.doubt.code !== undefined
     property bool textWanted: false
     readonly property bool textShown: textWanted && images.stage === "text"
     readonly property bool narrow: width < 760
@@ -29,7 +30,9 @@ Item {
     signal glossariesRequested
 
     function takeFocus(): void {
-        if (empty)
+        if (asksLanguage)
+            (doubt.item as LanguageDoubt).takeFocus();
+        else if (empty)
             capture.forceActiveFocus(Qt.OtherFocusReason);
         else if (textShown)
             pane.takeFocus();
@@ -106,6 +109,12 @@ Item {
             if (page.visible) {
                 pane.takeFocus();
                 page.Accessible.announce(qsTr("Text recognised."));
+            }
+        }
+        function onDoubt_raised(): void {
+            if (page.visible) {
+                (doubt.item as LanguageDoubt).announce();
+                Qt.callLater(page.takeFocus);
             }
         }
         function onNotice_changed(): void {
@@ -193,26 +202,29 @@ Item {
                 id: sourceLanguage
                 objectName: "image_languages"
                 // The target goes first when there is little room.
-                most: Math.max(110, languages.most - targetLanguage.wanted - 20)
+                most: Math.max(110, languages.most - targetLanguage.wanted - swap.width)
                 label: qsTr("Language of the text in the image")
                 model: page.images.languages
                 code: page.images.language_code
                 enabled: page.translation.stage !== "translating"
-                Accessible.description: page.images.is_automatic ? qsTr("Ukrainian, English, German") : ""
-                ToolTip.text: page.images.is_automatic ? qsTr("Automatic: Ukrainian, English, German") : shown
-                ToolTip.visible: hovered && !down && (page.images.is_automatic || width < wanted)
+                detected: page.translation.detected_name
                 onChosen: code => page.images.choose_language(code)
             }
-            Icon {
-                height: sourceLanguage.height
-                size: 13
-                text: "\uE72A"
-                color: Theme.muted
+            HintArea {
+                hint: swap.hint
+
+                SwapButton {
+                    id: swap
+                    objectName: "image_swap"
+                    enabled: page.translation.can_swap
+                    hint: enabled ? qsTr("Swap the languages. Nothing is sent.") : qsTr("Read the text to detect its language, or choose it to swap.")
+                    onClicked: page.translation.swap()
+                }
             }
             LanguageHeading {
                 id: targetLanguage
                 objectName: "image_target"
-                most: languages.most - sourceLanguage.width - 20
+                most: languages.most - sourceLanguage.width - swap.width
                 label: qsTr("Target language")
                 model: page.shell.target_languages
                 code: page.shell.translation_controller.target_code
@@ -287,6 +299,15 @@ Item {
                 visible: title
                 title: page.images.notice.title ?? ""
                 text: page.images.notice.text ?? ""
+            }
+            Loader {
+                id: doubt
+                Layout.fillWidth: true
+                active: page.asksLanguage
+                visible: active
+                sourceComponent: LanguageDoubt {
+                    images: page.images
+                }
             }
             Rectangle {
                 visible: page.empty

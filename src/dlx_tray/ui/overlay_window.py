@@ -19,7 +19,8 @@ _FRAME = 2
 _GAP = 8
 _BAR_HEIGHT = 46
 _WIDEST_BAR = 1000
-_NOTE_HEIGHT = 34
+# Two lines of a message.
+_NOTE_HEIGHT = 54
 _LIST_HEIGHT = 300
 _LIST_GAP = 4
 

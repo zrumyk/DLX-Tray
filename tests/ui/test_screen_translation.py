@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Sequence
 from contextlib import closing
+from itertools import combinations
 from pathlib import Path
 from sqlite3 import connect
 from threading import Event
@@ -91,7 +92,7 @@ class Desk:
             )
         )
 
-    def _worker(self, text: str, target: Language) -> TranslationWorker | None:
+    def _worker(self, text: str, source: Language, target: Language) -> TranslationWorker | None:
         if not self.ready:
             return None
         job = TranslationJob(
@@ -100,7 +101,7 @@ class Desk:
         return TranslationWorker(
             job,
             text,
-            Language.AUTO,
+            source,
             target,
             Formality.DEFAULT,
             lambda: HistoryStore(self.history, 10),
@@ -163,9 +164,8 @@ def read(monkeypatch: pytest.MonkeyPatch, *, doubtful: bool = False, empty: bool
         Fragment("Hafen", 20, 25, 72, 42, 52, 95),
         Fragment("Schalter offen", 20, 85, 145, 102, 70, 95, doubtful),
     ]
-    monkeypatch.setattr(
-        ocr, "read_fragments", lambda *_args, **_options: [] if empty else fragments
-    )
+    found = ocr.Recognition("", fragments=() if empty else tuple(fragments))
+    monkeypatch.setattr(ocr, "recognize", lambda *_args, **_options: found)
 
 
 def test_the_selection_alone_translates_in_place(
@@ -319,8 +319,8 @@ def test_a_region_without_text_opens_on_the_page(
     desk: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     read(monkeypatch, empty=True)
-    monkeypatch.setattr(ocr, "recognize", lambda *_a, **_o: ocr.Recognition("Hafen"))
     desk.capture("empty")
+    monkeypatch.setattr(ocr, "recognize", lambda *_a, **_o: ocr.Recognition("Hafen"))
     assert desk.shell.screen_translation.message == "No text found"
     assert not desk.provider.requests
 
@@ -333,10 +333,10 @@ def test_a_region_without_text_opens_on_the_page(
 def test_a_failed_reading_is_explained(
     desk: Desk, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
 ) -> None:
-    def fail(*_args: object, **_options: object) -> list[Fragment]:
+    def fail(*_args: object, **_options: object) -> ocr.Recognition:
         raise error
 
-    monkeypatch.setattr(ocr, "read_fragments", fail)
+    monkeypatch.setattr(ocr, "recognize", fail)
     desk.capture("empty")
 
     assert desk.shell.screen_translation.tone == "problem"
@@ -445,14 +445,14 @@ KEY_L = 0x26, 0x414, "д"
 
 
 def _count_readings(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    read_again = ocr.read_fragments
+    read_again = ocr.recognize
     readings: list[int] = []
 
-    def count(*args: Any, **options: Any) -> list[Fragment]:
+    def count(*args: Any, **options: Any) -> ocr.Recognition:
         readings.append(args[0].width)
         return read_again(*args, **options)
 
-    monkeypatch.setattr(ocr, "read_fragments", count)
+    monkeypatch.setattr(ocr, "recognize", count)
     return readings
 
 
@@ -464,7 +464,7 @@ def test_another_language_translates_the_same_text(
     view = desk.shell.screen_translation
     view.target_chosen.connect(chosen.append)
     desk.capture()
-    assert view.target_code == "UK" and view.status == "German →"
+    assert view.target_code == "UK" and view.source_name == "German" and not view.status
     drawing = view.drawing
 
     monkeypatch.setitem(WORDS, "Hafen", "Harbor")
@@ -523,13 +523,13 @@ def test_the_language_can_be_chosen_while_the_text_is_read(
     desk: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     gate = Event()
-    fragments = ocr.read_fragments
+    fragments = ocr.recognize
 
-    def wait(*args: Any, **options: Any) -> list[Fragment]:
+    def wait(*args: Any, **options: Any) -> ocr.Recognition:
         assert gate.wait(10)
         return fragments(*args, **options)
 
-    monkeypatch.setattr(ocr, "read_fragments", wait)
+    monkeypatch.setattr(ocr, "recognize", wait)
     desk.capture("reading")
     view = desk.shell.screen_translation
     view.choose_target("PL")
@@ -670,8 +670,8 @@ def test_r_takes_the_last_region_during_a_selection(
 def test_the_button_of_the_page_reviews_the_last_region(
     desk: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(ocr, "recognize", lambda *_args, **_options: ocr.Recognition("Hafen"))
     desk.capture()
+    monkeypatch.setattr(ocr, "recognize", lambda *_args, **_options: ocr.Recognition("Hafen"))
     desk.shell.capture_screen()
     desk.qtbot.waitUntil(lambda: desk.shell.capture.is_active)
     desk.shell.capture.select_last()
@@ -688,8 +688,8 @@ def test_labels_go_when_they_do_not_fit(desk: Desk, width: int) -> None:
     bar, language = desk.part("overlay_bar"), desk.part("overlay_language")
     assert bar.width() <= width
     assert bool(desk.part("overlay_copy").property("text")) is (width == 1400)
-    assert desk.part("overlay_status").isVisible() is (width == 1400)
-    assert language.isVisible() and "Ukrainian" in language.property("text")
+    assert language.property("text") == ("Ukrainian" if width == 1400 else "UK")
+    assert desk.part("overlay_source").property("text") == ("German" if width == 1400 else "DE")
     last = desk.part("overlay_close")
     assert last.mapToItem(bar, QPointF(last.width(), 0)).x() <= bar.width()
 
@@ -766,30 +766,33 @@ def test_every_button_closes_the_language_list(desk: Desk) -> None:
     said: list[str] = []
     view.announced.connect(said.append)
     for name in ("overlay_original", "overlay_original", "overlay_copy"):
-        view.show_languages(True)
+        view.show_languages("target")
         desk.press(name)
         assert not view.choosing and view.is_active
     assert said == ["Original", "Translation"]
-    view.show_languages(True)
+    view.show_languages("target")
     desk.press("overlay_repeat")
     desk.wait_for("done")
     assert not view.choosing
 
 
-def test_the_list_closes_when_no_text_is_found(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_without_a_text_the_list_offers_its_languages(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
     gate = Event()
 
-    def nothing(*_args: Any, **_options: Any) -> list[Fragment]:
+    def nothing(*_args: Any, **_options: Any) -> ocr.Recognition:
         assert gate.wait(10)
-        return []
+        return ocr.Recognition("", unsure=True)
 
-    monkeypatch.setattr(ocr, "read_fragments", nothing)
+    monkeypatch.setattr(ocr, "recognize", nothing)
     desk.capture("reading")
     view = desk.shell.screen_translation
-    view.show_languages(True)
     gate.set()
     desk.wait_for("empty")
-    assert not view.choosing and not view.can_choose_language
+    # Another language can still help, and only the user knows whether there is a text.
+    assert view.choosing == "source" and "choose its language" in view.note
+    assert desk.part("overlay_note").isVisible() and not desk.provider.requests
 
 
 def test_the_lost_monitor_is_named_during_another_message(
@@ -807,5 +810,330 @@ def test_the_lost_monitor_is_named_during_another_message(
     assert view.message.startswith("The monitor has changed")
     assert desk.part("overlay_status").property("text") == view.message
     desk.press("overlay_copy")
-    assert desk.part("overlay_status").property("text") == "German →"
+    assert not desk.part("overlay_status").property("text")
     assert view.message == "German → Polish"
+
+
+KEY_S = 0x1F, 0x406, "\u0456"
+KEY_X = 0x2D, 0x427, "ч"
+KEY_K = 0x25, 0x41B, "л"
+
+
+class Reader:
+    """Reads the region with an answer for each language."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.languages: list[Language] = []
+        self.pictures: list[int] = []
+        self.trusted: list[bool] = []
+        self.answers: dict[Language, ocr.Recognition] = {}
+        monkeypatch.setattr(ocr, "recognize", self)
+
+    def __call__(self, picture: ocr.Picture, language: Language, **options: Any) -> ocr.Recognition:
+        self.languages.append(language)
+        self.pictures.append(picture.width)
+        self.trusted.append(options["trusted"])
+        return self.answers.get(language, self.sure(language))
+
+    @staticmethod
+    def sure(language: Language) -> ocr.Recognition:
+        return ocr.Recognition(
+            "", fragments=(Fragment("Hafen", 20, 25, 72, 42, 52, 95),), language=language
+        )
+
+    def doubt(self, language: Language, better: Language | None, *, empty: bool = False) -> None:
+        found = () if empty else self.sure(language).fragments
+        self.answers[language] = ocr.Recognition(
+            "", fragments=found, language=language, unsure=True, suggestion=better
+        )
+
+
+@pytest.fixture
+def reader(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> Reader:
+    return Reader(monkeypatch)
+
+
+def test_an_unknown_language_is_not_sent_and_can_be_chosen(desk: Desk, reader: Reader) -> None:
+    reader.doubt(Language.AUTO, None)
+    chosen: list[Language] = []
+    view = desk.shell.screen_translation
+    view.source_chosen.connect(chosen.append)
+    desk.capture("unsure")
+    assert view.tone == "problem" and view.note.startswith("Could not tell the language")
+    assert desk.part("overlay_note").isVisible() and view.choosing == "source"
+    assert desk.part("overlay_language_list").hasActiveFocus() and not desk.provider.requests
+    assert {"auto", "PL", "JA"} <= {item["code"] for item in view.languages}
+    assert "EN-US" not in {item["code"] for item in view.languages}
+    # The list and the message do not cover each other or the bar.
+    parts = [desk.part(name) for name in ("overlay_note", "overlay_languages", "overlay_bar")]
+    areas = [part.mapRectToScene(part.boundingRect()) for part in parts]
+    assert not any(one.intersects(two) for one, two in combinations(areas, 2))
+    # Without another capture, because the screen can show something else by now.
+    view.choose_language("PL")
+    desk.wait_for("done")
+    assert reader.languages == [Language.AUTO, Language.PL] and len(set(reader.pictures)) == 1
+    assert desk.provider.requests == [("Hafen",)] and chosen == [Language.PL]
+    # It stays for the next region, and the Images page keeps its own.
+    view.dismiss()
+    desk.capture()
+    assert reader.languages[-1] is Language.PL and desk.shell.images.language is Language.AUTO
+
+
+def test_a_wrong_choice_offers_the_language_of_the_text(desk: Desk, reader: Reader) -> None:
+    reader.doubt(Language.DE, Language.PL)
+    view = desk.shell.screen_translation
+    view.chosen_source = Language.DE
+    desk.capture("unsure")
+    assert "Polish" in view.note and not view.choosing and not desk.provider.requests
+    assert desk.part("overlay_suggested").property("text") == "Read as Polish"
+    QTest.keyClick(desk.view, Qt.Key.Key_Return)
+    desk.wait_for("done")
+    assert reader.languages == [Language.DE, Language.PL] and view.source_name == "Polish"
+
+
+@pytest.mark.parametrize("key", [False, True])
+def test_a_false_alarm_can_be_ignored(desk: Desk, reader: Reader, key: bool) -> None:
+    reader.doubt(Language.AUTO, None)
+    desk.capture("unsure")
+    if key:
+        _press(desk.view, *KEY_K)
+    else:
+        desk.press("overlay_keep")
+    desk.wait_for("done")
+    assert reader.languages == [Language.AUTO] and desk.provider.requests == [("Hafen",)]
+
+
+def test_the_language_of_the_text_can_be_chosen_at_any_time(desk: Desk, reader: Reader) -> None:
+    desk.capture()
+    view = desk.shell.screen_translation
+    _press(desk.view, *KEY_S)
+    assert view.choosing == "source"
+    # The other list takes its place.
+    desk.press("overlay_language")
+    assert view.choosing == "target"
+    desk.press("overlay_source")
+    assert view.choosing == "source"
+    items = desk.part("overlay_language_list")
+    names = [entry["code"] for entry in view.languages]
+    items.setProperty("currentIndex", names.index("CS"))
+    QTest.keyClick(desk.view, Qt.Key.Key_Return)
+    desk.wait_for("done")
+    assert reader.languages == [Language.AUTO, Language.CS] and view.source_name == "Czech"
+
+
+def test_a_swap_with_a_translation_sends_nothing(desk: Desk, reader: Reader) -> None:
+    desk.capture()
+    view = desk.shell.screen_translation
+    assert view.can_swap and view.source_name == "German"
+    desk.press("overlay_swap")
+    assert (view.source_name, view.target_name) == ("Ukrainian", "German")
+    assert view.translated and "R: read again" in view.note
+    QTest.qWait(30)
+    assert len(desk.provider.requests) == len(reader.languages) == 1
+    # The second time everything is as before.
+    _press(desk.view, *KEY_X)
+    assert view.target_name == "Ukrainian" and not view.note
+    desk.press("overlay_swap")
+    _press(desk.view, *KEY_R)
+    desk.qtbot.waitUntil(lambda: len(reader.languages) == 2)
+    desk.wait_for("done")
+    assert reader.languages[-1] is Language.UK and view.target_code == "DE"
+    # Another region begins with the usual pair.
+    view.dismiss()
+    desk.capture()
+    assert reader.languages[-1] is Language.AUTO and view.target_code == "UK"
+
+
+def test_a_swap_needs_a_known_language(desk: Desk, reader: Reader) -> None:
+    reader.doubt(Language.AUTO, None)
+    desk.capture("unsure")
+    view = desk.shell.screen_translation
+    assert not view.can_swap and not desk.part("overlay_swap").isEnabled()
+    view.swap()
+    assert view.stage == "unsure" and view.target_code == "UK"
+
+
+def test_a_swap_without_a_translation_reads_at_once(desk: Desk, reader: Reader) -> None:
+    reader.doubt(Language.UK, Language.DE)
+    view = desk.shell.screen_translation
+    view.chosen_source, view.chosen_target = Language.UK, Language.DE
+    desk.capture("unsure")
+    desk.press("overlay_swap")
+    desk.wait_for("done")
+    assert reader.languages == [Language.UK, Language.DE] and view.target_code == "UK"
+
+
+def test_a_found_language_stands_on_the_bar(desk: Desk, reader: Reader) -> None:
+    reader.answers[Language.AUTO] = reader.sure(Language.PL)
+    desk.provider.detected = Language.PL
+    desk.provider.gate.clear()
+    desk.capture("translating")
+    view = desk.shell.screen_translation
+    # Known from the reading, before DLX has answered.
+    assert view.source_name == "Polish" and view.source_code == "auto"
+    desk.provider.gate.set()
+    desk.wait_for("done")
+    assert view.message == "Polish → Ukrainian"
+
+
+def test_the_language_of_the_text_survives_a_restart(run_shell: RunShell, tmp_path: Path) -> None:
+    def choose(shell: Shell) -> None:
+        assert shell.screen_translation.chosen_source is None
+        shell.screen_translation.source_chosen.emit(Language.PL)
+
+    run_shell(Settings(), choose)
+    saved = Settings.load(tmp_path / "settings.json", env_file=None)
+    assert saved.screen_source_lang is Language.PL and saved.image_lang is Language.AUTO
+
+    def check(shell: Shell) -> None:
+        assert shell.screen_translation.chosen_source is Language.PL
+
+    run_shell(saved, check)
+
+
+@pytest.mark.parametrize("width", [600, 1000])
+def test_the_question_about_the_language_fits(desk: Desk, reader: Reader, width: int) -> None:
+    reader.doubt(Language.DE, Language.PL)
+    desk.shell.screen_translation.chosen_source = Language.DE
+    desk.capture("unsure")
+    desk.view.setProperty("barArea", QRectF(0, 160, width, 46))
+    QTest.qWait(30)
+    bar, last = desk.part("overlay_bar"), desk.part("overlay_close")
+    assert last.mapToItem(bar, QPointF(last.width(), 0)).x() <= bar.width() <= width
+    assert desk.part("overlay_suggested").property("text").startswith("Read as P")
+
+
+def test_another_target_after_a_swap_reads_the_text_again(desk: Desk, reader: Reader) -> None:
+    desk.capture()
+    view = desk.shell.screen_translation
+    view.swap()
+    view.choose_target("PL")
+    desk.qtbot.waitUntil(lambda: len(reader.languages) == 2)
+    desk.wait_for("done")
+    # The first text was German and must not be sent as Ukrainian.
+    assert reader.languages[-1] is Language.UK and view.pair == (Language.UK, Language.PL)
+
+
+def test_a_second_swap_brings_the_same_pair_back(desk: Desk, reader: Reader) -> None:
+    view = desk.shell.screen_translation
+    view.chosen_target = Language.EN_US
+    desk.capture()
+    view.swap()
+    assert view.pair == (Language.EN, Language.DE)
+    view.swap()
+    assert view.pair == (Language.AUTO, Language.EN_US) and not view.note
+
+
+def test_the_same_language_twice_cannot_be_swapped(desk: Desk, reader: Reader) -> None:
+    view = desk.shell.screen_translation
+    view.chosen_source, view.chosen_target = Language.DE, Language.DE
+    desk.capture()
+    assert not view.can_swap
+
+
+def test_the_images_page_takes_the_doubt_along(desk: Desk, reader: Reader) -> None:
+    reader.doubt(Language.AUTO, None)
+    desk.capture("unsure")
+    desk.shell.screen_translation.edit()
+    desk.qtbot.waitUntil(lambda: bool(desk.shell.images.doubt))
+    assert desk.shell.images.doubt["can_keep"] and not desk.provider.requests
+
+
+def test_a_list_that_opened_by_itself_leaves_the_keys_alone(desk: Desk, reader: Reader) -> None:
+    reader.doubt(Language.AUTO, None)
+    desk.capture("unsure")
+    view = desk.shell.screen_translation
+    _press(desk.view, *KEY_R)
+    desk.qtbot.waitUntil(lambda: len(reader.languages) == 2)
+    desk.wait_for("unsure")
+    # The first step into the list makes it the owner of the keys.
+    QTest.keyClick(desk.view, Qt.Key.Key_Down)
+    QTest.keyClick(desk.view, Qt.Key.Key_Down)
+    _press(desk.view, *KEY_K)
+    assert view.stage == "unsure" and view.choosing == "source"
+    chosen = view.languages[1]["code"]
+    QTest.keyClick(desk.view, Qt.Key.Key_Return)
+    desk.wait_for("done")
+    assert reader.languages[-1] == chosen
+
+
+def test_an_ignored_offer_is_gone(desk: Desk, reader: Reader) -> None:
+    reader.doubt(Language.DE, Language.PL)
+    view = desk.shell.screen_translation
+    view.chosen_source = Language.DE
+    desk.capture("unsure")
+    _press(desk.view, *KEY_K)
+    desk.wait_for("done")
+    assert not desk.part("overlay_suggested").isVisible()
+    QTest.keyClick(desk.view, Qt.Key.Key_Return)
+    desk.qtbot.waitUntil(lambda: desk.shell.images.stage == "text")
+    assert desk.shell.images.text == "Hafen" and not desk.shell.images.doubt
+
+
+def test_an_offered_language_is_only_for_this_region(desk: Desk, reader: Reader) -> None:
+    reader.doubt(Language.DE, Language.PL)
+    chosen: list[Language] = []
+    view = desk.shell.screen_translation
+    view.chosen_source = Language.DE
+    view.source_chosen.connect(chosen.append)
+    desk.capture("unsure")
+    desk.press("overlay_suggested")
+    desk.wait_for("done")
+    assert not chosen and view.chosen_source is Language.DE
+
+
+def test_only_a_language_chosen_for_this_text_is_trusted(desk: Desk, reader: Reader) -> None:
+    reader.doubt(Language.PL, None)
+    view = desk.shell.screen_translation
+    view.chosen_source = Language.PL
+    # Chosen for an earlier region.
+    desk.capture("unsure")
+    view.choose_language("PL")
+    desk.wait_for("unsure")
+    assert reader.trusted == [False, True]
+    view.choose_source("auto")
+    desk.wait_for("done")
+    assert reader.trusted == [False, True, False]
+
+
+def test_a_swap_after_a_failed_translation_sends_nothing(desk: Desk, reader: Reader) -> None:
+    desk.provider.errors = [ProviderUnavailableError("down")]
+    view = desk.shell.screen_translation
+    view.chosen_source = Language.DE
+    desk.capture("failed")
+    sent = len(desk.provider.requests)
+    _press(desk.view, *KEY_X)
+    QTest.qWait(50)
+    assert len(desk.provider.requests) == sent and len(reader.languages) == 1
+    assert view.pair == (Language.UK, Language.DE) and "R: read again" in view.note
+
+
+def test_the_other_list_stays_open_under_the_user(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gate = Event()
+
+    def unsure(*_args: Any, **_options: Any) -> ocr.Recognition:
+        assert gate.wait(10)
+        return ocr.Recognition("", unsure=True)
+
+    monkeypatch.setattr(ocr, "recognize", unsure)
+    desk.capture("reading")
+    view = desk.shell.screen_translation
+    view.show_languages("target")
+    gate.set()
+    desk.wait_for("empty")
+    assert view.choosing == "target" and not view.offered
+
+
+def test_a_key_makes_an_offered_list_a_usual_one(desk: Desk, reader: Reader) -> None:
+    reader.doubt(Language.AUTO, None)
+    desk.capture("unsure")
+    view, items = desk.shell.screen_translation, desk.part("overlay_language_list")
+    assert view.offered and items.property("currentIndex") == -1
+    _press(desk.view, *KEY_S)
+    assert not view.offered and items.property("currentIndex") == 0
+    reader.doubt(Language.AUTO, None)
+    QTest.keyClick(desk.view, Qt.Key.Key_Return)
+    desk.qtbot.waitUntil(lambda: len(reader.languages) == 2)
+    assert view.is_active
