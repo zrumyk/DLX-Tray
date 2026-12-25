@@ -213,3 +213,50 @@ def test_a_damaged_model_does_not_stop_the_others(tmp_path: Path) -> None:
     (tmp_path / "lit.traineddata").write_bytes(b"damaged")
     text = "List przyszed\u0142 dzi\u015b rano, ale nikt nie znalaz\u0142 czasu."
     assert recognize(draw(text), AUTO, cancel=Event(), models=tmp_path).language is PL
+
+
+def lines(*items: tuple[str, float]) -> Reading:
+    """A window with lines that the first reading is differently sure about."""
+    return Reading(
+        tuple(Line(text, 10, 40 * n, 300, 40 * n + 20, 40, 1) for n, (text, _) in enumerate(items)),
+        tuple(
+            tuple(Word(word, confidence, 0, 0, 9, 9) for word in text.split())
+            for text, confidence in items
+        ),
+        tuple(confidence for _, confidence in items),
+        1,
+    )
+
+
+def judged(first: Reading) -> Verdict:
+    return judge(draw("x", width=400), first, (), 1.0, AUTO, Event(), None, monotonic() + 9)
+
+
+def test_a_path_or_a_link_says_nothing_about_the_language(monkeypatch: pytest.MonkeyPatch) -> None:
+    models = Models(monkeypatch, NL=92, FR=88)
+    window = lines(
+        ("Save changes before closing?", 96),
+        (r"C:\Users\Public\Documents\Projects\report-2026.docx", 65),
+        ("https://example.org/download/latest/files", 60),
+        ("OK", 90),
+    )
+    assert judged(window) == Verdict() and not models.asked
+    # Nothing else is there, so it has to do.
+    assert judged(lines((r"C:\Users\Public\Documents", 65))).unsure is False
+
+
+def test_most_letters_decide_and_not_the_worst_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    models = Models(monkeypatch, PL=96, CS=92, SK=91, SL=91)
+    english = ("The harbour office opens in the morning.", 96), ("Edit View Help \u00a9 = o", 70)
+    assert judged(lines(*english)) == Verdict() and not models.asked
+    # A clear English line in a Polish window does not hide the others.
+    polish = ("List przyszedl dzis rano, ale nikt", 90), ("Otworz ostatni plik", 89)
+    assert judged(lines(*polish, ("Open settings", 97))) == Verdict(PL)
+
+
+def test_names_in_a_cyrillic_text_do_not_make_it_latin(monkeypatch: pytest.MonkeyPatch) -> None:
+    models = Models(monkeypatch, UK=92, RU=85, BG=80)
+    # "External DLX Tray"
+    text = "\u0417\u043e\u0432\u043d\u0456\u0448\u043d\u0456\u0439 DLX Tray"
+    assert verdict(text, 88) == Verdict()
+    assert set(models.asked) == set(ocr_language._CYRILLIC)
