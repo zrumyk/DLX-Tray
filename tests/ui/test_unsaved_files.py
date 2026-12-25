@@ -405,6 +405,19 @@ def test_windows_is_stopped_also_during_an_update(translated: Shell, qtbot: QtBo
     shell.updates.dismiss()
 
 
+def test_a_refused_update_leaves_the_file_protected(
+    translated: Shell, store: RecoveryStore
+) -> None:
+    shell = translated
+    open_page(shell, "settings")
+    shell.settings.edit("retries", 1)
+    shell._prepare_settings_for_update()
+    click(shell, "question_cancel")
+    shell.exit_application()
+    assert shell.question["title"] == "Save the translation before you exit?" and store.list()
+    click(shell, "question_cancel")
+
+
 def test_a_cancelled_save_returns_to_the_edited_settings(translated: Shell, qtbot: QtBot) -> None:
     shell = translated
     open_page(shell, "settings")
@@ -459,3 +472,12 @@ def test_the_focus_stays_on_the_page_after_a_deletion(
     click(shell, "question_accept")
     qtbot.waitUntil(lambda: len(shell.recovery.files) == 2)
     qtbot.waitUntil(item(shell, "recovered_save").hasActiveFocus)
+    # A copy that is removed late does not take the focus from the next question.
+    first, second = (file["key"] for file in shell.recovery.files)
+    shell.ask_to_delete_recovered([first])
+    qtbot.waitUntil(item(shell, "question_cancel").hasActiveFocus)
+    shell.recovery.delete(second)
+    qtbot.waitUntil(lambda: len(shell.recovery.files) == 1)
+    qtbot.wait(20)
+    assert item(shell, "question_cancel").hasActiveFocus()
+    click(shell, "question_cancel")

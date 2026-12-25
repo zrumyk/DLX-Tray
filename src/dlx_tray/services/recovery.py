@@ -109,15 +109,23 @@ class RecoveryStore:
 
 def _flush(path: Path) -> None:
     """Without this a power cut can leave an empty file under its final name."""
-    with path.open("r+b") as stream:
-        os.fsync(stream.fileno())
+
+    def flush() -> None:
+        with path.open("r+b") as stream:
+            os.fsync(stream.fileno())
+
+    _patiently(flush)
 
 
 def _move(folder: Path, target: Path) -> Path:
+    return _patiently(lambda: folder.rename(target))
+
+
+def _patiently[T](action: Callable[[], T]) -> T:
     deadline = monotonic() + _PATIENCE
     while True:
         try:
-            return folder.rename(target)
+            return action()
         except PermissionError:
             if monotonic() >= deadline:
                 raise

@@ -20,6 +20,11 @@ Rectangle {
     function takeFocus(): void {
         save.forceActiveFocus(Qt.OtherFocusReason);
     }
+    function keepFocus(): void {
+        // A question has the focus until its answer.
+        if (files.length && visible && !shell.dialog_open)
+            takeFocus();
+    }
     function saveOne(key: string): void {
         const url = shell.recovered_url(key);
         saveDialog.key = key;
@@ -29,7 +34,7 @@ Rectangle {
     }
 
     // The row with the focus can be gone.
-    onFilesChanged: if (files.length && visible) Qt.callLater(takeFocus)
+    onFilesChanged: Qt.callLater(keepFocus)
 
     radius: Theme.panelRadius
     color: Theme.surface

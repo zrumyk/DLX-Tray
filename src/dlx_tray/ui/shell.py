@@ -1164,12 +1164,15 @@ class Shell(QObject):
         self.files.when_discardable(self._prepare_settings_for_update)
 
     def _prepare_settings_for_update(self) -> None:
-        # The translation itself stays until the app closes, in case the update fails.
-        self._update_discards = self.files.unsaved
-        if self.settings.dirty:
-            self._ask_to_discard_settings(self.updates.start)
-        else:
+        def start() -> None:
+            # The translation itself stays until the app closes, in case the update fails.
+            self._update_discards = self.files.unsaved
             self.updates.start()
+
+        if self.settings.dirty:
+            self._ask_to_discard_settings(start)
+        else:
+            start()
 
     @Slot()
     def _update_dismissed(self) -> None:
