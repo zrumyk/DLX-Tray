@@ -137,6 +137,30 @@ def test_the_new_picture_has_the_format_and_size_of_the_old_one(
     assert box is not None and box[1] >= 20 and box[3] <= 75 and box[0] >= 15
 
 
+@pytest.mark.usefixtures("qapp")
+def test_the_specks_of_a_photo_format_do_not_cost_the_ground(engine: Engine) -> None:
+    """A small word on a button of a JPEG has no pixel beside it with exactly the same colour."""
+    ground = (11, 107, 88)
+    image = Image.new("RGB", (200, 60), ground)
+    font = ImageFont.truetype("segoeui.ttf", 20)
+    ImageDraw.Draw(image).text((70, 15), "Save", fill="white", font=font)
+    engine.lines = (Fragment("Save", 70, 20, 112, 37, 42, 95),)
+    result = opened(translated(place(data_of(image, "JPEG", quality=60)), "Зберегти")).convert(
+        "RGB"
+    )
+    # No white label, and the longer word has room.
+    white = [
+        (x, y)
+        for x in range(200)
+        for y in range(60)
+        if min(result.getpixel((x, y))) > 150  # type: ignore[arg-type]
+    ]
+    assert white and max(x for x, _y in white) - min(x for x, _y in white) > 60
+    corner = result.getpixel((71, 17))
+    assert isinstance(corner, tuple)
+    assert all(abs(int(a) - b) < 30 for a, b in zip(corner, ground, strict=True))
+
+
 @pytest.mark.usefixtures("qapp", "engine")
 def test_an_empty_ground_stays_empty() -> None:
     result = opened(translated(place(data_of(draw(mode="RGBA", ground=(0, 0, 0, 0))))))
