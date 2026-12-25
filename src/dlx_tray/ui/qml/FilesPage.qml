@@ -12,11 +12,13 @@ Item {
     readonly property var file: shell.file_controller
 
     readonly property bool empty: !file.file_name && !file.opening_name
+    // Without an open file the page shows what an earlier start has left.
+    readonly property bool recovers: empty && shell.recovered_files.files.length > 0
     readonly property bool finished: ["unsaved", "saved"].includes(file.progress)
     readonly property bool working: file.progress === "translating"
     readonly property bool outdated: finished && (file.other_language || shell.file_term_changes.differs)
     // Several notes can need more height than a small window has.
-    readonly property real neededHeight: Theme.sheetHead + 14 + (empty ? place.neededHeight : resultColumn.implicitHeight)
+    readonly property real neededHeight: recovers ? (recovered.item as RecoveredFiles)?.neededHeight ?? 0 : Theme.sheetHead + 14 + (empty ? place.neededHeight : resultColumn.implicitHeight)
     // Whether a file is held over the window.
     property bool dropping: false
     // The finished part of the translation.
@@ -38,6 +40,18 @@ Item {
                 openButton.forceActiveFocus(Qt.OtherFocusReason);
             page.lastName = page.file.file_name;
         }
+    }
+
+    Connections {
+        target: page.shell
+        function onSave_requested(): void {
+            page.saveFile();
+        }
+    }
+    onRecoversChanged: {
+        // The buttons of the other view are gone.
+        if (visible && !recovers && empty)
+            openButton.forceActiveFocus(Qt.OtherFocusReason);
     }
 
     function chooseFile(): void {
@@ -63,6 +77,7 @@ Item {
         onVisibleChanged: page.shell.set_file_dialog_open(visible)
         nameFilters: page.shell.save_filters
         onAccepted: page.shell.save_file(selectedFile, selectedNameFilter.index)
+        onRejected: page.shell.save_rejected()
     }
     Shortcut {
         sequences: [StandardKey.Open]
@@ -82,8 +97,20 @@ Item {
         saveDialog.open();
     }
 
+    // Almost every start has nothing to offer.
+    Loader {
+        id: recovered
+        active: page.recovers
+        anchors.fill: parent
+        sourceComponent: RecoveredFiles {
+            shell: page.shell
+            onOpenRequested: page.chooseFile()
+        }
+        onLoaded: if (page.visible) (item as RecoveredFiles).takeFocus()
+    }
     Rectangle {
         id: sourceSheet
+        visible: !page.recovers
         width: Math.floor((parent.width - Theme.sheetGap) / 2)
         height: parent.height
         radius: Theme.panelRadius
@@ -226,6 +253,7 @@ Item {
     }
     Rectangle {
         id: resultSheet
+        visible: !page.recovers
         anchors.right: parent.right
         width: parent.width - Theme.sheetGap - sourceSheet.width
         height: parent.height
@@ -285,6 +313,14 @@ Item {
                 warns: true
                 glyph: "\uE7BA"
                 text: page.file.problem
+            }
+            PageNote {
+                objectName: "file_copy_failed"
+                Layout.fillWidth: true
+                visible: page.file.progress === "unsaved" && page.shell.recovered_files.copy_failed
+                warns: true
+                glyph: "\uE7BA"
+                text: qsTr("Save this translation soon. No copy could be kept in case that the app is closed.")
             }
             PageNote {
                 objectName: "file_skipped"
@@ -402,6 +438,7 @@ Item {
         }
     }
     HintArea {
+        visible: !page.recovers
         x: sourceSheet.width + (Theme.sheetGap - width) / 2
         y: 8
         hint: swap.hint

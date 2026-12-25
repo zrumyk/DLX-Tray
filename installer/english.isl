@@ -54,5 +54,5 @@ UpdateTitle=Updating DLX Tray
 UpdateText=The app will open again by itself.
 CloseApp=DLX Tray is still open.%n%nChoose Exit in the menu of its icon%nin the notification area, then try again.
 StillRunning=The update was cancelled, or DLX Tray%ndid not close within a minute.%n%nNothing was changed. Update again from the app.
-RemoveData=Also remove settings, translation history and logs?%n%nThey are in:%n%1
+RemoveData=Also remove settings, translation history,%nunsaved translations and logs?%n%nThey are in:%n%1
 RemoveDataFailed=Some data could not be removed from:%n%1

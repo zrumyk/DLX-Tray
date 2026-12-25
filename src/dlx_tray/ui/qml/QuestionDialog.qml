@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 
-// Asks a question from the shell. Enter cancels, unless the question only offers options.
+// Asks a question from the shell. Enter does what loses nothing: it cancels, saves or accepts an option.
 ModalDialog {
     id: dialog
 
@@ -15,7 +15,7 @@ ModalDialog {
     visible: question.title !== undefined
     title: question.title ?? ""
     message: question.text ?? ""
-    safeControl: question.option ? accept : cancel
+    safeControl: question.save ? save : question.option ? accept : cancel
     onAboutToShow: option.checked = false
     onEscaped: answer(false)
 
@@ -42,7 +42,7 @@ ModalDialog {
         ActionButton {
             id: cancel
             objectName: "question_cancel"
-            text: qsTr("Cancel")
+            text: dialog.question.save ? qsTr("Go back") : qsTr("Cancel")
             onClicked: dialog.answer(false)
         }
         ActionButton {
@@ -53,6 +53,14 @@ ModalDialog {
             primary: !dangerous
             text: dialog.question.accept ?? ""
             onClicked: dialog.answer(true)
+        }
+        ActionButton {
+            id: save
+            objectName: "question_save"
+            visible: text
+            primary: true
+            text: dialog.question.save ?? ""
+            onClicked: dialog.shell.save_and_exit()
         }
     }
 }

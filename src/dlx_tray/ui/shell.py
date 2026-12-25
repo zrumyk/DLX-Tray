@@ -29,6 +29,7 @@ from PySide6.QtGui import (
     QImage,
     QKeyEvent,
     QScreen,
+    QSessionManager,
     QTextCursor,
     QTextDocument,
     QWindow,
@@ -69,6 +70,7 @@ from dlx_tray.ui.languages import language_names
 from dlx_tray.ui.notes_controller import NotesController
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
+from dlx_tray.ui.recovery_controller import Recovery
 from dlx_tray.ui.saved_controller import SavedTranslations
 from dlx_tray.ui.screen_capture import ScreenCapture
 from dlx_tray.ui.screen_translation import ScreenTranslation, ScreenTranslator
@@ -161,6 +163,8 @@ class Shell(QObject):
     star_changed = Signal()
     can_update_changed = Signal()
     page_requested = Signal(str)
+    # The Files page asks where to save its translation.
+    save_requested = Signal()
     # A page that waited for an answer about the edited settings.
     settings_left = Signal(int)
 
@@ -198,9 +202,18 @@ class Shell(QObject):
             self.translation, self, enabled=translate_while_typing, formality=formality
         )
         self.automatic.stopped.connect(self._background_stopped)
+        self.recovery = Recovery(self.operations, glossary_path.with_name("unsaved"), self)
+        self.recovery.found.connect(self._offer_recovered)
+        self.dialog_changed.connect(self._offer_again, Qt.ConnectionType.QueuedConnection)
         self.files = FileController(
-            self.operations, self.translation, lambda: QTextDocument(self), self
+            self.operations,
+            self.translation,
+            lambda: QTextDocument(self),
+            self,
+            recovery=self.recovery,
         )
+        self.files.save_ended.connect(self._save_ended)
+        self.files.changed.connect(self._allow_end)
         self.glossary = GlossaryController(self.operations, glossary_path, self)
         self.status = StatusController(self.translation, self)
         self.automatic.pause_changed.connect(self.status.show_pause)
@@ -227,6 +240,10 @@ class Shell(QObject):
         self._answer: Callable[[bool, bool], None] | None = None
         self._file_dialog_open = False
         self._discard_confirmed = False
+        # The same answer, but only for the exit that ends in an update.
+        self._update_discards = False
+        # Another dialog was open when an earlier start had left files.
+        self._offer_waits = False
         self._diagnostics_message = ""
         names = language_names(ui_language)
         self._language_names = dict(names)
@@ -340,6 +357,10 @@ class Shell(QObject):
         self._exit_requested = False
         # A closing window waits for the work of a page.
         self._page_pending = False
+        # An end that Windows or Setup wants waits for the running operation.
+        self._end_pending = False
+        # Saving is the first step of an exit.
+        self._exit_after_save = False
         # Continues a close or an exit once the popup is gone.
         self._after_selection: Callable[[], None] | None = None
         self._closed = False
@@ -511,7 +532,7 @@ class Shell(QObject):
         document_terms: tuple[GlossaryEntry, ...] = (),
         document_brief: str = "",
     ) -> None:
-        self._discard_confirmed = False
+        self._discard_confirmed = self._update_discards = False
         languages = self.translation.languages
         options = self.term_options
         if self.ai_mode:
@@ -587,8 +608,61 @@ class Shell(QObject):
         self.files.save(Path(url.toLocalFile()), suffixes[index])
 
     @Slot()
+    def save_rejected(self) -> None:
+        """The user closed the file dialog without a name, so the app stays open."""
+        if self._exit_after_save:
+            self._exit_after_save = False
+            self._stay_open()
+
+    @Slot()
     def close_file(self) -> None:
         self.files.close()
+
+    # Translations that an earlier start has left
+
+    @qt_property(QObject)
+    def recovered_files(self) -> QObject:
+        return self.recovery
+
+    @Slot()
+    def _offer_recovered(self) -> None:
+        """Show them at once, or after the dialog that is open now."""
+        self._offer_waits = self.dialog_open
+        if not self._offer_waits and self.files.file is None and not self._closed:
+            self.page_requested.emit("files")
+
+    @Slot()
+    def _offer_again(self) -> None:
+        if self._offer_waits and not self.dialog_open:
+            self._offer_recovered()
+
+    @Slot(str, result=QUrl)
+    def recovered_url(self, key: str) -> QUrl:
+        file = self.recovery.file(key)
+        return QUrl.fromLocalFile(str(file.source.with_name(file.name))) if file else QUrl()
+
+    @Slot(str, QUrl)
+    def save_recovered(self, key: str, url: QUrl) -> None:
+        self.recovery.save(key, Path(url.toLocalFile()))
+
+    @Slot(QUrl)
+    def save_all_recovered(self, url: QUrl) -> None:
+        self.recovery.save_all(Path(url.toLocalFile()))
+
+    @Slot("QStringList")
+    def ask_to_delete_recovered(self, keys: list[str]) -> None:
+        def answer(accepted: bool, _option: bool) -> None:
+            if accepted:
+                self.recovery.delete(*keys)
+
+        self._ask(
+            self.tr("Delete the unsaved translation?")
+            if len(keys) == 1
+            else self.tr("Delete all unsaved translations?"),
+            self.tr("There is no other copy."),
+            self.tr("Delete"),
+            answer,
+        )
 
     # Images
 
@@ -1090,16 +1164,19 @@ class Shell(QObject):
         self.files.when_discardable(self._prepare_settings_for_update)
 
     def _prepare_settings_for_update(self) -> None:
-        # The translation itself stays until the app closes, in case the update fails.
-        self._discard_confirmed = self.files.unsaved
-        if self.settings.dirty:
-            self._ask_to_discard_settings(self.updates.start)
-        else:
+        def start() -> None:
+            # The translation itself stays until the app closes, in case the update fails.
+            self._update_discards = self.files.unsaved
             self.updates.start()
+
+        if self.settings.dirty:
+            self._ask_to_discard_settings(start)
+        else:
+            start()
 
     @Slot()
     def _update_dismissed(self) -> None:
-        self._discard_confirmed = False
+        self._update_discards = False
 
     @Slot()
     def _exit_for_update(self) -> None:
@@ -1226,11 +1303,18 @@ class Shell(QObject):
         answer: Callable[[bool, bool], None],
         *,
         option: str = "",
+        save: str = "",
     ) -> None:
         if self._question:
             # The new question replaces the one that an exit was waiting for.
-            self._exit_requested = False
-        self._question = {"title": title, "text": text, "accept": accept, "option": option}
+            self._abandon_exit()
+        self._question = {
+            "title": title,
+            "text": text,
+            "accept": accept,
+            "option": option,
+            "save": save,
+        }
         self._answer = answer
         self.question_changed.emit()
         if not self.window.isVisible():
@@ -1269,6 +1353,8 @@ class Shell(QObject):
         def answer(accepted: bool, with_notes: bool) -> None:
             if accepted:
                 self.files.export(with_notes=with_notes)
+            else:
+                self.files.cancel_export()
 
         self._ask(
             self.tr("Word export options"),
@@ -1328,7 +1414,8 @@ class Shell(QObject):
             self.saved_entries.resume()
             if self._close_pending:
                 # A question opened during the cancellation, so the user has to close again.
-                self._close_pending = self._exit_requested = False
+                self._close_pending = False
+                self._abandon_exit()
             return False
         if (
             not self._exit_requested
@@ -1350,8 +1437,8 @@ class Shell(QObject):
                 self._after_selection = self._close_again
             self._selection.controller.close()
             return False
-        if self.files.unsaved and not self._discard_confirmed:
-            self.files.when_discardable(self._discard_and_close)
+        if self.files.unsaved and not (self._discard_confirmed or self._update_discards):
+            self._ask_to_save(self.tr("Save the translation before you exit?"))
             return False
         if self.settings.dirty and not self.settings.is_busy:
             self._ask_to_discard_settings(self._close_again)
@@ -1366,6 +1453,9 @@ class Shell(QObject):
             return False
         self._remember_placement()
         self.updates.stop()
+        if self.files.unsaved:
+            # The user has agreed to lose it.
+            self.files.forget_copy()
         self._closed = True
         self.closed.emit()
         if self._exit_requested:
@@ -1379,7 +1469,7 @@ class Shell(QObject):
         # The work of a page was all that kept the window open.
         if self._page_pending and self._waits_for_answer:
             # A question opened in the meantime, so the user has to exit again.
-            self._exit_requested = False
+            self._abandon_exit()
         self._page_pending = False
         self._close_again()
 
@@ -1395,9 +1485,114 @@ class Shell(QObject):
         else:
             self.close_requested()
 
-    def _discard_and_close(self) -> None:
-        self._discard_confirmed = True
-        self.window.close()
+    def _abandon_exit(self) -> None:
+        """The app stays, so the next exit has to ask about an unsaved file again."""
+        self._exit_requested = self._discard_confirmed = False
+
+    # The end of the app with an unsaved file
+
+    def _ask_to_save(self, title: str, advice: str = "") -> None:
+        def answer(accepted: bool, _option: bool) -> None:
+            if accepted:
+                self._discard_confirmed = True
+                self.exit_application()
+            else:
+                self._stay_open()
+
+        name = self.files.file_name
+        text = (
+            self.tr("The translated file “{name}” has not been saved.").format(name=name)
+            if name
+            else self.tr("The file translation has not been saved.")
+        )
+        self._ask(
+            title,
+            f"{text} {advice}".strip(),
+            self.tr("Close without saving"),
+            answer,
+            save=self.tr("Save…"),
+        )
+
+    @Slot()
+    def save_and_exit(self) -> None:
+        """The answer to the question about an unsaved file that needs a name first."""
+        self._answer = None
+        self._question = {}
+        self.question_changed.emit()
+        self._exit_requested = False
+        self._exit_after_save = True
+        self.page_requested.emit("files")
+        self.save_requested.emit()
+
+    @Slot(bool)
+    def _save_ended(self, written: bool) -> None:
+        if not self._exit_after_save:
+            return
+        self._exit_after_save = False
+        if written:
+            self.exit_application()
+        elif self.files.problem:
+            advice = self.tr("The app is still open. Choose another folder or name.")
+            QTimer.singleShot(
+                0,
+                self,
+                lambda: self._ask_to_save(self.tr("Could not save the translation"), advice),
+            )
+        else:
+            self._stay_open()
+
+    def _stay_open(self) -> None:
+        self._abandon_exit()
+        self._allow_end(refused=True)
+        if self.settings.dirty:
+            # Saving has left the page with the edited settings.
+            self.page_requested.emit("settings")
+
+    @Slot(QSessionManager)
+    def end_session(self, manager: QSessionManager) -> None:
+        """Windows or Setup ends the app and does not wait, so an unsaved file has to stop them."""
+        if self._closed or not self.files.unsaved or self._discard_confirmed:
+            return
+        if self._frame is not None:
+            self._frame.block_end(self.tr("A translated file has not been saved."))
+        manager.cancel()
+        # Windows waits for the answer, so the question comes after it.
+        QTimer.singleShot(0, self, self._ask_before_end)
+
+    @Slot()
+    def _allow_end(self, *, refused: bool = False) -> None:
+        if self._frame is not None and (refused or not self.files.unsaved):
+            self._frame.allow_end()
+
+    @Slot()
+    def _ask_before_end(self) -> None:
+        self._end_pending = False
+        if self._closed or not self.files.unsaved:
+            return
+        self.cancel_capture()
+        if self.operations.is_busy:
+            self._end_pending = True
+            self.operations.cancel()
+            return
+        if self._selection is not None:
+            if self._after_selection is None:
+                self._after_selection = self._ask_before_end
+            self._selection.controller.close()
+            return
+        self.restore_from_tray()
+        if self._has_question or self._exit_after_save:
+            # It has to be answered first, and then the app can be closed again.
+            self.window.alert(0)
+        elif self._frame is not None and self._frame.ends_for_setup:
+            self._ask_to_save(
+                self.tr("Setup wants to close DLX Tray"),
+                self.tr("Save it, then press “Try again” in Setup."),
+            )
+        else:
+            self._ask_to_save(
+                self.tr("Windows is closing the apps"),
+                self.tr("Save it, then shut down or sign out again."),
+            )
 
     # Interface for app.py
 
@@ -1571,6 +1766,7 @@ class Shell(QObject):
                 self._selection.controller.close()
             return
         if self._waits_for_answer:
+            self._discard_confirmed = False
             self.restore_from_tray()
             return
         self._exit_requested = True
@@ -1587,6 +1783,8 @@ class Shell(QObject):
 
     @Slot()
     def _worker_stopped(self) -> None:
+        if self._end_pending:
+            QTimer.singleShot(0, self, self._ask_before_end)
         if self._close_pending:
             if self.window.isVisible():
                 self.window.close()
@@ -1655,6 +1853,7 @@ class Shell(QObject):
 
     def stop_translation(self) -> None:
         self.operations.shut_down()
+        self.recovery.wait()
         self.images.wait()
         self.image_result.wait()
         self.screen_translation.wait()

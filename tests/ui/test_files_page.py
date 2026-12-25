@@ -343,7 +343,7 @@ def test_open_file_dialog_keeps_the_app_open(
 
     # A second question replaces the first one together with the exit that caused it.
     shell.exit_application()
-    assert shell.question["title"] == "Discard file translation?"
+    assert shell.question["title"] == "Save the translation before you exit?"
     path.with_name("taken.txt").write_bytes(b"old")
     shell.files.save(path.with_name("taken"), ".txt")
     assert shell.question["title"] == "Replace file?"

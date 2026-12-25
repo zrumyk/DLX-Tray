@@ -19,6 +19,7 @@ from dlx_tray.fileio.pdf_io import NoTextLayerError
 from dlx_tray.fileio.translation import EmptyFileError, SourceFile, SourceOverwriteError
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
+from dlx_tray.ui.recovery_controller import Recovery
 from dlx_tray.ui.term_changes import Shown
 from dlx_tray.ui.translation_controller import MadeWith, TranslationController
 from dlx_tray.ui.workers import FileIOWorker, FileJobResult
@@ -64,6 +65,8 @@ class FileController(QObject):
     # Questions for the user. The view replies with answer() or export().
     confirmation_requested = Signal(object, str)
     export_options_requested = Signal()
+    # Whether a request to save ended with a written file.
+    save_ended = Signal(bool)
 
     def __init__(
         self,
@@ -71,8 +74,11 @@ class FileController(QObject):
         translation: TranslationController,
         make_document: Callable[[], QTextDocument],
         parent: QObject | None = None,
+        *,
+        recovery: Recovery | None = None,
     ) -> None:
         super().__init__(parent)
+        self._recovery = recovery
         self._operations = operations
         self._translation = translation
         self._make_document = make_document
@@ -98,6 +104,8 @@ class FileController(QObject):
         self._saved: Path | None = None
         self._problem = ""
         self._confirmed: Callable[[], None] | None = None
+        # Between the chosen path and the end of the writing.
+        self._naming = False
         self._destination: Path | None = None
         translation.started.connect(self._replace_translation)
         translation.languages_changed.connect(self.changed)
@@ -286,6 +294,8 @@ class FileController(QObject):
         confirmed, self._confirmed = self._confirmed, None
         if accepted and confirmed is not None:
             confirmed()
+        elif self._naming:
+            self._end_save(written=False)
 
     def when_discardable(self, action: Callable[[], None]) -> None:
         """Run the action once no unsaved translation stands in its way."""
@@ -386,7 +396,30 @@ class FileController(QObject):
         self._translated = None
         self._lacks_terms = False
         self.unsaved = False
+        self.forget_copy()
         self.changed.emit()
+
+    def forget_copy(self) -> None:
+        """The translation is saved, or the user wants to lose it."""
+        if self._recovery is not None:
+            self._recovery.drop()
+
+    def _keep_copy(self, source: SourceFile, done: _Translated) -> None:
+        """The app can end before the user saves the file."""
+        if self._recovery is None:
+            return
+        notes = done.result.preview.segment_notes
+        self._recovery.keep(
+            self.suggested_name(source.output_suffixes[0]),
+            source.path,
+            partial(
+                source.save,
+                translations=done.translations,
+                segment_notes=notes,
+                include_notes_comments=any(notes),
+                hyperlink_budget=done.result.hyperlink_budget,
+            ),
+        )
 
     @Slot(object)
     def _keep_translation(self, result: FileJobResult) -> None:
@@ -404,6 +437,8 @@ class FileController(QObject):
             self._hinted = made_with.glossaries if made_with is not None else ()
             self._lacks_terms = bool(result.preview.missing_terms)
             self.unsaved = True
+            if self.file is not None:
+                self._keep_copy(self.file, self._translated)
         self.changed.emit()
 
     @property
@@ -441,19 +476,23 @@ class FileController(QObject):
     @property
     def suggested_destination(self) -> Path:
         assert self.file is not None
+        return self.file.path.with_name(self.suggested_name(self._format))
+
+    def suggested_name(self, suffix: str) -> str:
+        assert self.file is not None
         own = self.file.path.suffix
         # The extension of the original keeps its capitals.
-        extension = own if own.lower() == self._format else self._format
-        return self.file.path.with_name(
-            self.tr("{name}-translated{extension}").format(
-                name=self.file.path.stem, extension=extension
-            )
+        return self.tr("{name}-translated{extension}").format(
+            name=self.file.path.stem, extension=own if own.lower() == suffix else suffix
         )
 
     def save(self, destination: Path, extension: str) -> None:
         """Save to a path from a file dialog. The extension applies when the path has none."""
         if not self.can_save:
+            self.save_ended.emit(False)
             return
+        self._naming = True
+        self._problem = ""
         if not destination.suffix:
             destination = destination.with_suffix(extension)
             # The native dialog confirmed the entered path, before the extension was appended.
@@ -472,6 +511,7 @@ class FileController(QObject):
                     extensions=", ".join(self.output_suffixes)
                 )
             )
+            self._end_save(written=False)
             return
         self._destination = destination
         if suffix == ".docx" and any(self._notes):
@@ -484,6 +524,7 @@ class FileController(QObject):
         source, done, destination = self.file, self._translated, self._destination
         self._destination = None
         if not self.can_save or source is None or done is None or destination is None:
+            self._end_save(written=False)
             return
         worker = FileIOWorker(
             partial(
@@ -508,10 +549,12 @@ class FileController(QObject):
     @Slot()
     def _show_saved(self) -> None:
         self.unsaved = False
+        self.forget_copy()
         self._saved = self._saving
         self._format = self._saving.suffix.lower()
         self.changed.emit()
         self.message_changed.emit(self.tr("Translation saved."))
+        self._end_save(written=True)
 
     @Slot(object)
     def _show_save_failure(self, error: type[Exception]) -> None:
@@ -520,6 +563,16 @@ class FileController(QObject):
             if issubclass(error, SourceOverwriteError)
             else self.tr("Could not save the translation. Check the destination and try again.")
         )
+        self._end_save(written=False)
+
+    def cancel_export(self) -> None:
+        """The user refused the Word options, so nothing is written."""
+        self._destination = None
+        self._end_save(written=False)
+
+    def _end_save(self, *, written: bool) -> None:
+        self._naming = False
+        self.save_ended.emit(written)
 
     @Slot()
     def show_in_folder(self) -> None:
