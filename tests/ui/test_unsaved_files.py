@@ -399,7 +399,7 @@ def test_an_abandoned_exit_asks_about_the_file_again(
 def test_windows_is_stopped_also_during_an_update(translated: Shell, qtbot: QtBot) -> None:
     shell = translated
     # The user has agreed to lose the file, but only for the update.
-    shell._prepare_settings_for_update()
+    shell._when_restartable(shell.updates.start)
     assert _end(shell, qtbot).cancel.called
     qtbot.waitUntil(lambda: bool(shell.question) or bool(shell.updates.stage))
     shell.updates.dismiss()
@@ -411,7 +411,7 @@ def test_a_refused_update_leaves_the_file_protected(
     shell = translated
     open_page(shell, "settings")
     shell.settings.edit("retries", 1)
-    shell._prepare_settings_for_update()
+    shell._when_restartable(shell.updates.start)
     click(shell, "question_cancel")
     shell.exit_application()
     assert shell.question["title"] == "Save the translation before you exit?" and store.list()

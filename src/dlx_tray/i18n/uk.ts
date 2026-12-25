@@ -135,6 +135,267 @@
     </message>
 </context>
 <context>
+    <name>BackupDialog</name>
+    <message>
+        <source>Make a backup</source>
+        <translation>Створити резервну копію</translation>
+    </message>
+    <message>
+        <source>Restore a backup</source>
+        <translation>Відновити з копії</translation>
+    </message>
+    <message>
+        <source>Glossaries</source>
+        <translation>Глосарії</translation>
+    </message>
+    <message>
+        <source>Saved translations</source>
+        <translation>Збережені переклади</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Налаштування</translation>
+    </message>
+    <message>
+        <source>yes</source>
+        <translation>так</translation>
+    </message>
+    <message>
+        <source>History</source>
+        <translation>Історія</translation>
+    </message>
+    <message>
+        <source>Add the history (translations: %1)</source>
+        <translation>Додати історію (перекладів: %1)</translation>
+    </message>
+    <message>
+        <source>The file is not encrypted: anyone who has it can read the texts. Keys and tokens are not in it.</source>
+        <translation>Файл не зашифровано: тексти в ньому може прочитати кожен, хто його має. Ключів і токенів у ньому немає.</translation>
+    </message>
+    <message>
+        <source>Merge</source>
+        <translation>Об&apos;єднати</translation>
+    </message>
+    <message>
+        <source>Replace</source>
+        <translation>Замінити</translation>
+    </message>
+    <message>
+        <source>The app starts again. You can go back for 7 days.</source>
+        <translation>Програма перезапуститься. Скасувати відновлення можна протягом 7 днів.</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрити</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Скасувати</translation>
+    </message>
+    <message>
+        <source>Save as…</source>
+        <translation>Зберегти як…</translation>
+    </message>
+    <message>
+        <source>Merge and restart</source>
+        <translation>Об&apos;єднати й перезапустити</translation>
+    </message>
+    <message>
+        <source>Replace and restart</source>
+        <translation>Замінити й перезапустити</translation>
+    </message>
+</context>
+<context>
+    <name>BackupSection</name>
+    <message>
+        <source>Backup</source>
+        <translation>Резервна копія</translation>
+    </message>
+    <message>
+        <source>Save the backup</source>
+        <translation>Зберегти копію</translation>
+    </message>
+    <message>
+        <source>DLX Tray backup (*.dlxbackup)</source>
+        <translation>Копія DLX Tray (*.dlxbackup)</translation>
+    </message>
+    <message>
+        <source>Choose a backup</source>
+        <translation>Вибрати копію</translation>
+    </message>
+    <message>
+        <source>One file with your glossaries, saved translations and settings, to take them to another computer.</source>
+        <translation>Один файл із глосаріями, збереженими перекладами й налаштуваннями, щоб перенести їх на інший комп&apos;ютер.</translation>
+    </message>
+    <message>
+        <source>Keys and tokens are never in a backup. On a new computer you have to enter them again.</source>
+        <translation>Ключі й токени до копії ніколи не потрапляють. На новому комп&apos;ютері їх треба ввести ще раз.</translation>
+    </message>
+    <message>
+        <source>Make a backup…</source>
+        <translation>Створити копію…</translation>
+    </message>
+    <message>
+        <source>Restore a backup…</source>
+        <translation>Відновити з копії…</translation>
+    </message>
+    <message>
+        <source>Show in folder</source>
+        <translation>Показати в папці</translation>
+    </message>
+    <message>
+        <source>Another folder…</source>
+        <translation>Інша папка…</translation>
+    </message>
+    <message>
+        <source>Go back</source>
+        <translation>Повернути як було</translation>
+    </message>
+</context>
+<context>
+    <name>Backups</name>
+    <message>
+        <source>Adds what is missing here. The settings stay as they are. The history would have {total} entries, and it keeps the last {limit}, so the {dropped} oldest go.</source>
+        <translation>Додати те, чого тут немає. Налаштування лишаться теперішні. Записів в історії разом буде {total}, а зберігаються останні {limit}, тому найстаріші ({dropped}) зникнуть.</translation>
+    </message>
+    <message>
+        <source>Adds what is missing here. Nothing is lost, and the settings stay as they are.</source>
+        <translation>Додати те, чого тут немає. Нічого не зникне, налаштування лишаться теперішні.</translation>
+    </message>
+    <message>
+        <source>The backup takes the place of the present glossaries, saved translations and settings. The history stays.</source>
+        <translation>Теперішні глосарії, збережені переклади й налаштування заступить копія. Історія лишиться.</translation>
+    </message>
+    <message>
+        <source>The backup takes the place of the present glossaries, saved translations, settings and history.</source>
+        <translation>Теперішні глосарії, збережені переклади, налаштування й історію заступить копія.</translation>
+    </message>
+    <message>
+        <source>Made on {date} in version {version}. The file is whole.</source>
+        <translation>Створено {date} у версії {version}. Файл цілий.</translation>
+    </message>
+    <message>
+        <source>none</source>
+        <translation>немає</translation>
+    </message>
+    <message>
+        <source>Everything is as it was before the restore. New history has stayed.</source>
+        <translation>Усе як до відновлення. Нові записи історії лишилися.</translation>
+    </message>
+    <message>
+        <source>The data is restored. New here: glossaries {glossaries}, saved translations {saved}, history {history}.</source>
+        <translation>Дані відновлено. Додано: глосарії – {glossaries}, збережені переклади – {saved}, історія – {history}.</translation>
+    </message>
+    <message>
+        <source>The data is restored. New here: glossaries {glossaries}, saved translations {saved}.</source>
+        <translation>Дані відновлено. Додано: глосарії – {glossaries}, збережені переклади – {saved}.</translation>
+    </message>
+    <message>
+        <source>Already here before: {count}.</source>
+        <translation>Уже були тут: {count}.</translation>
+    </message>
+    <message>
+        <source>Keys are not in a backup. If you use a DeepL key, enter it.</source>
+        <translation>Ключів у копії немає. Якщо користуєтеся ключем DeepL, введіть його.</translation>
+    </message>
+    <message>
+        <source>Counting the data…</source>
+        <translation>Рахую дані…</translation>
+    </message>
+    <message>
+        <source>Could not read the data of the app.</source>
+        <translation>Не вдалося прочитати дані програми.</translation>
+    </message>
+    <message>
+        <source>Making the backup…</source>
+        <translation>Створюю копію…</translation>
+    </message>
+    <message>
+        <source>Backup saved. Glossaries: {glossaries}, saved translations: {saved}, with the settings and without the history.</source>
+        <translation>Копію збережено. Глосарії: {glossaries}, збережені переклади: {saved}, є налаштування, історії немає.</translation>
+    </message>
+    <message>
+        <source>Backup saved. Glossaries: {glossaries}, saved translations: {saved}, history: {history}, with the settings.</source>
+        <translation>Копію збережено. Глосарії: {glossaries}, збережені переклади: {saved}, історія: {history}, є налаштування.</translation>
+    </message>
+    <message>
+        <source>Could not make the backup: this folder cannot be written to.</source>
+        <translation>Не вдалося створити копію: у цю папку не можна записати файл.</translation>
+    </message>
+    <message>
+        <source>Could not make the backup: the disk is full.</source>
+        <translation>Не вдалося створити копію: на диску забракло місця.</translation>
+    </message>
+    <message>
+        <source>Could not make the backup.</source>
+        <translation>Не вдалося створити копію.</translation>
+    </message>
+    <message>
+        <source>No incomplete file is left.</source>
+        <translation>Неповного файлу не лишилося.</translation>
+    </message>
+    <message>
+        <source>The backup is no longer in its folder.</source>
+        <translation>Копії вже немає в її папці.</translation>
+    </message>
+    <message>
+        <source>Checking the backup…</source>
+        <translation>Перевіряю копію…</translation>
+    </message>
+    <message>
+        <source>Nothing was changed.</source>
+        <translation>Нічого не змінено.</translation>
+    </message>
+    <message>
+        <source>The backup comes from a newer version</source>
+        <translation>Копію створено в новішій версії</translation>
+    </message>
+    <message>
+        <source>Update DLX Tray on this computer and try again.</source>
+        <translation>Оновіть DLX Tray на цьому комп&apos;ютері й спробуйте ще раз.</translation>
+    </message>
+    <message>
+        <source>This file cannot be restored</source>
+        <translation>Цей файл не можна відновити</translation>
+    </message>
+    <message>
+        <source>The file is damaged, or it is not a backup of DLX Tray.</source>
+        <translation>Файл пошкоджено або це не копія DLX Tray.</translation>
+    </message>
+    <message>
+        <source>Could not restore the data</source>
+        <translation>Не вдалося відновити дані</translation>
+    </message>
+    <message>
+        <source>The disk is full.</source>
+        <translation>На диску забракло місця.</translation>
+    </message>
+    <message>
+        <source>The file cannot be read. Check whether it is still in its folder.</source>
+        <translation>Файл не вдалося прочитати. Перевірте, чи він ще у своїй папці.</translation>
+    </message>
+    <message>
+        <source>Preparing the restart…</source>
+        <translation>Готую перезапуск…</translation>
+    </message>
+    <message>
+        <source>Looking for later changes…</source>
+        <translation>Шукаю пізніші зміни…</translation>
+    </message>
+    <message>
+        <source>The app was closed before it was done.</source>
+        <translation>Програму закрили раніше, ніж усе було готово.</translation>
+    </message>
+    <message>
+        <source>A file could not be written.</source>
+        <translation>Не вдалося записати файл.</translation>
+    </message>
+    <message>
+        <source>All your data is as it was.</source>
+        <translation>Усі ваші дані лишилися, як були.</translation>
+    </message>
+</context>
+<context>
     <name>CaptureWindow</name>
     <message>
         <source>Screen capture</source>
@@ -2533,12 +2794,36 @@
         <translation>Видалити всю історію, включно із записами, яких немає в результатах пошуку? Збережені переклади залишаться.</translation>
     </message>
     <message>
+        <source>The copy of the data from before the last restore goes too, so you cannot go back.</source>
+        <translation>Зникне й копія даних до останнього відновлення, тож повернути їх буде не можна.</translation>
+    </message>
+    <message>
         <source>Delete saved translation?</source>
         <translation>Видалити збережений переклад?</translation>
     </message>
     <message>
         <source>This may be the only copy. It cannot be restored.</source>
         <translation>Це може бути єдина копія. Відновити її не можна буде.</translation>
+    </message>
+    <message>
+        <source>Wait until the current task ends, or cancel it, to restore the data.</source>
+        <translation>Дочекайтеся кінця поточної роботи або скасуйте її, щоб відновити дані.</translation>
+    </message>
+    <message>
+        <source>New history stays. The app starts again.</source>
+        <translation>Нові записи історії лишаться. Програма перезапуститься.</translation>
+    </message>
+    <message>
+        <source>Later changes to glossaries, saved translations or settings will be gone: {count}.</source>
+        <translation>Пізніші зміни в глосаріях, збережених перекладах чи налаштуваннях зникнуть: {count}.</translation>
+    </message>
+    <message>
+        <source>Go back to the data from before the restore?</source>
+        <translation>Повернути дані, які були до відновлення?</translation>
+    </message>
+    <message>
+        <source>Go back and restart</source>
+        <translation>Повернути й перезапустити</translation>
     </message>
     <message>
         <source>The translated file “{name}” has not been saved.</source>
@@ -2745,6 +3030,10 @@
     <message>
         <source>DLX unavailable</source>
         <translation>DLX недоступний</translation>
+    </message>
+    <message>
+        <source>Could not put your data back after a restore, because another program holds a file. Restart the computer and open DLX Tray again.</source>
+        <translation>Не вдалося повернути ваші дані після відновлення, бо файл зайнятий іншою програмою. Перезавантажте комп&apos;ютер і відкрийте DLX Tray ще раз.</translation>
     </message>
     <message>
         <source>Could not load settings. Check settings.json and the DLX environment overrides.</source>

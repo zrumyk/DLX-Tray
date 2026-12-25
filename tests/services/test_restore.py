@@ -276,21 +276,22 @@ class Steps:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.done = 0
         self.last = 1 << 30
-        self.error: Callable[[], BaseException] = Killed
         for name in self.NAMES:
             monkeypatch.setattr(restore, name, self.wrap(getattr(restore, name)))
 
     def wrap(self, action: Callable[..., Any]) -> Callable[..., Any]:
         def step(*args: Any, **options: Any) -> Any:
-            for _moment in ("before", "after"):
-                self.done += 1
-                if self.done == self.last:
-                    raise self.error()
-                if _moment == "before":
-                    result = action(*args, **options)
+            self.count()
+            result = action(*args, **options)
+            self.count()
             return result
 
         return step
+
+    def count(self) -> None:
+        self.done += 1
+        if self.done == self.last:
+            raise Killed
 
 
 @pytest.mark.parametrize("mode", ["merge", "replace", "undo"])

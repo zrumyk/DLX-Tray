@@ -25,6 +25,7 @@ dependencies = [
     "tesserocr>=2.13.0",
     "lxml>=6.0",
     "pillow>=12.2",
+    "requests>=2.32",
 ]
 
 [project.scripts]

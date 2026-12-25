@@ -1,5 +1,7 @@
 """Manage the current user's Windows sign-in entry for the packaged app."""
 
+import os
+import subprocess
 import sys
 
 from dlx_tray import APP_NAME
@@ -20,6 +22,15 @@ _CSTR_EQUAL = 2
 
 def is_supported() -> bool:
     return sys.platform == "win32" and bool(getattr(sys, "frozen", False))
+
+
+def start_again() -> None:
+    """Open the app once more. The present one has to leave its profile before."""
+    is_packaged = bool(getattr(sys, "frozen", False))
+    command = [sys.executable] if is_packaged else [sys.executable, "-m", "dlx_tray"]
+    # Otherwise the packaged app takes itself for a helper of the one that ends.
+    environment = os.environ | {"PYINSTALLER_RESET_ENVIRONMENT": "1"}
+    subprocess.Popen(command, env=environment, close_fds=True)
 
 
 def _command() -> str:

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -17,6 +15,7 @@ from dlx_tray.core import chunker
 from dlx_tray.core.models import Language, MissingTerm, PhilologicalNote, TermGlossary
 from dlx_tray.fileio.pdf_io import NoTextLayerError
 from dlx_tray.fileio.translation import EmptyFileError, SourceFile, SourceOverwriteError
+from dlx_tray.ui.explorer import select_in_explorer
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.recovery_controller import Recovery
@@ -610,7 +609,7 @@ class FileController(QObject):
             self._show_problem(self.tr("The saved file is no longer in its folder."))
             return
         try:
-            _select_in_explorer(self._saved)
+            select_in_explorer(self._saved)
         except OSError:
             self._show_problem(self.tr("Could not open the folder."))
 
@@ -618,10 +617,3 @@ class FileController(QObject):
 def _kind(suffix: str) -> str:
     """The name of the drawing for a file."""
     return "md" if suffix.lower() == ".markdown" else suffix.lower().removeprefix(".")
-
-
-def _select_in_explorer(path: Path) -> None:
-    # A program with the same name in another folder must not start.
-    explorer = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "explorer.exe"
-    # Explorer reads its own syntax, where the quotes belong only to the path.
-    subprocess.Popen(f'"{explorer}" /select,"{path}"')

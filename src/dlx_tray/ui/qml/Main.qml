@@ -125,6 +125,20 @@ ApplicationWindow {
                 });
         }
     }
+    Loader {
+        id: backupDialog
+        anchors.fill: parent
+    }
+    Connections {
+        target: root.shell.backup_controller
+        function onChanged(): void {
+            if (root.shell.backup_controller.stage && !backupDialog.source.toString())
+                backupDialog.setSource("BackupDialog.qml", {
+                    parent: backupDialog,
+                    shell: root.shell
+                });
+        }
+    }
     QuestionDialog {
         shell: root.shell
     }

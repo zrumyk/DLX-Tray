@@ -9,6 +9,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 - **An unsaved translation of a file is no longer lost** when Setup or Windows closes the app, also from the tray. The app asks first, and Windows shows why it waits. A copy of the finished file stays in
   the profile until it is saved or discarded, so the next start offers it even after a crash or a power cut.
+- **A backup**: **Settings → Backup** writes one file with the glossaries, saved translations and settings, and with the history if you want. It brings them to another computer, adds them to the data there
+  or takes its place. You can go back for 7 days. Keys and tokens are never in the file.
 - **All text of a Word file is translated**: text boxes, form fields, footnotes, endnotes, tracked insertions, moved text and links made with fields. Before, a paragraph with a page break, a soft hyphen or
   the mark of a note in the wrong place could stay in the original language without a word.
 - **The language of a text on the screen or in an image** is found among 30 languages, not only Ukrainian, English and German. If the app is not sure, it says so, sends nothing and lets you choose.
