@@ -1578,7 +1578,7 @@ class Shell(QObject):
 
     def _abandon_exit(self) -> None:
         """The app stays, so the next exit has to ask about an unsaved file again."""
-        self._exit_requested = self._discard_confirmed = False
+        self._exit_requested = self._discard_confirmed = self._update_discards = False
         self.backups.withdraw()
 
     # The end of the app with an unsaved file

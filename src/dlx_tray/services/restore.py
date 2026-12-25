@@ -21,6 +21,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import monotonic, sleep
 from typing import Any, Literal
+from uuid import uuid4
 
 from dlx_tray.config import LOCAL_PREFERENCES, Settings
 from dlx_tray.core.models import GlossaryEntry
@@ -124,7 +125,10 @@ def stage_undo(data_dir: Path, *, history_limit: int) -> None:
 
 def withdraw(data_dir: Path) -> None:
     """The app stays open, so the next start must not surprise anybody."""
-    _delete(data_dir / _FOLDER / "next")
+    following = data_dir / _FOLDER / "next"
+    # A finished restore can still wait there for its place, with the only copies.
+    if not _is_finished(following):
+        _delete(following)
 
 
 def last_result(data_dir: Path) -> Result | None:
@@ -138,7 +142,7 @@ def last_result(data_dir: Path) -> Result | None:
             datetime.fromisoformat(data["time"]),
             Added(**data["added"]),
             data["is_new"],
-            (folder / "old").is_dir(),
+            _is_complete(folder, data),
         )
     except (KeyError, TypeError, ValueError):
         return None
@@ -165,11 +169,34 @@ def mark_seen(data_dir: Path) -> None:
 
 def forget_copies(data_dir: Path) -> None:
     """Delete the files from before the last restore, which also hold the old history."""
-    _delete(_last(data_dir) / "old")
+    _drop_copies(_last(data_dir))
 
 
 def has_copies(data_dir: Path) -> bool:
     return (_last(data_dir) / "old").is_dir()
+
+
+def _is_complete(folder: Path, result: dict[str, Any]) -> bool:
+    """Whether all files from before a restore are there. Half of them would delete the rest."""
+    old = folder / "old"
+    present = result["present"]
+    return (
+        result["mode"] != "undo"
+        and old.is_dir()
+        and all((old / name).is_file() for name in present)
+    )
+
+
+def _drop_copies(folder: Path) -> None:
+    """At once out of reach, and then deleted as far as other programs allow it."""
+    dropped = folder / "dropped"
+    _delete(dropped)
+    old = folder / "old"
+    if old.is_dir():
+        # A second name in case that something is still left under the first one.
+        target = dropped if not dropped.exists() else folder / f"dropped-{uuid4().hex}"
+        _patiently(lambda: old.rename(target))
+        _delete(target)
 
 
 def _last(data_dir: Path) -> Path:
@@ -179,7 +206,11 @@ def _last(data_dir: Path) -> Path:
 
 
 def _is_finished(following: Path) -> bool:
-    marker = _read(following / _MARKER)
+    try:
+        marker = _read_marker(following / _MARKER)
+    except OSError:
+        # Better an old folder too many than copies that are gone.
+        return True
     return marker is not None and marker.get("state") == "finished"
 
 
@@ -238,8 +269,9 @@ def carry_out(data_dir: Path, *, now: datetime | None = None) -> None:
             # The app ended while it was still preparing the restore.
             _delete(following)
     result = last_result(data_dir)
-    if result is not None and result.can_undo and now - result.time > timedelta(days=UNDO_DAYS):
-        forget_copies(data_dir)
+    if result is not None and now - result.time > timedelta(days=UNDO_DAYS):
+        with suppress(OSError):
+            forget_copies(data_dir)
 
 
 def _restore(data_dir: Path, following: Path, marker: dict[str, Any], now: datetime) -> None:
@@ -272,6 +304,7 @@ def _restore(data_dir: Path, following: Path, marker: dict[str, Any], now: datet
             "added": asdict(added),
             "is_new": True,
             "files": files,
+            "present": present,
             "after": after,
         }
         _write(following / _RESULT, result)
@@ -305,16 +338,20 @@ def _finish(area: Path) -> None:
     """Everything is in its place, so only the copies are left to be sorted."""
     try:
         _sort(area)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         # The next start tries again, and until then `next` serves as the last restore.
         log.warning("Could not sort the copies of a restore (%s)", type(exc).__name__)
 
 
 def _sort(area: Path) -> None:
     following, last = area / "next", area / "last"
-    result = _patiently(lambda: json.loads((following / _RESULT).read_text(encoding="utf-8")))
+    result = _read_marker(following / _RESULT)
+    if result is None or "mode" not in result:
+        # The disk has damaged it. The new files are in their place, and nobody can undo it.
+        _delete(following)
+        return
     if result["mode"] == "undo":
-        _delete(following / "old")
+        _drop_copies(following)
     _delete(following / "new")
     _patiently(lambda: (following / _BACKUP).unlink(missing_ok=True))
     _delete(last)
@@ -447,6 +484,8 @@ def _build_undo(data_dir: Path, new: Path) -> Added:
     last = _last(data_dir)
     old = last / "old"
     result = json.loads((last / _RESULT).read_text(encoding="utf-8"))
+    if not _is_complete(last, result):
+        raise FileNotFoundError(errno.ENOENT, "Incomplete copies")
     after = result["after"]
     if SETTINGS in result["files"]:
         settings = backup.read_settings(old)

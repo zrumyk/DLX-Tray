@@ -481,3 +481,20 @@ def test_the_focus_stays_on_the_page_after_a_deletion(
     qtbot.wait(20)
     assert item(shell, "question_cancel").hasActiveFocus()
     click(shell, "question_cancel")
+
+
+def test_a_refused_exit_for_an_update_protects_the_file_again(
+    translated: Shell, store: RecoveryStore
+) -> None:
+    shell = translated
+    shell._update_discards = True
+    open_page(shell, "settings")
+    # Edited while the exit was waiting for DLX.
+    shell.settings.edit("retries", 1)
+    shell.exit_application()
+    assert shell.question["title"] == "Discard changes?"
+    click(shell, "question_cancel")
+    shell.settings.discard()
+    shell.exit_application()
+    assert shell.question["title"] == "Save the translation before you exit?" and store.list()
+    click(shell, "question_cancel")

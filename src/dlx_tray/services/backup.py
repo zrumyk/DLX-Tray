@@ -37,6 +37,7 @@ _LARGEST_MANIFEST = 1 << 20
 # A small damaged file could otherwise fill the memory.
 _LARGEST = 1 << 29
 # Read as a whole, which takes about 26 times as much.
+_LARGEST_LINE = 1 << 26
 _LARGEST_PARTS = {"settings.json": 1 << 20, "glossaries.json": 1 << 26}
 _ANNOTATIONS = TypeAdapter(TranslationAnnotations)
 
@@ -50,6 +51,10 @@ class BackupCancelledError(Exception):
 
 class DamagedBackupError(ValueError):
     """The file is not a backup, or not all of it is there."""
+
+
+class LargeBackupError(Exception):
+    """There is more data than a backup may hold."""
 
 
 class NewerBackupError(DamagedBackupError):
@@ -205,7 +210,7 @@ def _write(backup: Backup, stream: Any, progress: Progress) -> None:
     ]
     if backup.history is not None:
         parts.append(("history.jsonl", len(backup.history), map(_line, backup.history)))
-    about: dict[str, object] = {}
+    about: dict[str, dict[str, Any]] = {}
     with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
         for number, (name, count, chunks) in enumerate(parts):
             digest, size = hashlib.sha256(), 0
@@ -216,7 +221,11 @@ def _write(backup: Backup, stream: Any, progress: Progress) -> None:
                     part.write(chunk)
                     digest.update(chunk)
                     size += len(chunk)
+            if size > _LARGEST_PARTS.get(name, _LARGEST):
+                raise LargeBackupError
             about[name] = {"count": count, "size": size, "sha256": digest.hexdigest()}
+        if sum(part["size"] for part in about.values()) > _LARGEST:
+            raise LargeBackupError
         manifest = {
             "format": _FORMAT,
             "app_version": backup.version,
@@ -227,7 +236,7 @@ def _write(backup: Backup, stream: Any, progress: Progress) -> None:
 
 
 def _json(value: object) -> bytes:
-    return json.dumps(value).encode("ascii")
+    return json.dumps(value, ensure_ascii=False).encode("utf-8")
 
 
 def _line(entry: HistoryEntry) -> bytes:
@@ -402,6 +411,8 @@ def _glossary(data: dict[str, Any]) -> BackupGlossary:
 def _entries(content: bytes, progress: Progress) -> Iterator[HistoryEntry]:
     done = 0
     for number, line in enumerate(BytesIO(content), 1):
+        if len(line) > _LARGEST_LINE:
+            raise DamagedBackupError
         done += len(line)
         if number % 100 == 1:
             progress(done / len(content))

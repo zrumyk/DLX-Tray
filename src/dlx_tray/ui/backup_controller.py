@@ -19,6 +19,7 @@ from dlx_tray.services.backup import (
     BackupCancelledError,
     Counts,
     DamagedBackupError,
+    LargeBackupError,
     NewerBackupError,
 )
 from dlx_tray.services.restore import Failure, Mode, Result
@@ -301,6 +302,15 @@ class Backups(QObject):
             reason = self.tr("Could not make the backup: this folder cannot be written to.")
         elif _is_full(work.error):
             reason = self.tr("Could not make the backup: the disk is full.")
+        elif isinstance(work.error, LargeBackupError):
+            self._set_note(
+                self.tr(
+                    "Could not make the backup: there is too much data for one file. "
+                    "Export the largest glossaries by themselves."
+                ),
+                warns=True,
+            )
+            return
         else:
             reason = self.tr("Could not make the backup.")
         rest = self.tr("No incomplete file is left.")

@@ -20,6 +20,7 @@ from dlx_tray.services.backup import (
     BackupCancelledError,
     Counts,
     DamagedBackupError,
+    LargeBackupError,
     NewerBackupError,
 )
 from dlx_tray.services.glossary import Glossary, GlossaryStore
@@ -305,3 +306,21 @@ def test_unknown_and_wrong_settings_are_left_out() -> None:
     # Settings from before version 3 are understood as at a start.
     old = portable_preferences({"settings_version": 2, "provider_mode": "dlx_only"})
     assert old == {"settings_version": 3, "dlx_mode": "dlx_only"}
+
+
+def test_too_much_data_is_named_and_leaves_no_file(
+    profile: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(backup._LARGEST_PARTS, "glossaries.json", 100)
+    with pytest.raises(LargeBackupError):
+        make(profile)
+    monkeypatch.undo()
+    monkeypatch.setattr(backup, "_LARGEST", 300)
+    with pytest.raises(LargeBackupError):
+        make(profile)
+    assert [item.name for item in profile.parent.iterdir()] == ["profile"]
+    monkeypatch.undo()
+    path = make(profile)
+    monkeypatch.setattr(backup, "_LARGEST_LINE", 100)
+    with pytest.raises(DamagedBackupError):
+        backup.read(path)

@@ -567,3 +567,75 @@ def test_a_database_with_wrong_text_is_a_usual_failure(profiles: Profiles) -> No
         connection.execute("UPDATE history SET source_text = CAST(x'ff41' AS TEXT)")
     profiles.restore("merge")
     assert restore.take_failure(profiles.here) == "other"
+
+
+@pytest.mark.parametrize("name", [HISTORY, GLOSSARIES, SETTINGS])
+def test_incomplete_copies_are_no_way_back(profiles: Profiles, name: str) -> None:
+    profiles.restore("replace")
+    state = profiles.state()
+    restore.stage_undo(profiles.here, history_limit=5)
+    # Lost after the click, or after an expiry that another program has disturbed.
+    (profiles.here / "restore" / "last" / "old" / name).unlink()
+    result = restore.last_result(profiles.here)
+    assert result is not None and not result.can_undo
+    restore.carry_out(profiles.here, now=NOW)
+    assert profiles.state() == state and restore.take_failure(profiles.here) == "other"
+
+
+@pytest.mark.parametrize("way", ["week", "history", "undo"])
+def test_held_copies_never_come_back(
+    profiles: Profiles, monkeypatch: pytest.MonkeyPatch, way: str
+) -> None:
+    profiles.restore("replace")
+    folder = profiles.here / "restore"
+    # The files cannot be deleted, but their folder can get another name.
+    monkeypatch.setattr(restore, "_delete", lambda _folder: None)
+    if way == "week":
+        restore.carry_out(profiles.here, now=NOW + timedelta(days=8))
+    elif way == "history":
+        restore.forget_copies(profiles.here)
+    else:
+        monkeypatch.undo()
+        delete = restore._delete
+        monkeypatch.setattr(
+            restore, "_delete", lambda path: None if "dropped" in path.name else delete(path)
+        )
+        undo(profiles)
+    result = restore.last_result(profiles.here)
+    assert result is not None and not result.can_undo and not restore.has_copies(profiles.here)
+    monkeypatch.undo()
+    # The next restore takes the rest along.
+    profiles.restore("merge")
+    assert not list(folder.rglob("dropped*"))
+
+
+def test_a_withdrawal_spares_a_finished_restore(
+    profiles: Profiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(restore, "_finish", lambda _area: None)
+    profiles.restore("merge")
+    monkeypatch.undo()
+    assert (profiles.here / "restore" / "next" / "old").is_dir()
+    restore.withdraw(profiles.here)
+    assert restore.has_copies(profiles.here)
+    restore.carry_out(profiles.here, now=NOW)
+    result = restore.last_result(profiles.here)
+    assert result is not None and result.can_undo
+
+
+@pytest.mark.parametrize("content", ["{", "[]", None])
+def test_a_damaged_result_does_not_stop_a_start(
+    profiles: Profiles, monkeypatch: pytest.MonkeyPatch, content: str | None
+) -> None:
+    monkeypatch.setattr(restore, "_finish", lambda _area: None)
+    profiles.restore("merge")
+    monkeypatch.undo()
+    state = profiles.state()
+    path = profiles.here / "restore" / "next" / "result.json"
+    path.unlink()
+    if content is not None:
+        path.write_text(content)
+    restore.carry_out(profiles.here, now=NOW)
+    assert profiles.state() == state and restore.last_result(profiles.here) is None
+    profiles.restore("merge")
+    assert restore.last_result(profiles.here) is not None

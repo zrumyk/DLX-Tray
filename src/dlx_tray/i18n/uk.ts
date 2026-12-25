@@ -331,6 +331,10 @@
         <translation>Не вдалося створити копію: на диску забракло місця.</translation>
     </message>
     <message>
+        <source>Could not make the backup: there is too much data for one file. Export the largest glossaries by themselves.</source>
+        <translation>Не вдалося створити копію: для одного файлу забагато даних. Найбільші глосарії експортуйте окремо.</translation>
+    </message>
+    <message>
         <source>Could not make the backup.</source>
         <translation>Не вдалося створити копію.</translation>
     </message>
