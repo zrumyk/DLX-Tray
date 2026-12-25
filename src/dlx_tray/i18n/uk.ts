@@ -414,8 +414,8 @@
         <translation>інше</translation>
     </message>
     <message>
-        <source>Embedded documents and small notes over letters.</source>
-        <translation>Вбудовані документи й підписи над літерами.</translation>
+        <source>WordArt, watermarks, embedded documents and small notes over letters.</source>
+        <translation>WordArt, водяні знаки, вбудовані документи й підписи над літерами.</translation>
     </message>
     <message>
         <source>{format} · as the original</source>

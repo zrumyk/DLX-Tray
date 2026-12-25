@@ -203,7 +203,7 @@ class FileController(QObject):
             "boxes": (self.tr("text boxes"), self.tr("The app translates only the cells.")),
             "other": (
                 self.tr("other parts"),
-                self.tr("Embedded documents and small notes over letters."),
+                self.tr("WordArt, watermarks, embedded documents and small notes over letters."),
             ),
         }
         return [

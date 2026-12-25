@@ -282,7 +282,8 @@ class TextWalker:
         anchors = _AtBox(self._anchors, run) if self._anchors is not None else None
         for child in list(run):
             self.left["fields"] += self._field.read(child)
-            self.left["choices"] += any(map(_is_choice, child.iter(qn("w:listEntry"))))
+            if child.tag == qn("w:fldChar"):
+                self.left["choices"] += any(map(_is_choice, child.iter(qn("w:listEntry"))))
             if child.tag == qn("w:ruby"):
                 self.left["other"] += 1
             elif child.tag not in (qn("w:t"), qn("w:rPr"), qn("w:instrText")):

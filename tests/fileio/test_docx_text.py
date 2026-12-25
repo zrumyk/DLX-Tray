@@ -389,3 +389,12 @@ def test_a_divided_run_keeps_its_prefixes(read: Save) -> None:
     )
     choice = next(_marked(read(_p(run))).iter("{*}Choice"))
     assert choice.nsmap.get(choice.get("Requires")) == space
+
+
+def test_a_list_in_a_text_box_counts_once(read: Save) -> None:
+    field = (
+        '<w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:ddList><w:listEntry w:val="Yes"/>'
+        '</w:ddList></w:ffData></w:fldChar></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
+    )
+    box = f"<w:r><w:pict><w:txbxContent>{_p(field)}</w:txbxContent></w:pict></w:r>"
+    assert read(_p(_run("Text") + box)).left == (("choices", 1),)
