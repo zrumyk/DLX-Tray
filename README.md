@@ -25,8 +25,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 - Translate selected text from any Windows application in a popup using a configurable global
   shortcut (`Ctrl+C` twice by default, or `Ctrl+Shift+<letter>`).
   The popup uses DLX.
-- Translate text on the screen in its place: press `Ctrl+Shift+Y` and select an area. The recognised text goes
-  to DLX at once. PNG, JPG, and BMP images can be opened, dropped, or pasted, and nothing is sent before **Translate**. Their
+- Translate text on the screen in its place: press `Ctrl+Shift+Y` and select an area. The language of the text is found
+  among 30, and you can choose it. The recognised text goes to DLX at once, unless the app is not sure about its language. PNG, JPG, and BMP images can be opened, dropped, or pasted, and nothing is sent before **Translate**. Their
   translation appears in the image, which can be enlarged. Recognition runs on your computer. The image is never sent, and it is
   saved only when you choose **Save…**.
 - Use your own terms: a [glossary](#glossaries) puts them into translations from English and German to English,
@@ -80,6 +80,9 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   which can cost some grammar.
 - Search saved text and file translations case-insensitively in SQLite history, reopen entries in
   the editors, delete individual items, clear history, or configure retention limits.
+- Never lose a finished translation of a file: the app asks when Setup or Windows closes it, and after a crash or a power cut the
+  next start offers the file again.
+- Take your glossaries, saved translations, settings and history to another computer with one [backup file](#backup).
 - Keep a translation with the star. The **Saved** page has no entry limit, and clearing the history
   or turning it off does not affect it.
 - Open **About** for version and license notices, or copy a privacy-filtered
@@ -335,7 +338,8 @@ and maximum are 45,000.
 | `4.3.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.3.0) | Text from the screen and from images |
 | `4.4.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.4.0) | Translation over the screen, and SRT, Markdown, PPTX, and XLSX files |
 | `4.5.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.5.0) | Glossaries with DLX, language choice and repeat over the screen, and translation in opened images |
-| `4.6.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | New interface with the pages at the top, glossaries beside the text, files as drawings with a choice of format, and translated images that can be saved |
+| `4.6.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.6.0) | New interface with the pages at the top, glossaries beside the text, files as drawings with a choice of format, and translated images that can be saved |
+| `4.7.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Unsaved translations survive a shutdown, all text of Word files, the language of text in images, a backup, and a new look of Setup |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 

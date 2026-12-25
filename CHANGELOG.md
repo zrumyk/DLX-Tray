@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.7.0] - 2026-12-25
+
 ### Added
 - **An unsaved translation of a file is no longer lost** when Setup or Windows closes the app, also from the tray. The app asks first, and Windows shows why it waits. A copy of the finished file stays in
   the profile until it is saved or discarded, so the next start offers it even after a crash or a power cut.
@@ -501,7 +503,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.6.0...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.7.0...HEAD
+[4.7.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.6.0...v4.7.0
 [4.6.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.5.0...v4.6.0
 [4.5.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.4.0...v4.5.0
 [4.4.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.3.0...v4.4.0
