@@ -286,6 +286,8 @@ def test_copy_diagnostics_redacts_secrets_and_keeps_error_dialog_open(
             monkeypatch.setenv("DLX_CHUNK_SIZE", "751")
             monkeypatch.setenv("DLX_REQUEST_DELAY", "0.2")
             monkeypatch.setenv("DLX_RETRIES", "0")
+            # The provider of the last answer is shown, so the two parts must not race.
+            monkeypatch.setenv("DLX_DLX_CONCURRENCY", "1")
             run_shell(Settings.load(env_file=None), check)
     finally:
         clipboard.setText(previous_clipboard)
