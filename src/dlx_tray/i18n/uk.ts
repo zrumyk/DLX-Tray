@@ -2412,7 +2412,7 @@
     </message>
     <message>
         <source>Save it, then press “Try again” in Setup.</source>
-        <translation>Збережіть його, а потім натисніть «Спробувати ще раз» в інсталяторі.</translation>
+        <translation>Збережіть його, а потім натисніть «Спробувати знову» в інсталяторі.</translation>
     </message>
     <message>
         <source>Windows is closing the apps</source>
