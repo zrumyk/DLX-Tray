@@ -1006,3 +1006,39 @@ def test_the_question_about_the_language_fits(desk: Desk, reader: Reader, width:
     bar, last = desk.part("overlay_bar"), desk.part("overlay_close")
     assert last.mapToItem(bar, QPointF(last.width(), 0)).x() <= bar.width() <= width
     assert desk.part("overlay_suggested").property("text").startswith("Read as P")
+
+
+def test_another_target_after_a_swap_reads_the_text_again(desk: Desk, reader: Reader) -> None:
+    desk.capture()
+    view = desk.shell.screen_translation
+    view.swap()
+    view.choose_target("PL")
+    desk.qtbot.waitUntil(lambda: len(reader.languages) == 2)
+    desk.wait_for("done")
+    # The first text was German and must not be sent as Ukrainian.
+    assert reader.languages[-1] is Language.UK and view.pair == (Language.UK, Language.PL)
+
+
+def test_a_second_swap_brings_the_same_pair_back(desk: Desk, reader: Reader) -> None:
+    view = desk.shell.screen_translation
+    view.chosen_target = Language.EN_US
+    desk.capture()
+    view.swap()
+    assert view.pair == (Language.EN, Language.DE)
+    view.swap()
+    assert view.pair == (Language.AUTO, Language.EN_US) and not view.note
+
+
+def test_the_same_language_twice_cannot_be_swapped(desk: Desk, reader: Reader) -> None:
+    view = desk.shell.screen_translation
+    view.chosen_source, view.chosen_target = Language.DE, Language.DE
+    desk.capture()
+    assert not view.can_swap
+
+
+def test_the_images_page_takes_the_doubt_along(desk: Desk, reader: Reader) -> None:
+    reader.doubt(Language.AUTO, None)
+    desk.capture("unsure")
+    desk.shell.screen_translation.edit()
+    desk.qtbot.waitUntil(lambda: bool(desk.shell.images.doubt))
+    assert desk.shell.images.doubt["can_keep"] and not desk.provider.requests

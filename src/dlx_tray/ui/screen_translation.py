@@ -188,8 +188,8 @@ class ScreenTranslation(QObject):
         # The models that have read the text, and the ones that would read it better.
         self._read_in = Language.AUTO
         self._suggestion: Language | None = None
-        # The languages were swapped, and the shown translation is still the one before.
-        self._swapped = False
+        # The pair of the shown text, if the languages were swapped after it was read.
+        self._read_pair: tuple[Language, Language] | None = None
         self._choosing: Choice = ""
         # The last region cannot be read again. Stays until the user does something else.
         self._lost_monitor = False
@@ -253,7 +253,7 @@ class ScreenTranslation(QObject):
             )
         if self._stage == "empty" and self._choosing == "source":
             return self.tr("If there is a text, choose its language.")
-        if self._swapped:
+        if self._read_pair is not None:
             return self.tr("The languages have changed, nothing was sent. R: read again.")
         return self.tr("Some glossary terms were not used") if self.lacks_terms else ""
 
@@ -406,7 +406,7 @@ class ScreenTranslation(QObject):
         """Read the same picture again with the models of this language."""
         self._begin_action()
         source = Language(code)
-        settled = self._stage not in ("unsure", "empty") and not self._swapped
+        settled = self._stage not in ("unsure", "empty") and self._read_pair is None
         if not self.is_active or (source is self._source and settled):
             return
         self._source = self.chosen_source = source
@@ -431,7 +431,8 @@ class ScreenTranslation(QObject):
 
     @qt_property(bool, notify=changed)
     def can_swap(self) -> bool:
-        return not self.waiting and self._known_source is not None
+        source = self._known_source
+        return not self.waiting and source not in (None, self._target.partition("-")[0])
 
     @Slot()
     def swap(self) -> None:
@@ -440,11 +441,17 @@ class ScreenTranslation(QObject):
         if not self.can_swap or source is None:
             return
         self._begin_action()
-        self._source, self._target = Language(self._target.partition("-")[0]), source
+        before, swapped = self.pair, (Language(self._target.partition("-")[0]), source)
+        if self._read_pair is not None:
+            (self._source, self._target), self._read_pair = self._read_pair, None
+            self._change(announce=True)
+            return
+        self._source, self._target = swapped
         if self._drawn or self._stage == "same":
             # Nothing is sent before the user asks for it.
-            self._swapped = not self._swapped
-            self._change(announce=True)
+            self._read_pair = before
+            self._change()
+            self.announced.emit(self.note)
         else:
             self._read_picture()
 
@@ -512,6 +519,9 @@ class ScreenTranslation(QObject):
                     _PARAGRAPH.join(place.text for place in places),
                     any(place.doubtful for place in places),
                     fragments=tuple(line for place in places for line in place.lines),
+                    language=self._read_in,
+                    unsure=self._stage == "unsure",
+                    suggestion=self._suggestion,
                 )
                 if places
                 else None
@@ -608,7 +618,8 @@ class ScreenTranslation(QObject):
         self._read_in = Language.AUTO
         self._problem = ""
         self._choosing = ""
-        self._original = self._lacks_terms = self._lost_monitor = self._swapped = False
+        self._original = self._lacks_terms = self._lost_monitor = False
+        self._read_pair = None
 
     def _leave_work(self) -> None:
         self._cancel.set()
@@ -670,13 +681,16 @@ class ScreenTranslation(QObject):
 
     def _translate(self) -> None:
         assert self.translator is not None
+        if self._read_pair is not None:
+            # The text was read in the other language of the pair.
+            self._read_picture()
+            return
         self._leave_translation()
         if self.translator.is_busy():
             self._fail(self.tr("Another translation is running"))
             return
         self._problem = ""
         text = _PARAGRAPH.join(place.text for place in self._places)
-        self._swapped = False
         worker = self.translator.make_worker(text, self._source, self._target)
         if worker is None:
             self._fail(self.translator.status())
