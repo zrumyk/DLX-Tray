@@ -303,3 +303,38 @@ def test_an_unread_line_in_a_clear_picture_is_looked_at(monkeypatch: pytest.Monk
     models = Models(monkeypatch, JA=40)
     assert judged(lines(*menu, ("ZL" + " " * 10 + "a", 30))) == Verdict()
     assert set(models.asked) == set(ocr_language._FAR)
+
+
+def test_a_clear_text_is_not_given_to_a_model_that_cannot_read_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    unread = "ZL" + " " * 10 + "a", 30.0
+    ukrainian = [("\u0417\u0431\u0435\u0440\u0435\u0433\u0442\u0438", 96.0)] * 3
+    german = [("\u00c4nderungen", 96.0), ("Speichern", 96.0), ("Entw\u00fcrfe", 96.0)]
+    english = [("Save changes", 96.0), ("Drafts", 96.0), ("Settings", 96.0)]
+    Models(monkeypatch, JA=88)
+    assert judged(lines(*ukrainian, unread)) == Verdict(unsure=True)
+    assert judged(lines(*german, unread)) == Verdict(unsure=True)
+    assert judged(lines(*english, unread)) == Verdict(Language.JA)
+    # This model comes without the English one.
+    Models(monkeypatch, KO=88)
+    assert judged(lines(*english, unread)) == Verdict(unsure=True)
+    # A row of icons is no reason to ask.
+    Models(monkeypatch, AR=74)
+    assert judged(lines(*ukrainian, unread)) == Verdict()
+
+
+@needs("eng", "deu", "ukr", "jpn", "kor", "ell", "ara", "chi_sim")
+def test_a_ukrainian_window_never_becomes_rubbish() -> None:
+    # "Save", "Drafts" and "Settings"
+    clear = "\n".join(
+        (
+            "\u0417\u0431\u0435\u0440\u0435\u0433\u0442\u0438",
+            "\u0427\u0435\u0440\u043d\u0435\u0442\u043a\u0438",
+            "\u041d\u0430\u043b\u0430\u0448\u0442\u0443\u0432\u0430\u043d\u043d\u044f",
+        )
+    )
+    picture = draw(clear + "\n\u03a0\u03b1\u03c1\u03ac\u03b8\u03c5\u03c1\u03bf")
+    found = recognize(picture, AUTO, cancel=Event(), reviewed=False)
+    texts = [item.text for item in found.fragments]
+    assert found.language is AUTO and texts[:3] == clear.split("\n")

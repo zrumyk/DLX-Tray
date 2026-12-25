@@ -56,6 +56,8 @@ _ADDRESS = re.compile(
 # Letters that the first models do not know at all. Names and paths are read better than this.
 _NONSENSE = 60.0
 _LONG_SHARE = 0.15
+# Rows of icons reach nearly 75 with one of these models.
+_LEAST_BESIDE = 80.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,8 +125,12 @@ def judge(
     if typical >= _SURE:
         # Most of it is clear, and only letters of another kind would be lost without a word.
         far = ask(_FAR) if language is Language.AUTO else []
-        found_far = far and far[0].confidence >= _LEAST_FAR
-        return Verdict(far[0].language) if found_far else Verdict()
+        if not far or far[0].confidence < _LEAST_BESIDE:
+            return Verdict()
+        # The other models know English beside their own letters, but no Cyrillic and no umlauts.
+        clear = "".join(item.text for item in found if item.confidence >= _UNREADABLE)
+        keeps = clear.isascii() and ocr.MODELS[far[0].language].endswith("+eng")
+        return Verdict(far[0].language) if keeps else Verdict(unsure=True)
     if sure < _UNREADABLE:
         far = ask((*_FAR, *chosen))
         if far and far[0].language in _FAR and far[0].confidence >= _LEAST_FAR:
