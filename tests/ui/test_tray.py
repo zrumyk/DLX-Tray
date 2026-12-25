@@ -209,3 +209,11 @@ def test_declining_exit_keeps_unsaved_file(tray_shell: Shell) -> None:
     assert not window.close()
     assert not window.isVisible()
     tray_shell.files.unsaved = False
+
+
+def test_the_list_of_what_stays_closes_with_the_window(tray_shell: Shell) -> None:
+    tray_shell.show_left(True)
+    assert tray_shell.dialog_open
+    tray_shell.window.close()
+    # The shortcuts work again.
+    assert not tray_shell.window.isVisible() and not tray_shell.dialog_open

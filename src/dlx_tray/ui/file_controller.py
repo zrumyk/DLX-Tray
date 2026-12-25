@@ -182,6 +182,35 @@ class FileController(QObject):
         """Why the last file could not be opened or saved."""
         return self._problem
 
+    @qt_property("QVariantList", notify=changed)
+    def left(self) -> list[dict[str, object]]:
+        """What stays in the original language because the app cannot translate it."""
+        if self.file is None:
+            return []
+        texts = {
+            "formulas": (self.tr("formulas"), self.tr("They stay as they were.")),
+            "fields": (
+                self.tr("fields, such as the contents and references"),
+                self.tr("Word writes them anew: Ctrl+A, then F9."),
+            ),
+            "comments": (self.tr("comments"), self.tr("They belong to their authors.")),
+            "charts": (self.tr("charts"), self.tr("Change their texts in the program itself.")),
+            "diagrams": (self.tr("SmartArt"), self.tr("Change its texts in the program itself.")),
+            "choices": (
+                self.tr("lists and placeholders of forms"),
+                self.tr("Their texts have to match the choices."),
+            ),
+            "boxes": (self.tr("text boxes"), self.tr("The app translates only the cells.")),
+            "other": (
+                self.tr("other parts"),
+                self.tr("WordArt, watermarks, embedded documents and small notes over letters."),
+            ),
+        }
+        return [
+            {"count": count, "name": texts[kind][0], "reason": texts[kind][1]}
+            for kind, count in self.file.left
+        ]
+
     @qt_property(int, notify=changed)
     def skipped(self) -> int:
         """How many parts are still in the source language."""

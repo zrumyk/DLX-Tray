@@ -43,6 +43,8 @@ class SourceFile:
     # How the parts of a document with markup are written.
     pieces: tuple[Piece, ...] = ()
     office: Presentation | Workbook | None = None
+    # What stays in the original language: the kind of each part and how many there are.
+    left: tuple[tuple[str, int], ...] = ()
 
     @property
     def output_suffixes(self) -> tuple[str, ...]:
@@ -91,7 +93,7 @@ class SourceFile:
                 office = (Presentation if suffix == ".pptx" else Workbook)(path.read_bytes())
                 if not office.segments:
                     raise EmptyFileError
-                return cls(path, office.segments, office=office)
+                return cls(path, office.segments, office=office, left=office.left)
             case ".pdf":
                 return cls(path, tuple(read_pdf(path)))
             case ".docx":
@@ -104,10 +106,11 @@ class SourceFile:
                     segments.append(text)
                     return text
 
-                _translate_document(Document(BytesIO(package)), collect)
+                left = _translate_document(Document(BytesIO(package)), collect)
                 if not segments:
                     raise EmptyFileError
-                return cls(path, tuple(segments), package)
+                kinds = tuple((kind, count) for kind, count in left.items() if count)
+                return cls(path, tuple(segments), package, left=kinds)
             case _:
                 raise ValueError("Unsupported input file format.")
 

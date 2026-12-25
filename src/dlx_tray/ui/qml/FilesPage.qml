@@ -79,6 +79,15 @@ Item {
         onAccepted: page.shell.save_file(selectedFile, selectedNameFilter.index)
         onRejected: page.shell.save_rejected()
     }
+    // Most files never need it.
+    Loader {
+        active: page.shell.left_shown
+        sourceComponent: LeftDialog {
+            parts: page.file.left
+            visible: true
+            onAnswered: page.shell.show_left(false)
+        }
+    }
     Shortcut {
         sequences: [StandardKey.Open]
         enabled: page.translation.can_choose_languages && !page.shell.dialog_open && !page.shell.settings_page.dirty
@@ -329,6 +338,17 @@ Item {
                 warns: true
                 glyph: "\uE7BA"
                 text: qsTr("Parts left in the source language: %1. The file is not translated completely.").arg(page.file.skipped)
+            }
+            PageNote {
+                objectName: "file_left"
+                Layout.fillWidth: true
+                visible: page.finished && page.file.left.length > 0
+                warns: true
+                glyph: "\uE7BA"
+                text: qsTr("Not translated: %1.").arg(page.file.left.map(part => qsTr("%1: %2").arg(part.name).arg(part.count)).join(", "))
+                action: qsTr("Details")
+                actionName: "file_left_details"
+                onTriggered: page.shell.show_left(true)
             }
             PageNote {
                 objectName: "file_formulas"

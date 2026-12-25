@@ -1,6 +1,7 @@
 """Open, translate and save files on the QML page with a scripted DLX server."""
 
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 from threading import Event
 from zipfile import ZipFile
@@ -16,6 +17,7 @@ from PySide6.QtGui import (
     QPixmap,
 )
 from PySide6.QtQml import QQmlProperty
+from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from pytestqt.qtbot import QtBot
@@ -32,6 +34,7 @@ from dlx_tray.core.models import (
     TranslationResult,
 )
 from dlx_tray.core.pipeline import JobResult, TranslationJob
+from dlx_tray.fileio.translation import SourceFile
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services.glossary import Glossary
 from dlx_tray.ui import file_controller
@@ -640,3 +643,34 @@ def test_several_notes_scroll_in_the_smallest_window(
         assert view.property("contentHeight") > view.height()
         lower = save.mapToItem(view, QPointF(0, save.height())).y() + view.property("contentY")
         assert lower <= view.property("contentHeight") - 10
+
+
+def test_the_page_names_what_stays_in_the_original_language(
+    shell: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    choose_file(shell, "open_dialog", Path(__file__).parents[1] / "fixtures" / "garden.xlsx")
+    _idle(shell, qtbot)
+    # Only a translation can lack something.
+    assert not item(shell, "file_left").isVisible()
+    assert shell.files.file is not None
+    words = shell.files.file.segments
+    shell.translation._show_finished(FileJobResult(JobResult("x", Language.EN), words))
+    note = item(shell, "file_left")
+    assert note.isVisible()
+    assert note.property("text") == "Not translated: text boxes: 1, charts: 1, comments: 2."
+    click(shell, "file_left_details")
+    assert shell.dialog_open
+    qtbot.waitUntil(item(shell, "left_close").hasActiveFocus)
+    click(shell, "left_close")
+    assert not shell.dialog_open
+    qtbot.waitUntil(lambda: not shell.window.findChildren(QQuickItem, "left_close"))
+
+
+def test_every_kind_that_stays_has_a_name_and_a_reason(shell: Shell, tmp_path: Path) -> None:
+    path = tmp_path / "one.txt"
+    path.write_text("One")
+    kinds = ["formulas", "fields", "comments", "charts", "diagrams", "choices", "boxes", "other"]
+    shell.files.file = replace(SourceFile.read(path), left=tuple((kind, 1) for kind in kinds))
+    parts = shell.files.left
+    assert len({part["name"] for part in parts}) == len(kinds)
+    assert all(part["reason"] for part in parts)

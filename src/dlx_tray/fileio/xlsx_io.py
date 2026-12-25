@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Iterator, Mapping
 from copy import deepcopy
 from itertools import pairwise
@@ -68,6 +69,7 @@ class Workbook:
                 texts.update(dict.fromkeys(run_text for _, run_text in _styled_texts(item)))
             self.compares_words = self.compares_words or _compares_words(root)
         self.segments = tuple(texts)
+        self.left = self._count_left()
 
     def save(self, destination: Path, translations: tuple[str, ...]) -> None:
         if len(translations) != len(self.segments):
@@ -110,6 +112,27 @@ class Workbook:
         if changed:
             changed[self._main] = self._recalculating()
         self._package.write(destination, changed)
+
+    def _count_left(self) -> tuple[tuple[str, int], ...]:
+        """Text boxes, charts and comments lie over the cells and stay as they are."""
+        left: Counter[str] = Counter()
+        for sheet in self._sheets:
+            for kind, name in self._package.related(sheet).values():
+                if name not in self._package:
+                    continue
+                if kind == "comments":
+                    left["comments"] += len(list(self._package.xml(name).iter("{*}comment")))
+                elif kind == "drawing":
+                    drawing = self._package.xml(name)
+                    # What old programs show instead of a new chart is no text of the author.
+                    for fallback in list(drawing.iter("{*}Fallback")):
+                        fallback.clear()
+                    left["boxes"] += sum(
+                        has_letters("".join(body.itertext())) for body in drawing.iter("{*}txBody")
+                    )
+                    left["charts"] += len(list(drawing.iter("{*}chart")))
+                    left["diagrams"] += len(list(drawing.iter("{*}relIds")))
+        return tuple((kind, count) for kind, count in left.items() if count)
 
     def _recalculating(self) -> etree._Element:
         """Let Excel refresh every result, because a formula can show a translated cell."""

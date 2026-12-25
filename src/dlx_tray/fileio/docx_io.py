@@ -17,31 +17,21 @@ import lxml.etree as etree
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.oxml.text.hyperlink import CT_Hyperlink
+from docx.oxml.text.paragraph import CT_P
 from docx.oxml.text.run import CT_R
-from docx.table import _Cell
-from docx.text.paragraph import Paragraph
 
 from dlx_tray import APP_NAME
 from dlx_tray.contracts.hyperlinks import hyperlink_spans, strip_residual_hyperlinks
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import PhilologicalNote
 
+from .docx_text import Anchors, TextWalker, comment_count, is_text_run, note_parts
 from .txt import MAX_INPUT_FILE_BYTES
 
 if TYPE_CHECKING:
     from docx.document import Document as WordDocument
-    from docx.oxml.text.paragraph import CT_P
     from docx.parts.hdrftr import FooterPart, HeaderPart
-    from docx.table import Table
 
-_TEXT_RUN_CHILDREN = {
-    qn(f"w:{tag}") for tag in ("rPr", "t", "tab", "cr", "noBreakHyphen", "lastRenderedPageBreak")
-}
-_FIELD_MARKER = qn("w:fldChar")
-_FIELD_TYPE = qn("w:fldCharType")
-_EXCLUDED_FIELD_CONTAINERS = {
-    qn(f"w:{tag}") for tag in ("del", "fldSimple", "moveFrom", "txbxContent")
-}
 _INVALID_XML_CHARACTERS = re_compile(r"[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 MAX_DOCX_UNCOMPRESSED_BYTES = 128 * 1024 * 1024
 MAX_DOCX_ARCHIVE_ENTRIES = 5_000
@@ -106,13 +96,37 @@ def _translate_document(
     *,
     hyperlink_budget: int = 0,
     translate_linked: Callable[[str], str] | None = None,
-) -> None:
+) -> Counter[str]:
+    """Return how much of each kind stays in the original language."""
     comments = _NoteComments(document, notes) if notes else None
-    _translate_story(
-        document.iter_inner_content(), translate, comments, hyperlink_budget, translate_linked
+
+    def translate_paragraph(paragraph: etree._Element) -> bool:
+        assert isinstance(paragraph, CT_P)
+        linked = translate_linked or translate
+        return _translate_hyperlinked_paragraph(paragraph, linked, comments, hyperlink_budget)
+
+    body = TextWalker(
+        _translate_runs,
+        translate,
+        comments,
+        first_try=translate_paragraph if hyperlink_budget else None,
     )
-    for blocks in _header_footer_blocks(document):
-        _translate_story(blocks, translate)
+    body.story(document.element.body)
+    left = body.left
+    for part, root in note_parts(document):
+        story = TextWalker(_translate_runs, translate, left=left)
+        for note in root:
+            # The lines above the notes are notes with a type.
+            if note.get(qn("w:type"), "normal") == "normal":
+                story.story(note)
+        if story.changed:
+            part._blob = etree.tostring(
+                root, xml_declaration=True, encoding="UTF-8", standalone=True
+            )
+    for root in _headers_and_footers(document):
+        TextWalker(_translate_runs, translate, left=left).story(root)
+    left["comments"] += comment_count(document) if not notes else 0
+    return left
 
 
 def _save_docx(document: WordDocument, destination: Path) -> None:
@@ -132,22 +146,7 @@ def _save_docx(document: WordDocument, destination: Path) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def _paragraphs(blocks: Iterator[Paragraph | Table]) -> Iterator[Paragraph]:
-    for block in blocks:
-        if isinstance(block, Paragraph):
-            yield block
-            continue
-
-        # Walk physical cells once. The grid view repeats merged cells and recursively
-        # resolves a vertical continuation through every row above it.
-        for row in block.rows:
-            for cell_element in row._tr.tc_lst:
-                if cell_element.vMerge != "continue":
-                    cell = _Cell(cell_element, block)
-                    yield from _paragraphs(cell.iter_inner_content())
-
-
-def _header_footer_blocks(document: WordDocument) -> Iterator[Iterator[Paragraph | Table]]:
+def _headers_and_footers(document: WordDocument) -> Iterator[etree._Element]:
     seen: set[HeaderPart | FooterPart] = set()
     for section in document.sections:
         for story in (
@@ -164,31 +163,7 @@ def _header_footer_blocks(document: WordDocument) -> Iterator[Iterator[Paragraph
             part = story.part
             if part not in seen:
                 seen.add(part)
-                yield story.iter_inner_content()
-
-
-def _translate_story(
-    blocks: Iterator[Paragraph | Table],
-    translate: Callable[[str], str],
-    comments: _NoteComments | None = None,
-    hyperlink_budget: int = 0,
-    translate_linked: Callable[[str], str] | None = None,
-) -> None:
-    field_depth = 0
-    for paragraph in _paragraphs(blocks):
-        if (
-            hyperlink_budget
-            and not field_depth
-            and _translate_hyperlinked_paragraph(
-                paragraph._p, translate_linked or translate, comments, hyperlink_budget
-            )
-        ):
-            continue
-        field_depth = _translate_container(paragraph._p, translate, field_depth, comments)
-
-
-def _text_run(element: etree._Element) -> bool:
-    return isinstance(element, CT_R) and all(_is_text_child(child) for child in element)
+                yield story._element
 
 
 def _translate_hyperlinked_paragraph(
@@ -202,9 +177,11 @@ def _translate_hyperlinked_paragraph(
     links: dict[str, CT_Hyperlink] = {}
     pieces: list[str] = []
     for child in children:
-        if isinstance(child, CT_R) and _text_run(child):
+        if isinstance(child, CT_R) and is_text_run(child):
             pieces.append(escape(child.text))
-        elif isinstance(child, CT_Hyperlink) and all(map(_text_run, child)) and child.text.strip():
+        elif (
+            isinstance(child, CT_Hyperlink) and all(map(is_text_run, child)) and child.text.strip()
+        ):
             key = str(len(links) + 1)
             links[key] = child
             pieces.append(f'<hl id="{key}">{escape(child.text)}</hl>')
@@ -256,59 +233,16 @@ def _replace_linked_paragraph(
     return anchors
 
 
-def _translate_container(
-    container: CT_P | CT_Hyperlink,
-    translate: Callable[[str], str],
-    field_depth: int,
-    comments: _NoteComments | None,
-) -> int:
-    runs: list[CT_R] = []
-    for child in list(container):
-        if not field_depth and isinstance(child, CT_R) and _text_run(child):
-            runs.append(child)
-            continue
-
-        _translate_runs(container, runs, translate, comments)
-        runs.clear()
-        if isinstance(child, CT_Hyperlink):
-            field_depth = _translate_container(child, translate, field_depth, comments)
-        else:
-            field_depth = _field_depth_after(child, field_depth)
-    _translate_runs(container, runs, translate, comments)
-    return field_depth
-
-
-def _field_depth_after(element: etree._Element, field_depth: int) -> int:
-    # An inline wrapper can contain one boundary of a field spanning multiple runs or paragraphs.
-    for field in element.iter(_FIELD_MARKER):
-        if any(ancestor.tag in _EXCLUDED_FIELD_CONTAINERS for ancestor in field.iterancestors()):
-            continue
-        match field.get(_FIELD_TYPE):
-            case "begin":
-                field_depth += 1
-            case "end":
-                field_depth = max(0, field_depth - 1)
-    return field_depth
-
-
-def _is_text_child(node: etree._Element) -> bool:
-    if node.tag == qn("w:br"):
-        return node.get(qn("w:type"), "textWrapping") == "textWrapping" and node.get(
-            qn("w:clear")
-        ) in (None, "none")
-    return node.tag in _TEXT_RUN_CHILDREN
-
-
 def _translate_runs(
-    container: CT_P | CT_Hyperlink,
+    container: etree._Element,
     runs: list[CT_R],
     translate: Callable[[str], str],
-    comments: _NoteComments | None,
-) -> None:
+    comments: Anchors | None,
+) -> bool:
     texts = [run.text for run in runs]
     source = "".join(texts)
     if not source.strip():
-        return
+        return False
     translation = translate(source)
     if translation != source:
         runs = [_replace_runs(container, runs, texts, translation)]
@@ -317,10 +251,11 @@ def _translate_runs(
             comments.attach(container, container)
         else:
             comments.attach(runs[0], runs[-1])
+    return translation != source
 
 
 def _replace_runs(
-    container: CT_P | CT_Hyperlink, runs: list[CT_R], texts: list[str], translation: str
+    container: etree._Element, runs: list[CT_R], texts: list[str], translation: str
 ) -> CT_R:
     dominant = _dominant_run(runs, texts)
     dominant.text = sanitize_xml_text(translation)

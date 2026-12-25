@@ -157,3 +157,23 @@ def test_a_presentation_without_words_is_empty(tmp_path: Path) -> None:
     path = edited(tmp_path, "ppt/presentation.xml", text[start + len("<p:sldIdLst>") : end], "")
     with pytest.raises(EmptyFileError):
         SourceFile.read(path)
+
+
+def test_what_stays_in_a_presentation_is_counted(tmp_path: Path) -> None:
+    path = tmp_path / "deck.pptx"
+    relations = "ppt/slides/_rels/slide1.xml.rels"
+    kind = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    more = "".join(
+        f'<Relationship Id="x{number}" Type="{kind}/{name}" Target="../extra/{name}.xml"/>'
+        for number, name in enumerate(("diagramData", "chartEx"))
+    )
+    with ZipFile(DECK) as source, ZipFile(path, "w") as copy:
+        for name in source.namelist():
+            data = source.read(name)
+            if name == relations:
+                data = data.replace(b"</Relationships>", f"{more}</Relationships>".encode())
+            copy.writestr(name, data)
+        for name in ("diagramData", "chartEx"):
+            copy.writestr(f"ppt/extra/{name}.xml", "<x/>")
+    before, left = dict(SourceFile.read(DECK).left), dict(SourceFile.read(path).left)
+    assert left == {**before, "diagrams": 1, "charts": 1} and before["comments"] >= 1
