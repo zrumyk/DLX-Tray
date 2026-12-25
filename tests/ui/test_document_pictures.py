@@ -170,8 +170,9 @@ def test_white_letters_on_an_empty_ground_are_read(monkeypatch: pytest.MonkeyPat
 
     def look(shown: ocr.Picture, _language: Language, **_options: object) -> Recognition:
         pixels = shown.pixels(1)
-        assert min(pixels.data) < 60 < 200 < max(pixels.data)
-        return Recognition("", fragments=(fragment(WORDS),))
+        # Nothing can be seen on a white page.
+        dark = min(pixels.data) < 60 < 200 < max(pixels.data)
+        return Recognition("", fragments=(fragment(WORDS),) if dark else ())
 
     monkeypatch.setattr(ocr, "recognize", look)
     result = opened(translated(place(data_of(image))))
@@ -180,6 +181,32 @@ def test_white_letters_on_an_empty_ground_are_read(monkeypatch: pytest.MonkeyPat
     colours = [colour for _count, colour in result.getcolors(result.width * result.height) or ()]
     solid = [colour for colour in colours if isinstance(colour, tuple) and colour[3] > 250]
     assert solid and all(min(colour[:3]) > 230 for colour in solid)
+
+
+@pytest.mark.usefixtures("qapp")
+def test_dark_letters_beside_pale_shapes_are_read_on_white(monkeypatch: pytest.MonkeyPatch) -> None:
+    image = draw(mode="RGBA", ground=(0, 0, 0, 0))
+    ImageDraw.Draw(image).rectangle((230, 5, 410, 85), fill=(235, 240, 250, 255))
+    seen = []
+
+    def look(shown: ocr.Picture, _language: Language, **_options: object) -> Recognition:
+        seen.append(shown.pixels(1).data[0])
+        return Recognition("", fragments=(fragment(WORDS),))
+
+    monkeypatch.setattr(ocr, "recognize", look)
+    assert read(place(data_of(image))).segments == (WORDS,) and seen == [255]
+
+
+@pytest.mark.usefixtures("qapp", "engine")
+def test_a_border_close_to_the_letters_is_no_ground() -> None:
+    fill, border = (250, 240, 200, 255), (200, 0, 0, 255)
+    image = Image.new("RGBA", (420, 90), (0, 0, 0, 0))
+    box = (14, 29, 230, 64)
+    ImageDraw.Draw(image).rectangle(box, fill=fill, outline=border, width=2)
+    font = ImageFont.truetype("segoeui.ttf", 28)
+    ImageDraw.Draw(image).text((20, 25), WORDS, fill=(*INK, 255), font=font)
+    result = opened(translated(place(data_of(image)), "Йди"))
+    assert result.getpixel((120, 46)) == fill
 
 
 @pytest.mark.usefixtures("qapp", "engine")
@@ -207,7 +234,39 @@ def test_notes_that_are_too_long_are_left_out() -> None:
     marker = old.index(b"\xff\xe1")
     size = int.from_bytes(old[marker + 2 : marker + 4]) + 2
     twice = old[: marker + size] + old[marker : marker + size] + old[marker + size :]
-    assert opened(translated(place(twice))).format == "JPEG"
+    result = opened(translated(place(twice)))
+    assert result.format == "JPEG" and not result.getexif()
+
+
+@pytest.mark.usefixtures("qapp", "engine")
+def test_a_photo_keeps_its_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    old = place(data_of(draw(), "JPEG", exif=exif))
+    assert opened(translated(old)).getexif()[0x0112] == 6
+    write, tries = document_pictures._write, []
+
+    def fail_once(image: Image.Image, kind: str, options: dict[str, object]) -> bytes:
+        tries.append(1)
+        if len(tries) == 1:
+            raise ValueError
+        return write(image, kind, options)
+
+    monkeypatch.setattr(document_pictures, "_write", fail_once)
+    assert opened(translated(old)).getexif()[0x0112] == 6
+
+
+@pytest.mark.usefixtures("qapp", "engine")
+def test_cancelling_stops_the_drawing(monkeypatch: pytest.MonkeyPatch) -> None:
+    result, cancel, drawn = (
+        TranslatedPictures(read(*[place(data_of(draw()))] * 3), ["Ліворуч"] * 3),
+        Event(),
+        [],
+    )
+    monkeypatch.setattr(
+        document_pictures, "draw", lambda *_values: drawn.append(cancel.set()) or b""
+    )
+    assert not result.files(cancel) and len(drawn) == 1
 
 
 @pytest.mark.usefixtures("qapp")

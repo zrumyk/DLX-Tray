@@ -381,7 +381,7 @@ class TranslationWorker(QObject):
             )
             if not preview.cancelled and preview.error is None:
                 # Afterwards the count is final, and saving takes no longer than without them.
-                pictures.files()
+                pictures.files(self._cancel)
         return FileJobResult(
             preview,
             None if preview.cancelled or preview.error else tuple(translations[:own]),

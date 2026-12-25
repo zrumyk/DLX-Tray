@@ -31,6 +31,8 @@ log = logging.getLogger(__name__)
 
 _TIMEOUT_SECONDS = 15.0
 _JPEG_QUALITY = 92
+# The tag of a photo that was taken with a turned camera.
+_TURN = 0x0112
 _LEAST_LETTERS = 2
 _ENOUGH_LETTERS = 100
 _LOGO_WORDS = 3
@@ -41,7 +43,7 @@ _EMBLEM_SHARE = 0.35
 _NEAR = 40
 # White letters on an empty ground were made for a dark page.
 _LIGHT = 180
-_MOST_SEEN = 0.7
+DARK_PAGE = "#202020"
 # Letters of Ukrainian that no other language of the app has, and those that it does not have.
 _UKRAINIAN = re.compile("[іїєґ]", re.IGNORECASE)
 _NOT_UKRAINIAN = re.compile("[ыэъёўјљњћђџѓќѕ]", re.IGNORECASE)
@@ -59,6 +61,8 @@ class PictureText:
 
     picture: DocumentPicture
     places: tuple[Place, ...]
+    # Its letters can be seen only on a dark page.
+    dark: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,12 +110,14 @@ class TranslatedPictures:
     def left(self) -> tuple[tuple[str, int], ...]:
         return tuple((kind, count) for kind, count in self._left.items() if count)
 
-    def files(self) -> dict[str, bytes]:
+    def files(self, cancel: Event | None = None) -> dict[str, bytes]:
         """Draw the pictures. A copy for the next start and the user can ask at the same time."""
         with self._lock:
             if self._files is None:
-                self._files = files = {}
+                files: dict[str, bytes] = {}
                 for item in tuple(self._texts):
+                    if cancel is not None and cancel.is_set():
+                        return {}
                     text, answers = item
                     try:
                         data = draw(text, answers)
@@ -122,6 +128,7 @@ class TranslatedPictures:
                         self._left["others"] += 1
                     else:
                         files.update(dict.fromkeys(text.picture.names, data))
+                self._files = files
             return self._files
 
 
@@ -146,18 +153,18 @@ def read_pictures(
         if cancel.is_set():
             raise ocr.OcrCancelledError
         try:
-            places, reason = _read(picture, source, target, cancel, latin=latin)
+            text, reason = _read(picture, source, target, cancel, latin=latin)
         except ocr.OcrCancelledError:
             raise
         except ocr.OcrTimeoutError:
-            places, reason = (), "slow"
+            text, reason = None, "slow"
         except ocr.OcrUnavailableError:
-            places, reason = (), "engine"
+            text, reason = None, "engine"
         except Exception as exc:
             log.warning("Could not read a picture of a document (%s)", type(exc).__name__)
-            places, reason = (), "others"
-        if places:
-            texts.append(PictureText(picture, places))
+            text, reason = None, "others"
+        if text is not None:
+            texts.append(text)
         else:
             left[reason] += 1
         report(number, len(pictures))
@@ -171,11 +178,33 @@ def _read(
     cancel: Event,
     *,
     latin: bool,
-) -> tuple[tuple[Place, ...], str]:
+) -> tuple[PictureText | None, str]:
+    image = _decode(picture.read())[1]
+    dark = False
+    pixels, found, places = _find(on_white(image), source, cancel, latin=latin)
+    if not places and _is_for_dark_pages(image):
+        dark = True
+        pixels, found, places = _find(_on_dark(image), source, cancel, latin=latin)
+    if not places:
+        return None, "wordless"
+    if found.unsure:
+        return None, "unsure"
+    if _is_logo(picture, pixels, places):
+        return None, "logos"
+    sure = [place for place in places if not place.doubtful]
+    if not sure:
+        return None, "unsure"
+    if target is Language.UK and source is not Language.UK:
+        sure = [place for place in sure if not _is_ukrainian(place.text)]
+    return (PictureText(picture, tuple(sure), dark) if sure else None), "same"
+
+
+def _find(
+    flat: QImage, source: Language, cancel: Event, *, latin: bool
+) -> tuple[Image.Image, ocr.Recognition, list[Place]]:
+    """Read a picture and find the paragraphs that have words."""
     from dlx_tray.services.placement import find_places
     from dlx_tray.ui.overlay_text import FontMetrics, to_rgb
-
-    flat = _flattened(_decode(picture.read())[1])
 
     def recognize(language: Language) -> ocr.Recognition:
         return ocr.recognize(
@@ -201,18 +230,7 @@ def _read(
         for place in find_places(pixels, found.fragments, FontMetrics())
         if sum(map(str.isalpha, place.text)) >= _LEAST_LETTERS
     ]
-    if not places:
-        return (), "wordless"
-    if found.unsure:
-        return (), "unsure"
-    if _is_logo(picture, pixels, places):
-        return (), "logos"
-    sure = [place for place in places if not place.doubtful]
-    if not sure:
-        return (), "unsure"
-    if target is Language.UK and source is not Language.UK:
-        sure = [place for place in sure if not _is_ukrainian(place.text)]
-    return tuple(sure), "same"
+    return pixels, found, places
 
 
 def _is_latin(text: str) -> bool:
@@ -288,18 +306,19 @@ def _decode(data: bytes) -> tuple[Image.Image, QImage]:
     return original, image.convertToFormat(QImage.Format.Format_RGB32) if opaque else image
 
 
-def _flattened(image: QImage) -> QImage:
-    """Put a transparent picture on a ground on which its letters can be seen."""
+def _is_for_dark_pages(image: QImage) -> bool:
+    """Whether a transparent picture is so light that a white ground hides its letters."""
     if not image.hasAlphaChannel():
-        return image
+        return False
     small = image.scaled(200, 200, Qt.AspectRatioMode.KeepAspectRatio)
     colours = [small.pixelColor(x, y) for y in range(small.height()) for x in range(small.width())]
     seen = [colour.lightness() for colour in colours if colour.alpha() > 127]
-    is_light = bool(seen) and sum(seen) > _LIGHT * len(seen)
-    if not is_light or len(seen) > _MOST_SEEN * len(colours):
-        return on_white(image)
+    return bool(seen) and sum(seen) > _LIGHT * len(seen)
+
+
+def _on_dark(image: QImage) -> QImage:
     opaque = QImage(image.size(), QImage.Format.Format_RGB32)
-    opaque.fill(QColor("#202020"))
+    opaque.fill(QColor(DARK_PAGE))
     painter = QPainter(opaque)
     painter.drawImage(opaque.rect(), image)
     painter.end()
@@ -311,14 +330,14 @@ def draw(text: PictureText, answers: dict[int, str]) -> bytes:
     from dlx_tray.ui.overlay_text import Label, draw_translations, erase_text, to_rgb
 
     original, image = _decode(text.picture.read())
-    flat = _flattened(image)
+    flat = _on_dark(image) if text.dark else on_white(image)
     places = [text.places[index] for index in answers]
     label = Label(QColor("white"), QColor("#1a1a1a"))
     result, drawn = draw_translations(flat, to_rgb(flat), places, [*answers.values()], label, 1.0)
     if image.hasAlphaChannel():
         # Only the places of the text change, and a transparent ground stays transparent.
         result = image.convertToFormat(QImage.Format.Format_ARGB32)
-        erase_text(result, image, drawn, label)
+        erase_text(result, image, drawn, label, QColor(DARK_PAGE if text.dark else "white"))
     painter = QPainter(result)
     for item in drawn:
         painter.drawImage(item.rect, item.image)
@@ -370,6 +389,10 @@ def _encode(result: QImage, original: Image.Image) -> bytes:
         # The notes of a camera can be too long to be written again.
         for name in ("dpi", "exif", "icc_profile"):
             options.pop(name, None)
+        turn = original.getexif().get(_TURN)
+        if turn is not None and kind == "JPEG":
+            options["exif"] = Image.Exif()
+            options["exif"][_TURN] = turn
         return _write(picture, kind, options)
 
 

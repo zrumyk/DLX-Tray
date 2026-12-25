@@ -5,6 +5,7 @@ This module knows places and bytes. The interface reads and draws the pictures.
 
 from __future__ import annotations
 
+import zlib
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -12,6 +13,7 @@ from functools import partial
 from hashlib import sha256
 from io import BytesIO
 from typing import TYPE_CHECKING
+from zipfile import BadZipFile
 
 import lxml.etree as etree
 
@@ -92,7 +94,11 @@ def find_pictures(package: OfficePackage) -> DocumentPictures:
         if package.size(name) > _MOST_PICTURE_BYTES:
             found.left["others"] += 1
             continue
-        data = package.read(name)
+        try:
+            data = package.read(name)
+        except (BadZipFile, zlib.error, OSError):
+            found.left["others"] += 1
+            continue
         kind = picture_kind(data)
         # Word shows the drawing beside the pixels, so new pixels would change nothing.
         if kind == "vector" or any(use.has_svg for use in uses):
@@ -154,7 +160,10 @@ def _uses(package: OfficePackage, left: Counter[str]) -> Iterator[_Use]:
     waiting, seen = [(main, "", False)], {main}
     while waiting:
         name, own_kind, repeated = waiting.pop(0)
-        related = package.related(name)
+        try:
+            related = package.related(name)
+        except etree.XMLSyntaxError:
+            continue
         # A sheet can have a million cells, and its pictures stand in a drawing of their own.
         named: set[str] = set()
         if related and own_kind != "worksheet":
