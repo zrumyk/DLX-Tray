@@ -50,6 +50,7 @@ from dlx_tray.services.cache import TranslationCache
 from dlx_tray.services.deeplx_process import DLXProcess, resolve_binary, resolve_lock_file
 from dlx_tray.services.diagnostics import markdown_report
 from dlx_tray.services.history import HistoryStore
+from dlx_tray.services.restore import MixedDataError, carry_out
 from dlx_tray.services.updates import Updates
 from dlx_tray.ui.capture_hotkey import CaptureHotkey
 from dlx_tray.ui.localization import interface_language
@@ -67,6 +68,8 @@ log = logging.getLogger(__name__)
 
 # Qt's geometry format v3 has used at least 66 bytes since Qt 5.12.
 _MIN_WINDOW_GEOMETRY_BYTES = 66
+# The app ends to start again. Qt never returns it.
+_RESTART = -1000
 
 
 def _window_placement(window: Shell) -> tuple[QRect, bool, bool]:
@@ -621,6 +624,7 @@ def _run_window(
         )
 
     window.set_settings_source(make_settings)
+    window.backups.load(lacks_key=api_key is None)
     window.updates.set_source(
         Updates(
             data_dir / "updates.json",
@@ -675,6 +679,9 @@ def _run_window(
         refresh_job()
         if not start_in_tray or not tray_available:
             window.show()
+        elif window.backups.stage:
+            # Its message would turn the shortcuts off without a word.
+            window.restore_from_tray()
         configure_hotkey()
         configure_capture_hotkey()
         configure_screen_translation()
@@ -715,8 +722,9 @@ def _run_window(
             updated.save(changes_from=settings)
         except (OSError, ValueError) as exc:
             log.warning("Could not save window preferences (%s)", type(exc).__name__)
+    restarts = window.backups.restarts
     window.release()
-    return result
+    return _RESTART if restarts else result
 
 
 def run(argv: list[str]) -> int:
@@ -734,11 +742,7 @@ def run(argv: list[str]) -> int:
             )
         except OSError as exc:
             log.warning("Could not initialize single-instance control: %s", type(exc).__name__)
-            try:
-                language = Settings.load().ui_language
-            except (OSError, ValueError, SettingsError):
-                language = config.system_ui_language()
-            with interface_language(app, language):
+            with interface_language(app, _saved_language()):
                 show_error(
                     QCoreApplication.translate(
                         "Startup",
@@ -748,12 +752,48 @@ def run(argv: list[str]) -> int:
             return 1
         if server is None:
             return 0
-        return _run_primary(app, stack, server, start_in_tray=start_in_tray)
+        result = _run_primary(app, stack, server, start_in_tray=start_in_tray)
+    if result != _RESTART:
+        return result
+    # The profile is free now, so the next start can exchange its files.
+    try:
+        autostart.start_again()
+    except OSError as exc:
+        # The restore waits for the next start, whoever does it.
+        log.warning("Could not start again (%s)", type(exc).__name__)
+        with interface_language(app, _saved_language()):
+            show_error(
+                QCoreApplication.translate(
+                    "Startup",
+                    "DLX Tray could not start again. Open it yourself to finish the restore.",
+                ),
+            )
+        return 1
+    return 0
+
+
+def _saved_language() -> config.UiLanguage:
+    try:
+        return Settings.load().ui_language
+    except (OSError, ValueError, SettingsError):
+        return config.system_ui_language()
 
 
 def _run_primary(
     app: QApplication, stack: ExitStack, server: QLocalServer, *, start_in_tray: bool
 ) -> int:
+    try:
+        carry_out(config.app_data_dir())
+    except MixedDataError:
+        with interface_language(app, _saved_language()):
+            show_error(
+                QCoreApplication.translate(
+                    "Startup",
+                    "Could not put your data back after a restore, because another program holds a "
+                    "file. Restart the computer and open DLX Tray again.",
+                ),
+            )
+        return 1
     try:
         settings = Settings.load(migrate=True)
     except (OSError, ValueError, SettingsError):

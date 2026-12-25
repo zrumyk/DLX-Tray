@@ -51,7 +51,9 @@ _SAFE_MESSAGES = re.compile(
     r"|Could not stop the (?:selection|capture) hotkey thread"
     r"|The message loop of the (?:selection|capture) hotkey failed"
     r"|Could not capture the screen"
-    r"|Recognised an image of \d+ x \d+ pixels in \d+\.\d s \(\d+ lines, confidence \d+\)"
+    r"|Recognised an image of \d+ x \d+ pixels in \d+\.\d s \(\d+ lines, confidence \d+"
+    r"(?:, [a-zA-Z-]{2,7})?\)"
+    r"|The restore at this start failed \((?:space|stopped|other)\)"
     r"|Invalid saved window geometry encoding"
     r"|Qt could not restore the saved window geometry"
     r"|Update (?:check|download) failed \((?:offline|rate_limited|unexpected|not_installable"
@@ -73,7 +75,11 @@ _ERROR_MESSAGES = re.compile(
     r"|DeepL key check|Update) failed"
     r"|Could not (?:read|write) translation cache"
     r"|Could not (?:access|save) translation history"
-    r"|Could not save (?:settings|window preferences|Cloud AI cache epoch)"
+    r"|Could not save (?:settings|window preferences|Cloud AI cache epoch"
+    r"|the (?:typing option|chosen glossaries|language of the screen))"
+    r"|Could not (?:read|keep) an unsaved translation"
+    r"|Could not (?:finish the work on a backup|restore the data|start again"
+    r"|sort the copies of a restore|keep the result of a restore)"
     r"|Could not (?:read|save) the update state"
     r"|Could not persist settings migration"
     r"|Could not (?:read|update) Windows startup settings"
@@ -109,6 +115,12 @@ _ERROR_NAMES = frozenset(
         "NoTextLayerError",
         "EmptyFileError",
         "SourceOverwriteError",
+        "BackupCancelledError",
+        "DamagedBackupError",
+        "NewerBackupError",
+        "LargeBackupError",
+        "MixedDataError",
+        "NewerSettingsError",
         "GlossaryFormatError",
         "OcrError",
         "OcrNotNeededError",

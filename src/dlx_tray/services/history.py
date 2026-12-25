@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -113,10 +114,10 @@ def _connect(path: Path) -> sqlite3.Connection:
     return connection
 
 
-def _values(translation: Translation) -> tuple[str | None, ...]:
+def _values(translation: Translation, created_at: datetime | None = None) -> tuple[str | None, ...]:
     annotations = translation.annotations
     return (
-        datetime.now(UTC).isoformat(),
+        (created_at or datetime.now(UTC)).isoformat(),
         translation.source_lang.value,
         translation.target_lang.value,
         translation.source_text,
@@ -185,6 +186,34 @@ def _search(path: Path, table: _Table, query: str) -> list[HistoryEntry]:
                 annotations,
             ) in rows
         ]
+
+
+def create_database(
+    path: Path, history: Iterable[HistoryEntry], saved: Iterable[HistoryEntry]
+) -> None:
+    """Write a new file in which the entries get their numbers in the given order."""
+    _migrate(path)
+    with closing(_connect(path)) as connection, connection:
+        connection.executemany(
+            """
+            INSERT INTO history (
+                created_at, source_lang, target_lang, source_text, target_text, file_name,
+                provider, annotations
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (_values(entry, entry.created_at) for entry in history),
+        )
+        connection.executemany(
+            """
+            INSERT INTO saved (
+                key, created_at, source_lang, target_lang, source_text, target_text, file_name,
+                provider, annotations
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            ((entry.key, *_values(entry, entry.created_at)) for entry in saved),
+        )
 
 
 class HistoryStore:

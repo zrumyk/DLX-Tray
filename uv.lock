@@ -315,6 +315,7 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "pyside6-essentials" },
     { name = "python-docx" },
+    { name = "requests" },
     { name = "tesserocr" },
 ]
 
@@ -357,6 +358,7 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "pyside6-essentials", specifier = ">=6.8" },
     { name = "python-docx", specifier = ">=1.2.0" },
+    { name = "requests", specifier = ">=2.32" },
     { name = "tesserocr", specifier = ">=2.13.0" },
 ]
 

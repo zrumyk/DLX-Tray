@@ -11,7 +11,7 @@ Item {
     readonly property var values: settings.values
     readonly property var overrides: settings.overrides
     readonly property bool narrow: width < 700
-    readonly property list<Item> sections: [general, service, requests, storage, cloud]
+    readonly property list<Item> sections: [general, service, requests, storage, backup, cloud]
     // The last section that starts above the first third of the view.
     readonly property int currentSection: {
         if (view.contentY > 0 && view.atYEnd)
@@ -37,11 +37,40 @@ Item {
         if (text && visible)
             note.Accessible.announce(text);
     }
+    // The result of a restore stands there.
+    function revealBackup(): void {
+        if (visible && shell.backup_controller.take_reveal())
+            revealing.start();
+        if (revealing.running)
+            view.contentY = Math.min(backup.y, Math.max(0, view.contentHeight - view.height));
+    }
     function isInside(item: Item): bool {
         for (let parent = item; parent; parent = parent.parent)
             if (parent === sheet)
                 return true;
         return false;
+    }
+
+    onVisibleChanged: revealBackup()
+    Component.onCompleted: revealBackup()
+
+    // The sections of a new page find their places with its first pictures, which can take a while.
+    Timer {
+        id: revealing
+        interval: 2000
+    }
+    Connections {
+        target: view
+        enabled: revealing.running
+        function onContentHeightChanged(): void {
+            page.revealBackup();
+        }
+        function onHeightChanged(): void {
+            page.revealBackup();
+        }
+        function onMovementStarted(): void {
+            revealing.stop();
+        }
     }
 
     Connections {
@@ -374,6 +403,14 @@ Item {
                     text: qsTr("Clear translation cache")
                     onClicked: page.settings.ask_to_clear_cache()
                 }
+            }
+            BackupSection {
+                id: backup
+                shell: page.shell
+                onYChanged: page.revealBackup()
+                // A new message can stand below the edge of a small window.
+                onHeightChanged: if (page.visible && !revealing.running && shell.backup_controller.note)
+                    page.reveal(this)
             }
             SettingsSection {
                 id: cloud

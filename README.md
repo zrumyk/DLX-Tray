@@ -169,6 +169,22 @@ DLX can still choose another word, so the hint also appears there. Files and the
 language by hand if you can. With **Auto-detect**, terms go into the text only if one glossary in use has this target language and a fixed
 source language, and translation while typing only shows the hint.
 
+## Backup
+
+**Settings → Backup → Make a backup…** writes one `.dlxbackup` file with your glossaries, saved translations and settings, and with
+the history if you tick it. The file is not encrypted, so anyone who has it can read the texts. Keys and tokens are never in it.
+The place of the window and the start with Windows belong to one computer and stay out too.
+
+**Restore a backup…** checks the whole file and shows what is in it first:
+
+- **Merge** adds what is missing. Your settings stay. A glossary with the same name but other terms is added under a new name.
+- **Replace** puts the backup in the place of the present glossaries, saved translations and settings, and of the history if the
+  file has one.
+
+DLX Tray then starts again. If anything goes wrong on the way, all data stays as it was. For 7 days **Go back** in the same place returns
+to the data from before the last restore, and new history stays. The copies for that lie in the profile, in the folder `restore`. They go
+after the 7 days or when you clear the history. An older version of DLX Tray can refuse a backup of a newer one.
+
 ## Start with Windows
 
 In the installed app, turn on **Start DLX Tray when I sign in to Windows** in Settings and save.

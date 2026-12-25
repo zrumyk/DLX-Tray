@@ -384,7 +384,7 @@ def test_a_chosen_format_names_the_file_and_its_drawing(
     assert _text(shell, "result_line") == "Translation saved."
 
     opened: list[Path] = []
-    monkeypatch.setattr(file_controller, "_select_in_explorer", opened.append)
+    monkeypatch.setattr(file_controller, "select_in_explorer", opened.append)
     click(shell, "show_in_folder")
     assert opened == [tmp_path / "Тури.txt"]
     (tmp_path / "Тури.txt").unlink()

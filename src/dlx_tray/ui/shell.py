@@ -55,9 +55,11 @@ from dlx_tray.fileio.translation import FILE_SUFFIXES, SourceFile
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.services.history import HistoryEntry, Translation
 from dlx_tray.services.ocr import Recognition
+from dlx_tray.services.restore import Mode
 from dlx_tray.ui import motion
 from dlx_tray.ui.ai_tools import AiTools
 from dlx_tray.ui.automatic_translation import AutomaticTranslation
+from dlx_tray.ui.backup_controller import Backups
 from dlx_tray.ui.failure_text import describe_failure
 from dlx_tray.ui.file_controller import Confirmation, FileController
 from dlx_tray.ui.glossaries_page import GlossariesPage
@@ -205,6 +207,12 @@ class Shell(QObject):
         self.automatic.stopped.connect(self._background_stopped)
         self.recovery = Recovery(self.operations, glossary_path.with_name("unsaved"), self)
         self.recovery.found.connect(self._offer_recovered)
+        self.backups = Backups(glossary_path.parent, __version__, ui_language, self)
+        self.backups.changed.connect(self._backup_changed)
+        self.backups.restore_requested.connect(self._prepare_restore)
+        self.backups.undo_requested.connect(self._ask_to_undo_restore)
+        self.backups.restart_requested.connect(self.exit_application)
+        self.backups.result_found.connect(lambda: self.page_requested.emit("settings"))
         self.dialog_changed.connect(self._offer_again, Qt.ConnectionType.QueuedConnection)
         self.files = FileController(
             self.operations,
@@ -959,13 +967,20 @@ class Shell(QObject):
         def answer(accepted: bool, _option: bool) -> None:
             if accepted:
                 self.history.clear()
+                if has_copies:
+                    self.backups.forget_copies()
 
+        has_copies = self.backups.has_copies
+        text = self.tr(
+            "Delete the whole history, including entries outside this search? "
+            "Saved translations stay."
+        )
+        copies = self.tr(
+            "The copy of the data from before the last restore goes too, so you cannot go back."
+        )
         self._ask(
             self.tr("Clear translation history?"),
-            self.tr(
-                "Delete the whole history, including entries outside this search? "
-                "Saved translations stay."
-            ),
+            f"{text} {copies}" if has_copies else text,
             self.tr("Delete all"),
             answer,
         )
@@ -1144,9 +1159,8 @@ class Shell(QObject):
                 self.settings.discard()
                 action()
             else:
-                self._exit_requested = False
                 # The next close asks about the file translation again.
-                self._discard_confirmed = False
+                self._abandon_exit()
 
         self._ask(
             self.tr("Discard changes?"),
@@ -1190,18 +1204,21 @@ class Shell(QObject):
         if not self.can_update:
             return
         self.updates.dismiss()
-        self.files.when_discardable(self._prepare_settings_for_update)
+        self._when_restartable(self.updates.start)
 
-    def _prepare_settings_for_update(self) -> None:
+    def _when_restartable(self, action: Callable[[], None]) -> None:
         def start() -> None:
-            # The translation itself stays until the app closes, in case the update fails.
+            # The translation itself stays until the app closes, in case the work fails.
             self._update_discards = self.files.unsaved
-            self.updates.start()
+            action()
 
-        if self.settings.dirty:
-            self._ask_to_discard_settings(start)
-        else:
-            start()
+        def ask_about_settings() -> None:
+            if self.settings.dirty:
+                self._ask_to_discard_settings(start)
+            else:
+                start()
+
+        self.files.when_discardable(ask_about_settings)
 
     @Slot()
     def _update_dismissed(self) -> None:
@@ -1211,6 +1228,46 @@ class Shell(QObject):
     def _exit_for_update(self) -> None:
         # Setup already waits for the end of this process.
         self.exit_application()
+
+    # Backup
+
+    @qt_property(QObject)
+    def backup_controller(self) -> QObject:
+        return self.backups
+
+    @Slot()
+    def _backup_changed(self) -> None:
+        if self.backups.stage != "work" and not (self.backups.restarts or self.updates.stage):
+            # The app stays open, so the next exit has to ask about an unsaved file again.
+            self._update_discards = False
+        self.dialog_changed.emit()
+
+    @Slot(str)
+    def _prepare_restore(self, mode: Mode) -> None:
+        """Ask about unsaved work first, because the app starts again."""
+        if self.can_update:
+            self._when_restartable(partial(self.backups.stage_restore, mode))
+        else:
+            self.status.show_message(
+                self.tr("Wait until the current task ends, or cancel it, to restore the data.")
+            )
+
+    @Slot(int)
+    def _ask_to_undo_restore(self, changes: int) -> None:
+        def answer(accepted: bool, _option: bool) -> None:
+            if accepted:
+                self._prepare_restore("undo")
+
+        stays = self.tr("New history stays. The app starts again.")
+        lost = self.tr(
+            "Later changes to glossaries, saved translations or settings will be gone: {count}."
+        ).format(count=changes)
+        self._ask(
+            self.tr("Go back to the data from before the restore?"),
+            f"{lost} {stays}" if changes else stays,
+            self.tr("Go back and restart"),
+            answer,
+        )
 
     # AI
 
@@ -1298,6 +1355,7 @@ class Shell(QObject):
         return (
             self._has_question
             or bool(self.updates.stage)
+            or bool(self.backups.stage)
             or self._selection is not None
             or self._capture_waits
             or self.capture.is_active
@@ -1317,6 +1375,7 @@ class Shell(QObject):
             or self.glossaries.editor is not None
             or self._review is not None
             or self.updates.stage in ("offer", "download", "error")
+            or bool(self.backups.stage)
         )
 
     @Slot(bool)
@@ -1366,7 +1425,7 @@ class Shell(QObject):
     def _ask_about_file(self, question: Confirmation, name: str) -> None:
         def answer(accepted: bool, _option: bool) -> None:
             if not accepted:
-                self._exit_requested = False
+                self._abandon_exit()
             self.files.answer(accepted)
 
         if question is Confirmation.REPLACE:
@@ -1519,7 +1578,8 @@ class Shell(QObject):
 
     def _abandon_exit(self) -> None:
         """The app stays, so the next exit has to ask about an unsaved file again."""
-        self._exit_requested = self._discard_confirmed = False
+        self._exit_requested = self._discard_confirmed = self._update_discards = False
+        self.backups.withdraw()
 
     # The end of the app with an unsaved file
 
@@ -1674,6 +1734,7 @@ class Shell(QObject):
 
     def set_history(self, path: Path, *, enabled: bool, limit: int) -> None:
         self.translation.set_history(path, enabled=enabled, limit=limit)
+        self.backups.history_limit = limit
         self.history.set_store(path, limit, enabled=enabled)
         self.saved_entries.set_store(path)
         self.saved.set_path(path)
@@ -1886,6 +1947,7 @@ class Shell(QObject):
     def stop_translation(self) -> None:
         self.operations.shut_down()
         self.recovery.wait()
+        self.backups.wait()
         self.images.wait()
         self.image_result.wait()
         self.screen_translation.wait()

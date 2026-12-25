@@ -61,6 +61,8 @@ DEFAULT_SELECTION_HOTKEY = "Ctrl+C,C"
 DEFAULT_CAPTURE_HOTKEY = "Ctrl+Shift+Y"
 _SETTINGS_VERSION = 3
 _LEGACY_REQUEST_DELAY = 2.5
+# These belong to one computer or one server.
+LOCAL_PREFERENCES = frozenset({"window_geometry", "cloud_cache_epoch"})
 
 
 def is_loopback_host(host: str | None) -> bool:
@@ -128,6 +130,30 @@ def _migrate_preferences(data: dict[str, object]) -> None:
     data["settings_version"] = _SETTINGS_VERSION
     data.pop("hybrid_dlx_threshold", None)
     data.pop("cloud_api_token", None)
+
+
+class NewerSettingsError(ValueError):
+    """The settings come from a later version of the app."""
+
+
+def portable_preferences(data: dict[str, object]) -> dict[str, object]:
+    """Return the settings that also make sense on another computer, without what is not valid."""
+    data = dict(data)
+    if "settings_version" in data or "provider_mode" in data:
+        _migrate_preferences(data)
+    version = data.get("settings_version", _SETTINGS_VERSION)
+    if not isinstance(version, int) or version > _SETTINGS_VERSION:
+        raise NewerSettingsError
+    # Keys and tokens are excluded fields, so an old file cannot bring them along either.
+    known = {name for name, field in Settings.model_fields.items() if not field.exclude}
+    data = {name: data[name] for name in (known - LOCAL_PREFERENCES) & data.keys()}
+    try:
+        Settings.model_validate(data)
+    except ValidationError as exc:
+        for name in {str(error["loc"][0]) for error in exc.errors() if error["loc"]}:
+            data.pop(name, None)
+        Settings.model_validate(data)
+    return data
 
 
 class Settings(BaseSettings):
