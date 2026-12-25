@@ -16,6 +16,7 @@ from PySide6.QtCore import (
     QMetaObject,
     QObject,
     QRect,
+    QStandardPaths,
     Qt,
     QTimer,
     QUrl,
@@ -648,6 +649,16 @@ class Shell(QObject):
     @Slot(QUrl)
     def save_all_files(self, url: QUrl) -> None:
         self.files.queue.save_all(Path(url.toLocalFile()))
+
+    @Slot(bool, result=QUrl)
+    def originals_folder(self, recovered: bool) -> QUrl:
+        """Where the dialog for all files begins, because Windows would offer the one of the app."""
+        file = next(iter(self.recovery.unsaved), None) if recovered else None
+        folder = file.source.parent if file is not None else self.files.queue.folder
+        if folder is None or not folder.is_dir():
+            documents = QStandardPaths.StandardLocation.DocumentsLocation
+            folder = Path(QStandardPaths.writableLocation(documents))
+        return QUrl.fromLocalFile(str(folder))
 
     @Slot(int, result=QUrl)
     def listed_url(self, key: int) -> QUrl:

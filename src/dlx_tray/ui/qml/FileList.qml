@@ -35,6 +35,7 @@ Rectangle {
         opens = false;
     }
     function saveAll(): void {
+        folderDialog.currentFolder = shell.originals_folder(false);
         folderDialog.open();
     }
     function saveRow(key: int): void {

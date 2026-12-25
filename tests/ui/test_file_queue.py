@@ -124,6 +124,8 @@ def test_several_files_are_translated_in_order_and_saved_together(
     assert queue.finished and not start.isVisible()
     qtbot.waitUntil(item(shell, "list_save").hasActiveFocus)
 
+    # The dialog begins beside the originals.
+    assert Path(shell.originals_folder(False).toLocalFile()) == tmp_path
     folder = tmp_path / "Translations"
     folder.mkdir()
     (folder / "two-translated.txt").write_text("mine", encoding="utf-8")

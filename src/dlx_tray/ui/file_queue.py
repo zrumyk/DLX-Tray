@@ -210,6 +210,11 @@ class FileQueue(QObject):
         return not self._runs and self.has_results and not self.waiting
 
     @property
+    def folder(self) -> Path | None:
+        """The folder of the first translated file."""
+        return next((item.path.parent for item in self.entries if item.result is not None), None)
+
+    @property
     def unsaved(self) -> bool:
         return any(entry.state == "done" for entry in self.entries)
 

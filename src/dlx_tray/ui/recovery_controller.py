@@ -190,6 +190,10 @@ class Recovery(QObject):
             self.changed.emit()
             self.found.emit()
 
+    @property
+    def unsaved(self) -> tuple[UnsavedFile, ...]:
+        return self._files
+
     @qt_property("QVariantList", notify=changed)
     def files(self) -> list[dict[str, str]]:
         locale = QLocale()
