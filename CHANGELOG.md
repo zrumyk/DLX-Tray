@@ -6,15 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.8.0] - 2026-12-26
+
 ### Added
 - **Several files at once**: drop them on the window or choose them together, up to 50 files and 300 MB. The app translates them one after the other and shows the state of each one.
   When DLX limits the requests, the queue waits and goes on by itself. Another error ends only its own file, which you can try again.
-- **Scanned PDF files**: with the same tick a scan is saved as a PDF with translated pages. A PDF with a text of its own gets translated images too, or a DOCX with the whole translation and the images in their order.
-  The rest of the PDF stays byte for byte as it was, so its own text keeps the original language.
+- **Save all…** asks once for a folder. Nothing there is replaced: a name that is taken gets a number. The question before an exit and the copies for the next start cover all files.
 - **Text in the images of Word, PowerPoint and Excel files**: tick **Translate images** on **Files**. The translation is drawn in the place of the old text, and the picture keeps its place, size and format.
   Logos, drawings in EMF, WMF or SVG, animations and images that are hard to read stay as they are, and **Details** counts them. The images stay on your computer, only their text is sent.
   A file with nothing but images can be opened now too.
-- **Save all…** asks once for a folder. Nothing there is replaced: a name that is taken gets a number. The question before an exit and the copies for the next start cover all files.
+- **Scanned PDF files**: with the same tick a scan is saved as a PDF with translated pages. A PDF with a text of its own gets translated images too, or a DOCX with the whole translation and the images in their order.
+  The rest of the PDF stays byte for byte as it was, so its own text keeps the original language.
 
 ## [4.7.0] - 2026-12-25
 
@@ -513,7 +515,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.7.0...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.8.0...HEAD
+[4.8.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.7.0...v4.8.0
 [4.7.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.6.0...v4.7.0
 [4.6.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.5.0...v4.6.0
 [4.5.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.4.0...v4.5.0

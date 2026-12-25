@@ -348,6 +348,7 @@ and maximum are 45,000.
 | `4.5.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.5.0) | Glossaries with DLX, language choice and repeat over the screen, and translation in opened images |
 | `4.6.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.6.0) | New interface with the pages at the top, glossaries beside the text, files as drawings with a choice of format, and translated images that can be saved |
 | `4.7.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.7.0) | Unsaved translations survive a shutdown, all text of Word files, the language of text in images, a backup, and a new look of Setup |
+| `4.8.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Several files at once, and translated text in the images of Word, PowerPoint, Excel, and PDF files |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 
