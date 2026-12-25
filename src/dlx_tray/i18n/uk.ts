@@ -764,7 +764,7 @@
     </message>
     <message>
         <source>Reading the text in images: {number} of {total}</source>
-        <translation>Читаю текст у зображеннях: {number} із {total}</translation>
+        <translation>Читаю текст на зображеннях: {number} із {total}</translation>
     </message>
     <message>
         <source>images without words</source>
@@ -808,11 +808,11 @@
     </message>
     <message>
         <source>drawings in EMF, WMF or SVG</source>
-        <translation>креслення EMF, WMF або SVG</translation>
+        <translation>векторні малюнки (EMF, WMF, SVG)</translation>
     </message>
     <message>
         <source>The app cannot change such drawings.</source>
-        <translation>Програма не вміє змінювати такі креслення.</translation>
+        <translation>Програма не вміє змінювати такі малюнки.</translation>
     </message>
     <message>
         <source>animations</source>
@@ -891,7 +891,7 @@
     </message>
     <message>
         <source>Save the translations soon. No copy could be kept in case that the app is closed.</source>
-        <translation>Збережіть переклади скоріше. Не вдалося залишити їх копію на випадок закриття програми.</translation>
+        <translation>Збережіть ці переклади якнайшвидше. Не вдалося зробити запасні копії на випадок закриття програми.</translation>
     </message>
     <message>
         <source>Another folder…</source>
@@ -1101,7 +1101,7 @@
     </message>
     <message>
         <source>This file has no text, only images. To translate it, tick the box below.</source>
-        <translation>У цьому файлі немає тексту, лише зображення. Щоб його перекласти, увімкніть галочку нижче.</translation>
+        <translation>У цьому файлі немає тексту, лише зображення. Щоб його перекласти, поставте позначку нижче.</translation>
     </message>
     <message>
         <source>This file has no text, only images.</source>
