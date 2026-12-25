@@ -477,6 +477,10 @@
         <translation>Переклад завершено. Ще не збережено.</translation>
     </message>
     <message>
+        <source>Save this translation soon. No copy could be kept in case that the app is closed.</source>
+        <translation>Збережіть цей переклад якнайшвидше. Не вдалося зробити запасну копію на випадок закриття програми.</translation>
+    </message>
+    <message>
         <source>Parts left in the source language: %1. The file is not translated completely.</source>
         <translation>Частин лишилося мовою оригіналу: %1. Файл перекладено не повністю.</translation>
     </message>
@@ -1669,6 +1673,80 @@
         <source>Cancel</source>
         <translation>Скасувати</translation>
     </message>
+    <message>
+        <source>Go back</source>
+        <translation>Повернутися</translation>
+    </message>
+</context>
+<context>
+    <name>RecoveredFiles</name>
+    <message>
+        <source>Save translation</source>
+        <translation>Зберегти переклад</translation>
+    </message>
+    <message>
+        <source>Save all translations</source>
+        <translation>Зберегти всі переклади</translation>
+    </message>
+    <message>
+        <source>The app was closed before this translation was saved: %1, %2.</source>
+        <translation>Програма закрилася раніше, ніж цей переклад збережено: %1, %2.</translation>
+    </message>
+    <message>
+        <source>The app was closed before these translations were saved: %1.</source>
+        <translation>Програма закрилася раніше, ніж ці переклади збережено: %1.</translation>
+    </message>
+    <message>
+        <source>Translated. Not saved yet.</source>
+        <translation>Переклад завершено. Ще не збережено.</translation>
+    </message>
+    <message>
+        <source>Save %1…</source>
+        <translation>Зберегти %1…</translation>
+    </message>
+    <message>
+        <source>Delete %1</source>
+        <translation>Видалити %1</translation>
+    </message>
+    <message>
+        <source>Open file…</source>
+        <translation>Відкрити файл…</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Видалити</translation>
+    </message>
+    <message>
+        <source>Delete all</source>
+        <translation>Видалити всі</translation>
+    </message>
+    <message>
+        <source>Save…</source>
+        <translation>Зберегти…</translation>
+    </message>
+    <message>
+        <source>Save all…</source>
+        <translation>Зберегти всі…</translation>
+    </message>
+</context>
+<context>
+    <name>Recovery</name>
+    <message>
+        <source>Choose a supported file extension ({extensions}).</source>
+        <translation>Виберіть підтримуване розширення файлу ({extensions}).</translation>
+    </message>
+    <message>
+        <source>Saving translation…</source>
+        <translation>Збереження перекладу…</translation>
+    </message>
+    <message>
+        <source>Choose a different name to keep the original file.</source>
+        <translation>Виберіть іншу назву, щоб зберегти початковий файл.</translation>
+    </message>
+    <message>
+        <source>Could not save the translation. Check the destination and try again.</source>
+        <translation>Не вдалося зберегти переклад. Перевірте шлях збереження й повторіть спробу.</translation>
+    </message>
 </context>
 <context>
     <name>ResultHead</name>
@@ -2257,6 +2335,14 @@
         <translation>Субтитри (*.srt)</translation>
     </message>
     <message>
+        <source>Delete the unsaved translation?</source>
+        <translation>Видалити незбережений переклад?</translation>
+    </message>
+    <message>
+        <source>Delete all unsaved translations?</source>
+        <translation>Видалити всі незбережені переклади?</translation>
+    </message>
+    <message>
         <source>Discard your corrections?</source>
         <translation>Відкинути виправлення?</translation>
     </message>
@@ -2293,8 +2379,56 @@
         <translation>Це може бути єдина копія. Відновити її не можна буде.</translation>
     </message>
     <message>
+        <source>The translated file “{name}” has not been saved.</source>
+        <translation>Перекладений файл «{name}» ще не збережено.</translation>
+    </message>
+    <message>
+        <source>The file translation has not been saved.</source>
+        <translation>Переклад файлу ще не збережено.</translation>
+    </message>
+    <message>
+        <source>Close without saving</source>
+        <translation>Закрити без збереження</translation>
+    </message>
+    <message>
+        <source>Save…</source>
+        <translation>Зберегти…</translation>
+    </message>
+    <message>
+        <source>The app is still open. Choose another folder or name.</source>
+        <translation>Програму не закрито, переклад на місці. Виберіть іншу папку або назву.</translation>
+    </message>
+    <message>
+        <source>Could not save the translation</source>
+        <translation>Не вдалося зберегти переклад</translation>
+    </message>
+    <message>
+        <source>A translated file has not been saved.</source>
+        <translation>Перекладений файл не збережено.</translation>
+    </message>
+    <message>
+        <source>Setup wants to close DLX Tray</source>
+        <translation>Інсталятор хоче закрити DLX Tray</translation>
+    </message>
+    <message>
+        <source>Save it, then press “Try again” in Setup.</source>
+        <translation>Збережіть його, а потім натисніть «Спробувати ще раз» в інсталяторі.</translation>
+    </message>
+    <message>
+        <source>Windows is closing the apps</source>
+        <translation>Windows закриває програми</translation>
+    </message>
+    <message>
+        <source>Save it, then shut down or sign out again.</source>
+        <translation>Збережіть його, а потім ще раз вимкніть комп&apos;ютер або вийдіть із Windows.</translation>
+    </message>
+    <message>
         <source>Replace file?</source>
         <translation>Замінити файл?</translation>
+    </message>
+    <message>
+        <source>There is no other copy.</source>
+        <translation>Іншої копії немає.</translation>
     </message>
     <message>
         <source>Discard file translation?</source>
@@ -2315,6 +2449,10 @@
     <message>
         <source>Attach philological notes as Word comments</source>
         <translation>Додати філологічні примітки як коментарі Word</translation>
+    </message>
+    <message>
+        <source>Save the translation before you exit?</source>
+        <translation>Зберегти переклад перед виходом?</translation>
     </message>
     <message>
         <source>Waiting for DLX before closing…</source>

@@ -42,11 +42,14 @@ _user32.SetWindowPos.argtypes = (
     wintypes.UINT,
 )
 _user32.TrackMouseEvent.argtypes = (ctypes.c_void_p,)
+_user32.ShutdownBlockReasonCreate.argtypes = (wintypes.HWND, wintypes.LPCWSTR)
+_user32.ShutdownBlockReasonDestroy.argtypes = (wintypes.HWND,)
 
 _NCCALCSIZE, _NCHITTEST, _SYSCOMMAND = 0x83, 0x84, 0x112
 _NCMOUSEMOVE, _NCLBUTTONDOWN, _NCLBUTTONUP = 0xA0, 0xA1, 0xA2
 _NCLBUTTONDBLCLK, _NCRBUTTONUP, _NCMOUSELEAVE = 0xA3, 0xA5, 0x2A2
 _CLIENT, _CAPTION, _TOP = 1, 2, 12
+_QUERYENDSESSION, _CLOSE_FOR_SETUP = 0x11, 1
 # What Windows calls the buttons, with the names of the items that draw them.
 _BUTTONS = {8: "window_minimize", 9: "window_maximize", 20: "window_close"}
 _RESTORE, _MOVE, _SIZE, _MAXIMIZE = 0xF120, 0xF010, 0xF000, 0xF030
@@ -105,6 +108,8 @@ class WindowFrame(QAbstractNativeEventFilter):
         self._entries = [self._item("page_entries"), self._item("side_entries")]
         self._buttons = {code: self._item(name) for code, name in _BUTTONS.items()}
         self._pressed = 0
+        # Who asked the app to end the last time.
+        self.ends_for_setup = False
         size = window.size()
         self._handle = int(window.winId())
         application = QGuiApplication.instance()
@@ -126,6 +131,9 @@ class WindowFrame(QAbstractNativeEventFilter):
 
     def nativeEventFilter(self, _kind: object, message: int) -> tuple[bool, int]:  # type: ignore[override]
         msg = wintypes.MSG.from_address(int(message))
+        if msg.message == _QUERYENDSESSION:
+            # Every window gets this one, and Qt answers with the first.
+            self.ends_for_setup = bool(msg.lParam & _CLOSE_FOR_SETUP)
         if msg.hWnd != self._handle:
             return False, 0
         if msg.message == _NCHITTEST:
@@ -150,6 +158,13 @@ class WindowFrame(QAbstractNativeEventFilter):
             self._show_menu(*_place(msg.lParam))
             return True, 0
         return False, 0
+
+    def block_end(self, reason: str) -> None:
+        """Let Windows show why the app does not end."""
+        _user32.ShutdownBlockReasonCreate(self._handle, reason)
+
+    def allow_end(self) -> None:
+        _user32.ShutdownBlockReasonDestroy(self._handle)
 
     def _border(self) -> int:
         dpi = _user32.GetDpiForWindow(self._handle)

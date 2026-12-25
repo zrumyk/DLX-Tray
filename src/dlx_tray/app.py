@@ -220,6 +220,8 @@ def _run_window(
         lambda: capture_hotkey.set_showing(window.screen_translation.is_active)
     )
     window.closed.connect(capture_hotkey.stop)
+    app.commitDataRequest.connect(window.end_session, Qt.ConnectionType.DirectConnection)
+    window.recovery.load()
     popup: SelectionController | None = None
 
     def configure_hotkey() -> None:

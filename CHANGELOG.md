@@ -6,7 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **An unsaved translation of a file is no longer lost** when Setup or Windows closes the app, also from the tray. The app asks first, and Windows shows why it waits. A copy of the finished file stays in
+  the profile until it is saved or discarded, so the next start offers it even after a crash or a power cut.
+
 ### Changed
+- An exit with an unsaved file offers **Save…** beside **Close without saving**.
 - **Setup has the look of the app**: its colours, its icon and a picture, in the light or the dark theme that Windows uses. Its texts are shorter in both languages. The window of an update and
   the uninstaller look the same.
 
