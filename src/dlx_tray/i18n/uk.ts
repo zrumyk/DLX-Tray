@@ -1141,10 +1141,6 @@
 <context>
     <name>ImagesPage</name>
     <message>
-        <source>Automatic: Ukrainian, English, German</source>
-        <translation>Автоматично: укр., англ., нім.</translation>
-    </message>
-    <message>
         <source>Automatic</source>
         <translation>Автоматично</translation>
     </message>
@@ -1171,18 +1167,6 @@
     <message>
         <source>Try again. If that does not help, press Win+Shift+S and paste here: Ctrl+V.</source>
         <translation>Спробуйте ще раз. Якщо не допоможе, натисніть Win+Shift+S і вставте знімок сюди: Ctrl+V.</translation>
-    </message>
-    <message>
-        <source>If the text is in another language, choose it above.</source>
-        <translation>Якщо текст іншою мовою, виберіть її вгорі.</translation>
-    </message>
-    <message>
-        <source>No text found</source>
-        <translation>Тексту не знайдено</translation>
-    </message>
-    <message>
-        <source>Select an area that shows the whole text, or enlarge it on the screen and capture it again. Handwriting is not recognised.</source>
-        <translation>Виділіть ділянку, де текст видно повністю, або збільште його на екрані й зробіть знімок ще раз. Рукописний текст програма не розпізнає.</translation>
     </message>
     <message>
         <source>The image is too large</source>
@@ -1241,6 +1225,14 @@
         <translation>Мова тексту на зображенні</translation>
     </message>
     <message>
+        <source>Swap the languages. Nothing is sent.</source>
+        <translation>Поміняти мови місцями. Нічого не надсилається.</translation>
+    </message>
+    <message>
+        <source>Read the text to detect its language, or choose it to swap.</source>
+        <translation>Щоб поміняти мови, спершу прочитайте текст або виберіть його мову.</translation>
+    </message>
+    <message>
         <source>New capture</source>
         <translation>Новий знімок</translation>
     </message>
@@ -1295,10 +1287,6 @@
     <message>
         <source>Save the translated image</source>
         <translation>Зберегти перекладене зображення</translation>
-    </message>
-    <message>
-        <source>Ukrainian, English, German</source>
-        <translation>українська, англійська, німецька</translation>
     </message>
     <message>
         <source>Target language</source>
@@ -1450,6 +1438,49 @@
     <message>
         <source>No notes for this segment.</source>
         <translation>До цього сегмента немає приміток.</translation>
+    </message>
+</context>
+<context>
+    <name>LanguageDoubt</name>
+    <message>
+        <source>No text found</source>
+        <translation>Текст не знайдено</translation>
+    </message>
+    <message>
+        <source>The text seems to be in another language: %1</source>
+        <translation>Схоже, мова тексту інша: %1</translation>
+    </message>
+    <message>
+        <source>Could not tell the language of the text</source>
+        <translation>Не вдалося розпізнати мову тексту</translation>
+    </message>
+    <message>
+        <source>If there is a text, choose its language, and the app reads the image again. A larger picture can help. Handwriting is not recognised.</source>
+        <translation>Якщо текст є, виберіть його мову, і програма прочитає зображення ще раз. Може допомогти більший знімок. Рукопис не розпізнається.</translation>
+    </message>
+    <message>
+        <source>Nothing was sent. Read the image again?</source>
+        <translation>Нічого не надіслано. Прочитати зображення ще раз?</translation>
+    </message>
+    <message>
+        <source>Nothing was sent. Choose the language, and the app reads the image again. If it is not in the list, the app cannot read it.</source>
+        <translation>Нічого не надіслано. Виберіть мову, і програма прочитає зображення ще раз. Якщо її немає у списку, такий текст програма не читає.</translation>
+    </message>
+    <message>
+        <source>Read as %1</source>
+        <translation>Читати: %1</translation>
+    </message>
+    <message>
+        <source>Language of the text</source>
+        <translation>Мова тексту</translation>
+    </message>
+    <message>
+        <source>Language of the text…</source>
+        <translation>Мова тексту…</translation>
+    </message>
+    <message>
+        <source>Use it anyway</source>
+        <translation>Усе одно використати</translation>
     </message>
 </context>
 <context>
@@ -1657,12 +1688,24 @@
         <translation>Переклад поверх екрана</translation>
     </message>
     <message>
-        <source>Some glossary terms were not used</source>
-        <translation>Частину термінів глосарія не використано</translation>
+        <source>Language of the text: %1</source>
+        <translation>Мова тексту: %1</translation>
+    </message>
+    <message>
+        <source>Swap the languages (X)</source>
+        <translation>Поміняти мови місцями (X)</translation>
     </message>
     <message>
         <source>Translate into: %1</source>
         <translation>Мова перекладу: %1</translation>
+    </message>
+    <message>
+        <source>Read as %1</source>
+        <translation>Читати: %1</translation>
+    </message>
+    <message>
+        <source>Translate anyway (K)</source>
+        <translation>Усе одно перекласти (K)</translation>
     </message>
     <message>
         <source>Try again</source>
@@ -1699,6 +1742,10 @@
     <message>
         <source>Translate into</source>
         <translation>Мова перекладу</translation>
+    </message>
+    <message>
+        <source>Language of the text</source>
+        <translation>Мова тексту</translation>
     </message>
 </context>
 <context>
@@ -1966,6 +2013,30 @@
     <message>
         <source>The monitor has changed. Select the area again.</source>
         <translation>Монітор змінився. Виділіть ділянку знову.</translation>
+    </message>
+    <message>
+        <source>The text seems to be in another language: {language}. Nothing was sent.</source>
+        <translation>Схоже, мова тексту інша: {language}. Нічого не надіслано.</translation>
+    </message>
+    <message>
+        <source>Could not tell the language of the text. Nothing was sent. Choose it from the list. If it is not there, the app cannot read it.</source>
+        <translation>Не вдалося розпізнати мову тексту. Нічого не надіслано. Виберіть мову зі списку. Якщо її там немає, програма такий текст не читає.</translation>
+    </message>
+    <message>
+        <source>If there is a text, choose its language.</source>
+        <translation>Якщо текст є, виберіть його мову.</translation>
+    </message>
+    <message>
+        <source>The languages have changed, nothing was sent. R: read again.</source>
+        <translation>Мови змінено, нічого не надіслано. R: прочитати ще раз.</translation>
+    </message>
+    <message>
+        <source>Some glossary terms were not used</source>
+        <translation>Не всі терміни глосарія використано</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Авто</translation>
     </message>
     <message>
         <source>Translation</source>

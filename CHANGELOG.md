@@ -12,6 +12,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **All text of a Word file is translated**: text boxes, form fields, footnotes, endnotes, tracked insertions, moved text and links made with fields. Before, a paragraph with a page break, a soft hyphen or
   the mark of a note in the wrong place could stay in the original language without a word.
+- **The language of a text on the screen or in an image** is found among 30 languages, not only Ukrainian, English and German. If the app is not sure, it says so, sends nothing and lets you choose.
+  The same place is then read again.
+- Over the screen you can choose the language of the text (**S**) and swap the languages (**X**) at any time. The choice stays for the next text. **Images** has the button to swap too.
 - **Files** names what cannot be translated and how much of it there is, for example formulas, comments or charts. **Details** says why.
 
 ### Changed

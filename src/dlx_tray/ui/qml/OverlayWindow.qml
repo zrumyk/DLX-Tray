@@ -71,7 +71,15 @@ Window {
             else if ((event.key === Qt.Key_R || event.nativeScanCode === Theme.scanCodeR) && !root.view.choosing)
                 root.view.repeat();
             else if (event.key === Qt.Key_L || event.nativeScanCode === Theme.scanCodeL)
-                root.view.show_languages(true);
+                root.view.show_languages("target");
+            else if (event.key === Qt.Key_S || event.nativeScanCode === Theme.scanCodeS)
+                root.view.show_languages("source");
+            else if (event.key === Qt.Key_X || event.nativeScanCode === Theme.scanCodeX)
+                root.view.swap();
+            else if (event.key === Qt.Key_K || event.nativeScanCode === Theme.scanCodeK)
+                root.view.keep_language();
+            else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && root.view.suggested_name)
+                root.view.read_as_suggested();
             else if (event.key === Qt.Key_Space)
                 root.view.show_original();
             else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
@@ -200,15 +208,19 @@ Window {
             }
         }
         Rectangle {
+            id: note
             objectName: "overlay_note"
-            visible: root.view.lacks_terms
+            // Beside the bar, which is above it or below it.
+            readonly property bool below: root.noteArea.y > bar.y
+
+            visible: root.view.note
             x: Math.max(root.noteArea.x, Math.min(root.pictureArea.x, root.noteArea.x + root.noteArea.width - width))
-            y: root.noteArea.y
+            y: below ? root.noteArea.y : root.noteArea.y + root.noteArea.height - height
             width: Math.min(root.noteArea.width, noteRow.implicitWidth + 2 * Theme.gapMedium)
-            height: root.noteArea.height
+            height: Math.min(root.noteArea.height, noteText.implicitHeight + 2 * Theme.gap)
             radius: Theme.panelRadius
             color: Theme.surface
-            border.color: Theme.control
+            border.color: root.view.tone === "problem" ? Theme.warn : Theme.control
 
             Row {
                 id: noteRow
@@ -219,15 +231,18 @@ Window {
                 Icon {
                     height: parent.height
                     size: 13
-                    text: "\uE82D"
-                    color: Theme.accent
+                    text: root.view.tone === "problem" ? "\uE7BA" : root.view.stage === "done" && root.view.lacks_terms ? "\uE82D" : "\uE946"
+                    color: root.view.tone === "problem" ? Theme.warn : Theme.accent
                 }
                 ThemedText {
+                    id: noteText
                     height: parent.height
                     width: Math.min(implicitWidth, root.noteArea.width - 50)
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
                     elide: Text.ElideRight
                     verticalAlignment: Text.AlignVCenter
-                    text: qsTr("Some glossary terms were not used")
+                    text: root.view.note
                     font.pixelSize: Theme.noteText
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
@@ -239,10 +254,11 @@ Window {
             objectName: "overlay_bar"
 
             // Without room for the labels the buttons show only their icons.
-            readonly property real labelledWidth: retry.fullWidth + original.fullWidth + copy.fullWidth + edit.fullWidth + repeat.fullWidth
-            readonly property real otherWidth: 22 + (language.visible ? language.width : 0) + 34 + 9 * Theme.gapSmall + 2 * Theme.gap
-            readonly property bool roomy: root.barArea.width >= labelledWidth + otherWidth + Math.min(status.implicitWidth, 200) + Theme.gap
-            readonly property bool plain: root.view.stage === "done" && root.view.tone === "done" && !root.view.original
+            readonly property real labelledWidth: retry.fullWidth + original.fullWidth + copy.fullWidth + edit.fullWidth + repeat.fullWidth + suggested.fullWidth + keep.fullWidth
+            readonly property real otherWidth: 22 + source.width + swap.width + language.width + 34 + 11 * Theme.gapSmall + 2 * Theme.gap
+            // On the narrowest bar even the names of the languages are too long.
+            readonly property bool tight: root.barArea.width < 700
+            readonly property bool roomy: root.barArea.width >= labelledWidth + otherWidth + (status.text ? Math.min(status.implicitWidth, 200) + Theme.gap : 0)
 
             // Under the region, unless it would leave the screen there.
             x: Math.max(root.barArea.x, Math.min(root.pictureArea.x, root.barArea.x + root.barArea.width - width))
@@ -271,28 +287,70 @@ Window {
                     objectName: "overlay_status"
                     showsHint: false
                     height: parent.height
-                    // The language beside it already says enough on a narrow bar.
-                    visible: bar.roomy || !bar.plain
-                    width: Math.min(implicitWidth + Theme.gap, Math.max(0, root.barArea.width - actions.implicitWidth - (language.visible ? language.width + Theme.gapSmall : 0) - 22 - 4 * Theme.gap))
+                    visible: text
+                    width: Math.min(implicitWidth + Theme.gap, Math.max(0, root.barArea.width - actions.implicitWidth - source.width - swap.width - language.width - 22 - 6 * Theme.gap))
                     text: root.view.status
                     font.pixelSize: Theme.noteText
+                }
+                ActionButton {
+                    id: source
+                    objectName: "overlay_source"
+                    anchors.verticalCenter: parent.verticalCenter
+                    showsHint: false
+                    text: bar.tight ? root.view.source_short : root.view.source_name
+                    opensList: true
+                    current: root.view.choosing === "source"
+                    Accessible.name: qsTr("Language of the text: %1").arg(root.view.source_name)
+                    onClicked: root.view.show_languages(root.view.choosing === "source" ? "" : "source")
+                }
+                ActionButton {
+                    id: swap
+                    objectName: "overlay_swap"
+                    anchors.verticalCenter: parent.verticalCenter
+                    showsHint: false
+                    quiet: true
+                    enabled: root.view.can_swap
+                    glyph: "\uE8AB"
+                    glyphColor: enabled ? Theme.accent : Theme.muted
+                    hint: qsTr("Swap the languages (X)")
+                    onClicked: root.view.swap()
                 }
                 ActionButton {
                     id: language
                     objectName: "overlay_language"
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: root.view.can_choose_language
                     showsHint: false
-                    text: root.view.target_name
+                    text: bar.tight ? root.view.target_code : root.view.target_name
                     opensList: true
+                    current: root.view.choosing === "target"
                     Accessible.name: qsTr("Translate into: %1").arg(root.view.target_name)
-                    onClicked: root.view.show_languages(!root.view.choosing)
+                    onClicked: root.view.show_languages(root.view.choosing === "target" ? "" : "target")
                 }
                 Row {
                     id: actions
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.gapSmall
 
+                    BarButton {
+                        id: suggested
+                        objectName: "overlay_suggested"
+                        visible: root.view.suggested_name
+                        primary: true
+                        quiet: false
+                        // An icon could not name the language.
+                        text: qsTr("Read as %1").arg(bar.tight ? root.view.suggested_code : root.view.suggested_name)
+                        label: qsTr("Read as %1").arg(root.view.suggested_name)
+                        Accessible.name: label
+                        onClicked: root.view.read_as_suggested()
+                    }
+                    BarButton {
+                        id: keep
+                        objectName: "overlay_keep"
+                        visible: root.view.can_keep
+                        glyph: "\uE8FB"
+                        label: qsTr("Translate anyway (K)")
+                        onClicked: root.view.keep_language()
+                    }
                     BarButton {
                         id: retry
                         objectName: "overlay_retry"
@@ -350,18 +408,24 @@ Window {
         Rectangle {
             id: choices
             objectName: "overlay_languages"
-            visible: root.view.choosing
-            x: Math.max(root.choicesArea.x, Math.min(bar.x + row.x + language.x, root.choicesArea.x + root.choicesArea.width - width))
-            // Beside the bar, on the side where there is room.
-            y: root.choicesArea.y > bar.y ? root.choicesArea.y : root.choicesArea.y + root.choicesArea.height - height
+            visible: root.view.choosing !== ""
+            // Beside the bar, on the side where there is room, and past a message there.
+            readonly property bool below: root.choicesArea.y > bar.y
+            readonly property real taken: note.visible && note.below === below ? note.height + Theme.gap + Theme.gapSmall : 0
+            readonly property Item owner: root.view.choosing === "source" ? source : language
+
+            x: Math.max(root.choicesArea.x, Math.min(bar.x + row.x + owner.x, root.choicesArea.x + root.choicesArea.width - width))
+            y: below ? root.choicesArea.y + taken : root.choicesArea.y + root.choicesArea.height - taken - height
             width: Math.min(260, root.choicesArea.width)
-            height: Math.min(root.choicesArea.height, list.count * 34 + 2 * Theme.gapSmall)
+            height: Math.min(root.choicesArea.height - taken, list.count * 34 + 2 * Theme.gapSmall)
             radius: Theme.panelRadius
             color: Theme.surface
             border.color: Theme.control
-            onVisibleChanged: {
-                if (visible) {
-                    list.currentIndex = root.view.languages.findIndex(item => item.code === root.view.target_code);
+            // One list can take the place of the other.
+            readonly property string choice: root.view.choosing
+            onChoiceChanged: {
+                if (choice) {
+                    list.currentIndex = root.view.languages.findIndex(item => item.code === root.view.chosen_code);
                     list.positionViewAtIndex(list.currentIndex, ListView.Center);
                     list.forceActiveFocus(Qt.PopupFocusReason);
                 } else {
@@ -380,7 +444,7 @@ Window {
                 boundsBehavior: Flickable.StopAtBounds
                 model: root.view.languages
                 Accessible.role: Accessible.List
-                Accessible.name: qsTr("Translate into")
+                Accessible.name: root.view.choosing === "source" ? qsTr("Language of the text") : qsTr("Translate into")
                 ScrollBar.vertical: ScrollBar {}
                 Keys.onPressed: event => {
                     if (event.modifiers & Qt.AltModifier)
@@ -398,7 +462,7 @@ Window {
                     else if (event.key === Qt.Key_End)
                         currentIndex = count - 1;
                     else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key) && !event.isAutoRepeat)
-                        root.view.choose_target(root.view.languages[currentIndex].code);
+                        root.view.choose_language(root.view.languages[currentIndex].code);
                 }
 
                 delegate: Rectangle {
@@ -406,7 +470,7 @@ Window {
 
                     required property var modelData
                     required property int index
-                    readonly property bool chosen: modelData.code === root.view.target_code
+                    readonly property bool chosen: modelData.code === root.view.chosen_code
 
                     width: list.width
                     height: 34
@@ -418,7 +482,7 @@ Window {
                     Accessible.name: modelData.name
                     Accessible.selected: chosen
                     Accessible.focused: ListView.isCurrentItem
-                    Accessible.onPressAction: root.view.choose_target(modelData.code)
+                    Accessible.onPressAction: root.view.choose_language(modelData.code)
 
                     ThemedText {
                         x: Theme.gapMedium
@@ -442,7 +506,7 @@ Window {
                         id: choicePointer
                     }
                     TapHandler {
-                        onTapped: root.view.choose_target(choice.modelData.code)
+                        onTapped: root.view.choose_language(choice.modelData.code)
                     }
                 }
             }

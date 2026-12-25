@@ -1,0 +1,139 @@
+"""Find the language of a picture. The models themselves are read only where they are present."""
+
+from pathlib import Path
+from threading import Event
+from time import monotonic
+from typing import Any
+
+import pytest
+
+from dlx_tray.core.models import Language
+from dlx_tray.services import ocr, ocr_language
+from dlx_tray.services.ocr import Line, Reading, Word, recognize
+from dlx_tray.services.ocr_language import Verdict, judge
+from tests.services.test_ocr import Drawing, draw, needs
+
+AUTO, EN, DE, UK, PL = Language.AUTO, Language.EN, Language.DE, Language.UK, Language.PL
+
+
+def reading(text: str, confidence: float) -> Reading:
+    words = tuple(Word(word, confidence, 0, 0, 9, 9) for word in text.split())
+    return Reading(
+        (Line(text, 10, 10, 200, 30, 40, 1),), (words,), tuple(confidence for _ in words), 1
+    )
+
+
+class Models:
+    """The confidence that each model would have about the lines."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, **scores: float) -> None:
+        self.asked: list[Language] = []
+        self.scores = scores
+        monkeypatch.setattr(ocr_language, "_ask", self)
+
+    def __call__(self, _crops: Any, _cancel: Any, _models: Any, _end: Any, languages: Any) -> Any:
+        self.asked += languages
+        found = [
+            ocr_language._Score(language, self.scores.get(language.name, 0.0))
+            for language in languages
+        ]
+        return sorted(found, key=lambda item: -item.confidence)
+
+
+def verdict(text: str, confidence: float, language: Language = AUTO) -> Verdict:
+    end = monotonic() + 9
+    first = reading(text, confidence)
+    return judge(draw("x"), first, 1.0, language, Event(), None, end)
+
+
+def test_a_sure_reading_asks_nobody(monkeypatch: pytest.MonkeyPatch) -> None:
+    models = Models(monkeypatch)
+    assert verdict("The harbour", 95.5) == Verdict() and not models.asked
+
+
+def test_the_language_that_stands_out_is_taken(monkeypatch: pytest.MonkeyPatch) -> None:
+    models = Models(monkeypatch, PL=96, CS=92, SK=91, SL=91, EN=88, DE=87)
+    assert verdict("Most zamkniety do wiosny", 90) == Verdict(PL)
+    # Another script is out of the question here.
+    assert Language.RU not in models.asked and Language.JA not in models.asked
+
+
+def test_a_text_that_many_models_read_stays_as_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    Models(monkeypatch, PL=96.5, LV=96.4, SV=96.4, IT=96.3, EN=95.1)
+    assert verdict("File not found. Check the path.", 92) == Verdict()
+
+
+def test_letters_of_another_script_are_looked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    models = Models(monkeypatch, JA=88, ZH=60)
+    assert verdict("FRITO IPA ILE", 40) == Verdict(Language.JA)
+    assert set(models.asked) == set(ocr_language._FAR)
+    models = Models(monkeypatch, RU=95, UK=85, BG=88)
+    assert verdict(
+        "\u041f\u0438\u0441\u044c\u043c\u043e \u043f\u0440\u0438\u0448\u043b\u043e", 90
+    ) == (Verdict(Language.RU))
+    assert set(models.asked) == set(ocr_language._CYRILLIC)
+
+
+def test_what_nobody_can_read_is_not_sure(monkeypatch: pytest.MonkeyPatch) -> None:
+    Models(monkeypatch, PL=45, EN=30)
+    assert verdict("all alll aia", 35) == Verdict(unsure=True)
+    # A picture without any line.
+    nothing = Reading((), (), (), 0.0)
+    end = monotonic() + 9
+    assert judge(draw("x"), nothing, 1.0, AUTO, Event(), None, end) == Verdict(unsure=True)
+
+
+def test_numbers_need_no_language(monkeypatch: pytest.MonkeyPatch) -> None:
+    models = Models(monkeypatch)
+    assert verdict("12 345,67", 60) == Verdict() and not models.asked
+
+
+def test_a_chosen_language_is_doubted_only_for_a_clear_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    Models(monkeypatch, PL=96, DE=89, CS=92, SK=91, SL=91)
+    assert verdict("Most zamkniety", 89, DE) == Verdict(PL, unsure=True)
+    Models(monkeypatch, PL=92, DE=90)
+    assert verdict("Der Hafen", 90, DE) == Verdict()
+    # The chosen model is asked, whatever script the first reading shows.
+    models = Models(monkeypatch, EL=91)
+    assert verdict("GAAG Kaveic", 85, Language.EL) == Verdict()
+    assert Language.EL in models.asked
+
+
+def test_missing_models_are_left_out(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    assert ocr_language._ask([], Event(), tmp_path, monotonic() + 9, (PL, EN)) == []
+
+
+@pytest.mark.parametrize(
+    ("letter", "language"),
+    [("\u0142", PL), ("\u0457", UK), ("\u03c9", Language.EL), ("\u0645", Language.AR)]
+    + [("\u5b57", language) for language in (Language.JA, Language.ZH)]
+    + [("\ud55c", Language.KO)],
+)
+def test_every_model_knows_its_script(letter: str, language: Language) -> None:
+    assert ocr_language._script(letter) == ocr_language._script_of(language)
+
+
+def test_every_language_belongs_to_one_group() -> None:
+    groups = *ocr_language._LATIN, *ocr_language._CYRILLIC, *ocr_language._FAR
+    assert sorted((*groups, AUTO)) == sorted(ocr.MODELS)
+
+
+@needs("eng", "deu", "ukr", "pol", "ces", "ell", "jpn")
+@pytest.mark.parametrize(
+    ("text", "language"),
+    [
+        ("List przyszed\u0142 dzi\u015b rano, ale nikt nie znalaz\u0142 czasu.", PL),
+        (
+            "Λήψη του νέου αρχείου",
+            Language.EL,
+        ),
+        ("Save changes before closing?", AUTO),
+        ("\u00c4nderungen vor dem Schlie\u00dfen speichern?", AUTO),
+    ],
+)
+def test_the_real_models_find_a_language(text: str, language: Language) -> None:
+    found = recognize(draw(text), AUTO, cancel=Event())
+    assert found.language is language and not found.unsure and found.text == text
+    assert isinstance(draw(text), Drawing)

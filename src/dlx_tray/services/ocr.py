@@ -172,6 +172,12 @@ class Recognition:
     lines: tuple[TextLine, ...] = ()
     # The lines with a sure place, also those that only the second reading found.
     fragments: tuple[Fragment, ...] = ()
+    # The models that read it. The automatic mode names another language only if it has found one.
+    language: Language = Language.AUTO
+    # The text is probably in another language, so nobody should send it without a look.
+    unsure: bool = False
+    # The language that reads the picture better than the chosen one.
+    suggestion: Language | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,7 +204,9 @@ class Word:
 
 
 @dataclass(frozen=True, slots=True)
-class _Reading:
+class Reading:
+    """What one engine has read, in the pixels that it got."""
+
     lines: tuple[Line, ...]
     # The words of each line.
     words: tuple[tuple[Word, ...], ...]
@@ -226,14 +234,14 @@ def enlargement(width: int, height: int) -> float:
 
 
 @contextmanager
-def _engine(
-    language: Language,
+def engine(
+    names: str,
     models: Path | None,
     cancel: Event,
     deadline: float,
     needed: Callable[[], bool] = lambda: True,
 ) -> Iterator[tesserocr.PyTessBaseAPI]:
-    """Start an engine with the models of a language as soon as there is room for it."""
+    """Start an engine with these models as soon as there is room for it."""
     while not _FREE_ENGINES.acquire(timeout=0.02):
         if not needed():
             raise OcrNotNeededError
@@ -246,16 +254,15 @@ def _engine(
             raise OcrCancelledError
         if not needed():
             raise OcrNotNeededError
-        with _started_engine(language, models) as api:
+        with _started_engine(names, models) as api:
             yield api
     finally:
         _FREE_ENGINES.release()
 
 
 @contextmanager
-def _started_engine(language: Language, models: Path | None) -> Iterator[tesserocr.PyTessBaseAPI]:
+def _started_engine(names: str, models: Path | None) -> Iterator[tesserocr.PyTessBaseAPI]:
     folder = models or resolve_models()
-    names = MODELS[language]
     if not all((folder / f"{name}.traineddata").is_file() for name in names.split("+")):
         raise OcrUnavailableError("A language model is missing")
     try:
@@ -282,20 +289,44 @@ def recognize(
     cancel: Event,
     models: Path | None = None,
     timeout: float = TIMEOUT_SECONDS,
+    reviewed: bool = True,
+    trusted: bool = False,
 ) -> Recognition:
-    """Return the text for a review, or an empty one, and the places of the lines."""
+    """Read a picture, and look for its language if the first reading seems to be another one.
+
+    A review gives the text more attempts. A trusted language is taken as it is.
+    """
+    from dlx_tray.services.ocr_language import judge
+
     started = monotonic()
-    best, scale, fragments = _read_twice(
-        picture, language, cancel, models, started + timeout, reviewed=True
-    )
+    deadline = started + timeout
+    used, unsure, suggestion = language, False, None
+
+    def read() -> tuple[Reading, float, list[Fragment]]:
+        return _read_twice(picture, used, cancel, models, deadline, reviewed=reviewed)
+
+    best, scale, fragments = read()
+    if not trusted:
+        verdict = judge(picture, best, scale, language, cancel, models, deadline)
+        unsure, suggestion = verdict.unsure, verdict.better
+        if suggestion is not None and language is Language.AUTO:
+            used, suggestion = suggestion, None
+            best, scale, fragments = read()
     log.info(
-        "Recognised an image of %d x %d pixels in %.1f s (%d lines, confidence %.0f)",
+        "Recognised an image of %d x %d pixels in %.1f s (%d lines, confidence %.0f, %s)",
         picture.width,
         picture.height,
         monotonic() - started,
         len(best.lines),
         best.confidence,
+        used.value,
     )
+    found = _with_text(best, scale, fragments)
+    return replace(found, language=used, unsure=unsure, suggestion=suggestion)
+
+
+def _with_text(best: Reading, scale: float, fragments: Sequence[Fragment]) -> Recognition:
+    """The text for a review, or an empty one, and the places of the lines."""
     if best.confidence < _LEAST_CONFIDENCE:
         return Recognition("", fragments=tuple(fragments))
     weak = sum(value < _POOR_CONFIDENCE for value in best.confidences)
@@ -343,26 +374,26 @@ def _reviewed_reading(
     scale: float,
     cancel: Event,
     deadline: float,
-) -> tuple[_Reading, float]:
+) -> tuple[Reading, float]:
     """Read a picture that is not divided, with more attempts for few or uncertain lines."""
     import tesserocr
 
-    best, used = _read(api, pixels, tesserocr.PSM.AUTO, cancel, deadline), scale
+    best, used = read_pixels(api, pixels, tesserocr.PSM.AUTO, cancel, deadline), scale
     if pixels.height > _FEW_LINES_HEIGHT and best.confidence >= _POOR_CONFIDENCE:
         return best, used
     # The engine also misses large letters, above all in Arabic.
     best, used = _more_attempts(api, picture, best, scale, cancel, deadline)
-    reading = _read(api, pixels, tesserocr.PSM.SPARSE_TEXT, cancel, deadline)
+    reading = read_pixels(api, pixels, tesserocr.PSM.SPARSE_TEXT, cancel, deadline)
     return (reading, scale) if reading.score > best.score else (best, used)
 
 
-def _read(
+def read_pixels(
     api: tesserocr.PyTessBaseAPI,
     pixels: Pixels,
     mode: tesserocr.PSM,
     cancel: Event,
     deadline: float,
-) -> _Reading:
+) -> Reading:
     if cancel.is_set():
         raise OcrCancelledError
     left = int((deadline - monotonic()) * 1000)
@@ -388,7 +419,7 @@ def _read(
         for word in words:
             confidences.append(word.confidence)
             score += sum(map(str.isalnum, word.text)) * (word.confidence - _LEAST_CONFIDENCE)
-    return _Reading(tuple(lines), tuple(all_words), tuple(confidences), score)
+    return Reading(tuple(lines), tuple(all_words), tuple(confidences), score)
 
 
 def _lines(
@@ -461,28 +492,6 @@ class Fragment:
         return self.bottom - self.top
 
 
-def read_fragments(
-    picture: Picture,
-    language: Language,
-    *,
-    cancel: Event,
-    models: Path | None = None,
-    timeout: float = TIMEOUT_SECONDS,
-) -> list[Fragment]:
-    """Find the lines of a picture with their places, also on buttons and coloured areas."""
-    started = monotonic()
-    _, _, found = _read_twice(picture, language, cancel, models, started + timeout, reviewed=False)
-    log.info(
-        "Read the places in an image of %d x %d pixels in %.1f s (%d lines, confidence %.0f)",
-        picture.width,
-        picture.height,
-        monotonic() - started,
-        len(found),
-        mean(item.confidence for item in found) if found else 0,
-    )
-    return found
-
-
 def _read_twice(
     picture: Picture,
     language: Language,
@@ -491,7 +500,7 @@ def _read_twice(
     deadline: float,
     *,
     reviewed: bool,
-) -> tuple[_Reading, float, list[Fragment]]:
+) -> tuple[Reading, float, list[Fragment]]:
     """Return the first reading with its scale, and the places that both readings have found."""
     scale = enlargement(picture.width, picture.height)
     pixels = picture.pixels(scale)
@@ -501,7 +510,7 @@ def _read_twice(
         main, sparse = _read_parts(pixels, clean, parts, language, models, cancel, deadline)
         main_scale = scale
         if main.confidence < _POOR_CONFIDENCE:
-            with _engine(language, models, cancel, deadline) as api:
+            with engine(MODELS[language], models, cancel, deadline) as api:
                 main, main_scale = _more_attempts(api, picture, main, scale, cancel, deadline)
     else:
         # Left alone it would keep the app from ending until then.
@@ -509,19 +518,19 @@ def _read_twice(
 
         late = Event()
 
-        def read(is_sparse: bool) -> tuple[_Reading, float]:
+        def read(is_sparse: bool) -> tuple[Reading, float]:
             import tesserocr
 
             def needed() -> bool:
                 return not (is_sparse and late.is_set())
 
-            with _engine(language, models, cancel, deadline, needed) as api:
+            with engine(MODELS[language], models, cancel, deadline, needed) as api:
                 if is_sparse:
                     mode = tesserocr.PSM.SPARSE_TEXT
-                    return _read(api, clean, mode, cancel, sparse_deadline), scale
+                    return read_pixels(api, clean, mode, cancel, sparse_deadline), scale
                 if reviewed:
                     return _reviewed_reading(api, picture, pixels, scale, cancel, deadline)
-                reading = _read(api, pixels, tesserocr.PSM.AUTO, cancel, deadline)
+                reading = read_pixels(api, pixels, tesserocr.PSM.AUTO, cancel, deadline)
                 if reading.confidence >= _POOR_CONFIDENCE:
                     return reading, scale
                 return _more_attempts(api, picture, reading, scale, cancel, deadline)
@@ -541,7 +550,7 @@ def _read_twice(
                 if not reviewed:
                     raise
                 late.set()
-                sparse = _Reading((), (), (), 0.0)
+                sparse = Reading((), (), (), 0.0)
         finally:
             # It ends by itself, and one limit counts its engine as long as it runs.
             pool.shutdown(wait=False, cancel_futures=True)
@@ -549,7 +558,7 @@ def _read_twice(
 
 
 def _join_readings(
-    main: _Reading, main_scale: float, sparse: _Reading, scale: float
+    main: Reading, main_scale: float, sparse: Reading, scale: float
 ) -> list[Fragment]:
     # Nobody checks these places, so a poor reading counts as none.
     found = _fragments(main, main_scale) if main.confidence >= _POOR_CONFIDENCE else []
@@ -573,18 +582,18 @@ def _join_readings(
 def _more_attempts(
     api: tesserocr.PyTessBaseAPI,
     picture: Picture,
-    best: _Reading,
+    best: Reading,
     scale: float,
     cancel: Event,
     deadline: float,
-) -> tuple[_Reading, float]:
+) -> tuple[Reading, float]:
     """Read the whole picture as one block in several sizes, and return the best reading."""
     import tesserocr
 
     used = scale
     for size in (scale, scale / 2, scale / 3):
         mode = tesserocr.PSM.SINGLE_BLOCK
-        reading = _read(api, picture.pixels(size), mode, cancel, deadline)
+        reading = read_pixels(api, picture.pixels(size), mode, cancel, deadline)
         if reading.score > best.score:
             best, used = reading, size
     return best, used
@@ -595,7 +604,7 @@ def _parts(clean: Pixels) -> list[Part]:
 
     # Rounded up. A picture with one part less waits for a part that is twice as large.
     count = math.ceil(clean.width * clean.height / _PART_PIXELS)
-    return divide(_image(clean), count)
+    return divide(image_of(clean), count)
 
 
 def _read_parts(
@@ -606,13 +615,13 @@ def _read_parts(
     models: Path | None,
     cancel: Event,
     deadline: float,
-) -> tuple[_Reading, _Reading]:
+) -> tuple[Reading, Reading]:
     """Read every part twice, with as many engines as may exist."""
     import tesserocr
 
-    images = _image(pixels), _image(clean)
+    images = image_of(pixels), image_of(clean)
     modes = tesserocr.PSM.AUTO, tesserocr.PSM.SPARSE_TEXT
-    readings: dict[tuple[int, int], _Reading] = {}
+    readings: dict[tuple[int, int], Reading] = {}
     waiting: SimpleQueue[tuple[int, int]] = SimpleQueue()
     # The largest parts go first, so that no engine is left with one at the end.
     for index in sorted(range(len(parts)), key=lambda index: -parts[index].area):
@@ -625,7 +634,7 @@ def _read_parts(
 
     def read(_number: int) -> None:
         try:
-            with _engine(language, models, cancel, deadline, needed) as api:
+            with engine(MODELS[language], models, cancel, deadline, needed) as api:
                 while not stopped.is_set():
                     try:
                         kind, index = waiting.get_nowait()
@@ -634,7 +643,7 @@ def _read_parts(
                     part = parts[index]
                     content = images[kind].crop(part)
                     piece = Pixels(content.tobytes(), *content.size, content.width)
-                    reading = _read(api, piece, modes[kind], cancel, deadline)
+                    reading = read_pixels(api, piece, modes[kind], cancel, deadline)
                     readings[kind, index] = _moved(reading, part, index)
         except OcrNotNeededError:
             return
@@ -652,7 +661,7 @@ def _read_parts(
     return main, sparse
 
 
-def _moved(reading: _Reading, part: Part, number: int) -> _Reading:
+def _moved(reading: Reading, part: Part, number: int) -> Reading:
     """Give a reading of a part the places of the whole picture."""
 
     def move[T: (Line, Word)](item: T) -> T:
@@ -664,7 +673,7 @@ def _moved(reading: _Reading, part: Part, number: int) -> _Reading:
             bottom=item.bottom + part.top,
         )
 
-    return _Reading(
+    return Reading(
         tuple(
             replace(move(line), block=line.block + number * _MOST_BLOCKS) for line in reading.lines
         ),
@@ -674,8 +683,8 @@ def _moved(reading: _Reading, part: Part, number: int) -> _Reading:
     )
 
 
-def _joined(readings: Sequence[_Reading]) -> _Reading:
-    return _Reading(
+def _joined(readings: Sequence[Reading]) -> Reading:
+    return Reading(
         tuple(line for reading in readings for line in reading.lines),
         tuple(words for reading in readings for words in reading.words),
         tuple(value for reading in readings for value in reading.confidences),
@@ -683,7 +692,7 @@ def _joined(readings: Sequence[_Reading]) -> _Reading:
     )
 
 
-def _image(pixels: Pixels) -> Image.Image:
+def image_of(pixels: Pixels) -> Image.Image:
     # Loaded with the first picture, because the start of the app does not need it.
     from PIL import Image
 
@@ -697,7 +706,7 @@ def _without_background(pixels: Pixels) -> Pixels:
     from PIL import Image, ImageChops, ImageFilter
 
     size = pixels.width, pixels.height
-    image = _image(pixels)
+    image = image_of(pixels)
     small = image.reduce(_BACKGROUND_REDUCTION).filter(ImageFilter.MedianFilter(7))
     background = small.resize(size, Image.Resampling.BILINEAR)
     difference = ImageChops.difference(image, background)
@@ -729,7 +738,7 @@ def _is_cut_off(short: Fragment, whole: Fragment) -> bool:
     )
 
 
-def _fragments(reading: _Reading, scale: float) -> list[Fragment]:
+def _fragments(reading: Reading, scale: float) -> list[Fragment]:
     """Divide the lines where a wide gap separates two buttons or columns."""
     result: list[Fragment] = []
     for line, words in zip(reading.lines, reading.words, strict=True):

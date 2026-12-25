@@ -31,6 +31,7 @@ from PySide6.QtGui import (
 
 from dlx_tray.core.models import Language, MissingTerm, TermGlossary, TranslationOptions
 from dlx_tray.core.pipeline import JobResult
+from dlx_tray.services import ocr
 from dlx_tray.services.history import Translation
 from dlx_tray.services.picture_text import PARAGRAPH, Paragraph
 from dlx_tray.ui.images_page import ImagesPage, PictureProvider
@@ -214,10 +215,10 @@ class ImageTranslation(QObject):
         """What the service found, if the user did not choose a language."""
         request = self._request
         if self._answer is None or request is None or self.outdated:
-            return None
+            return self._page.found_language
         if request.source is not Language.AUTO:
             return None
-        detected = self._answer.detected_source
+        detected = self._answer.detected_source or self._page.found_language
         return detected if detected is not None and detected.can_be_target else None
 
     @qt_property(bool, notify=changed)
@@ -250,6 +251,33 @@ class ImageTranslation(QObject):
     @qt_property(QObject)
     def term_hint(self) -> QObject:
         return self.hint
+
+    @qt_property(str, notify=changed)
+    def detected_name(self) -> str:
+        detected = self.detected_source
+        return self._names[detected] if detected is not None else ""
+
+    @property
+    def _known_source(self) -> Language | None:
+        page = self._page
+        return page.language if page.language is not Language.AUTO else self.detected_source
+
+    @qt_property(bool, notify=changed)
+    def can_swap(self) -> bool:
+        busy = self._stage == "translating" or self._page.stage in ("loading", "reading")
+        return (
+            not busy and self._translation.can_choose_languages and self._known_source in ocr.MODELS
+        )
+
+    @Slot()
+    def swap(self) -> None:
+        """Change the pair for the next reading. Nothing is read or sent by itself."""
+        source = self._known_source
+        if not self.can_swap or source is None:
+            return
+        target = self._translation.languages[1]
+        self._translation.choose_target(source.value)
+        self._page.choose_language(target.partition("-")[0])
 
     @Slot(QColor, QColor)
     def set_label_colours(self, background: QColor, ink: QColor) -> None:
@@ -419,6 +447,8 @@ class ImageTranslation(QObject):
         # A translation that failed or was cancelled leaves the text to the user.
         if worker is self._worker and self._stage == "translating" and self._drawing is None:
             self.leave()
+        # The languages can be swapped again.
+        self.changed.emit()
 
     @Slot(object)
     def _finished(self, result: JobResult) -> None:

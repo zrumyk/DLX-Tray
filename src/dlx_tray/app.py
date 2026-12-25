@@ -139,6 +139,7 @@ def _run_window(
         translate_while_typing=settings.translate_while_typing,
         image_language=settings.image_lang,
         screen_language=settings.screen_lang,
+        screen_source=settings.screen_source_lang,
     )
     history_path = data_dir / "history.sqlite3"
     cache = TranslationCache(history_path.with_name("cache.db"))
@@ -263,9 +264,7 @@ def _run_window(
         window.set_screen_translator(
             ScreenTranslator(
                 # A rate limit is waited for once. Then the user decides.
-                lambda text, target: make_popup_worker(
-                    text, window.images.language, target, attempts=2
-                ),
+                partial(make_popup_worker, attempts=2),
                 lambda: dlx_status,
                 cooldown_deadline,
                 lambda: window.operations.is_busy,
@@ -489,16 +488,19 @@ def _run_window(
 
     window.glossary.choice_changed.connect(save_glossary_choice)
 
-    def save_screen_language(language: Language) -> None:
-        updated = settings.model_copy(update={"screen_lang": language})
+    def save_screen_language(name: str, language: Language) -> None:
+        updated = settings.model_copy(update={name: language})
         try:
             updated.save(changes_from=settings)
         except (OSError, ValueError) as exc:
             log.warning("Could not save the language of the screen (%s)", type(exc).__name__)
             window.show_message(QCoreApplication.translate("Startup", "Could not save settings."))
-        settings.screen_lang = language
+        setattr(settings, name, language)
 
-    window.screen_translation.target_chosen.connect(save_screen_language)
+    window.screen_translation.target_chosen.connect(partial(save_screen_language, "screen_lang"))
+    window.screen_translation.source_chosen.connect(
+        partial(save_screen_language, "screen_source_lang")
+    )
     window.glossary.restore(settings.chosen_glossaries, paused=settings.glossaries_paused)
     if settings.is_overridden("translate_while_typing"):
         window.automatic.lock(

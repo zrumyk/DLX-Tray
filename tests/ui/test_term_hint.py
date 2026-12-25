@@ -60,7 +60,8 @@ def test_every_route_uses_the_glossary(
     caplog.set_level(logging.DEBUG)
     monkeypatch.setattr(motion, "animations_enabled", lambda: False)
     fragment = Fragment(TEXT, 20, 25, 260, 42, 52, 95)
-    monkeypatch.setattr(ocr, "read_fragments", lambda *_args, **_options: [fragment])
+    found = ocr.Recognition("", fragments=(fragment,))
+    monkeypatch.setattr(ocr, "recognize", lambda *_args, **_options: found)
     document = tmp_path / "plan.txt"
     document.write_text(TEXT, "utf-8")
 
@@ -142,7 +143,8 @@ def test_no_route_uses_a_paused_glossary(
 ) -> None:
     monkeypatch.setattr(motion, "animations_enabled", lambda: False)
     fragment = Fragment(TEXT, 20, 25, 260, 42, 52, 95)
-    monkeypatch.setattr(ocr, "read_fragments", lambda *_args, **_options: [fragment])
+    found = ocr.Recognition("", fragments=(fragment,))
+    monkeypatch.setattr(ocr, "recognize", lambda *_args, **_options: found)
     document = tmp_path / "plan.txt"
     document.write_text(TEXT, "utf-8")
     plain = "Човновий сарай біля пірсів."

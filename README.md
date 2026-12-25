@@ -121,7 +121,9 @@ lies on one monitor. The recognised text is sent to DLX at once, and the transla
 |---|---|
 | Show the original or the translation | **Space** |
 | Copy the translation | **Ctrl+C** |
-| Choose another language, for the screen only | **L** |
+| Choose another language for the translation, for the screen only | **L** |
+| Choose the language of the text, and read the same place again | **S** |
+| Swap the two languages. Nothing is sent before **R** | **X** |
 | Read the same place again | **R** |
 | Correct the recognised text on the **Images** page | **Enter** |
 | Close, also from another app | **Esc** |
@@ -141,7 +143,9 @@ To translate an image:
 **Show text** opens the recognised text and its translation beside the image. After a correction choose **Translate** again. A paragraph
 that you delete stays as it was in the image. Text without a place in the image is translated beside it only.
 
-**Automatic** reads Ukrainian, English, and German. For another language choose it above the image. Recognition uses
+**Automatic** finds the language of the text among the 30 that the app can read. Close relatives, such as Norwegian and Danish, can be
+mixed up, and a short or blurred text can be too little. If the app is not sure, it says so and sends nothing. Then choose the language,
+and the same image is read again, or use the text as it is. You can choose the language or swap the two at any time. Recognition uses
 [Tesseract](https://github.com/tesseract-ocr/tesseract) and makes mistakes: `Ґ` can become `Г`, and letters of 14 pixels or
 less are harder in Arabic, Chinese, and Japanese. Photos may work, without a promise. Handwriting does not.
 Change or clear the shortcut in **Settings → General → Screen capture hotkey**.

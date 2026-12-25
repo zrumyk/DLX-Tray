@@ -115,9 +115,12 @@ QtObject {
     readonly property int caretWidth: 1
     // How far the line of the cursor reaches over the letters, above and below.
     readonly property int caretOverhang: 3
-    // The places of two keys on the keyboard, in any layout.
+    // The places of keys on the keyboard, in any layout.
     readonly property int scanCodeR: 0x13
     readonly property int scanCodeL: 0x26
+    readonly property int scanCodeS: 0x1F
+    readonly property int scanCodeX: 0x2D
+    readonly property int scanCodeK: 0x25
 
     readonly property int smallText: 12
     readonly property int noteText: 13

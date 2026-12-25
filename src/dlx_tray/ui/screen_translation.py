@@ -36,7 +36,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-type Stage = Literal["reading", "translating", "done", "same", "empty", "failed"]
+type Stage = Literal["reading", "unsure", "translating", "done", "same", "empty", "failed"]
+type Choice = Literal["", "source", "target"]
 _PARAGRAPH = "\n\n"
 _PICTURES = "overlay"
 
@@ -46,11 +47,22 @@ class ScreenTranslator:
     """What the view needs from the app to translate with DLX."""
 
     # Without DLX there is no worker, and the status says why.
-    make_worker: Callable[[str, Language], TranslationWorker | None]
+    make_worker: Callable[[str, Language, Language], TranslationWorker | None]
     status: Callable[[], str]
     cooldown_deadline: Callable[[], float]
     # Another translation runs, and a second one would reach the rate limit sooner.
     is_busy: Callable[[], bool]
+
+
+@dataclass(frozen=True, slots=True)
+class _Read:
+    """The places of a region, and what is known about their language."""
+
+    pixels: Image
+    places: list[Place]
+    language: Language
+    unsure: bool
+    suggestion: Language | None
 
 
 class _Step[T](QThread):
@@ -137,6 +149,8 @@ class ScreenTranslation(QObject):
     repeat_requested = Signal()
     # The user chose a target language here.
     target_chosen = Signal(Language)
+    # The user chose the language of the text here.
+    source_chosen = Signal(Language)
 
     def __init__(
         self,
@@ -146,6 +160,7 @@ class ScreenTranslation(QObject):
         parent: QObject,
         *,
         target: Language | None = None,
+        source: Language | None = None,
     ) -> None:
         super().__init__(parent)
         self._provider = provider
@@ -167,7 +182,15 @@ class ScreenTranslation(QObject):
         # The last choice on the bar. Without one the language of the Text page is used.
         self.chosen_target = target
         self._target = Language.UK
-        self._choosing = False
+        # The same for the text. Without a choice the Images page decides.
+        self.chosen_source = source
+        self._source = Language.AUTO
+        # The models that have read the text, and the ones that would read it better.
+        self._read_in = Language.AUTO
+        self._suggestion: Language | None = None
+        # The languages were swapped, and the shown translation is still the one before.
+        self._swapped = False
+        self._choosing: Choice = ""
         # The last region cannot be read again. Stays until the user does something else.
         self._lost_monitor = False
         self._revision = 0
@@ -198,6 +221,8 @@ class ScreenTranslation(QObject):
             return self.tr("Reading the text…")
         if self._stage == "translating":
             return self.tr("Translating…")
+        if self._stage == "unsure":
+            return self.note
         if self._stage == "same":
             return self.tr("The text is already in this language: {language}").format(
                 language=self._names[self._target]
@@ -206,13 +231,31 @@ class ScreenTranslation(QObject):
             return self.tr("Original")
         if self.doubtful:
             return self.tr("Possible errors")
-        return f"{self._names[self._detected or Language.AUTO]} → {self._names[self._target]}"
+        return f"{self.source_name} → {self.target_name}"
 
     @qt_property(str, notify=changed)
     def status(self) -> str:
-        """The message for the bar, which names the target beside it."""
+        """The message for the bar, which already names the languages."""
         plain = self._stage == "done" and self.tone == "done" and not self._original
-        return f"{self._names[self._detected or Language.AUTO]} →" if plain else self.message
+        return "" if plain or self._stage == "unsure" else self.message
+
+    @qt_property(str, notify=changed)
+    def note(self) -> str:
+        """A longer message beside the bar."""
+        if self._stage == "unsure":
+            if self._suggestion is not None:
+                return self.tr(
+                    "The text seems to be in another language: {language}. Nothing was sent."
+                ).format(language=self._names[self._suggestion])
+            return self.tr(
+                "Could not tell the language of the text. Nothing was sent. Choose it from the "
+                "list. If it is not there, the app cannot read it."
+            )
+        if self._stage == "empty" and self._choosing == "source":
+            return self.tr("If there is a text, choose its language.")
+        if self._swapped:
+            return self.tr("The languages have changed, nothing was sent. R: read again.")
+        return self.tr("Some glossary terms were not used") if self.lacks_terms else ""
 
     @qt_property(bool, notify=changed)
     def translated(self) -> bool:
@@ -226,7 +269,7 @@ class ScreenTranslation(QObject):
 
     @qt_property(str, notify=changed)
     def tone(self) -> str:
-        if self._stage in ("empty", "failed") or self._problem or self._lost_monitor:
+        if self._stage in ("empty", "failed", "unsure") or self._problem or self._lost_monitor:
             return "problem"
         if self.waiting:
             return "wait"
@@ -284,48 +327,137 @@ class ScreenTranslation(QObject):
 
     # Languages
 
-    @qt_property("QVariantList")
+    @qt_property("QVariantList", notify=changed)
     def languages(self) -> list[dict[str, str]]:
+        """What the open list offers."""
         return [
             {"code": language.value, "name": name}
             for language, name in self._names.items()
-            if language.can_be_target
+            if (language in ocr.MODELS if self._choosing == "source" else language.can_be_target)
         ]
+
+    @qt_property(str, notify=changed)
+    def chosen_code(self) -> str:
+        return (self._source if self._choosing == "source" else self._target).value
 
     @qt_property(str, notify=changed)
     def target_code(self) -> str:
         return self._target.value
 
     @qt_property(str, notify=changed)
+    def source_code(self) -> str:
+        return self._source.value
+
+    @property
+    def _known_source(self) -> Language | None:
+        """The language of the text, chosen or found."""
+        if self._source is not Language.AUTO:
+            return self._source
+        found = self._detected or self._read_in
+        return found if found in ocr.MODELS and found is not Language.AUTO else None
+
+    @qt_property(str, notify=changed)
+    def source_name(self) -> str:
+        return self._names[self._known_source or Language.AUTO]
+
+    @qt_property(str, notify=changed)
+    def source_short(self) -> str:
+        """The same for a bar without room for names."""
+        known = self._known_source
+        return known.value if known is not None else self.tr("Auto")
+
+    @qt_property(str, notify=changed)
+    def suggested_name(self) -> str:
+        """The language that a button offers instead of the chosen one."""
+        return self._names[self._suggestion] if self._suggestion is not None else ""
+
+    @qt_property(str, notify=changed)
+    def suggested_code(self) -> str:
+        return self._suggestion.value if self._suggestion is not None else ""
+
+    @property
+    def pair(self) -> tuple[Language, Language]:
+        return self._source, self._target
+
+    @qt_property(str, notify=changed)
     def target_name(self) -> str:
         return self._names[self._target]
 
-    @qt_property(bool, notify=changed)
-    def can_choose_language(self) -> bool:
-        """Whether there is a text, or there can still be one."""
-        return self._stage != "empty"
-
-    @qt_property(bool, notify=changed)
-    def choosing(self) -> bool:
-        """Whether the list of languages is open."""
+    @qt_property(str, notify=changed)
+    def choosing(self) -> str:
+        """Which list of languages is open: `source`, `target` or nothing."""
         return self._choosing
 
-    @Slot(bool)
-    def show_languages(self, shown: bool) -> None:
-        if shown != self._choosing and (self.can_choose_language or not shown):
-            self._choosing = shown
+    @Slot(str)
+    def show_languages(self, choice: Choice) -> None:
+        if choice != self._choosing:
+            self._choosing = choice
             self.changed.emit()
+
+    @Slot(str)
+    def choose_language(self, code: str) -> None:
+        if self._choosing == "source":
+            self.choose_source(code)
+        else:
+            self.choose_target(code)
+
+    @Slot(str)
+    def choose_source(self, code: str) -> None:
+        """Read the same picture again with the models of this language."""
+        self._begin_action()
+        source = Language(code)
+        settled = self._stage not in ("unsure", "empty") and not self._swapped
+        if not self.is_active or (source is self._source and settled):
+            return
+        self._source = self.chosen_source = source
+        self.source_chosen.emit(source)
+        self._read_picture()
+
+    @Slot()
+    def read_as_suggested(self) -> None:
+        if self._stage == "unsure" and self._suggestion is not None:
+            self.choose_source(self._suggestion.value)
+
+    @Slot()
+    def keep_language(self) -> None:
+        """The user has looked at the text and trusts the reading."""
+        if self._stage == "unsure" and self._places:
+            self._begin_action()
+            self._translate()
+
+    @qt_property(bool, notify=changed)
+    def can_keep(self) -> bool:
+        return self._stage == "unsure" and bool(self._places)
+
+    @qt_property(bool, notify=changed)
+    def can_swap(self) -> bool:
+        return not self.waiting and self._known_source is not None
+
+    @Slot()
+    def swap(self) -> None:
+        """Change the pair for the next reading. It is not kept for other regions."""
+        source = self._known_source
+        if not self.can_swap or source is None:
+            return
+        self._begin_action()
+        self._source, self._target = Language(self._target.partition("-")[0]), source
+        if self._drawn or self._stage == "same":
+            # Nothing is sent before the user asks for it.
+            self._swapped = not self._swapped
+            self._change(announce=True)
+        else:
+            self._read_picture()
 
     @Slot(str)
     def choose_target(self, code: str) -> None:
         """Translate the recognised text into another language, without reading it again."""
         self._begin_action()
         target = Language(code)
-        if not self.is_active or not self.can_choose_language or target is self._target:
+        if not self.is_active or target is self._target:
             return
         self._target = self.chosen_target = target
         self.target_chosen.emit(target)
-        if self._places:
+        if self._places and self._stage != "unsure":
             self._translate()
         else:
             self._change()
@@ -334,7 +466,7 @@ class ScreenTranslation(QObject):
     def escape(self) -> None:
         """Close the list first, then the view."""
         if self._choosing:
-            self.show_languages(False)
+            self.show_languages("")
         else:
             self.dismiss()
 
@@ -361,7 +493,8 @@ class ScreenTranslation(QObject):
     def _begin_action(self) -> None:
         """Whatever the user does next closes the list and answers the warning."""
         if self._lost_monitor or self._choosing:
-            self._lost_monitor = self._choosing = False
+            self._lost_monitor = False
+            self._choosing = ""
             self.changed.emit()
 
     @Slot()
@@ -414,26 +547,33 @@ class ScreenTranslation(QObject):
         self._leave_work()
         self._forget()
         self._picture = picture
-        self._target = target
+        self._source, self._target = source, target
         self._revision += 1
         self._provider.images[_PICTURES] = picture
-        self._stage = "reading"
         self._views.open(screen, area)
-        self._change(announce=True)
+        self._read_picture()
         self.active_changed.emit()
 
+    def _read_picture(self) -> None:
+        """Read the region from the picture that was taken, whatever the screen shows now."""
+        self._leave_work()
+        self._forget_text()
+        self._stage = "reading"
+        self._change(announce=True)
+        picture, source = self._picture, self._source
         cancel = self._cancel = Event()
 
-        def read() -> tuple[Image, list[Place]]:
+        def read() -> _Read:
             # Loaded with the first region, because the start of the app does not need them.
             from dlx_tray.services.placement import find_places
             from dlx_tray.ui.overlay_text import FontMetrics, to_rgb
 
-            fragments = ocr.read_fragments(ScaledPicture(picture), source, cancel=cancel)
+            found = ocr.recognize(ScaledPicture(picture), source, cancel=cancel, reviewed=False)
             if cancel.is_set():
                 raise ocr.OcrCancelledError
             pixels = to_rgb(picture)
-            return pixels, find_places(pixels, fragments, FontMetrics())
+            places = find_places(pixels, found.fragments, FontMetrics())
+            return _Read(pixels, places, found.language, found.unsure, found.suggestion)
 
         self._run(_Step(read, self), self._read)
 
@@ -459,13 +599,16 @@ class ScreenTranslation(QObject):
         for name in [name for name in self._provider.images if name.startswith(_PICTURES)]:
             del self._provider.images[name]
         self._picture = QImage()
+        self._forget_text()
+
+    def _forget_text(self) -> None:
         self._pixels = None
         self._places, self._texts, self._drawn = [], [], []
-        self._detected = None
+        self._detected = self._suggestion = None
+        self._read_in = Language.AUTO
         self._problem = ""
-        self._original = False
-        self._lacks_terms = False
-        self._choosing = self._lost_monitor = False
+        self._choosing = ""
+        self._original = self._lacks_terms = self._lost_monitor = self._swapped = False
 
     def _leave_work(self) -> None:
         self._cancel.set()
@@ -497,11 +640,10 @@ class ScreenTranslation(QObject):
         self._stage = stage
         self._problem = message
         if stage == "empty":
-            # There is nothing to translate into another language.
-            self._choosing = False
+            self._choosing = ""
         self._change(announce=True)
 
-    def _read(self, step: _Step[tuple[Image, list[Place]]]) -> None:
+    def _read(self, step: _Step[_Read]) -> None:
         if step.result is None:
             if step.error is ocr.OcrTimeoutError:
                 message = self.tr("Reading takes too long. Select a smaller area.")
@@ -511,11 +653,20 @@ class ScreenTranslation(QObject):
                 message = self.tr("Could not read the text. Select a smaller area.")
             self._fail(message, "empty")
             return
-        self._pixels, self._places = step.result
-        if self._places:
+        read = step.result
+        self._pixels, self._places = read.pixels, read.places
+        self._read_in, self._suggestion = read.language, read.suggestion
+        if self._places and not read.unsure:
             self._translate()
+        elif self._places or read.suggestion is not None:
+            self._stage = "unsure"
+            # With an offer the list would only hide it.
+            self._choosing = "" if read.suggestion is not None else "source"
+            self._change(announce=True)
         else:
             self._fail(self.tr("No text found"), "empty")
+            self._choosing = "source"
+            self.changed.emit()
 
     def _translate(self) -> None:
         assert self.translator is not None
@@ -525,7 +676,8 @@ class ScreenTranslation(QObject):
             return
         self._problem = ""
         text = _PARAGRAPH.join(place.text for place in self._places)
-        worker = self.translator.make_worker(text, self._target)
+        self._swapped = False
+        worker = self.translator.make_worker(text, self._source, self._target)
         if worker is None:
             self._fail(self.translator.status())
             return
