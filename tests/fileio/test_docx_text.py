@@ -15,7 +15,7 @@ from docx.opc.part import Part
 from docx.oxml import parse_xml
 from docx.oxml.ns import qn
 
-from dlx_tray.core.models import PhilologicalNote
+from dlx_tray.core.models import NoteKind, PhilologicalNote
 from dlx_tray.fileio.translation import SourceFile
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -289,7 +289,7 @@ def test_comments_of_reviewers_are_counted(read: Save) -> None:
 
 def test_a_note_about_a_text_box_stands_at_its_run(read: Save, tmp_path: Path) -> None:
     source = read(_p(_run("A ") + _box("boxed")), _p(_run("End")))
-    notes = tuple((PhilologicalNote("etymology", text),) for text in source.segments)
+    notes = tuple((PhilologicalNote(NoteKind.IDIOM, text),) for text in source.segments)
     path = tmp_path / "out.docx"
     source.save(path, source.segments, segment_notes=notes, include_notes_comments=True)
     body = _part(path, "word/document.xml")
