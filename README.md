@@ -63,7 +63,7 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 ### Documents, history, and diagnostics
 - Translate up to 50 files (300 MB together) one after the other. The list shows the state of each file, waits by itself when DLX
   limits the requests, and saves all translations into one folder without replacing anything.
-- Translate the text in the images of Word, PowerPoint, and Excel files with the tick **Translate images**. The images are read
+- Translate the text in the images of Word, PowerPoint, Excel, and PDF files with the tick **Translate images**. The images are read
   and drawn on this computer, and only their text is sent. Logos, vector drawings, animations, and unclear images stay as they are.
 - Choose the format of the translated file beside **Save…**. Word, PowerPoint, PDF, subtitle, and Markdown files can also be
   saved as plain text, Excel workbooks cannot. The text of a Word file has no headers, footers, footnotes, list numbers, or images.
@@ -71,7 +71,10 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   marked. Formulas, fields such as the contents, lists of choices, charts, and comments stay, and the page names them with their number.
 - On the **Files** page, open or drag-and-drop `.txt` (encoding auto-detected, saved as UTF-8),
   `.docx` (preserving headings, lists, tables, headers, and footers), and text-layer `.pdf` files
-  (reconstructing paragraphs across page breaks and exporting to `.docx` or `.txt`).
+  (reconstructing paragraphs across page breaks and exporting to `.docx` or `.txt`). With **Translate images** a scanned
+  `.pdf` is saved as `.pdf` with translated pages. A `.pdf` with its own text keeps that text in the original language there, and
+  the `.docx` has the whole translation with the images in their order. Encrypted files keep their images as they
+  are, and a digital signature is no longer valid after a change.
   Presentations (`.pptx`) keep images, charts, animations, and links. Slides, tables, notes, and chart titles are
   translated, SmartArt and chart data are not. A paragraph takes the style of most of its letters, and a longer text can
   leave a small shape.
@@ -358,4 +361,5 @@ may conflict with DeepL's terms of service. Use at your own risk.
 ## License
 
 [MIT](LICENSE). DLX is distributed under its own MIT license. The installer contains Tesseract and its language models
-under the Apache License 2.0. The licenses of its libraries are in the installation folder, in `_internal/tesserocr-licenses`.
+under the Apache License 2.0, and PDFium under BSD-3-Clause and Apache 2.0. The licenses of their libraries are in the installation
+folder, in `_internal/tesserocr-licenses` and `_internal/pypdfium2-licenses`.

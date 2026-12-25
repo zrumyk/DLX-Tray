@@ -12,10 +12,12 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 from PySide6.QtCore import QUrl
 from pytestqt.qtbot import QtBot
 from tests.fakes.fake_dlx import FakeDLX, FakeDLXFactory
+from tests.fakes.pdf_files import make_pdf
 from tests.ui.qml_view import choose_file, click, file_result, item, open_page
 
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import TranslationJob
+from dlx_tray.fileio.pdf_pictures import _Update
 from dlx_tray.fileio.pictures import DocumentPicture
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services import ocr
@@ -133,6 +135,48 @@ def test_the_new_picture_has_the_format_and_size_of_the_old_one(
     changed = ImageChops.difference(before.convert("L"), result.convert("L"))
     box = changed.point([255 * (value > 40) for value in range(256)]).getbbox()
     assert box is not None and box[1] >= 20 and box[3] <= 75 and box[0] >= 15
+
+
+@pytest.mark.usefixtures("qapp")
+def test_the_specks_of_a_photo_format_do_not_cost_the_ground(engine: Engine) -> None:
+    """A small word on a button of a JPEG has no pixel beside it with exactly the same colour."""
+    ground = (11, 107, 88)
+    image = Image.new("RGB", (200, 60), ground)
+    font = ImageFont.truetype("segoeui.ttf", 20)
+    ImageDraw.Draw(image).text((70, 15), "Save", fill="white", font=font)
+    engine.lines = (Fragment("Save", 70, 20, 112, 37, 42, 95),)
+    result = opened(translated(place(data_of(image, "JPEG", quality=60)), "Зберегти")).convert(
+        "RGB"
+    )
+    # No white label, and the longer word has room.
+    white = [
+        (x, y)
+        for x in range(200)
+        for y in range(60)
+        if min(result.getpixel((x, y))) > 150  # type: ignore[arg-type]
+    ]
+    assert white and max(x for x, _y in white) - min(x for x, _y in white) > 60
+    corner = result.getpixel((71, 17))
+    assert isinstance(corner, tuple)
+    assert all(abs(int(a) - b) < 30 for a, b in zip(corner, ground, strict=True))
+
+
+@pytest.mark.usefixtures("qapp")
+@pytest.mark.parametrize("quality", [75, 50, 30])
+@pytest.mark.parametrize("ground", [(13, 106, 88), (170, 30, 30), (30, 60, 170), (20, 20, 20)])
+def test_bold_letters_are_never_drawn_in_the_colour_of_their_ground(
+    engine: Engine, ground: tuple[int, int, int], quality: int
+) -> None:
+    """The many white pixels of bold capitals look like a ground, and the noisy one like ink."""
+    image = Image.new("RGB", (200, 60), ground)
+    font = ImageFont.truetype("segoeuib.ttf", 20)
+    ImageDraw.Draw(image).text((70, 15), "SAVE", fill="white", font=font)
+    engine.lines = (Fragment("SAVE", 70, 21, 124, 36, 54, 95),)
+    data = translated(place(data_of(image, "JPEG", quality=quality)), "Зберегти")
+    result = opened(data).convert("L").crop((62, 14, 190, 46))
+    darkest, lightest = result.getextrema()
+    assert isinstance(darkest, int) and isinstance(lightest, int)
+    assert lightest - darkest > 90
 
 
 @pytest.mark.usefixtures("qapp", "engine")
@@ -324,6 +368,14 @@ def test_logos_are_left(picture: DocumentPicture, logo: bool) -> None:
 
 
 @pytest.mark.usefixtures("qapp")
+def test_an_emblem_that_was_read_as_a_sign_belongs_to_a_logo(engine: Engine) -> None:
+    engine.lines = (fragment("© Nordhafen"),)
+    assert dict(read(place(data_of(draw()), height_cm=1.0)).left) == {"logos": 1}
+    engine.lines = (fragment("Save & exit"),)
+    assert read(place(data_of(draw()), height_cm=1.0)).segments == ("Save & exit",)
+
+
+@pytest.mark.usefixtures("qapp")
 def test_a_long_text_in_a_header_is_no_logo(engine: Engine) -> None:
     engine.lines = (fragment("Please return this form"),)
     assert read(place(data_of(draw()), repeated=True)).segments == ("Please return this form",)
@@ -336,9 +388,16 @@ def test_cyrillic_letters_beside_a_latin_text_are_read_again(engine: Engine) -> 
     engine.answers = [mixed, Recognition("", fragments=(fragment("No swimming"),))]
     assert read(place(data), beside=text).segments == ("No swimming",)
     assert engine.languages == [Language.AUTO, Language.DE]
-    # Too little text says nothing about the language of the document.
-    engine.answers = [mixed]
-    assert read(place(data), beside="Short").segments == (mixed.fragments[0].text,)
+    # A Latin line with a word of letters that look the same needs no text beside it.
+    engine.answers = [mixed, Recognition("", fragments=(fragment("No swimming"),))]
+    assert read(place(data)).segments == ("No swimming",)
+    # Two real languages in one line are not touched.
+    engine.answers = [Recognition("", fragments=(fragment("Вхід Entrance"),))]
+    assert read(place(data), beside="Short", target=Language.DE).segments == ("Вхід Entrance",)
+    # The small word belongs to the other lines, which another model would lose.
+    lines = "Встановіть програми", "Excel і Word"  # noqa: RUF001
+    engine.answers = [Recognition("", fragments=tuple(map(fragment, lines)))]
+    assert " ".join(read(place(data), target=Language.DE).segments) == " ".join(lines)
 
 
 def test_cancelling_ends_the_reading(engine: Engine) -> None:
@@ -566,3 +625,101 @@ def test_the_reasons_of_a_listed_file_can_be_read(
     assert [part["name"] for part in shell.left_parts] == ["images without words"]
     click(shell, "left_close")
     assert not shell.left_shown
+
+
+def test_a_scan_is_saved_as_pdf_with_translated_pages(
+    connected: Shell, qtbot: QtBot, engine: Engine, tmp_path: Path
+) -> None:
+    shell, path = connected, tmp_path / "scan.pdf"
+    pages = [draw(), draw("Another page")]
+    pages[0].save(path, "PDF", save_all=True, append_images=pages[1:])
+    choose_file_and_wait(shell, qtbot, path)
+    assert shell.files.only_pictures and shell.files.formats[0]["code"] == ".pdf"
+    assert not item(shell, "file_translate").isEnabled()
+    click(shell, "file_pictures")
+    click(shell, "file_translate")
+    _idle(shell, qtbot)
+    assert item(shell, "file_pictures_done").property("text") == "Images translated: 2 of 2."
+    assert not item(shell, "file_pdf").isVisible()
+    choose_file(shell, "save_dialog", tmp_path / "new.pdf")
+    _idle(shell, qtbot)
+    new = (tmp_path / "new.pdf").read_bytes()
+    assert new.startswith(path.read_bytes()) and len(new) > len(path.read_bytes())
+
+
+def test_a_pdf_with_text_offers_both_formats(
+    connected: Shell, qtbot: QtBot, engine: Engine, tmp_path: Path
+) -> None:
+    shell, path = connected, tmp_path / "page.pdf"
+    ground = b"q 300 0 0 80 50 200 cm /I Do Q BT /T 12 Tf 50 150 Td (A line of the page) Tj ET"
+    path.write_bytes(make_pdf(ground))
+    choose_file_and_wait(shell, qtbot, path)
+    note = item(shell, "file_pdf")
+    assert "DOCX or TXT" in note.property("text")
+    click(shell, "file_pictures")
+    assert "with translated images" in note.property("text")
+    click(shell, "file_translate")
+    _idle(shell, qtbot)
+    assert [entry["name"] for entry in shell.files.formats] == [
+        "DOCX · Word document",
+        "PDF · only the images",
+        "TXT · only the text",
+    ]
+    assert shell.files.format == ".docx" and "in their order" in note.property("text")
+    shell.files.choose_format(".pdf")
+    assert note.property("warns") and "only the images" in note.property("text")
+    choose_file(shell, "save_dialog", tmp_path / "new.pdf")
+    _idle(shell, qtbot)
+    assert (tmp_path / "new.pdf").read_bytes().startswith(path.read_bytes())
+    choose_file(shell, "save_dialog", tmp_path / "new.docx")
+    _idle(shell, qtbot)
+    document = Document(str(tmp_path / "new.docx"))
+    assert len(document.inline_shapes) == 1
+    assert document.paragraphs[-1].text == "[UK] A line of the page"
+    # Without the tick there is nothing that a PDF could show.
+    click(shell, "file_pictures")
+    click(shell, "file_translate")
+    _idle(shell, qtbot)
+    assert [entry["code"] for entry in shell.files.formats] == [".docx", ".txt"]
+    assert shell.files.format == ".docx"
+
+
+def test_a_locked_pdf_says_that_its_images_stay(
+    connected: Shell, qtbot: QtBot, engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell, path = connected, tmp_path / "locked.pdf"
+    path.write_bytes(
+        make_pdf(b"q 300 0 0 80 50 200 cm /I Do Q BT /T 12 Tf 50 150 Td (A line of the page) Tj ET")
+    )
+    monkeypatch.setattr(_Update, "objects", lambda _update: {})
+    choose_file_and_wait(shell, qtbot, path)
+    click(shell, "file_pictures")
+    click(shell, "file_translate")
+    _idle(shell, qtbot)
+    assert not engine.languages
+    assert item(shell, "file_pictures_done").property("text") == "Images translated: 0 of 1."
+    assert [part["name"] for part in shell.files.pictures_left] == ["other images"]
+    # A PDF without a change is not worth a file, and the DOCX still has the image.
+    assert [entry["code"] for entry in shell.files.formats] == [".docx", ".txt"]
+    choose_file(shell, "save_dialog", tmp_path / "new.docx")
+    _idle(shell, qtbot)
+    assert len(Document(str(tmp_path / "new.docx")).inline_shapes) == 1
+
+
+@pytest.mark.parametrize("several", [False, True])
+def test_an_exit_during_the_reading_ends_the_app(
+    connected: Shell, qtbot: QtBot, engine: Engine, make_word: MakeWord, several: bool
+) -> None:
+    shell = connected
+    names = ["one.docx", "two.docx"] if several else ["one.docx"]
+    shell.open_files([QUrl.fromLocalFile(str(make_word(name))) for name in names])
+    _idle(shell, qtbot)
+    click(shell, "list_pictures" if several else "file_pictures")
+    engine.held.clear()
+    click(shell, "list_translate" if several else "file_translate")
+    qtbot.waitUntil(lambda: bool(engine.languages))
+    shell.exit_application()
+    engine.held.set()
+    # Nothing was translated yet, so there is nothing to ask about.
+    qtbot.waitUntil(lambda: shell.is_closed)
+    assert len(engine.languages) == 1 and not shell.question

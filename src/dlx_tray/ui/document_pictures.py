@@ -10,12 +10,12 @@ import logging
 import re
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from io import BytesIO
 from threading import Event, Lock
 from typing import TYPE_CHECKING, Any
 
-from PIL import Image
+from PIL import Image, ImageFilter
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage, QPainter
 
@@ -37,10 +37,19 @@ _LEAST_LETTERS = 2
 _ENOUGH_LETTERS = 100
 _LOGO_WORDS = 3
 _LOGO_USES = 3
+# These stand in a text or on a button.
+_USUAL_SIGNS = frozenset(("&", "-", "–", "—", "/", "+", "|", "→", "←", "»", "«", "?", "!", "…"))  # noqa: RUF001
 _LOGO_HEIGHT_CM = 3.0
 # How much of the area of its text an emblem takes at least.
 _EMBLEM_SHARE = 0.35
 _NEAR = 40
+# How far around a place its ground is looked at, how much its colours may differ there, and how
+# much of it has to agree.
+_RING = 4
+_SPECKS = 20
+_CALM_SHARE = 0.92
+# Letters that differ less from their ground could not be read.
+_LEAST_CONTRAST = 80
 # White letters on an empty ground were made for a dark page.
 _LIGHT = 180
 DARK_PAGE = "#202020"
@@ -49,6 +58,7 @@ _UKRAINIAN = re.compile("[іїєґ]", re.IGNORECASE)
 _NOT_UKRAINIAN = re.compile("[ыэъёўјљњћђџѓќѕ]", re.IGNORECASE)
 
 _CYRILLIC = re.compile("[\u0400-\u04ff]")
+_LOOKALIKE = re.compile("[АВЕІКМНОРСТУХЅЈаеіоркстхусѕј]+")
 
 _COLOURS = {"RGB": "colour", "RGBA": "colour", "P": "colour", "L": "grey", "LA": "grey"}
 
@@ -179,12 +189,13 @@ def _read(
     *,
     latin: bool,
 ) -> tuple[PictureText | None, str]:
-    image = _decode(picture.read())[1]
+    original, image = _decode(picture.read())
+    noisy = _is_noisy(picture, original)
     dark = False
-    pixels, found, places = _find(on_white(image), source, cancel, latin=latin)
+    pixels, found, places = _find(on_white(image), source, cancel, latin=latin, noisy=noisy)
     if not places and _is_for_dark_pages(image):
         dark = True
-        pixels, found, places = _find(_on_dark(image), source, cancel, latin=latin)
+        pixels, found, places = _find(_on_dark(image), source, cancel, latin=latin, noisy=noisy)
     if not places:
         return None, "wordless"
     if found.unsure:
@@ -200,7 +211,7 @@ def _read(
 
 
 def _find(
-    flat: QImage, source: Language, cancel: Event, *, latin: bool
+    flat: QImage, source: Language, cancel: Event, *, latin: bool, noisy: bool
 ) -> tuple[Image.Image, ocr.Recognition, list[Place]]:
     """Read a picture and find the paragraphs that have words."""
     from dlx_tray.services.placement import find_places
@@ -217,7 +228,10 @@ def _find(
         )
 
     found = recognize(source)
-    if latin and any(_CYRILLIC.search(line.text) for line in found.fragments):
+    lines = [line.text for line in found.fragments]
+    if (latin and any(map(_CYRILLIC.search, lines))) or (
+        source is Language.AUTO and _has_lookalikes(lines)
+    ):
         # The automatic mode took a Latin word for a Cyrillic one. This model knows no such letters.
         again = recognize(Language.DE)
         if again.fragments and not again.unsure:
@@ -230,13 +244,106 @@ def _find(
         for place in find_places(pixels, found.fragments, FontMetrics())
         if sum(map(str.isalpha, place.text)) >= _LEAST_LETTERS
     ]
+    if noisy:
+        calm = _calmed(pixels)
+        places = [_on_plain_ground(calm, place) for place in places]
     return pixels, found, places
+
+
+def _is_noisy(picture: DocumentPicture, original: Image.Image) -> bool:
+    """Whether the picture was saved with a loss, which leaves specks around its letters."""
+    return picture.lossy or original.format == "JPEG"
+
+
+def _calmed(pixels: Image.Image) -> Image.Image:
+    return pixels.filter(ImageFilter.MedianFilter(3))
+
+
+def _calm_around(pixels: Image.Image, places: Sequence[Place]) -> None:
+    """Take the specks away beside the places that they have hidden, where they would leave no room.
+
+    Elsewhere the thin lines of a button or a table would go with them.
+    """
+    from dlx_tray.services.placement import describe
+    from dlx_tray.ui.overlay_text import FontMetrics
+
+    metrics, calm = FontMetrics(), None
+    for place in places:
+        if not place.plain or describe(pixels, place.lines, metrics).plain:
+            continue
+        if calm is None:
+            calm = _calmed(pixels)
+        box = place.box
+        area = (
+            max(0, box.left - box.width),
+            max(0, box.top - _RING),
+            min(pixels.width, box.right + box.width),
+            min(pixels.height, box.bottom + _RING),
+        )
+        pixels.paste(calm.crop(area), area)
+
+
+def _on_plain_ground(calm: Image.Image, place: Place) -> Place:
+    """Look for one colour around a place, where the specks beside its letters hide it."""
+    if place.plain:
+        return place
+    box, seen = place.box, Counter[tuple[int, ...]]()
+    for area in (
+        (box.left - _RING, box.top - _RING, box.right + _RING, box.top),
+        (box.left - _RING, box.bottom, box.right + _RING, box.bottom + _RING),
+        (box.left - _RING, box.top, box.left, box.bottom),
+        (box.right, box.top, box.right + _RING, box.bottom),
+    ):
+        inside = (
+            max(0, area[0]),
+            max(0, area[1]),
+            min(calm.width, area[2]),
+            min(calm.height, area[3]),
+        )
+        if inside[0] >= inside[2] or inside[1] >= inside[3]:
+            continue
+        strip = calm.crop(inside)
+        for count, colour in strip.getcolors(strip.width * strip.height) or ():
+            assert isinstance(colour, tuple)
+            seen[tuple(map(int, colour))] += count
+    if not seen:
+        return place
+    ground = seen.most_common(1)[0][0]
+    near = sum(count for colour, count in seen.items() if _distance(colour, ground) <= _SPECKS)
+    if near < _CALM_SHARE * seen.total():
+        return place
+    # White letters without a speck can look like the ground, and the ground then like the ink.
+    if _distance(place.background, ground) <= _SPECKS:
+        ink = place.ink
+    elif _distance(place.ink, ground) <= _NEAR:
+        ink = place.background
+    else:
+        return place
+    if _distance(ink, ground) < _LEAST_CONTRAST:
+        return place
+    return replace(place, plain=True, background=(ground[0], ground[1], ground[2]), ink=ink)
+
+
+def _distance(one: Sequence[int], other: Sequence[int]) -> int:
+    return max(abs(a - b) for a, b in zip(one, other, strict=True))
 
 
 def _is_latin(text: str) -> bool:
     """Whether a text is long enough to say that its document has no Cyrillic letters."""
     letters = sum(map(str.isalpha, text))
     return letters >= _ENOUGH_LETTERS and not _CYRILLIC.search(text)
+
+
+def _has_lookalikes(lines: Sequence[str]) -> bool:
+    """Whether the only Cyrillic words of a picture have letters that look like Latin ones."""
+    words = [re.findall(r"[^\W\d_]+", line) for line in lines]
+    cyrillic = [word for line in words for word in line if _CYRILLIC.search(word)]
+    beside_latin = any(
+        any(word in cyrillic for word in line)
+        and any(word not in cyrillic and len(word) > 2 for word in line)
+        for line in words
+    )
+    return beside_latin and all(map(_LOOKALIKE.fullmatch, cyrillic))
 
 
 def _is_ukrainian(text: str) -> bool:
@@ -249,8 +356,14 @@ def _is_logo(picture: DocumentPicture, pixels: Image.Image, places: Sequence[Pla
         return False
     if picture.repeated or picture.uses >= _LOGO_USES:
         return True
-    is_small = picture.height_cm is not None and picture.height_cm <= _LOGO_HEIGHT_CM
-    return is_small and _has_emblem(pixels, places)
+    if picture.height_cm is None or picture.height_cm > _LOGO_HEIGHT_CM:
+        return False
+    # The engine can take the emblem itself for a sign.
+    text = " ".join(place.text for place in places).split()
+    has_sign = any(
+        not any(map(str.isalnum, word)) and word not in _USUAL_SIGNS for word in (text[0], text[-1])
+    )
+    return has_sign or _has_emblem(pixels, places)
 
 
 def _has_emblem(pixels: Image.Image, places: Sequence[Place]) -> bool:
@@ -333,7 +446,10 @@ def draw(text: PictureText, answers: dict[int, str]) -> bytes:
     flat = _on_dark(image) if text.dark else on_white(image)
     places = [text.places[index] for index in answers]
     label = Label(QColor("white"), QColor("#1a1a1a"))
-    result, drawn = draw_translations(flat, to_rgb(flat), places, [*answers.values()], label, 1.0)
+    pixels = to_rgb(flat)
+    if _is_noisy(text.picture, original):
+        _calm_around(pixels, places)
+    result, drawn = draw_translations(flat, pixels, places, [*answers.values()], label, 1.0)
     if image.hasAlphaChannel():
         # Only the places of the text change, and a transparent ground stays transparent.
         result = image.convertToFormat(QImage.Format.Format_ARGB32)
@@ -342,10 +458,10 @@ def draw(text: PictureText, answers: dict[int, str]) -> bytes:
     for item in drawn:
         painter.drawImage(item.rect, item.image)
     painter.end()
-    return _encode(result, original)
+    return _encode(result, original, lossy=text.picture.lossy)
 
 
-def _encode(result: QImage, original: Image.Image) -> bytes:
+def _encode(result: QImage, original: Image.Image, *, lossy: bool) -> bytes:
     has_alpha = result.hasAlphaChannel()
     pixels = result.convertToFormat(QImage.Format.Format_RGBA8888)
     picture = Image.frombytes(
@@ -372,6 +488,9 @@ def _encode(result: QImage, original: Image.Image) -> bytes:
         # A profile describes only the colours that it was made for.
         options.pop("icc_profile", None)
     kind = original.format or ""
+    if lossy and picture.mode in ("RGB", "L"):
+        # A photo without a loss would be many times as large.
+        kind = "JPEG"
     if kind == "JPEG":
         options |= {"quality": _JPEG_QUALITY, "optimize": True}
     elif kind == "TIFF":

@@ -6,6 +6,7 @@ import logging
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from pathlib import Path
 from threading import Event, Lock, get_ident
 from time import monotonic
 from typing import TYPE_CHECKING
@@ -145,9 +146,15 @@ class FileJobResult:
     # The images of the document, if the user wants them translated.
     pictures: TranslatedPictures | None = None
 
-    def picture_files(self) -> dict[str, bytes]:
-        """Draw the translated images, which takes some time."""
-        return self.pictures.files() if self.pictures is not None else {}
+    def suffixes(self, source: SourceFile) -> tuple[str, ...]:
+        """The formats that this translation can have, the best one first."""
+        return source.suffixes(with_pictures=bool(self.pictures and self.pictures.translated))
+
+    def picture_files(self, destination: Path) -> dict[str, bytes] | None:
+        """The translated images for a file, or nothing if the user did not want them."""
+        if self.pictures is None or destination.suffix.lower() == ".txt":
+            return None
+        return self.pictures.files()
 
 
 class TranslationWorker(QObject):
@@ -391,7 +398,8 @@ class TranslationWorker(QObject):
         )
 
     def _read_pictures(self, source: SourceFile) -> PictureReading | None:
-        if not self._reads_pictures or not source.pictures:
+        # A file whose images cannot be changed still says so.
+        if not self._reads_pictures or not source.picture_count:
             return None
         from dlx_tray.ui.document_pictures import read_pictures
 

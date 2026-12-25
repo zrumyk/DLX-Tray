@@ -225,7 +225,7 @@ Item {
                 ThemedText {
                     Layout.fillWidth: true
                     opacity: page.dropping ? 0 : 1
-                    text: qsTr("DOCX, PPTX, XLSX, Markdown, SRT and TXT keep their format. PDF is saved as DOCX or TXT.")
+                    text: qsTr("DOCX, PPTX, XLSX, Markdown, SRT and TXT keep their format. PDF is saved as DOCX, TXT or PDF.")
                     color: Theme.muted
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
@@ -435,9 +435,18 @@ Item {
             PageNote {
                 objectName: "file_pdf"
                 Layout.fillWidth: true
-                visible: page.file.kind === "pdf" && !page.finished
-                glyph: "\uE946"
-                text: qsTr("The translation of a PDF can be saved as DOCX or TXT.")
+                visible: page.file.kind === "pdf" && !page.file.only_pictures && (!page.finished || page.file.pictures_translated >= 0)
+                warns: page.finished && page.file.format === ".pdf"
+                glyph: warns ? "\uE7BA" : "\uE946"
+                text: {
+                    if (!page.finished)
+                        return page.file.translates_pictures && page.file.pictures ? qsTr("The whole translation can be saved as DOCX, and the PDF with translated images.") : qsTr("The translation of a PDF can be saved as DOCX or TXT.");
+                    if (page.file.format === ".pdf")
+                        return qsTr("In the PDF only the images are translated, and its text stays in the original language. The DOCX has the whole translation.");
+                    if (page.file.format === ".txt")
+                        return qsTr("The TXT has no images.");
+                    return page.file.places_pictures ? qsTr("The images stand in the DOCX in their order, not in the same places as in the PDF.") : qsTr("The DOCX has the text of the scanned pages, not their images.");
+                }
             }
             PageNote {
                 objectName: "file_outdated"

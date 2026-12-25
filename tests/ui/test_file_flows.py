@@ -11,6 +11,7 @@ from docx import Document
 from pytestqt.qtbot import QtBot
 from tests.conftest import FIXTURES_DIR
 from tests.fakes.fake_dlx import FakeDLXFactory
+from tests.fakes.pdf_files import make_pdf
 from tests.ui.qml_view import choose_file, click, file_result, item
 
 from dlx_tray.core.chunker import join, split
@@ -290,7 +291,7 @@ def test_twenty_page_docx_through_window(
     assert translated.sections[0].footer.paragraphs[0].text == "[UK] Footer"
 
 
-def test_pdf_exports_and_scanned_file_error_preserves_current_result(
+def test_pdf_exports_and_empty_file_error_preserves_current_result(
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -305,7 +306,9 @@ def test_pdf_exports_and_scanned_file_error_preserves_current_result(
         _open(shell, qtbot, source)
         click(shell, "file_translate")
         _wait(shell, qtbot)
-        _open(shell, qtbot, FIXTURES_DIR / "scanned_field_notes.pdf", discard=True)
+        empty = tmp_path / "empty.pdf"
+        empty.write_bytes(make_pdf(b""))
+        _open(shell, qtbot, empty, discard=True)
         assert "no extractable text layer" in shell.status.text
         assert source.name in shell.window.title()
         _save(shell, qtbot, tmp_path / "missing" / txt.name)

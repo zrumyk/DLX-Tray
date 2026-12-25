@@ -234,6 +234,11 @@ class FileController(QObject):
         """Whether nothing can be translated before the user ticks the images."""
         return self.only_pictures and not self.translates_pictures
 
+    @qt_property(bool, notify=changed)
+    def places_pictures(self) -> bool:
+        """Whether the DOCX of a PDF has its images, and not only the text of scanned pages."""
+        return self.file is not None and self.file.places_pictures
+
     @qt_property(str, notify=changed)
     def reading(self) -> str:
         return self._reading
@@ -295,6 +300,13 @@ class FileController(QObject):
 
     # Formats
 
+    @property
+    def _suffixes(self) -> tuple[str, ...]:
+        if self.file is None:
+            return ()
+        done = self._translated
+        return done.result.suffixes(self.file) if done is not None else self.file.output_suffixes
+
     @qt_property("QVariantList", notify=changed)
     def formats(self) -> list[dict[str, str]]:
         if self.file is None:
@@ -302,11 +314,13 @@ class FileController(QObject):
         own = self.file.path.suffix.lower()
         return [
             {"code": suffix, "name": self._format_name(suffix, is_own=suffix == own)}
-            for suffix in self.file.output_suffixes
+            for suffix in self._suffixes
         ]
 
     def _format_name(self, suffix: str, *, is_own: bool) -> str:
-        if is_own:
+        if suffix == ".pdf" and not self.only_pictures:
+            text = self.tr("{format} · only the images")
+        elif is_own:
             text = self.tr("{format} · as the original")
         elif suffix == ".txt":
             text = self.tr("{format} · only the text")
@@ -521,7 +535,7 @@ class FileController(QObject):
             return
         notes = done.result.preview.segment_notes
         self._recovery.keep(
-            self.suggested_name(source.output_suffixes[0]),
+            self.suggested_name(done.result.suffixes(source)[0]),
             source.path,
             partial(_export, source, done, notes),
         )
@@ -540,6 +554,8 @@ class FileController(QObject):
                 result.preview.detected_source,
                 made_with,
             )
+            if self._format not in self._suffixes:
+                self._format = self._suffixes[0]
             self._hinted = made_with.glossaries if made_with is not None else ()
             self._lacks_terms = bool(result.preview.missing_terms)
             self.unsaved = True
@@ -580,7 +596,7 @@ class FileController(QObject):
         """The chosen format goes first, because the dialog of Windows begins with it."""
         if self.file is None:
             return ()
-        return tuple(sorted(self.file.output_suffixes, key=lambda item: item != self._format))
+        return tuple(sorted(self._suffixes, key=lambda item: item != self._format))
 
     @property
     def suggested_destination(self) -> Path:
@@ -708,5 +724,5 @@ def _export(
         segment_notes=notes,
         include_notes_comments=any(notes),
         hyperlink_budget=done.result.hyperlink_budget,
-        pictures=done.result.picture_files() if destination.suffix.lower() != ".txt" else None,
+        pictures=done.result.picture_files(destination),
     )

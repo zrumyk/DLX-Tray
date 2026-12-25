@@ -717,6 +717,7 @@ class Shell(QObject):
     def _filters(self, suffixes: tuple[str, ...]) -> list[str]:
         filters = {
             ".docx": self.tr("Word document (*.docx)"),
+            ".pdf": self.tr("PDF document (*.pdf)"),
             ".pptx": self.tr("PowerPoint presentation (*.pptx)"),
             ".xlsx": self.tr("Excel workbook (*.xlsx)"),
             ".txt": self.tr("Text file (*.txt)"),
