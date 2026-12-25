@@ -686,3 +686,22 @@ def test_a_locked_pdf_says_that_its_images_stay(
     choose_file(shell, "save_dialog", tmp_path / "new.docx")
     _idle(shell, qtbot)
     assert len(Document(str(tmp_path / "new.docx")).inline_shapes) == 1
+
+
+@pytest.mark.parametrize("several", [False, True])
+def test_an_exit_during_the_reading_ends_the_app(
+    connected: Shell, qtbot: QtBot, engine: Engine, make_word: MakeWord, several: bool
+) -> None:
+    shell = connected
+    names = ["one.docx", "two.docx"] if several else ["one.docx"]
+    shell.open_files([QUrl.fromLocalFile(str(make_word(name))) for name in names])
+    _idle(shell, qtbot)
+    click(shell, "list_pictures" if several else "file_pictures")
+    engine.held.clear()
+    click(shell, "list_translate" if several else "file_translate")
+    qtbot.waitUntil(lambda: bool(engine.languages))
+    shell.exit_application()
+    engine.held.set()
+    # Nothing was translated yet, so there is nothing to ask about.
+    qtbot.waitUntil(lambda: shell.is_closed)
+    assert len(engine.languages) == 1 and not shell.question
