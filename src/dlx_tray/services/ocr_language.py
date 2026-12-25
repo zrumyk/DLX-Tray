@@ -122,18 +122,21 @@ def judge(
     letters = [letter for sample in samples for letter in sample.text if letter.isalpha()]
     chosen = () if language is Language.AUTO else (language,)
     is_cyrillic = sum(map(_is_cyrillic, letters)) > 0.5 * len(letters)
+    # The models of the far scripts know English beside their own letters, but no Cyrillic and no
+    # umlauts, so clear lines with them would become rubbish.
+    plain = "".join(item.text for item in found if item.confidence >= _LEAST_FIRST).isascii()
     if typical >= _SURE:
         # Most of it is clear, and only letters of another kind would be lost without a word.
         far = ask(_FAR) if language is Language.AUTO else []
         if not far or far[0].confidence < _LEAST_BESIDE:
             return Verdict()
-        # The other models know English beside their own letters, but no Cyrillic and no umlauts.
-        clear = "".join(item.text for item in found if item.confidence >= _UNREADABLE)
-        keeps = clear.isascii() and ocr.MODELS[far[0].language].endswith("+eng")
+        keeps = plain and ocr.MODELS[far[0].language].endswith("+eng")
         return Verdict(far[0].language) if keeps else Verdict(unsure=True)
     if sure < _UNREADABLE:
         far = ask((*_FAR, *chosen))
         if far and far[0].language in _FAR and far[0].confidence >= _LEAST_FAR:
+            if language is Language.AUTO and not plain:
+                return Verdict(unsure=True)
             return _compare(far, language, sure, is_cyrillic)
         scores = ask((*_LATIN, *_CYRILLIC, *(item for item in chosen if item in _FAR)))
     else:

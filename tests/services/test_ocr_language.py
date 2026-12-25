@@ -316,6 +316,10 @@ def test_a_clear_text_is_not_given_to_a_model_that_cannot_read_it(
     assert judged(lines(*ukrainian, unread)) == Verdict(unsure=True)
     assert judged(lines(*german, unread)) == Verdict(unsure=True)
     assert judged(lines(*english, unread)) == Verdict(Language.JA)
+    # The same if the unread line is the longest part of the picture.
+    long = "ZL" + " " * 60 + "a", 30.0
+    assert judged(lines(ukrainian[0], long)) == Verdict(unsure=True)
+    assert judged(lines(english[0], long)) == Verdict(Language.JA)
     # This model comes without the English one.
     Models(monkeypatch, KO=88)
     assert judged(lines(*english, unread)) == Verdict(unsure=True)
