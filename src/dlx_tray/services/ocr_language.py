@@ -49,7 +49,13 @@ _LEAST_ALONE = 93.0
 # So few letters can look like the ones of another script.
 _FEW_LETTERS = 12
 _SPREAD = 12.0
-_ADDRESS = re.compile(r"[\\/]|\w[.@:]\w")
+# A slash or a colon between two words, as in "Yes/No", is no address.
+_ADDRESS = re.compile(
+    r"\\|://|^www\.|\w@\w|^\W*[A-Za-z]:[/\\]|/.*\.\w|\.\w+/|\w\.[A-Za-z][A-Za-z0-9]{1,4}\W*$"
+)
+# Letters that the first models do not know at all. Names and paths are read better than this.
+_NONSENSE = 60.0
+_LONG_SHARE = 0.15
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +83,10 @@ class _Sample:
     bottom: float
 
     @property
+    def width(self) -> float:
+        return self.right - self.left
+
+    @property
     def letters(self) -> int:
         return sum(map(str.isalpha, self.text))
 
@@ -97,9 +107,9 @@ def judge(
         # Numbers need no language, and a picture without lines has nothing to compare.
         return Verdict(unsure=not first.lines)
     typical = _typical(found)
-    if typical >= _SURE:
+    samples = _samples(found, typical) if typical < _SURE else _unread(found)
+    if not samples:
         return Verdict()
-    samples = _samples(found, typical)
     size = sum(len(item.text) for item in samples)
     sure = sum(item.confidence * len(item.text) for item in samples) / size
     if sure >= _SURE:
@@ -110,6 +120,11 @@ def judge(
     letters = [letter for sample in samples for letter in sample.text if letter.isalpha()]
     chosen = () if language is Language.AUTO else (language,)
     is_cyrillic = sum(map(_is_cyrillic, letters)) > 0.5 * len(letters)
+    if typical >= _SURE:
+        # Most of it is clear, and only letters of another kind would be lost without a word.
+        far = ask(_FAR) if language is Language.AUTO else []
+        found_far = far and far[0].confidence >= _LEAST_FAR
+        return Verdict(far[0].language) if found_far else Verdict()
     if sure < _UNREADABLE:
         far = ask((*_FAR, *chosen))
         if far and far[0].language in _FAR and far[0].confidence >= _LEAST_FAR:
@@ -134,8 +149,8 @@ def _lines(first: ocr.Reading, fragments: Sequence[ocr.Fragment], scale: float) 
         if not any(line.left <= x <= line.right and line.top <= y <= line.bottom for line in found):
             box = (value * scale for value in (item.left, item.top, item.right, item.bottom))
             found.append(_Sample(item.text, item.confidence, *box))
-    texts = [sample for sample in found if not _is_address(sample.text)]
-    return [sample for sample in texts or found if sample.letters]
+    found = [sample for sample in found if sample.letters]
+    return [sample for sample in found if not _is_address(sample.text)] or found
 
 
 def _is_address(text: str) -> bool:
@@ -148,14 +163,25 @@ def _is_address(text: str) -> bool:
 
 
 def _typical(found: Sequence[_Sample]) -> float:
-    """The confidence that half of the letters reach. Icons and names cannot pull it down."""
+    """The confidence that half of the text reaches. Icons and names cannot pull it down.
+
+    The width counts and not the letters, because a wrong model finds few of them.
+    """
     ordered = sorted(found, key=lambda sample: -sample.confidence)
-    half, seen = sum(sample.letters for sample in ordered) / 2, 0
+    half, seen = sum(sample.width for sample in ordered) / 2, 0.0
     for sample in ordered:
-        seen += sample.letters
+        seen += sample.width
         if seen >= half:
             return sample.confidence
     return 0.0
+
+
+def _unread(found: Sequence[_Sample]) -> list[_Sample]:
+    """Long lines in an otherwise clear picture that make no sense."""
+    width = sum(sample.width for sample in found)
+    lines = [item for item in found if item.confidence < _NONSENSE]
+    lines.sort(key=lambda sample: -sample.width)
+    return [item for item in lines[:_SAMPLE_LINES] if item.width >= _LONG_SHARE * width]
 
 
 def _samples(found: Sequence[_Sample], typical: float) -> list[_Sample]:
