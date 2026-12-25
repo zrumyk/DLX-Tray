@@ -126,6 +126,10 @@ ScrollView {
                 license: "Apache 2.0"
             }
             License {
+                name: "PDFium"
+                license: "BSD-3-Clause, Apache 2.0"
+            }
+            License {
                 name: qsTr("Qt and PySide6")
                 license: "LGPLv3"
                 fullName: qsTr("GNU Lesser General Public License, version 3")
