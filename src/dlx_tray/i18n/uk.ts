@@ -744,11 +744,205 @@
     </message>
 </context>
 <context>
-    <name>FilesPage</name>
+    <name>FileList</name>
     <message>
-        <source>Open file</source>
-        <translation>Відкрити файл</translation>
+        <source>Save all translations</source>
+        <translation>Зберегти всі переклади</translation>
     </message>
+    <message>
+        <source>Save translation</source>
+        <translation>Зберегти переклад</translation>
+    </message>
+    <message>
+        <source>Source language</source>
+        <translation>Мова оригіналу</translation>
+    </message>
+    <message>
+        <source>Only the languages of a text can be swapped.</source>
+        <translation>Міняти місцями можна лише мови тексту.</translation>
+    </message>
+    <message>
+        <source>Target language</source>
+        <translation>Мова перекладу</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Файли</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Ще раз</translation>
+    </message>
+    <message>
+        <source>Translate %1 again</source>
+        <translation>Перекласти %1 ще раз</translation>
+    </message>
+    <message>
+        <source>Save %1…</source>
+        <translation>Зберегти %1…</translation>
+    </message>
+    <message>
+        <source>Show %1 in its folder</source>
+        <translation>Показати %1 в папці</translation>
+    </message>
+    <message>
+        <source>Cancel %1</source>
+        <translation>Скасувати %1</translation>
+    </message>
+    <message>
+        <source>Remove %1 from the list</source>
+        <translation>Прибрати %1 зі списку</translation>
+    </message>
+    <message>
+        <source>Save the translations soon. No copy could be kept in case that the app is closed.</source>
+        <translation>Збережіть переклади скоріше. Не вдалося залишити їх копію на випадок закриття програми.</translation>
+    </message>
+    <message>
+        <source>Another folder…</source>
+        <translation>Інша папка…</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Показати</translation>
+    </message>
+    <message>
+        <source>Add files…</source>
+        <translation>Додати файли…</translation>
+    </message>
+    <message>
+        <source>Cancel all</source>
+        <translation>Скасувати все</translation>
+    </message>
+    <message>
+        <source>Save all…</source>
+        <translation>Зберегти всі…</translation>
+    </message>
+    <message>
+        <source>Save all translations (Ctrl+S)</source>
+        <translation>Зберегти всі переклади (Ctrl+S)</translation>
+    </message>
+    <message>
+        <source>Go on</source>
+        <translation>Продовжити</translation>
+    </message>
+    <message>
+        <source>Translate (%1)</source>
+        <translation>Перекласти (%1)</translation>
+    </message>
+    <message>
+        <source>Translate the waiting files (Ctrl+Enter)</source>
+        <translation>Перекласти файли, які чекають (Ctrl+Enter)</translation>
+    </message>
+</context>
+<context>
+    <name>FileQueue</name>
+    <message>
+        <source>Characters: {count}</source>
+        <translation>Символів: {count}</translation>
+    </message>
+    <message>
+        <source>Left in the original language: {count}</source>
+        <translation>Залишено мовою оригіналу: {count}</translation>
+    </message>
+    <message>
+        <source>Opening…</source>
+        <translation>Відкриваю…</translation>
+    </message>
+    <message>
+        <source>Waiting</source>
+        <translation>Чекає</translation>
+    </message>
+    <message>
+        <source>Translating… {percent}%</source>
+        <translation>Перекладаю… {percent}%</translation>
+    </message>
+    <message>
+        <source>Paused by the limit, {percent}%</source>
+        <translation>Пауза через ліміт, {percent}%</translation>
+    </message>
+    <message>
+        <source>Translated, not saved</source>
+        <translation>Перекладено, не збережено</translation>
+    </message>
+    <message>
+        <source>Saved</source>
+        <translation>Збережено</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>Скасовано</translation>
+    </message>
+    <message>
+        <source>Request limit: the queue goes on in {seconds} s</source>
+        <translation>Ліміт запитів: черга продовжиться через {seconds} с</translation>
+    </message>
+    <message>
+        <source>Not added: {count}. The app cannot read {formats}.</source>
+        <translation>Не додано файлів: {count}. Програма не читає {formats}.</translation>
+    </message>
+    <message>
+        <source>Not all files were added: up to {files} files and {size} MB fit at once. Add the others later.</source>
+        <translation>Додано не все: за раз можна перекласти до {files} файлів, разом до {size} МБ. Решту додайте потім.</translation>
+    </message>
+    <message>
+        <source>Opening file…</source>
+        <translation>Відкриваю файл…</translation>
+    </message>
+    <message>
+        <source>File {number} of {total}</source>
+        <translation>Файл {number} із {total}</translation>
+    </message>
+    <message>
+        <source>The translation service does not answer, so the queue has stopped. The other files still wait.</source>
+        <translation>Сервіс перекладу не відповідає, тому черга зупинилася. Решта файлів чекає.</translation>
+    </message>
+    <message>
+        <source>The translation failed.</source>
+        <translation>Не вдалося перекласти.</translation>
+    </message>
+    <message>
+        <source>Choose a supported file extension ({extensions}).</source>
+        <translation>Виберіть підтримуване розширення файлу ({extensions}).</translation>
+    </message>
+    <message>
+        <source>Saving translation…</source>
+        <translation>Зберігаю переклад…</translation>
+    </message>
+    <message>
+        <source>No files can be written to “{folder}”. Nothing was saved, and the translations are still here.</source>
+        <translation>У папку «{folder}» не можна записати файли. Нічого не збережено, переклади на місці.</translation>
+    </message>
+    <message>
+        <source>Saved in “{folder}”: {count}.</source>
+        <translation>Збережено в папку «{folder}»: {count}.</translation>
+    </message>
+    <message>
+        <source>“{old}” was already there, so the new one is “{new}”.</source>
+        <translation>Файл «{old}» уже був там, тому новий названо «{new}».</translation>
+    </message>
+    <message>
+        <source>Names that were already there got a number: {count}.</source>
+        <translation>До імен, які вже були там, додано номер: {count}.</translation>
+    </message>
+    <message>
+        <source>Not saved: {count}. They are still here.</source>
+        <translation>Не збережено: {count}. Ці переклади на місці.</translation>
+    </message>
+    <message>
+        <source>Choose a different name to keep the original file.</source>
+        <translation>Виберіть інше ім&apos;я, щоб зберегти оригінал.</translation>
+    </message>
+    <message>
+        <source>Could not save the translation. Check the destination and try again.</source>
+        <translation>Не вдалося зберегти переклад. Перевірте місце й спробуйте ще раз.</translation>
+    </message>
+    <message>
+        <source>The saved file is no longer in its folder.</source>
+        <translation>Збереженого файлу вже немає в його папці.</translation>
+    </message>
+</context>
+<context>
+    <name>FilesPage</name>
     <message>
         <source>Save translation</source>
         <translation>Зберегти переклад</translation>
@@ -756,10 +950,6 @@
     <message>
         <source>Translation saved.</source>
         <translation>Переклад збережено.</translation>
-    </message>
-    <message>
-        <source>Drop a file here</source>
-        <translation>Перетягніть файл сюди</translation>
     </message>
     <message>
         <source>Supported files (*.docx *.pptx *.xlsx *.pdf *.txt *.md *.markdown *.srt)</source>
@@ -776,10 +966,6 @@
     <message>
         <source>DOCX, PPTX, XLSX, Markdown, SRT and TXT keep their format. PDF is saved as DOCX or TXT.</source>
         <translation>DOCX, PPTX, XLSX, Markdown, SRT і TXT зберігають свій формат. PDF зберігається як DOCX або TXT.</translation>
-    </message>
-    <message>
-        <source>Open file…</source>
-        <translation>Відкрити файл…</translation>
     </message>
     <message>
         <source>Opening file…</source>
@@ -866,8 +1052,24 @@
         <translation>Відкрити інший…</translation>
     </message>
     <message>
+        <source>Open files</source>
+        <translation>Відкрити файли</translation>
+    </message>
+    <message>
         <source>Close file</source>
         <translation>Закрити файл</translation>
+    </message>
+    <message>
+        <source>Drop to add the files: %1</source>
+        <translation>Відпустіть, щоб додати файли: %1</translation>
+    </message>
+    <message>
+        <source>Drop one or more files here</source>
+        <translation>Перетягніть сюди один або кілька файлів</translation>
+    </message>
+    <message>
+        <source>Open files…</source>
+        <translation>Відкрити файли…</translation>
     </message>
     <message>
         <source>Formulas are not changed. Some look for words in the cells, so check their results.</source>
@@ -2838,6 +3040,14 @@
         <translation>Повернути й перезапустити</translation>
     </message>
     <message>
+        <source>Discard unsaved translations?</source>
+        <translation>Відкинути незбережені переклади?</translation>
+    </message>
+    <message>
+        <source>Save all…</source>
+        <translation>Зберегти всі…</translation>
+    </message>
+    <message>
         <source>The translated file “{name}” has not been saved.</source>
         <translation>Перекладений файл «{name}» ще не збережено.</translation>
     </message>
@@ -2852,6 +3062,10 @@
     <message>
         <source>Save…</source>
         <translation>Зберегти…</translation>
+    </message>
+    <message>
+        <source>Translated files that are not saved: {count}. {names}</source>
+        <translation>Не збережено перекладених файлів: {count}. {names}</translation>
     </message>
     <message>
         <source>The app is still open. Choose another folder or name.</source>

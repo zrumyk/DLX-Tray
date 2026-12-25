@@ -70,12 +70,12 @@ def describe_failure(failure: ChunkFailure) -> FailureText:
     )
     return FailureText(
         heading.format(number=failure.number, total=failure.total, count=count),
-        _reason(failure.error),
+        reason_for(failure.error),
         choices,
     )
 
 
-def _reason(error: TranslationError) -> str:
+def reason_for(error: TranslationError) -> str:
     translate = QCoreApplication.translate
     if isinstance(error, DlxAuthError):
         return translate(

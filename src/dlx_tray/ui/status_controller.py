@@ -16,6 +16,7 @@ class StatusController(QObject):
         self._translation = translation
         self._message = ""
         self._pause = ""
+        self._queue = ""
         self._outcome = ""
         translation.status_changed.connect(self.changed)
         translation.state_changed.connect(self.changed)
@@ -44,6 +45,12 @@ class StatusController(QObject):
             self._pause = pause
             self.changed.emit()
 
+    def show_queue(self, text: str) -> None:
+        """Show which file of several ones is translated, or how long the queue waits."""
+        if text != self._queue:
+            self._queue = text
+            self.changed.emit()
+
     @qt_property(str, notify=changed)
     def message(self) -> str:
         """The outcome of the last action."""
@@ -53,7 +60,11 @@ class StatusController(QObject):
     def text(self) -> str:
         translation = self._translation
         return (
-            translation.retry_text or self._pause or self._message or translation.connection_status
+            self._queue
+            or translation.retry_text
+            or self._pause
+            or self._message
+            or translation.connection_status
         )
 
     @qt_property(str, notify=changed)
@@ -61,7 +72,7 @@ class StatusController(QObject):
         """What `text` leaves out: the outcome, the connection and the provider that answered."""
         translation = self._translation
         status = translation.connection_status
-        outcome = self._message if translation.retry_text or self._pause else ""
+        outcome = self._message if self._queue or translation.retry_text or self._pause else ""
         connection = status if status != self.text else ""
         parts = outcome, connection, translation.provider_text
         return " · ".join(filter(None, parts))
@@ -69,7 +80,7 @@ class StatusController(QObject):
     @qt_property(str, notify=changed)
     def tone(self) -> str:
         translation = self._translation
-        if translation.retry_text or self._pause:
+        if self._queue or translation.retry_text or self._pause:
             return "wait"
         if self._message:
             return "message"

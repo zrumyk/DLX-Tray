@@ -152,7 +152,15 @@ ApplicationWindow {
     Shortcut {
         sequences: ["Ctrl+Return", "Ctrl+Enter"]
         autoRepeat: false
-        enabled: (root.page === Main.Text || root.page === Main.Files) && root.shell.translation_controller.can_translate && !root.shell.dialog_open
+        enabled: {
+            const translation = root.shell.translation_controller;
+            const queue = root.shell.file_controller.file_queue;
+            if (root.shell.dialog_open)
+                return false;
+            if (root.page === Main.Files && queue.active)
+                return translation.can_start && queue.waiting > 0;
+            return (root.page === Main.Text || root.page === Main.Files) && translation.can_translate;
+        }
         onActivated: root.shell.translate()
     }
     Instantiator {
@@ -173,8 +181,12 @@ ApplicationWindow {
     DropArea {
         id: drop
         objectName: "file_drop"
+        property int count: 1
         anchors.fill: parent
-        onEntered: drag => drag.accepted = (drag.supportedActions & Qt.CopyAction) && root.shell.can_drop(drag.urls)
+        onEntered: drag => {
+            count = drag.urls.length;
+            drag.accepted = (drag.supportedActions & Qt.CopyAction) && root.shell.can_drop(drag.urls);
+        }
         onDropped: drop => {
             if (!root.shell.can_drop(drop.urls))
                 return;
@@ -182,7 +194,7 @@ ApplicationWindow {
                 root.shell.open_images(drop.urls);
             } else {
                 root.show(Main.Files);
-                root.shell.open_file(drop.urls[0]);
+                root.shell.open_files(drop.urls);
             }
             drop.accept(Qt.CopyAction);
         }
@@ -282,6 +294,7 @@ ApplicationWindow {
                         id: files
                         shell: root.shell
                         dropping: drop.containsDrag
+                        dropped: drop.count
                         onOpening: root.page = Main.Files
                         onGlossariesRequested: root.show(Main.Glossaries)
                     }

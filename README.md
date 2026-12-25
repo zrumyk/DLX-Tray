@@ -61,6 +61,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   formality in Settings; store your DeepL API key in **Windows Credential Manager**.
 
 ### Documents, history, and diagnostics
+- Translate up to 50 files (300 MB together) one after the other. The list shows the state of each file, waits by itself when DLX
+  limits the requests, and saves all translations into one folder without replacing anything.
 - Choose the format of the translated file beside **Save…**. Word, PowerPoint, PDF, subtitle, and Markdown files can also be
   saved as plain text, Excel workbooks cannot. The text of a Word file has no headers, footers, footnotes, or list numbers.
   Text boxes, form fields, footnotes, endnotes, and tracked insertions of a Word file are translated too, and insertions stay
@@ -340,7 +342,7 @@ and maximum are 45,000.
 | `4.4.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.4.0) | Translation over the screen, and SRT, Markdown, PPTX, and XLSX files |
 | `4.5.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.5.0) | Glossaries with DLX, language choice and repeat over the screen, and translation in opened images |
 | `4.6.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.6.0) | New interface with the pages at the top, glossaries beside the text, files as drawings with a choice of format, and translated images that can be saved |
-| `4.7.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Unsaved translations survive a shutdown, all text of Word files, the language of text in images, a backup, and a new look of Setup |
+| `4.7.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.7.0) | Unsaved translations survive a shutdown, all text of Word files, the language of text in images, a backup, and a new look of Setup |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 

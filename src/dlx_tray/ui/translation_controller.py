@@ -652,6 +652,31 @@ class TranslationController(QObject):
         options: TranslationOptions,
     ) -> TranslationWorker | None:
         """Prepare a translation whose problems and waits appear like those of every other one."""
+        worker = self._create_worker(content, source, target, options)
+        if worker is None:
+            return None
+        worker.provider_changed.connect(self._show_provider)
+        worker.chunk_failed.connect(self._raise_failure)
+        worker.failed.connect(self._show_failure)
+        return worker
+
+    def make_quiet_worker(
+        self, content: SourceFile, options: TranslationOptions
+    ) -> TranslationWorker | None:
+        """Prepare a file of a list with the languages of now. The caller answers its failures."""
+        worker = self._create_worker(content, *self.languages, options)
+        if worker is not None:
+            self.clear_status()
+            worker.provider_changed.connect(self._show_provider)
+        return worker
+
+    def _create_worker(
+        self,
+        content: str | SourceFile,
+        source: Language,
+        target: Language,
+        options: TranslationOptions,
+    ) -> TranslationWorker | None:
         if self._select_job is not None:
             job = self._select_job(options)
         else:
@@ -663,12 +688,9 @@ class TranslationController(QObject):
         worker = TranslationWorker(
             job, content, source, target, self._formality, self._open_history
         )
-        worker.provider_changed.connect(self._show_provider)
         worker.dlx_rate_limited.connect(self._show_rate_limit)
         worker.retry_wait_started.connect(self._start_retry_wait)
         worker.retry_wait_finished.connect(self._finish_retry_wait)
-        worker.chunk_failed.connect(self._raise_failure)
-        worker.failed.connect(self._show_failure)
         worker.history_saving.connect(self._show_history_saving)
         worker.history_save_failed.connect(self._show_history_save_failure)
         return worker
