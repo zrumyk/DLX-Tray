@@ -1,8 +1,10 @@
 """Write a backup, read it back and refuse everything that is not one."""
 
 import json
+import random
 import zipfile
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -213,6 +215,11 @@ def replaced(name: str, old: bytes, new: bytes) -> Change:
         edit_json("manifest.json", lambda data: data.update(created="yesterday")),
         edit_json("manifest.json", lambda data: data.update(created="2026-12-01T08:00:00")),
         edit_json("manifest.json", lambda data: data.update(app_version=4)),
+        edit_json("manifest.json", lambda data: data.update(created="1960-01-01T00:00:00+00:00")),
+        edit_json("manifest.json", lambda data: data.update(created="0001-01-01T00:00:00+14:00")),
+        edit_json(
+            "manifest.json", lambda data: data["parts"]["settings.json"].update(size=1 << 21)
+        ),
     ],
 )
 def test_a_damaged_file_is_refused(profile: Path, edit: Change) -> None:
@@ -243,6 +250,20 @@ def test_wrong_contents_are_refused_even_with_right_digests(profile: Path, edit:
     change(path, edit, repair=True)
     with pytest.raises(DamagedBackupError):
         backup.read(path)
+
+
+def test_random_damage_is_always_a_damaged_file(profile: Path) -> None:
+    path = make(profile)
+    whole = path.read_bytes()
+    chance = random.Random(4)
+    for _ in range(400):
+        content = bytearray(whole)
+        for _ in range(3):
+            content[chance.randrange(len(content))] = chance.randrange(256)
+        path.write_bytes(content)
+        # Some places have no meaning.
+        with suppress(DamagedBackupError):
+            backup.read(path)
 
 
 @pytest.mark.parametrize("content", [b"", b"PK\3\4", b"DLX", b"\0" * 5000])

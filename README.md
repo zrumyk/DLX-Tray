@@ -182,7 +182,7 @@ The place of the window and the start with Windows belong to one computer and st
   file has one.
 
 DLX Tray then starts again. If anything goes wrong on the way, all data stays as it was. For 7 days **Go back** in the same place returns
-to the data from before the restore, and new history stays. The copies for that lie in the profile, in the folder `restore`. They go
+to the data from before the last restore, and new history stays. The copies for that lie in the profile, in the folder `restore`. They go
 after the 7 days or when you clear the history. An older version of DLX Tray can refuse a backup of a newer one.
 
 ## Start with Windows

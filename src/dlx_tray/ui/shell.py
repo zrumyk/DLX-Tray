@@ -1159,9 +1159,8 @@ class Shell(QObject):
                 self.settings.discard()
                 action()
             else:
-                self._exit_requested = False
                 # The next close asks about the file translation again.
-                self._discard_confirmed = False
+                self._abandon_exit()
 
         self._ask(
             self.tr("Discard changes?"),
@@ -1238,7 +1237,7 @@ class Shell(QObject):
 
     @Slot()
     def _backup_changed(self) -> None:
-        if self.backups.stage == "problem":
+        if self.backups.stage != "work" and not (self.backups.restarts or self.updates.stage):
             # The app stays open, so the next exit has to ask about an unsaved file again.
             self._update_discards = False
         self.dialog_changed.emit()
@@ -1426,7 +1425,7 @@ class Shell(QObject):
     def _ask_about_file(self, question: Confirmation, name: str) -> None:
         def answer(accepted: bool, _option: bool) -> None:
             if not accepted:
-                self._exit_requested = False
+                self._abandon_exit()
             self.files.answer(accepted)
 
         if question is Confirmation.REPLACE:

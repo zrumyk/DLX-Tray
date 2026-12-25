@@ -181,8 +181,8 @@
         <translation>Замінити</translation>
     </message>
     <message>
-        <source>The app starts again. You can go back for 7 days.</source>
-        <translation>Програма перезапуститься. Скасувати відновлення можна протягом 7 днів.</translation>
+        <source>The app starts again. For 7 days you can go back to the data as it is now.</source>
+        <translation>Програма перезапуститься. Протягом 7 днів можна повернути теперішні дані.</translation>
     </message>
     <message>
         <source>Close</source>
@@ -293,6 +293,10 @@
     <message>
         <source>Already here before: {count}.</source>
         <translation>Уже були тут: {count}.</translation>
+    </message>
+    <message>
+        <source>Oldest history entries over the limit are left out: {count}.</source>
+        <translation>Найстаріші записи історії понад ліміт не ввійшли: {count}.</translation>
     </message>
     <message>
         <source>Keys are not in a backup. If you use a DeepL key, enter it.</source>
@@ -3030,6 +3034,10 @@
     <message>
         <source>DLX unavailable</source>
         <translation>DLX недоступний</translation>
+    </message>
+    <message>
+        <source>DLX Tray could not start again. Open it yourself to finish the restore.</source>
+        <translation>Не вдалося перезапустити DLX Tray. Відкрийте програму самі, щоб закінчити відновлення.</translation>
     </message>
     <message>
         <source>Could not put your data back after a restore, because another program holds a file. Restart the computer and open DLX Tray again.</source>

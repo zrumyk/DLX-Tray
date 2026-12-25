@@ -77,6 +77,19 @@ SettingsSection {
         }
     }
     PageNote {
+        objectName: "backup_result"
+        Layout.fillWidth: true
+        visible: text
+        color: Theme.sunken
+        glyph: "\uE73E"
+        text: section.backups.result
+        actionName: "backup_go_back"
+        action: section.backups.can_go_back ? qsTr("Go back") : ""
+        onTextChanged: if (text && visible)
+            Accessible.announce(text)
+        onTriggered: section.backups.ask_to_undo()
+    }
+    PageNote {
         objectName: "backup_note"
         Layout.fillWidth: true
         visible: text
@@ -85,25 +98,14 @@ SettingsSection {
         warns: section.backups.note_warns
         text: section.backups.note
         actionName: "backup_note_action"
-        action: ({
-                show: qsTr("Show in folder"),
-                again: qsTr("Another folder…"),
-                undo: qsTr("Go back")
-            })[section.backups.note_action] ?? ""
+        action: section.backups.note_action === "show" ? qsTr("Show in folder") : section.backups.note_action === "again" ? qsTr("Another folder…") : ""
         onTextChanged: if (text && visible)
             Accessible.announce(text)
         onTriggered: {
-            switch (section.backups.note_action) {
-            case "show":
+            if (section.backups.note_action === "show")
                 section.backups.show_in_folder();
-                break;
-            case "again":
+            else
                 section.saveAs(section.backups.with_history);
-                break;
-            case "undo":
-                section.backups.ask_to_undo();
-                break;
-            }
         }
     }
 }

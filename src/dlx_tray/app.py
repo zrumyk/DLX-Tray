@@ -679,6 +679,9 @@ def _run_window(
         refresh_job()
         if not start_in_tray or not tray_available:
             window.show()
+        elif window.backups.stage:
+            # Its message would turn the shortcuts off without a word.
+            window.restore_from_tray()
         configure_hotkey()
         configure_capture_hotkey()
         configure_screen_translation()
@@ -758,6 +761,13 @@ def run(argv: list[str]) -> int:
     except OSError as exc:
         # The restore waits for the next start, whoever does it.
         log.warning("Could not start again (%s)", type(exc).__name__)
+        with interface_language(app, _saved_language()):
+            show_error(
+                QCoreApplication.translate(
+                    "Startup",
+                    "DLX Tray could not start again. Open it yourself to finish the restore.",
+                ),
+            )
         return 1
     return 0
 

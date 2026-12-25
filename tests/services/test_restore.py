@@ -14,7 +14,13 @@ import pytest
 
 from dlx_tray.core.models import GlossaryEntry, Language
 from dlx_tray.services import backup, restore
-from dlx_tray.services.backup import GLOSSARIES, HISTORY, SETTINGS, DamagedBackupError
+from dlx_tray.services.backup import (
+    GLOSSARIES,
+    HISTORY,
+    SETTINGS,
+    BackupCancelledError,
+    DamagedBackupError,
+)
 from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.services.history import HistoryStore, SavedStore
 from dlx_tray.services.restore import Added, MixedDataError
@@ -333,6 +339,14 @@ def test_an_end_at_any_step_leaves_all_old_or_all_new_data(
         ends.add(state == new)
         failure = restore.take_failure(profiles.here)
         assert (failure == "stopped") is (state == old), (last, again)
+        # A finished restore always tells what it did, and always keeps the way back.
+        result = restore.last_result(profiles.here)
+        assert result is not None or state == old
+        if state == new:
+            assert result is not None and result.mode == mode
+            assert result.can_undo is (mode != "undo"), (last, again)
+        elif mode == "undo":
+            assert restore.has_copies(profiles.here), (last, again)
         assert not (profiles.here / "restore" / "next").exists()
         # Work after that is never taken back by another start.
         (profiles.here / SETTINGS).write_text('{"theme": "system"}')
@@ -432,3 +446,124 @@ def test_the_journal_of_a_crash_is_applied_first(profiles: Profiles) -> None:
     assert profiles.state()["history"] == ["eins", "zwei", "drei", "neun"]
     undo(profiles)
     assert profiles.state() == before
+
+
+def test_copies_that_cannot_move_are_not_lost(
+    profiles: Profiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A virus scanner can hold a file in the folder that has to get another name."""
+    before = profiles.state()
+    monkeypatch.setattr(restore, "_PATIENCE", 0.0)
+    rename = Path.rename
+
+    def held(self: Path, target: Path) -> Path:
+        if self.name == "next":
+            raise PermissionError("held by another program")
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", held)
+    profiles.restore("replace")
+    new = profiles.state()
+    result = restore.last_result(profiles.here)
+    assert result is not None and result.can_undo and result.is_new
+    restore.mark_seen(profiles.here)
+    restore.carry_out(profiles.here, now=NOW)
+    result = restore.last_result(profiles.here)
+    assert result is not None and result.can_undo and not result.is_new
+    assert profiles.state() == new
+    with pytest.raises(PermissionError):
+        # It would have to delete them.
+        restore.stage_undo(profiles.here, history_limit=5)
+    assert restore.has_copies(profiles.here)
+    monkeypatch.setattr(Path, "rename", rename)
+    undo(profiles)
+    assert profiles.state() == before
+
+
+def test_a_held_marker_is_not_a_missing_one(
+    profiles: Profiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = profiles.state()
+    monkeypatch.setattr(restore, "_PATIENCE", 0.0)
+    restore.stage(profiles.here, profiles.copy, "replace", history_limit=5)
+    replace, moved = Path.replace, []
+
+    def killed(self: Path, target: Path) -> Path:
+        if target.parent == profiles.here:
+            moved.append(target.name)
+            if len(moved) > 1:
+                raise Killed
+        return replace(self, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", killed)
+        with pytest.raises(Killed):
+            restore.carry_out(profiles.here, now=NOW)
+    marker = profiles.here / "restore" / "next" / "marker.json"
+    assert json.loads(marker.read_text())["state"] == "exchanging"
+    read = Path.read_text
+
+    def held(self: Path, *args: Any, **options: Any) -> str:
+        if self == marker:
+            raise PermissionError("held by another program")
+        return read(self, *args, **options)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", held)
+        with pytest.raises(MixedDataError):
+            restore.carry_out(profiles.here, now=NOW)
+    restore.carry_out(profiles.here, now=NOW)
+    assert profiles.state() == before
+
+
+def test_a_kept_history_keeps_its_limit(profiles: Profiles) -> None:
+    (profiles.other / SETTINGS).write_text('{"theme": "dark", "history_limit": 1}')
+    profiles.make(with_history=False)
+    profiles.restore("replace")
+    assert profiles.state()["settings"] == {
+        "theme": "dark",
+        "window_geometry": "00ff",
+        "history_limit": 4,
+    }
+
+
+def test_only_history_that_stays_counts_as_added(profiles: Profiles) -> None:
+    profiles.restore("merge", limit=1)
+    result = restore.last_result(profiles.here)
+    # Of "zwei", "drei" and "neun" only the last one is there now, and "drei" was there before.
+    assert result is not None
+    added = result.added
+    assert (added.history, added.known_history, added.dropped) == (1, 1, 3)
+
+
+def test_a_cancelled_preparation_leaves_no_marker(profiles: Profiles) -> None:
+    def stop(share: float) -> None:
+        if share == 1.0:
+            raise BackupCancelledError
+
+    with pytest.raises(BackupCancelledError):
+        restore.stage(profiles.here, profiles.copy, "merge", history_limit=5, progress=stop)
+    before = profiles.state()
+    restore.carry_out(profiles.here, now=NOW)
+    assert profiles.state() == before
+
+
+def test_a_full_disk_does_not_stop_a_start(
+    profiles: Profiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profiles.restore("merge")
+
+    def full(*_args: Any) -> None:
+        raise OSError(errno.ENOSPC, "full")
+
+    monkeypatch.setattr(restore, "_write", full)
+    restore.mark_seen(profiles.here)
+    result = restore.last_result(profiles.here)
+    assert result is not None and result.is_new
+
+
+def test_a_database_with_wrong_text_is_a_usual_failure(profiles: Profiles) -> None:
+    with sqlite3.connect(profiles.here / HISTORY) as connection:
+        connection.execute("UPDATE history SET source_text = CAST(x'ff41' AS TEXT)")
+    profiles.restore("merge")
+    assert restore.take_failure(profiles.here) == "other"

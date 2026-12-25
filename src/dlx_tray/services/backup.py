@@ -5,6 +5,7 @@ The file holds texts of the user and is not encrypted. Keys and tokens are never
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -13,6 +14,7 @@ import zlib
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
@@ -33,7 +35,9 @@ _MANIFEST = "manifest.json"
 _PARTS = ("settings.json", "glossaries.json", "saved.jsonl", "history.jsonl")
 _LARGEST_MANIFEST = 1 << 20
 # A small damaged file could otherwise fill the memory.
-_LARGEST = 1 << 30
+_LARGEST = 1 << 29
+# Read as a whole, which takes about 26 times as much.
+_LARGEST_PARTS = {"settings.json": 1 << 20, "glossaries.json": 1 << 26}
 _ANNOTATIONS = TypeAdapter(TranslationAnnotations)
 
 # Called now and then with the finished share. It can raise `BackupCancelledError`.
@@ -255,7 +259,12 @@ def read(path: Path, progress: Progress = no_progress) -> Backup:
     try:
         with zipfile.ZipFile(path) as archive:
             return _read(archive, progress)
-    except (BackupCancelledError, DamagedBackupError, OSError):
+    except (BackupCancelledError, DamagedBackupError):
+        raise
+    except OSError as exc:
+        if exc.errno == errno.EINVAL:
+            # A wrong place in the file.
+            raise DamagedBackupError from None
         raise
     except NewerSettingsError as exc:
         raise NewerBackupError from exc
@@ -263,6 +272,7 @@ def read(path: Path, progress: Progress = no_progress) -> Backup:
         zipfile.BadZipFile,
         zlib.error,
         ValueError,
+        OverflowError,
         KeyError,
         TypeError,
         AttributeError,
@@ -287,7 +297,9 @@ def _read(archive: zipfile.ZipFile, progress: Progress) -> Backup:
     if not set(_PARTS[:3]) <= parts.keys() <= set(_PARTS):
         raise DamagedBackupError
     sizes = {name: _whole(about["size"]) for name, about in parts.items()}
-    if sum(sizes.values()) > _LARGEST:
+    if sum(sizes.values()) > _LARGEST or any(
+        size > _LARGEST_PARTS.get(name, _LARGEST) for name, size in sizes.items()
+    ):
         raise DamagedBackupError
     contents: dict[str, bytes] = {}
     for name, about in parts.items():
@@ -360,7 +372,8 @@ def _optional(value: object) -> str | None:
 
 def _time(value: object) -> datetime:
     time = datetime.fromisoformat(_text(value))
-    if time.tzinfo is None:
+    # Windows cannot show other years.
+    if time.tzinfo is None or not 1971 <= time.year < 3000:
         raise DamagedBackupError
     return time.astimezone(UTC)
 
@@ -387,10 +400,11 @@ def _glossary(data: dict[str, Any]) -> BackupGlossary:
 
 
 def _entries(content: bytes, progress: Progress) -> Iterator[HistoryEntry]:
-    lines = content.splitlines()
-    for number, line in enumerate(lines, 1):
+    done = 0
+    for number, line in enumerate(BytesIO(content), 1):
+        done += len(line)
         if number % 100 == 1:
-            progress(number / len(lines))
+            progress(done / len(content))
         data = json.loads(line)
         annotations = data["annotations"]
         yield HistoryEntry(

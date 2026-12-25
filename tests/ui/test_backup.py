@@ -4,12 +4,14 @@ import errno
 import json
 from collections.abc import Callable
 from pathlib import Path
+from threading import Event
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import QMetaObject, QObject, Qt, QUrl
+from PySide6.QtCore import QMetaObject, QObject, Qt, QTimer, QUrl
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from pytestqt.qtbot import QtBot
 from tests.services.test_backup import entry, fill
 from tests.ui.conftest import RunShell
@@ -291,8 +293,8 @@ def test_the_result_is_shown_after_the_restart(
 ) -> None:
     restored(tmp_path, other)
     shell.backups.load(lacks_key=True)
-    qtbot.waitUntil(lambda: item(shell, "backup_note").isVisible())
-    note = text(shell, "backup_note")
+    qtbot.waitUntil(lambda: item(shell, "backup_result").isVisible())
+    note = text(shell, "backup_result")
     assert "glossaries 1, saved translations 0, history 4" in note
     assert "Already here before: 1." in note and "DeepL key" in note
     qtbot.waitUntil(lambda: item(shell, "settings_view").property("contentY") > 0)
@@ -300,8 +302,8 @@ def test_the_result_is_shown_after_the_restart(
     opened: list[str] = []
     shell.page_requested.connect(opened.append)
     shell.backups.load(lacks_key=False)
-    assert not opened and shell.backups.note_action == "undo"
-    assert "DeepL key" not in shell.backups.note
+    assert not opened and shell.backups.can_go_back
+    assert "DeepL key" not in shell.backups.result
 
 
 def test_going_back_asks_and_names_later_changes(
@@ -309,15 +311,15 @@ def test_going_back_asks_and_names_later_changes(
 ) -> None:
     restored(tmp_path, other)
     shell.backups.load(lacks_key=False)
-    qtbot.waitUntil(lambda: item(shell, "backup_note").isVisible())
-    click(shell, "backup_note_action")
+    qtbot.waitUntil(lambda: item(shell, "backup_result").isVisible())
+    click(shell, "backup_go_back")
     qtbot.waitUntil(lambda: bool(shell.question))
     assert shell.question["text"] == "New history stays. The app starts again."
     click(shell, "question_cancel")
     assert not shell.backups.restarts
     store = backup.SavedStore(tmp_path / backup.HISTORY)
     store.add(entry("neu", 9))
-    click(shell, "backup_note_action")
+    click(shell, "backup_go_back")
     qtbot.waitUntil(lambda: bool(shell.question))
     assert "will be gone: 1." in shell.question["text"]
     click(shell, "question_accept")
@@ -340,7 +342,7 @@ def test_a_cleared_history_takes_the_copies_along(
     shell._ask_to_clear_history()
     assert "before the last restore" in shell.question["text"]
     shell.answer_question(True, False)
-    assert not restore.has_copies(tmp_path) and not shell.backups.note
+    assert not restore.has_copies(tmp_path) and not shell.backups.result
     qtbot.waitUntil(lambda: not shell.history._history.is_loading)
     shell._ask_to_clear_history()
     assert "before the last restore" not in shell.question["text"]
@@ -443,3 +445,114 @@ def test_the_packaged_app_starts_itself(monkeypatch: pytest.MonkeyPatch) -> None
     autostart.start_again()
     assert popen.call_args.args[0] == [autostart.sys.executable]
     assert popen.call_args.kwargs["env"]["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
+
+
+@pytest.mark.parametrize("ends", [False, True])
+def test_a_late_cancel_still_stops_the_restore(
+    page: Shell,
+    qtbot: QtBot,
+    tmp_path: Path,
+    other: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ends: bool,
+) -> None:
+    check(page, qtbot, other)
+    stage, gate = restore.stage, Event()
+
+    def slow(*args: Any, **options: Any) -> None:
+        stage(*args, **options)
+        # The marker stands, and the thread has not ended yet.
+        assert gate.wait(10)
+
+    monkeypatch.setattr(restore, "stage", slow)
+    page.files.unsaved = True
+    click(page, "backup_restore")
+    click(page, "question_accept")
+    marker = tmp_path / "restore" / "next" / "marker.json"
+    qtbot.waitUntil(marker.exists)
+    if ends:
+        # The app quits in the meantime.
+        gate.set()
+        page.backups.wait()
+        assert not marker.exists() and not page.backups.restarts
+        page.files.unsaved = False
+        return
+    click(page, "backup_close")
+    gate.set()
+    wait(page, qtbot)
+    assert not marker.exists() and not page.backups.restarts and not page.is_closed
+    # The consent to lose the file was only for the restore.
+    page.exit_application()
+    assert "not been saved" in page.question["text"]
+    click(page, "question_cancel")
+    page.files.unsaved = False
+
+
+def test_a_refused_question_takes_the_restore_back(
+    page: Shell, qtbot: QtBot, tmp_path: Path, other: Path
+) -> None:
+    page.backups.restart_requested.disconnect(page.exit_application)
+    check(page, qtbot, other)
+    click(page, "backup_restore")
+    qtbot.waitUntil(lambda: page.backups.restarts)
+    # Edited while the exit was waiting for DLX.
+    page.settings.edit("retries", "7")
+    page.exit_application()
+    click(page, "question_cancel")
+    assert not page.backups.restarts and not (tmp_path / "restore" / "next").exists()
+
+
+def test_the_way_back_stays_beside_other_messages(
+    shell: Shell, qtbot: QtBot, tmp_path: Path, other: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    restored(tmp_path, other)
+    shell.backups.load(lacks_key=False)
+    shell.backups.make(QUrl.fromLocalFile(str(tmp_path / "b.dlxbackup")), False)
+    qtbot.waitUntil(lambda: item(shell, "backup_note").isVisible())
+    assert item(shell, "backup_go_back").isVisible() and shell.backups.note_action == "show"
+    # Another folder would not help here.
+    monkeypatch.setattr(restore, "count_changes", Mock(side_effect=OSError))
+    shell.backups.ask_to_undo()
+    qtbot.waitUntil(lambda: shell.backups.note_warns)
+    assert shell.backups.note_action == "" and shell.backups.can_go_back
+
+
+def test_a_failed_restore_opens_the_window_of_a_start_in_the_tray(
+    qapp: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, vault: Mock
+) -> None:
+    monkeypatch.setattr(app.config, "app_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
+    (tmp_path / "restore").mkdir()
+    (tmp_path / "restore" / "failed.json").write_text('{"reason": "stopped"}')
+    seen: list[bool] = []
+    shells: list[Shell] = []
+
+    class Started(Shell):
+        def __init__(self, *args: Any, **options: Any) -> None:
+            super().__init__(*args, **options)
+            shells.append(self)
+
+    monkeypatch.setattr(app, "Shell", Started)
+
+    def look() -> None:
+        shell = shells[0]
+        seen.append(shell.window.isVisible())
+        shell.backups.cancel()
+        shell.exit_application()
+
+    QTimer.singleShot(0, look)
+    QTimer.singleShot(20_000, qapp.quit)
+    settings = Settings(dlx_mode="official_only", selection_hotkey="")
+    with app.ExitStack() as stack:
+        app._run_window(qapp, settings, stack, start_in_tray=True)
+    assert seen == [True]
+
+
+def test_a_failed_new_start_is_explained(
+    qapp: object, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    primary(monkeypatch, tmp_path, app._RESTART)
+    said: list[str] = []
+    monkeypatch.setattr(autostart, "start_again", Mock(side_effect=OSError))
+    monkeypatch.setattr(app, "show_error", said.append)
+    assert app.run(["dlx-tray"]) == 1 and "Open it yourself" in said[0]

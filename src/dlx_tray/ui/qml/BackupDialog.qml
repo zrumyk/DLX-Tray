@@ -37,6 +37,8 @@ ModalDialog {
         readonly property bool scrolls: body.implicitHeight > most
 
         Layout.fillWidth: true
+        // The frame of the focus stands around the buttons of a choice.
+        Layout.leftMargin: -3
         Layout.preferredHeight: Math.min(body.implicitHeight, most)
         visible: body.implicitHeight > 0
         contentWidth: availableWidth
@@ -45,7 +47,8 @@ ModalDialog {
 
         ColumnLayout {
             id: body
-            width: view.width - (view.scrolls ? Theme.gapMedium : 0)
+            x: 3
+            width: view.width - x - (view.scrolls ? Theme.gapMedium : 0)
             spacing: Theme.gapMedium
 
             Paragraph {
@@ -129,7 +132,7 @@ ModalDialog {
             }
             Paragraph {
                 visible: dialog.stage === "restore"
-                text: qsTr("The app starts again. You can go back for 7 days.")
+                text: qsTr("The app starts again. For 7 days you can go back to the data as it is now.")
                 color: Theme.muted
                 font.pixelSize: Theme.noteText
             }

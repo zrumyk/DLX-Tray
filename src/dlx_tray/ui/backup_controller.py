@@ -28,6 +28,8 @@ from dlx_tray.ui.qt_property import qt_property
 log = logging.getLogger(__name__)
 
 type Stage = Literal["", "make", "work", "restore", "problem"]
+# What the button beside a message does.
+type Action = Literal["", "show", "again"]
 
 
 class _Work[T](QThread):
@@ -91,6 +93,7 @@ class Backups(QObject):
         self._problem: dict[str, str] = {}
         self._made: Path | None = None
         self._note = ""
+        self._note_action: Action = ""
         self._note_warns = False
         self._result: Result | None = None
         self._lacks_key = False
@@ -166,22 +169,24 @@ class Backups(QObject):
 
     @qt_property(str, notify=changed)
     def note(self) -> str:
-        """The last result, for the settings."""
-        return self._note or self._result_text
+        """What the last action has done, for the settings."""
+        return self._note
 
     @qt_property(bool, notify=changed)
     def note_warns(self) -> bool:
-        return bool(self._note) and self._note_warns
+        return self._note_warns
 
     @qt_property(str, notify=changed)
     def note_action(self) -> str:
-        """What the button beside the note does: `show`, `again`, `undo` or nothing."""
-        if self._note:
-            return "again" if self._note_warns else "show"
-        return "undo" if self._result is not None and self._result.can_undo else ""
+        return self._note_action
 
-    @property
-    def _result_text(self) -> str:
+    @qt_property(bool, notify=changed)
+    def can_go_back(self) -> bool:
+        return self._result is not None and self._result.can_undo
+
+    @qt_property(str, notify=changed)
+    def result(self) -> str:
+        """What the last restore has done. It stays as long as there is a way back."""
         result = self._result
         if result is None:
             return ""
@@ -203,6 +208,12 @@ class Backups(QObject):
         known = added.known_glossaries + added.known_saved + added.known_history
         if result.mode == "merge" and known:
             parts.append(self.tr("Already here before: {count}.").format(count=known))
+        if added.dropped:
+            parts.append(
+                self.tr("Oldest history entries over the limit are left out: {count}.").format(
+                    count=added.dropped
+                )
+            )
         if self._lacks_key:
             parts.append(self.tr("Keys are not in a backup. If you use a DeepL key, enter it."))
         return " ".join(parts)
@@ -282,7 +293,8 @@ class Backups(QObject):
                         "Backup saved. Glossaries: {glossaries}, saved translations: {saved}, "
                         "history: {history}, with the settings."
                     )
-                ).format(glossaries=counts.glossaries, saved=counts.saved, history=counts.history)
+                ).format(glossaries=counts.glossaries, saved=counts.saved, history=counts.history),
+                action="show",
             )
             return
         if isinstance(work.error, PermissionError | FileNotFoundError):
@@ -292,7 +304,7 @@ class Backups(QObject):
         else:
             reason = self.tr("Could not make the backup.")
         rest = self.tr("No incomplete file is left.")
-        self._set_note(f"{reason} {rest}", warns=True)
+        self._set_note(f"{reason} {rest}", warns=True, action="again")
 
     @Slot()
     def show_in_folder(self) -> None:
@@ -362,19 +374,23 @@ class Backups(QObject):
             return
         folder, source, limit = self._folder, self._source, self.history_limit
         self._start(
-            lambda _work: restore.stage(folder, source, mode, history_limit=limit),
+            lambda work: restore.stage(
+                folder, source, mode, history_limit=limit, progress=work.report
+            ),
             self._staged,
             self.tr("Preparing the restart…"),
         )
 
     def _staged(self, work: _Work[None]) -> None:
-        if isinstance(work.error, BackupCancelledError):
+        if work.cancelled.is_set():
+            # Too late for the thread, but not for the next start.
+            restore.withdraw(self._folder)
             self._show("")
         elif work.error is not None:
             self._show_problem(work.error)
         else:
-            self._show("")
             self.restarts = True
+            self._show("")
             self.restart_requested.emit()
 
     def withdraw(self) -> None:
@@ -382,10 +398,11 @@ class Backups(QObject):
         if self.restarts:
             self.restarts = False
             restore.withdraw(self._folder)
+            self.changed.emit()
 
     @Slot()
     def ask_to_undo(self) -> None:
-        if not self._stage and self._result is not None and self._result.can_undo:
+        if not self._stage and self.can_go_back:
             self._start(
                 lambda _work: restore.count_changes(self._folder),
                 self._changes_counted,
@@ -461,7 +478,8 @@ class Backups(QObject):
     def _start[T](
         self, work: Callable[[_Work[T]], T], done: Callable[[_Work[T]], None], title: str
     ) -> None:
-        self._note = ""
+        # Told together with the new stage.
+        self._note, self._note_warns, self._note_action = "", False, ""
         self._share = 0.0
         self._title = title
         self._work = running = _Work(work, self)
@@ -491,13 +509,16 @@ class Backups(QObject):
         for work in tuple(self._running):
             work.cancelled.set()
             work.wait()
+        if self._running and not self.restarts:
+            # It could have been the preparation of a restore.
+            restore.withdraw(self._folder)
 
     def _show(self, stage: Stage) -> None:
         self._stage = stage
         self.changed.emit()
 
-    def _set_note(self, text: str, *, warns: bool = False) -> None:
-        self._note, self._note_warns = text, warns
+    def _set_note(self, text: str, *, warns: bool = False, action: Action = "") -> None:
+        self._note, self._note_warns, self._note_action = text, warns, action
         self.changed.emit()
 
 

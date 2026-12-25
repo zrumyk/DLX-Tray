@@ -15,7 +15,7 @@ import os
 import shutil
 import sqlite3
 from collections.abc import Callable, Sequence
-from contextlib import closing
+from contextlib import closing, suppress
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -25,7 +25,15 @@ from typing import Any, Literal
 from dlx_tray.config import LOCAL_PREFERENCES, Settings
 from dlx_tray.core.models import GlossaryEntry
 from dlx_tray.services import backup
-from dlx_tray.services.backup import GLOSSARIES, HISTORY, SETTINGS, Backup, BackupGlossary
+from dlx_tray.services.backup import (
+    GLOSSARIES,
+    HISTORY,
+    SETTINGS,
+    Backup,
+    BackupGlossary,
+    Progress,
+    no_progress,
+)
 from dlx_tray.services.glossary import GlossaryStore
 from dlx_tray.services.history import HistoryEntry, create_database
 
@@ -78,9 +86,23 @@ class Result:
 # While the app runs
 
 
-def stage(data_dir: Path, source: Path, mode: Mode, *, history_limit: int) -> None:
-    """Ask the next start for a restore. Nothing else changes now."""
-    following = data_dir / _FOLDER / "next"
+def stage(
+    data_dir: Path,
+    source: Path,
+    mode: Mode,
+    *,
+    history_limit: int,
+    progress: Progress = no_progress,
+) -> None:
+    """Ask the next start for a restore. Nothing else changes now.
+
+    `progress` can raise `BackupCancelledError` until the marker stands.
+    """
+    area = data_dir / _FOLDER
+    following = area / "next"
+    if _is_finished(following):
+        # The copies of the last restore still have to move, and an undo needs them.
+        _sort(area)
     _delete(following)
     following.mkdir(parents=True)
     try:
@@ -88,7 +110,8 @@ def stage(data_dir: Path, source: Path, mode: Mode, *, history_limit: int) -> No
             shutil.copyfile(source, following / _BACKUP)
             _flush(following / _BACKUP)
             # The file can have changed since it was shown.
-            backup.read(following / _BACKUP)
+            backup.read(following / _BACKUP, progress)
+        progress(1.0)
         _write(following / _MARKER, _marker("waiting", mode=mode, history_limit=history_limit))
     except BaseException:
         _delete(following)
@@ -105,7 +128,7 @@ def withdraw(data_dir: Path) -> None:
 
 
 def last_result(data_dir: Path) -> Result | None:
-    folder = data_dir / _FOLDER / "last"
+    folder = _last(data_dir)
     data = _read(folder / _RESULT)
     if data is None:
         return None
@@ -125,30 +148,44 @@ def take_failure(data_dir: Path) -> Failure | None:
     """Why the last restore changed nothing. It is said only once."""
     path = data_dir / _FOLDER / _FAILURE
     data = _read(path)
-    path.unlink(missing_ok=True)
+    with suppress(OSError):
+        path.unlink(missing_ok=True)
     reason = data.get("reason") if data is not None else None
     return reason if reason in ("space", "stopped", "other") else None
 
 
 def mark_seen(data_dir: Path) -> None:
-    path = data_dir / _FOLDER / "last" / _RESULT
+    path = _last(data_dir) / _RESULT
     data = _read(path)
     if data is not None and data.get("is_new"):
-        _write(path, data | {"is_new": False})
+        # On a full disk it is shown once more.
+        with suppress(OSError):
+            _write(path, data | {"is_new": False})
 
 
 def forget_copies(data_dir: Path) -> None:
     """Delete the files from before the last restore, which also hold the old history."""
-    _delete(data_dir / _FOLDER / "last" / "old")
+    _delete(_last(data_dir) / "old")
 
 
 def has_copies(data_dir: Path) -> bool:
-    return (data_dir / _FOLDER / "last" / "old").is_dir()
+    return (_last(data_dir) / "old").is_dir()
+
+
+def _last(data_dir: Path) -> Path:
+    """Where the last restore is, also if another program has kept its folder from moving."""
+    area = data_dir / _FOLDER
+    return area / "next" if _is_finished(area / "next") else area / "last"
+
+
+def _is_finished(following: Path) -> bool:
+    marker = _read(following / _MARKER)
+    return marker is not None and marker.get("state") == "finished"
 
 
 def count_changes(data_dir: Path) -> int:
     """How many changes since the restore an undo would take away. New history would stay."""
-    data = _read(data_dir / _FOLDER / "last" / _RESULT)
+    data = _read(_last(data_dir) / _RESULT)
     if data is None:
         return 0
     before, now = data["after"], _fingerprint(data_dir, data["files"])
@@ -182,7 +219,11 @@ def carry_out(data_dir: Path, *, now: datetime | None = None) -> None:
         return
     now = now or datetime.now(UTC)
     following = area / "next"
-    marker = _read(following / _MARKER)
+    try:
+        marker = _read_marker(following / _MARKER)
+    except OSError as exc:
+        # It could say that the files are only half exchanged.
+        raise MixedDataError(type(exc).__name__) from exc
     match marker["state"] if marker is not None else "":
         case "waiting":
             assert marker is not None
@@ -239,9 +280,7 @@ def _restore(data_dir: Path, following: Path, marker: dict[str, Any], now: datet
         log.warning("Could not restore the data (%s)", type(exc).__name__)
         full = isinstance(exc, OSError) and exc.errno == errno.ENOSPC
         # SQLite has its own words for it.
-        full = full or (
-            isinstance(exc, sqlite3.Error) and exc.sqlite_errorcode == sqlite3.SQLITE_FULL
-        )
+        full = full or getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL
         _fail(data_dir, "space" if full else "other", exchanging)
         return
     _finish(data_dir / _FOLDER)
@@ -264,21 +303,23 @@ def _go_back(data_dir: Path, following: Path, marker: dict[str, Any]) -> None:
 
 def _finish(area: Path) -> None:
     """Everything is in its place, so only the copies are left to be sorted."""
-    following, last = area / "next", area / "last"
-    result = _read(following / _RESULT)
     try:
-        if result is None:
-            # Already moved by the start before.
-            _delete(following)
-            return
-        for name in ("new", *(("old",) if result["mode"] == "undo" else ())):
-            _delete(following / name)
-        (following / _BACKUP).unlink(missing_ok=True)
-        _delete(last)
-        (following / _MARKER).unlink(missing_ok=True)
-        _patiently(lambda: following.rename(last))
+        _sort(area)
     except OSError as exc:
+        # The next start tries again, and until then `next` serves as the last restore.
         log.warning("Could not sort the copies of a restore (%s)", type(exc).__name__)
+
+
+def _sort(area: Path) -> None:
+    following, last = area / "next", area / "last"
+    result = _patiently(lambda: json.loads((following / _RESULT).read_text(encoding="utf-8")))
+    if result["mode"] == "undo":
+        _delete(following / "old")
+    _delete(following / "new")
+    _patiently(lambda: (following / _BACKUP).unlink(missing_ok=True))
+    _delete(last)
+    # The marker goes along. Without it a start would take the copies for leftovers.
+    _patiently(lambda: following.rename(last))
 
 
 def _fail(data_dir: Path, reason: Failure, exchanging: dict[str, Any] | None = None) -> None:
@@ -320,12 +361,15 @@ def _build(data_dir: Path, new: Path, copy: Backup, marker: dict[str, Any]) -> A
         limit = marker["history_limit"]
     else:
         limit = Settings.model_validate(copy.settings).history_limit
-    history, known_history, dropped = tuple(present), 0, 0
+    history, brought_history, known_history, dropped = tuple(present), 0, 0, 0
     if copy.history is not None:
+        here = {(entry.created_at, entry.key) for entry in present} if merges else set()
         history = merged_history(present if merges else (), copy.history)
-        known_history = (len(present) if merges else 0) + len(copy.history) - len(history)
         dropped = max(0, len(history) - limit)
         history = history[dropped:]
+        brought = {(entry.created_at, entry.key) for entry in copy.history}
+        known_history = len(brought & here)
+        brought_history = sum((entry.created_at, entry.key) in brought - here for entry in history)
     create_database(
         new / HISTORY, history, sorted(saved.values(), key=lambda entry: entry.created_at)
     )
@@ -337,6 +381,12 @@ def _build(data_dir: Path, new: Path, copy: Backup, marker: dict[str, Any]) -> A
         numbers = _add_glossaries(new / GLOSSARIES, copy.glossaries)
         brought = len(numbers)
         settings = dict(copy.settings)
+        if copy.history is None:
+            # The history stays, so a smaller limit must not cut it.
+            settings.pop("history_limit", None)
+            present_settings = backup.read_settings(data_dir)
+            if "history_limit" in present_settings:
+                settings["history_limit"] = present_settings["history_limit"]
         chosen = settings.get("chosen_glossaries")
         if isinstance(chosen, list):
             settings["chosen_glossaries"] = [
@@ -346,7 +396,7 @@ def _build(data_dir: Path, new: Path, copy: Backup, marker: dict[str, Any]) -> A
     return Added(
         glossaries=brought,
         saved=len(copy.saved) - known_saved,
-        history=len(copy.history or ()) - known_history,
+        history=brought_history,
         known_glossaries=len(copy.glossaries) - brought,
         known_saved=known_saved,
         known_history=known_history,
@@ -394,7 +444,7 @@ def _terms(entries: Sequence[GlossaryEntry]) -> frozenset[GlossaryEntry]:
 
 
 def _build_undo(data_dir: Path, new: Path) -> Added:
-    last = data_dir / _FOLDER / "last"
+    last = _last(data_dir)
     old = last / "old"
     result = json.loads((last / _RESULT).read_text(encoding="utf-8"))
     after = result["after"]
@@ -439,8 +489,16 @@ def _marker(state: str, **values: object) -> dict[str, Any]:
 
 def _read(path: Path) -> dict[str, Any] | None:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        return _read_marker(path)
+    except OSError:
+        return None
+
+
+def _read_marker(path: Path) -> dict[str, Any] | None:
+    """Only a missing or damaged file is nothing. One that is held for a moment is not."""
+    try:
+        data = json.loads(_patiently(lambda: path.read_text(encoding="utf-8")))
+    except (FileNotFoundError, NotADirectoryError, ValueError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -480,12 +538,11 @@ def _delete(folder: Path) -> None:
     shutil.rmtree(folder, ignore_errors=True)
 
 
-def _patiently(action: Callable[[], object]) -> None:
+def _patiently[T](action: Callable[[], T]) -> T:
     deadline = monotonic() + _PATIENCE
     while True:
         try:
-            action()
-            return
+            return action()
         except PermissionError:
             if monotonic() >= deadline:
                 raise
