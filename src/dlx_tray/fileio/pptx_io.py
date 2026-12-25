@@ -28,6 +28,7 @@ class Presentation:
 
         self._translate(collect)
         self.segments = tuple(segments)
+        self.left = self._count_left()
 
     def save(self, destination: Path, translations: tuple[str, ...]) -> None:
         if len(translations) != len(self.segments):
@@ -41,6 +42,17 @@ class Presentation:
             write_txt(destination, slides_text(slides))
         else:
             self._package.write(destination, changed)
+
+    def _count_left(self) -> tuple[tuple[str, int], ...]:
+        """SmartArt and comments have parts of their own, which stay as they are."""
+        kinds = Counter(
+            kind
+            for name in self._parts
+            for kind, target in self._package.related(name).values()
+            if target in self._package
+        )
+        found = (("diagrams", kinds["diagramData"]), ("comments", kinds["comments"]))
+        return tuple((kind, count) for kind, count in found if count)
 
     def _text_parts(self) -> Iterator[str]:
         """Follow the order of the slides, each with its charts and its notes."""

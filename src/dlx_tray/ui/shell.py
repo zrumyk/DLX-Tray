@@ -239,6 +239,7 @@ class Shell(QObject):
         self.files.changed.connect(self.file_changed)
         self._answer: Callable[[bool, bool], None] | None = None
         self._file_dialog_open = False
+        self._left_shown = False
         self._discard_confirmed = False
         # The same answer, but only for the exit that ends in an update.
         self._update_discards = False
@@ -606,6 +607,16 @@ class Shell(QObject):
             return
         index = selected_filter if 0 <= selected_filter < len(suffixes) else 0
         self.files.save(Path(url.toLocalFile()), suffixes[index])
+
+    @qt_property(bool, notify=dialog_changed)
+    def left_shown(self) -> bool:
+        """Whether the list of what a file keeps in its language is open."""
+        return self._left_shown
+
+    @Slot(bool)
+    def show_left(self, shown: bool) -> None:
+        self._left_shown = shown
+        self.dialog_changed.emit()
 
     @Slot()
     def save_rejected(self) -> None:
@@ -1272,6 +1283,7 @@ class Shell(QObject):
             or self._selection is not None
             or self._capture_waits
             or self.capture.is_active
+            or self._left_shown
         )
 
     @property

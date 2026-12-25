@@ -354,6 +354,70 @@
         <translation>У файлі немає тексту для перекладу.</translation>
     </message>
     <message>
+        <source>formulas</source>
+        <translation>формули</translation>
+    </message>
+    <message>
+        <source>They stay as they were.</source>
+        <translation>Лишаються такими, як були.</translation>
+    </message>
+    <message>
+        <source>fields, such as the contents and references</source>
+        <translation>поля, як-от зміст і посилання</translation>
+    </message>
+    <message>
+        <source>Word writes them anew: Ctrl+A, then F9.</source>
+        <translation>Word оновить їх сам: Ctrl+A, потім F9.</translation>
+    </message>
+    <message>
+        <source>comments</source>
+        <translation>коментарі</translation>
+    </message>
+    <message>
+        <source>They belong to their authors.</source>
+        <translation>Вони належать своїм авторам.</translation>
+    </message>
+    <message>
+        <source>charts</source>
+        <translation>діаграми</translation>
+    </message>
+    <message>
+        <source>Change their texts in the program itself.</source>
+        <translation>Змініть їхні тексти в самій програмі.</translation>
+    </message>
+    <message>
+        <source>SmartArt</source>
+        <translation>SmartArt</translation>
+    </message>
+    <message>
+        <source>Change its texts in the program itself.</source>
+        <translation>Змініть його тексти в самій програмі.</translation>
+    </message>
+    <message>
+        <source>lists and placeholders of forms</source>
+        <translation>списки й підказки у формах</translation>
+    </message>
+    <message>
+        <source>Their texts have to match the choices.</source>
+        <translation>Їхній текст має збігатися з варіантами вибору.</translation>
+    </message>
+    <message>
+        <source>text boxes</source>
+        <translation>текстові поля</translation>
+    </message>
+    <message>
+        <source>The app translates only the cells.</source>
+        <translation>Програма перекладає лише клітинки.</translation>
+    </message>
+    <message>
+        <source>other parts</source>
+        <translation>інше</translation>
+    </message>
+    <message>
+        <source>Embedded documents and small notes over letters.</source>
+        <translation>Вбудовані документи й підписи над літерами.</translation>
+    </message>
+    <message>
         <source>{format} · as the original</source>
         <translation>{format} · як оригінал</translation>
     </message>
@@ -483,6 +547,18 @@
     <message>
         <source>Parts left in the source language: %1. The file is not translated completely.</source>
         <translation>Частин лишилося мовою оригіналу: %1. Файл перекладено не повністю.</translation>
+    </message>
+    <message>
+        <source>Not translated: %1.</source>
+        <translation>Не перекладено: %1.</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation>Докладніше</translation>
     </message>
     <message>
         <source>Another source language is chosen. This is the last translation.</source>
@@ -1540,6 +1616,17 @@
     <message>
         <source>Auto-detect</source>
         <translation>Автовизначення</translation>
+    </message>
+</context>
+<context>
+    <name>LeftDialog</name>
+    <message>
+        <source>What stays as it is</source>
+        <translation>Що лишилося без змін</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрити</translation>
     </message>
 </context>
 <context>

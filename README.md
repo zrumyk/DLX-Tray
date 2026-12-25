@@ -63,7 +63,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 ### Documents, history, and diagnostics
 - Choose the format of the translated file beside **Save…**. Word, PowerPoint, PDF, subtitle, and Markdown files can also be
   saved as plain text, Excel workbooks cannot. The text of a Word file has no headers, footers, footnotes, or list numbers.
-  Text boxes, content controls, and tracked insertions in Word files are not translated and stay in the original language.
+  Text boxes, form fields, footnotes, endnotes, and tracked insertions of a Word file are translated too, and insertions stay
+  marked. Formulas, fields such as the contents, lists of choices, charts, and comments stay, and the page names them with their number.
 - On the **Files** page, open or drag-and-drop `.txt` (encoding auto-detected, saved as UTF-8),
   `.docx` (preserving headings, lists, tables, headers, and footers), and text-layer `.pdf` files
   (reconstructing paragraphs across page breaks and exporting to `.docx` or `.txt`).
