@@ -31,7 +31,7 @@ Rectangle {
     function followWork(): void {
         const held = Window.activeFocusItem;
         if (visible && (opens || !held || !held.visible || [add, cancel, save, start].includes(held)))
-            Qt.callLater(takeFocus);
+            focusing.restart();
         opens = false;
     }
     function saveAll(): void {
@@ -47,11 +47,21 @@ Rectangle {
     }
 
     onRunningChanged: followWork()
-    onBusyChanged: Qt.callLater(() => {
+    onBusyChanged: settled.restart()
+
+    // Both go away together with the list, which a delayed function would not.
+    Timer {
+        id: settled
+        interval: 0
         // Between two files it is free for a moment.
-        if (!busy && !running)
-            followWork();
-    })
+        onTriggered: if (!sheet.busy && !sheet.running)
+            sheet.followWork()
+    }
+    Timer {
+        id: focusing
+        interval: 0
+        onTriggered: sheet.takeFocus()
+    }
 
     radius: Theme.panelRadius
     color: queue.finished ? Theme.result : Theme.surface
