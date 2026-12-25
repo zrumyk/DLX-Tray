@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 import lxml.etree as etree
@@ -18,7 +18,7 @@ class Presentation:
     compares_words = False
 
     def __init__(self, data: bytes) -> None:
-        self._package = OfficePackage(data)
+        self.package = OfficePackage(data)
         self._parts = tuple(self._text_parts())
         segments: list[str] = []
 
@@ -30,7 +30,12 @@ class Presentation:
         self.segments = tuple(segments)
         self.left = self._count_left()
 
-    def save(self, destination: Path, translations: tuple[str, ...]) -> None:
+    def save(
+        self,
+        destination: Path,
+        translations: tuple[str, ...],
+        pictures: Mapping[str, bytes] | None = None,
+    ) -> None:
         if len(translations) != len(self.segments):
             raise ValueError("Invalid file translation export.")
         remaining = iter(translations)
@@ -38,29 +43,29 @@ class Presentation:
         if destination.suffix.lower() == ".txt":
             from .plain import slides_text
 
-            slides = (changed.get(name, self._package.xml(name)) for name in self._parts)
+            slides = (changed.get(name, self.package.xml(name)) for name in self._parts)
             write_txt(destination, slides_text(slides))
         else:
-            self._package.write(destination, changed)
+            self.package.write(destination, {**changed, **(pictures or {})})
 
     def _count_left(self) -> tuple[tuple[str, int], ...]:
         """SmartArt, new charts and comments have parts of their own, which stay as they are."""
         left: Counter[str] = Counter()
         for name in self._parts:
-            for kind, target in self._package.related(name).values():
-                if target not in self._package:
+            for kind, target in self.package.related(name).values():
+                if target not in self.package:
                     continue
                 if kind == "diagramData":
                     left["diagrams"] += 1
                 elif kind == "chartEx":
                     left["charts"] += 1
                 elif kind == "comments":
-                    left["comments"] += len(list(self._package.xml(target).iter("{*}cm")))
+                    left["comments"] += len(list(self.package.xml(target).iter("{*}cm")))
         return tuple((kind, count) for kind, count in left.items() if count)
 
     def _text_parts(self) -> Iterator[str]:
         """Follow the order of the slides, each with its charts and its notes."""
-        package = self._package
+        package = self.package
         main = package.main_part()
         slides = package.related(main)
         seen: set[str] = set()
@@ -80,7 +85,7 @@ class Presentation:
     def _translate(self, translate: Callable[[str], str]) -> dict[str, etree._Element]:
         changed: dict[str, etree._Element] = {}
         for name in self._parts:
-            root = self._package.xml(name)
+            root = self.package.xml(name)
             # Every paragraph has to be visited, so no lazy any().
             results = [_translate_paragraph(item, translate) for item in _paragraphs(root)]
             if any(results):

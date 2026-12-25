@@ -1,0 +1,395 @@
+"""Read the pictures of a document, translate their text and draw it into new bytes (ADR-088)."""
+
+from collections.abc import Callable, Iterator
+from io import BytesIO
+from pathlib import Path
+from threading import Event
+
+import pytest
+from docx import Document
+from docx.shared import Cm
+from PIL import Image, ImageChops, ImageDraw, ImageFont
+from PySide6.QtCore import QUrl
+from pytestqt.qtbot import QtBot
+from tests.fakes.fake_dlx import FakeDLX, FakeDLXFactory
+from tests.ui.qml_view import choose_file, click, file_result, item, open_page
+
+from dlx_tray.core.models import Language
+from dlx_tray.core.pipeline import TranslationJob
+from dlx_tray.fileio.pictures import DocumentPicture
+from dlx_tray.providers.deeplx import DeeplxTranslator
+from dlx_tray.services import ocr
+from dlx_tray.services.ocr import Fragment, Recognition
+from dlx_tray.ui import document_pictures
+from dlx_tray.ui.document_pictures import PictureReading, TranslatedPictures, read_pictures
+from dlx_tray.ui.shell import Shell
+
+WORDS = "Turn left here"
+INK = (20, 40, 60)
+
+
+def draw(text: str = WORDS, mode: str = "RGB", ground: object = "white") -> Image.Image:
+    image = Image.new(mode, (420, 90), ground)  # type: ignore[arg-type]
+    ink = INK if mode == "RGB" else (*INK, 255) if mode == "RGBA" else 0
+    ImageDraw.Draw(image).text((20, 25), text, fill=ink, font=ImageFont.truetype("segoeui.ttf", 28))
+    return image
+
+
+def data_of(image: Image.Image, kind: str = "PNG", **options: object) -> bytes:
+    stream = BytesIO()
+    image.save(stream, kind, **options)
+    return stream.getvalue()
+
+
+def opened(data: bytes) -> Image.Image:
+    image = Image.open(BytesIO(data))
+    image.load()
+    return image
+
+
+def fragment(text: str, left: float = 20, *, doubtful: bool = False) -> Fragment:
+    width = ImageFont.truetype("segoeui.ttf", 28).getlength(text)
+    return Fragment(text, left, 33, left + width, 60, width / 3, 95, doubtful=doubtful)
+
+
+class Engine:
+    """Answers without the engine: the same lines for every picture, or the next answer."""
+
+    def __init__(self) -> None:
+        self.lines = (fragment(WORDS),)
+        self.answers: list[Recognition | Exception] = []
+        self.languages: list[Language] = []
+        self.held = Event()
+        self.held.set()
+
+    def __call__(
+        self, picture: ocr.Picture, language: Language, *, cancel: Event, **_options: object
+    ) -> Recognition:
+        self.languages.append(language)
+        self.held.wait(5)
+        answer = self.answers.pop(0) if self.answers else Recognition("", fragments=self.lines)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+@pytest.fixture
+def engine(monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
+    engine = Engine()
+    monkeypatch.setattr(ocr, "recognize", engine)
+    yield engine
+    engine.held.set()
+
+
+def read(
+    *pictures: DocumentPicture,
+    source: Language = Language.AUTO,
+    target: Language = Language.UK,
+    beside: str = "",
+) -> PictureReading:
+    return read_pictures(
+        pictures, source, target, Event(), lambda _number, _total: None, beside=(beside,)
+    )
+
+
+def place(data: bytes, name: str = "a.png", **values: object) -> DocumentPicture:
+    return DocumentPicture([name], data, 1, **values)  # type: ignore[arg-type]
+
+
+def translated(picture: DocumentPicture, answer: str = "Ліворуч") -> bytes:
+    (data,) = TranslatedPictures(read(picture), [answer]).files().values()
+    return data
+
+
+@pytest.mark.usefixtures("qapp", "engine")
+@pytest.mark.parametrize(
+    ("kind", "mode", "ground"),
+    [
+        ("PNG", "RGB", "white"),
+        ("PNG", "L", 255),
+        ("PNG", "1", 1),
+        ("PNG", "P", 255),
+        ("JPEG", "RGB", "white"),
+        ("JPEG", "L", 255),
+        ("JPEG", "CMYK", (0, 0, 0, 0)),
+        ("GIF", "P", 255),
+        ("BMP", "RGB", "white"),
+        ("TIFF", "1", 1),
+    ],
+)
+def test_the_new_picture_has_the_format_and_size_of_the_old_one(
+    kind: str, mode: str, ground: object
+) -> None:
+    image = draw().convert(mode) if mode in ("P", "CMYK") else draw(mode=mode, ground=ground)
+    old = data_of(image, kind, dpi=(144, 144))
+    new = translated(place(old))
+    result, before = opened(new), opened(old)
+    assert (result.format, result.size) == (kind, before.size)
+    if mode in ("1", "L"):
+        assert result.mode == mode
+    if kind != "GIF":
+        assert result.info["dpi"][0] == pytest.approx(144, abs=1)
+    # Only the line with the text differs.
+    changed = ImageChops.difference(before.convert("L"), result.convert("L"))
+    box = changed.point([255 * (value > 40) for value in range(256)]).getbbox()
+    assert box is not None and box[1] >= 20 and box[3] <= 75 and box[0] >= 15
+
+
+@pytest.mark.usefixtures("qapp", "engine")
+def test_an_empty_ground_stays_empty() -> None:
+    result = opened(translated(place(data_of(draw(mode="RGBA", ground=(0, 0, 0, 0))))))
+    alpha = result.getchannel("A")
+    assert result.mode == "RGBA" and alpha.getextrema() == (0, 255)
+    # The letters are there, and no box is around them.
+    assert alpha.getpixel((21, 31)) == 0
+    assert sum(alpha.histogram()[128:]) < 0.2 * alpha.width * alpha.height
+
+
+@pytest.mark.usefixtures("qapp", "engine")
+def test_a_filled_place_of_a_transparent_picture_keeps_its_colour() -> None:
+    image = Image.new("RGBA", (420, 90), (0, 0, 0, 0))
+    image.paste(draw(mode="RGBA", ground=(200, 220, 240, 255)).crop((5, 5, 415, 85)), (5, 5))
+    result = opened(translated(place(data_of(image))))
+    assert result.getpixel((19, 34)) == (200, 220, 240, 255) and result.getpixel((1, 1))[3] == 0  # type: ignore[index]
+
+
+@pytest.mark.usefixtures("qapp")
+def test_what_cannot_be_translated_is_left_and_counted(engine: Engine) -> None:
+    data = data_of(draw())
+    engine.answers = [
+        Recognition(""),
+        Recognition("", fragments=(fragment("2026"), fragment("a", 300))),
+        Recognition("", fragments=(fragment(WORDS),), unsure=True),
+        Recognition("", fragments=(fragment(WORDS, doubtful=True),)),
+        ocr.OcrTimeoutError(),
+        RuntimeError(),
+        Recognition("", fragments=(fragment("Поверніть ліворуч біля мосту"),)),
+        Recognition("", fragments=(fragment(WORDS),)),
+    ]
+    reading = read(*[place(data)] * 8, place(b"\xff\xd8\xff damaged"))
+    assert reading.segments == (WORDS,)
+    assert reading.left == {"wordless": 2, "unsure": 2, "slow": 1, "unreadable": 2, "same": 1}
+
+
+@pytest.mark.usefixtures("qapp", "engine")
+def test_an_answer_that_changes_nothing_keeps_the_picture() -> None:
+    result = TranslatedPictures(read(place(data_of(draw()))), [WORDS])
+    assert not result.translated and result.left == (("same", 1),) and not result.files()
+
+
+def _with_emblem() -> bytes:
+    image = draw()
+    ImageDraw.Draw(image).ellipse((300, 5, 380, 85), fill="#c0392b")
+    return data_of(image)
+
+
+@pytest.mark.usefixtures("qapp", "engine")
+@pytest.mark.parametrize(
+    ("picture", "logo"),
+    [
+        (place(data_of(draw()), repeated=True), True),
+        (DocumentPicture(["a.png"], data_of(draw()), 3), True),
+        (place(_with_emblem(), height_cm=2.0), True),
+        # A large picture is no logo, and a small one without an emblem is a label.
+        (place(_with_emblem(), height_cm=6.0), False),
+        (place(data_of(draw()), height_cm=2.0), False),
+    ],
+)
+def test_logos_are_left(picture: DocumentPicture, logo: bool) -> None:
+    assert dict(read(picture).left) == ({"logos": 1} if logo else {})
+
+
+@pytest.mark.usefixtures("qapp")
+def test_a_long_text_in_a_header_is_no_logo(engine: Engine) -> None:
+    engine.lines = (fragment("Please return this form"),)
+    assert read(place(data_of(draw()), repeated=True)).segments == ("Please return this form",)
+
+
+@pytest.mark.usefixtures("qapp")
+def test_cyrillic_letters_beside_a_latin_text_are_read_again(engine: Engine) -> None:
+    data, mixed = data_of(draw()), Recognition("", fragments=(fragment("Мо swimming"),))  # noqa: RUF001
+    text = "The harbour office opens at nine in the morning. " * 3
+    engine.answers = [mixed, Recognition("", fragments=(fragment("No swimming"),))]
+    assert read(place(data), beside=text).segments == ("No swimming",)
+    assert engine.languages == [Language.AUTO, Language.DE]
+    # Too little text says nothing about the language of the document.
+    engine.answers = [mixed]
+    assert read(place(data), beside="Short").segments == (mixed.fragments[0].text,)
+
+
+def test_cancelling_ends_the_reading(engine: Engine) -> None:
+    cancel = Event()
+    cancel.set()
+    with pytest.raises(ocr.OcrCancelledError):
+        read_pictures([place(b"")], Language.EN, Language.UK, cancel, lambda _number, _total: None)
+    assert not engine.languages
+
+
+@pytest.fixture
+def server(fake_dlx: FakeDLXFactory) -> Iterator[FakeDLX]:
+    with fake_dlx([]) as server:
+        yield server
+
+
+@pytest.fixture
+def connected(shell: Shell, server: FakeDLX) -> Iterator[Shell]:
+    with DeeplxTranslator(server.url, server.token) as translator:
+        shell.set_dlx_connection("DLX", TranslationJob(translator=translator, request_delay=0))
+        open_page(shell, "files")
+        yield shell
+
+
+type MakeWord = Callable[..., Path]
+
+
+@pytest.fixture
+def make_word(tmp_path: Path) -> MakeWord:
+    def make(name: str = "file.docx", text: str = "Report") -> Path:
+        document = Document()
+        if text:
+            document.add_paragraph(text)
+        document.add_picture(BytesIO(data_of(draw())), height=Cm(4))
+        document.save(str(tmp_path / name))
+        return tmp_path / name
+
+    return make
+
+
+def _idle(shell: Shell, qtbot: QtBot) -> None:
+    qtbot.waitUntil(lambda: not shell.is_busy and not shell.files.queue.running, timeout=10_000)
+
+
+def _picture(path: Path) -> bytes:
+    (part,) = Document(str(path)).part.package.image_parts  # type: ignore[union-attr]
+    return part.blob
+
+
+def test_a_word_file_with_its_picture_is_translated_in_one_request(
+    connected: Shell,
+    qtbot: QtBot,
+    engine: Engine,
+    server: FakeDLX,
+    make_word: MakeWord,
+    tmp_path: Path,
+) -> None:
+    shell, asked = connected, []
+    server.on_request = lambda texts, step: asked.append(texts) or step
+    path, first, second = make_word(), tmp_path / "first.docx", tmp_path / "second.docx"
+    choose_file_and_wait(shell, qtbot, path)
+    tick = item(shell, "file_pictures")
+    assert tick.isVisible() and not tick.property("checked")
+    assert "images: 1" in shell.files.details
+
+    # Off by default: nothing is read, and the picture stays as it was.
+    click(shell, "file_translate")
+    _idle(shell, qtbot)
+    assert not engine.languages and asked == [["Report"]]
+    assert not item(shell, "file_pictures_done").isVisible()
+    choose_file(shell, "save_dialog", first)
+    _idle(shell, qtbot)
+    assert _picture(first) == _picture(path)
+
+    click(shell, "file_pictures")
+    engine.held.clear()
+    click(shell, "file_translate")
+    qtbot.waitUntil(lambda: bool(shell.files.reading))
+    assert item(shell, "result_line").property("text") == "Reading the text in images: 0 of 1"
+    assert not tick.isEnabled()
+    engine.held.set()
+    _idle(shell, qtbot)
+    assert asked[1:] == [["Report", WORDS]]
+    assert file_result(shell) == f"[UK] Report\n\n[UK] {WORDS}"
+    assert item(shell, "file_pictures_done").property("text") == "Images translated: 1 of 1."
+    choose_file(shell, "save_dialog", second)
+    _idle(shell, qtbot)
+    assert Document(str(second)).paragraphs[0].text == "[UK] Report"
+    assert _picture(second) != _picture(path)
+    assert opened(_picture(second)).size == opened(_picture(path)).size
+
+
+def choose_file_and_wait(shell: Shell, qtbot: QtBot, path: Path) -> None:
+    shell.open_files([QUrl.fromLocalFile(str(path))])
+    _idle(shell, qtbot)
+
+
+def test_a_file_with_only_pictures_needs_the_tick(
+    connected: Shell, qtbot: QtBot, engine: Engine, make_word: MakeWord
+) -> None:
+    shell = connected
+    choose_file_and_wait(shell, qtbot, make_word(text=""))
+    assert item(shell, "file_only_pictures").property("warns")
+    assert not item(shell, "file_translate").isEnabled()
+    shell.translate()
+    assert not shell.is_busy
+    click(shell, "file_pictures")
+    # A picture without a text gives a finished file with a count.
+    engine.answers = [Recognition("")]
+    click(shell, "file_translate")
+    _idle(shell, qtbot)
+    assert item(shell, "file_pictures_done").property("text") == "Images translated: 0 of 1."
+    click(shell, "file_pictures_details")
+    assert [part["name"] for part in shell.files.pictures_left] == ["images without words"]
+
+
+def test_the_reading_can_be_cancelled(
+    connected: Shell, qtbot: QtBot, engine: Engine, server: FakeDLX, make_word: MakeWord
+) -> None:
+    shell, asked = connected, []
+    server.on_request = lambda texts, step: asked.append(texts) or step
+    choose_file_and_wait(shell, qtbot, make_word())
+    click(shell, "file_pictures")
+    engine.held.clear()
+    click(shell, "file_translate")
+    qtbot.waitUntil(lambda: bool(engine.languages))
+    click(shell, "cancel")
+    engine.held.set()
+    _idle(shell, qtbot)
+    assert not asked and shell.files.progress == "new" and not shell.files.reading
+
+
+def test_the_queue_reads_the_pictures_of_each_file(
+    connected: Shell, qtbot: QtBot, engine: Engine, make_word: MakeWord, tmp_path: Path
+) -> None:
+    shell, queue = connected, connected.files.queue
+    paths = [make_word("one.docx"), make_word("two.docx", "")]
+    shell.open_files([QUrl.fromLocalFile(str(path)) for path in paths])
+    _idle(shell, qtbot)
+    # The second file has nothing but its picture.
+    assert [entry.state for entry in queue.entries] == ["waiting", "wordless"]
+    click(shell, "list_pictures")
+    assert [entry.state for entry in queue.entries] == ["waiting", "waiting"]
+    engine.held.clear()
+    click(shell, "list_translate")
+    qtbot.waitUntil(lambda: queue.entries[0].state == "images")
+    engine.held.set()
+    _idle(shell, qtbot)
+    assert [entry.state for entry in queue.entries] == ["done", "done"]
+    folder = tmp_path / "Out"
+    folder.mkdir()
+    shell.save_all_files(QUrl.fromLocalFile(str(folder)))
+    _idle(shell, qtbot)
+    for path in paths:
+        new = _picture(folder / f"{path.stem}-translated.docx")
+        assert new != _picture(path) and opened(new).size == (420, 90)
+
+
+def test_the_pictures_are_drawn_once(
+    connected: Shell,
+    qtbot: QtBot,
+    engine: Engine,
+    make_word: MakeWord,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    drawn, real = [], document_pictures.draw
+    monkeypatch.setattr(document_pictures, "draw", lambda *values: drawn.append(1) or real(*values))
+    choose_file_and_wait(connected, qtbot, make_word())
+    click(connected, "file_pictures")
+    click(connected, "file_translate")
+    _idle(connected, qtbot)
+    # The copy for the next start has the same pictures as the saved file.
+    qtbot.waitUntil(lambda: bool(connected.recovery._store.list()))
+    copy = _picture(connected.recovery._store.list()[0].content)
+    choose_file(connected, "save_dialog", tmp_path / "out.docx")
+    _idle(connected, qtbot)
+    assert drawn == [1] and _picture(tmp_path / "out.docx") == copy

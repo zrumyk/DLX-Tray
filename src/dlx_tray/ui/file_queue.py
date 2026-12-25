@@ -55,6 +55,9 @@ _MAX_SILENT_FILES = 2
 type State = Literal[
     "opening",
     "waiting",
+    # It has only images, and the user does not want them translated.
+    "wordless",
+    "images",
     "working",
     "paused",
     "stopping",
@@ -150,6 +153,7 @@ class FileQueue(QObject):
         self._languages: Languages = (Language.AUTO, Language.UK)
         # The pair that is chosen on the page now.
         self._chosen: Languages | None = None
+        self._translates_pictures = False
         self._worker: TranslationWorker | FileIOWorker | None = None
         # The file that is read or translated now.
         self._current: _Entry | None = None
@@ -161,6 +165,8 @@ class FileQueue(QObject):
         self._resume_at = 0.0
         # The requests of the job that wait for the end of a limit, with its time.
         self._callers: dict[int, float] = {}
+        # How many images of the present file are read, of how many.
+        self._read_pictures = (0, 0)
         # Whether the job ends the present pause and needs no answer.
         self._waits_itself = False
         self._note = ""
@@ -254,6 +260,10 @@ class FileQueue(QObject):
             details = describe_size(entry.size)
         else:
             details = self.tr("Characters: {count}").format(count=self._number(entry.characters))
+            if entry.source.picture_count:
+                details += "  ·  " + self.tr("images: {count}").format(
+                    count=entry.source.picture_count
+                )
             if entry.source.left:
                 left = sum(count for _kind, count in entry.source.left)
                 details += "  ·  " + self.tr("Left in the original language: {count}").format(
@@ -263,6 +273,10 @@ class FileQueue(QObject):
         words = {
             "opening": self.tr("Opening…"),
             "waiting": self.tr("Waiting"),
+            "wordless": self.tr("Only images. Tick “Translate images”."),
+            "images": self.tr("Reading images: {number} of {total}").format(
+                number=self._read_pictures[0], total=self._read_pictures[1]
+            ),
             "working": self.tr("Translating… {percent}%").format(percent=percent),
             "paused": self.tr("Paused by the limit, {percent}%").format(percent=percent),
             "stopping": self.tr("Cancelling…"),
@@ -284,6 +298,21 @@ class FileQueue(QObject):
     def _is_outdated(self, entry: _Entry) -> bool:
         """Whether a saved translation has another pair of languages than the page."""
         return entry.state == "saved" and self._chosen not in (None, entry.languages)
+
+    def _can_wait(self, entry: _Entry) -> bool:
+        return self._translates_pictures or bool(entry.source and entry.source.segments)
+
+    @qt_property(bool, notify=changed)
+    def has_pictures(self) -> bool:
+        return any(entry.source and entry.source.picture_count for entry in self.entries)
+
+    def set_pictures(self, translates: bool) -> None:
+        """Files with nothing but images wait only if their images are translated."""
+        self._translates_pictures = translates
+        for entry in self.entries:
+            if entry.state in ("waiting", "wordless"):
+                entry.state = "waiting" if self._can_wait(entry) else "wordless"
+                self._update(entry)
 
     def set_languages(self, languages: Languages) -> None:
         self._chosen = languages
@@ -382,7 +411,7 @@ class FileQueue(QObject):
         if entry is None:
             return
         if entry is self._current:
-            if entry.state in ("working", "paused"):
+            if entry.state in ("images", "working", "paused"):
                 self._cancels_one = True
                 self._operations.cancel()
                 self._cancels_one = False
@@ -473,7 +502,7 @@ class FileQueue(QObject):
         if entry is None:
             return
         self._timer.stop()
-        if entry.state in ("working", "paused"):
+        if entry.state in ("images", "working", "paused"):
             # The server can still take its time to answer.
             entry.state = "stopping"
             self._update(entry)
@@ -514,7 +543,7 @@ class FileQueue(QObject):
         entry = self._current
         if entry is not None:
             entry.source, entry.characters = opened.source, opened.characters
-            entry.state = "waiting"
+            entry.state = "waiting" if self._can_wait(entry) else "wordless"
             self._update(entry)
 
     @Slot(object)
@@ -537,6 +566,7 @@ class FileQueue(QObject):
         self._callers.clear()
         entry.state, entry.share, entry.problem = "working", 0.0, ""
         entry.languages = self._languages
+        worker.pictures_read.connect(self._show_reading)
         worker.progress.connect(self._show_progress)
         worker.retry_wait_started.connect(self._wait_started)
         worker.retry_wait_finished.connect(self._wait_finished)
@@ -551,6 +581,18 @@ class FileQueue(QObject):
         entry = self._current
         number = self.entries.index(entry) + 1 if entry in self.entries else 1
         return self.tr("File {number} of {total}").format(number=number, total=len(self.entries))
+
+    @Slot(int, int)
+    def _show_reading(self, number: int, total: int) -> None:
+        entry = self._current
+        if entry is None or entry.state not in ("working", "images"):
+            return
+        self._read_pictures = (number, total)
+        reads = number < total
+        entry.state = "images" if reads else "working"
+        entry.share = number / total if reads else 0.0
+        self._operations.report(number, total, self._position)
+        self._update(entry)
 
     @Slot(int, int, str)
     def _show_progress(self, processed: int, total: int, _text: str) -> None:
@@ -858,4 +900,9 @@ class FileQueue(QObject):
 def _write(entry: _Entry, destination: Path) -> None:
     source, result = entry.source, entry.result
     assert source is not None and result is not None and result.translations is not None
-    source.save(destination, result.translations, hyperlink_budget=result.hyperlink_budget)
+    source.save(
+        destination,
+        result.translations,
+        hyperlink_budget=result.hyperlink_budget,
+        pictures=result.picture_files() if destination.suffix.lower() != ".txt" else None,
+    )

@@ -13,11 +13,20 @@ from docx import Document
 from dlx_tray.core.chunker import paragraphs
 from dlx_tray.core.models import PhilologicalNote
 
-from .docx_io import _save_docx, _translate_document, validate_docx_package
+from .docx_io import (
+    _save_docx,
+    _translate_document,
+    replace_pictures,
+    validate_docx_package,
+)
 from .pdf_io import read_pdf, write_pdf_translation
 from .txt import check_input_file_size, read_txt, write_txt
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from .office import OfficePackage
+    from .pictures import DocumentPicture
     from .pieces import Piece
     from .pptx_io import Presentation
     from .xlsx_io import Workbook
@@ -45,6 +54,13 @@ class SourceFile:
     office: Presentation | Workbook | None = None
     # What stays in the original language: the kind of each part and how many there are.
     left: tuple[tuple[str, int], ...] = ()
+    # What can be read and drawn anew, and the pictures that nobody can change, by the reason.
+    pictures: tuple[DocumentPicture, ...] = ()
+    pictures_left: tuple[tuple[str, int], ...] = ()
+
+    @property
+    def picture_count(self) -> int:
+        return len(self.pictures) + sum(count for _kind, count in self.pictures_left)
 
     @property
     def output_suffixes(self) -> tuple[str, ...]:
@@ -91,9 +107,17 @@ class SourceFile:
                 from .xlsx_io import Workbook
 
                 office = (Presentation if suffix == ".pptx" else Workbook)(path.read_bytes())
-                if not office.segments:
+                pictures, pictures_left = _pictures(office.package)
+                if not office.segments and not pictures:
                     raise EmptyFileError
-                return cls(path, office.segments, office=office, left=office.left)
+                return cls(
+                    path,
+                    office.segments,
+                    office=office,
+                    left=office.left,
+                    pictures=pictures,
+                    pictures_left=pictures_left,
+                )
             case ".pdf":
                 return cls(path, tuple(read_pdf(path)))
             case ".docx":
@@ -107,10 +131,19 @@ class SourceFile:
                     return text
 
                 left = _translate_document(Document(BytesIO(package)), collect)
-                if not segments:
+                from .office import OfficePackage
+
+                pictures, pictures_left = _pictures(OfficePackage(package))
+                if not segments and not pictures:
                     raise EmptyFileError
-                kinds = tuple((kind, count) for kind, count in left.items() if count)
-                return cls(path, tuple(segments), package, left=kinds)
+                return cls(
+                    path,
+                    tuple(segments),
+                    package,
+                    left=tuple((kind, count) for kind, count in left.items() if count),
+                    pictures=pictures,
+                    pictures_left=pictures_left,
+                )
             case _:
                 raise ValueError("Unsupported input file format.")
 
@@ -167,7 +200,9 @@ class SourceFile:
         segment_notes: Sequence[tuple[PhilologicalNote, ...]] = (),
         include_notes_comments: bool = False,
         hyperlink_budget: int = 0,
+        pictures: Mapping[str, bytes] | None = None,
     ) -> None:
+        """Write the translation. New pictures take the places of the ones with their names."""
         suffix = destination.suffix.lower()
         if suffix not in self.output_suffixes or (
             not (self.docx_package and hyperlink_budget) and len(translations) != len(self.segments)
@@ -181,7 +216,7 @@ class SourceFile:
             raise SourceOverwriteError
 
         if self.office is not None:
-            self.office.save(destination, translations)
+            self.office.save(destination, translations, pictures)
         elif self.docx_package is not None:
             document = Document(BytesIO(self.docx_package))
             replacements = iter(translations)
@@ -205,6 +240,7 @@ class SourceFile:
 
                 write_txt(destination, document_text(document))
             else:
+                replace_pictures(document, pictures or {})
                 _save_docx(document, destination)
         elif self.path.suffix.lower() == ".pdf":
             write_pdf_translation(
@@ -225,3 +261,17 @@ class SourceFile:
         original = self.assemble(self.segments)
         write = subtitles_text if self.path.suffix.lower() == ".srt" else markdown_text
         return write(original, translations)
+
+
+def _pictures(
+    package: OfficePackage,
+) -> tuple[tuple[DocumentPicture, ...], tuple[tuple[str, int], ...]]:
+    from .pictures import find_pictures
+
+    try:
+        found = find_pictures(package)
+    except (KeyError, ValueError, OSError, SyntaxError):
+        # The text can be translated without them.
+        return (), ()
+    left = tuple((kind, count) for kind, count in found.left.items() if count)
+    return tuple(found.pictures), left

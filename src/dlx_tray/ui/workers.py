@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from threading import Event, Lock, get_ident
 from time import monotonic
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QThread, Signal
 
@@ -37,7 +38,11 @@ from dlx_tray.providers.base import BlockTranslator
 from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.providers.deeplx import PROVIDER_NAME as DLX_NAME
 from dlx_tray.services.history import HistoryStore
+from dlx_tray.services.ocr import OcrCancelledError
 from dlx_tray.services.term_extraction import extraction_request
+
+if TYPE_CHECKING:
+    from dlx_tray.ui.document_pictures import PictureReading, TranslatedPictures
 
 log = logging.getLogger(__name__)
 
@@ -137,6 +142,12 @@ class FileJobResult:
     translations: tuple[str, ...] | None
     hyperlink_budget: int = 0
     source_preview: str | None = None
+    # The images of the document, if the user wants them translated.
+    pictures: TranslatedPictures | None = None
+
+    def picture_files(self) -> dict[str, bytes]:
+        """Draw the translated images, which takes some time."""
+        return self.pictures.files() if self.pictures is not None else {}
 
 
 class TranslationWorker(QObject):
@@ -148,6 +159,8 @@ class TranslationWorker(QObject):
     chunk_failed = Signal(object, int)
     finished = Signal(object)
     failed = Signal()
+    # How many images are read, of how many.
+    pictures_read = Signal(int, int)
     history_saving = Signal()
     history_save_failed = Signal()
 
@@ -159,9 +172,12 @@ class TranslationWorker(QObject):
         target: Language,
         formality: Formality,
         open_history: Callable[[], HistoryStore] | None = None,
+        *,
+        reads_pictures: bool = False,
     ) -> None:
         super().__init__()
         self._job = job
+        self._reads_pictures = reads_pictures
         self._content = content
         self._source = source
         self._target = target
@@ -289,7 +305,14 @@ class TranslationWorker(QObject):
             segments, linked = source.ai_segments(self._job.chunk_budget)
             if linked:
                 budget = self._job.chunk_budget
+        own = len(segments)
+        reading = self._read_pictures(source)
+        if self._cancel.is_set():
+            return FileJobResult(JobResult("", None, cancelled=True), None)
+        if reading is not None:
+            segments = (*segments, *reading.segments)
         translations: list[str] = []
+        pictures: TranslatedPictures | None = None
         total = sum(bool(text.strip()) for text in segments)
         self.progress.emit(0, total, "")
 
@@ -350,12 +373,34 @@ class TranslationWorker(QObject):
                 target_offset += len(source.render(index, visible_results[index])) + separator
             annotations = replace(annotations, segments=tuple(adjusted))
         preview = replace(preview, text=preview_text, annotations=annotations)
+        if reading is not None and len(translations) == len(segments):
+            from dlx_tray.ui.document_pictures import TranslatedPictures
+
+            pictures = TranslatedPictures(reading, translations[own:])
         return FileJobResult(
             preview,
-            None if preview.cancelled or preview.error else tuple(translations),
+            None if preview.cancelled or preview.error else tuple(translations[:own]),
             budget,
-            source.assemble(visible_sources) if linked else None,
+            source.assemble(visible_sources) if linked or len(segments) > own else None,
+            pictures,
         )
+
+    def _read_pictures(self, source: SourceFile) -> PictureReading | None:
+        if not self._reads_pictures or not source.pictures:
+            return None
+        from dlx_tray.ui.document_pictures import read_pictures
+
+        try:
+            return read_pictures(
+                source.pictures,
+                self._source,
+                self._target,
+                self._cancel,
+                self.pictures_read.emit,
+                beside=source.segments,
+            )
+        except OcrCancelledError:
+            return None
 
 
 type Worker = TranslationWorker | FileIOWorker | TermExtractionWorker

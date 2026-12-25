@@ -1,0 +1,214 @@
+"""Find the pictures of an Office document and say which ones cannot be translated (ADR-088).
+
+This module knows places and bytes. The interface reads and draws the pictures.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from io import BytesIO
+from typing import TYPE_CHECKING
+
+import lxml.etree as etree
+
+from .office import OfficePackage, relation_id, tag
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+_EMU_PER_CM = 360_000
+# Shapes on these parts repeat on every page or slide.
+_REPEATED = ("header", "footer", "slideMaster", "slideLayout", "notesMaster", "handoutMaster")
+# The parts that a reader sees, from the main one on.
+_FOLLOWED = frozenset(
+    (
+        *_REPEATED[:4],
+        "slide",
+        "notesSlide",
+        "worksheet",
+        "chartsheet",
+        "drawing",
+        "chart",
+        "footnotes",
+        "endnotes",
+        "vmlDrawing",
+        "diagramDrawing",
+    )
+)
+_NAMED = frozenset(("slide", "worksheet", "chartsheet", "header", "footer"))
+_VECTOR_ENDINGS = (".emf", ".wmf", ".svg", ".emz", ".wmz", ".svgz")
+_MOST_PICTURE_BYTES = 64 * 1024 * 1024
+
+
+@dataclass(slots=True)
+class DocumentPicture:
+    """One picture, however often the document shows it."""
+
+    # The parts with these very bytes.
+    names: list[str]
+    data: bytes
+    uses: int = 0
+    # Whether it stands in a header, a footer or a master.
+    repeated: bool = False
+    # The largest height at which it is shown, or nothing if the document does not say it.
+    height_cm: float | None = None
+
+
+@dataclass(slots=True)
+class DocumentPictures:
+    pictures: list[DocumentPicture] = field(default_factory=list)
+    # Pictures that nobody can translate, by the reason.
+    left: Counter[str] = field(default_factory=Counter)
+
+    @property
+    def total(self) -> int:
+        return len(self.pictures) + sum(self.left.values())
+
+
+@dataclass(slots=True)
+class _Use:
+    name: str
+    repeated: bool
+    height_cm: float | None
+    has_svg: bool
+
+
+def find_pictures(package: OfficePackage) -> DocumentPictures:
+    """List every different picture in the order of the document."""
+    found = DocumentPictures()
+    by_name: dict[str, list[_Use]] = {}
+    for use in _uses(package):
+        by_name.setdefault(use.name, []).append(use)
+    by_data: dict[bytes, DocumentPicture] = {}
+    for name, uses in by_name.items():
+        if name.lower().endswith(_VECTOR_ENDINGS):
+            found.left["vectors"] += 1
+            continue
+        if package.size(name) > _MOST_PICTURE_BYTES:
+            found.left["unreadable"] += 1
+            continue
+        data = package.read(name)
+        kind = picture_kind(data)
+        # Word shows the drawing beside the pixels, so new pixels would change nothing.
+        if kind == "vector" or any(use.has_svg for use in uses):
+            found.left["vectors"] += 1
+            continue
+        if kind == "animation":
+            found.left["animations"] += 1
+            continue
+        if not kind:
+            found.left["unreadable"] += 1
+            continue
+        picture = by_data.get(data)
+        if picture is None:
+            picture = by_data[data] = DocumentPicture([], data)
+            found.pictures.append(picture)
+        picture.names.append(name)
+        picture.uses += len(uses)
+        # A picture that also stands in the text is no mere part of the page.
+        in_text = [use for use in uses if not use.repeated]
+        picture.repeated = not in_text and (picture.repeated or len(picture.names) == 1)
+        heights = [use.height_cm for use in uses if use.height_cm is not None]
+        if heights:
+            picture.height_cm = max(*heights, picture.height_cm or 0.0)
+    return found
+
+
+def picture_kind(data: bytes) -> str:
+    """Name the format by its first bytes, or say why nobody can translate it."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        # Every program that knows no animation shows only its first picture.
+        return "animation" if b"acTL" in data[:256] else "png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "animation" if _is_animated(data) else "gif"
+    if data.startswith(b"BM"):
+        return "bmp"
+    if data.startswith((b"II*\0", b"MM\0*")):
+        return "tif"
+    head = data[:512].lstrip().lower()
+    is_metafile = data.startswith((b"\xd7\xcd\xc6\x9a", b"\x01\0\x09\0")) or data[40:44] == b" EMF"
+    return "vector" if is_metafile or head.startswith((b"<svg", b"<?xml", b"<!doc")) else ""
+
+
+def _is_animated(data: bytes) -> bool:
+    from PIL import Image, UnidentifiedImageError
+
+    try:
+        with Image.open(BytesIO(data)) as image:
+            return getattr(image, "n_frames", 1) > 1
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        return False
+
+
+def _uses(package: OfficePackage) -> Iterator[_Use]:
+    """Follow the parts of the document and give every place of a picture."""
+    main = package.main_part()
+    waiting, seen = [(main, "", False)], {main}
+    while waiting:
+        name, own_kind, repeated = waiting.pop(0)
+        related = package.related(name)
+        # A sheet can have a million cells, and its pictures stand in a drawing of their own.
+        named: set[str] = set()
+        if related and own_kind != "worksheet":
+            root = package.xml(name)
+            for element in _shown(root):
+                yield from _uses_of(element, related, package, repeated=repeated)
+            if name == main:
+                named = {str(value) for element in root.iter() for value in element.attrib.values()}
+        for identity, (kind, target) in related.items():
+            if kind in _NAMED and identity not in named:
+                # A slide or a sheet that the document does not list is not shown.
+                continue
+            if kind in _FOLLOWED and target in package and target not in seen:
+                seen.add(target)
+                waiting.append((target, kind, repeated or kind in _REPEATED))
+
+
+def _shown(root: etree._Element) -> Iterator[etree._Element]:
+    """Skip the copy of a shape that only old programs show. Both have the same picture."""
+    for element in root.iter():
+        name = tag(element)
+        if name in ("blip", "imagedata", "fill") and not (
+            name != "blip" and any(tag(parent) == "Fallback" for parent in element.iterancestors())
+        ):
+            yield element
+
+
+def _uses_of(
+    element: etree._Element,
+    related: Mapping[str, tuple[str, str]],
+    package: OfficePackage,
+    *,
+    repeated: bool,
+) -> Iterator[_Use]:
+    identity = next(
+        (
+            str(value)
+            for name, value in element.attrib.items()
+            if str(name).endswith(("}embed", "}relid"))
+        ),
+        "",
+    ) or relation_id(element)
+    kind, name = related.get(identity, ("", ""))
+    if kind == "image" and name in package:
+        has_svg = any(tag(item) == "svgBlip" for item in element.iter())
+        yield _Use(name, repeated, _height_cm(element), has_svg)
+
+
+def _height_cm(element: etree._Element) -> float | None:
+    """The height of the shape around a picture, before it is turned."""
+    for parent in element.iterancestors():
+        if tag(parent) in ("inline", "anchor"):
+            size = parent.find("{*}extent")
+        elif tag(parent) in ("pic", "sp"):
+            size = parent.find("{*}spPr/{*}xfrm/{*}ext")
+        else:
+            continue
+        height = size.get("cy", "") if size is not None else ""
+        if height.isdecimal():
+            return int(height) / _EMU_PER_CM
+    return None

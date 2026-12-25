@@ -163,8 +163,8 @@ Rectangle {
             required property string words
             required property real share
             required property bool outdated
-            readonly property bool works: ["working", "paused", "stopping"].includes(state_name)
-            readonly property bool warns: ["bad", "failed", "paused"].includes(state_name)
+            readonly property bool works: ["images", "working", "paused", "stopping"].includes(state_name)
+            readonly property bool warns: ["bad", "wordless", "failed", "paused"].includes(state_name)
             readonly property bool translated: state_name === "done" || state_name === "saved"
 
             width: ListView.view.width
@@ -314,6 +314,15 @@ Rectangle {
             onTextChanged: if (text && sheet.visible)
                 Accessible.announce(text)
             onTriggered: sheet.queue.note_action === "folder" ? sheet.saveAll() : sheet.queue.show_in_folder(0)
+        }
+        ThemedCheck {
+            objectName: "list_pictures"
+            visible: sheet.queue.has_pictures
+            Layout.fillWidth: true
+            enabled: !sheet.busy && !sheet.queue.running
+            text: qsTr("Translate images")
+            checked: sheet.shell.file_controller.translates_pictures
+            onToggled: sheet.shell.file_controller.translate_pictures(checked)
         }
         RowLayout {
             Layout.fillWidth: true

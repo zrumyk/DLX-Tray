@@ -267,6 +267,39 @@ def draw_enlarged(
     return result
 
 
+def erase_text(picture: QImage, original: QImage, drawn: Sequence[DrawnText], label: Label) -> None:
+    """Take the old text out of a picture with transparency, whose empty parts stay empty."""
+    painter = QPainter(picture)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    for item in drawn:
+        place = item.place
+        empty = place.plain and _is_transparent(original, place)
+        for line in place.lines if empty else ():
+            area = QRectF(line.left - 2, line.top - 2, line.width + 5, line.height + 5)
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+            painter.fillRect(area.toAlignedRect(), Qt.GlobalColor.transparent)
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        if not empty:
+            _erase(painter, (place,))
+        _draw_label(painter, place, item.rect, label)
+    painter.end()
+
+
+def _is_transparent(picture: QImage, place: Place) -> bool:
+    """Whether the ground around the letters of a place is empty."""
+    box = place.box
+    middle = (box.top + box.bottom) // 2
+    points = [
+        (x, y) for y in (box.top - 2, middle, box.bottom + 2) for x in (box.left - 2, box.right + 2)
+    ]
+    seen = [
+        picture.pixelColor(x, y).alpha()
+        for x, y in points
+        if 0 <= x < picture.width() and 0 <= y < picture.height()
+    ]
+    return not seen or sum(alpha < 128 for alpha in seen) > len(seen) / 2
+
+
 def _erase(painter: QPainter, places: Sequence[Place]) -> None:
     for place in places:
         if place.plain:

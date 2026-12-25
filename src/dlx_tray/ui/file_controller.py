@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtGui import QTextDocument
@@ -22,6 +24,9 @@ from dlx_tray.ui.recovery_controller import Recovery
 from dlx_tray.ui.term_changes import Shown
 from dlx_tray.ui.translation_controller import MadeWith, TranslationController
 from dlx_tray.ui.workers import FileIOWorker, FileJobResult
+
+if TYPE_CHECKING:
+    from dlx_tray.ui.document_pictures import TranslatedPictures
 
 
 class Confirmation(StrEnum):
@@ -81,6 +86,8 @@ class FileController(QObject):
         self.queue.changed.connect(self.changed)
         self.queue.save_ended.connect(self._end_save_all)
         self._details = ""
+        # How far the reading of the images is, while it runs.
+        self._reading = ""
         self._translated: _Translated | None = None
         self._lacks_terms = False
         # The glossaries that `lacks_terms` is about.
@@ -99,6 +106,7 @@ class FileController(QObject):
         translation.started.connect(self._replace_translation)
         translation.languages_changed.connect(self.changed)
         operations.stopped.connect(self._stopped)
+        translation.pictures_read.connect(self._show_reading)
         translation.file_finished.connect(self._keep_translation)
         self.changed.connect(self.state_changed)
         operations.busy_changed.connect(self.state_changed)
@@ -192,6 +200,101 @@ class FileController(QObject):
     def problem(self) -> str:
         """Why the last file could not be opened or saved."""
         return self._problem
+
+    # Images of a document
+
+    @qt_property(bool, notify=changed)
+    def translates_pictures(self) -> bool:
+        return self._translation.translates_pictures
+
+    @Slot(bool)
+    def translate_pictures(self, translates: bool) -> None:
+        if not self._operations.is_busy and translates != self.translates_pictures:
+            self._translation.translates_pictures = translates
+            self.queue.set_pictures(translates)
+            self.changed.emit()
+
+    @qt_property(int, notify=changed)
+    def pictures(self) -> int:
+        """How many different images the open file has."""
+        return self.file.picture_count if self.file is not None else 0
+
+    @qt_property(bool, notify=changed)
+    def only_pictures(self) -> bool:
+        return self.file is not None and not self.file.segments
+
+    @qt_property(bool, notify=changed)
+    def needs_pictures(self) -> bool:
+        """Whether nothing can be translated before the user ticks the images."""
+        return self.only_pictures and not self.translates_pictures
+
+    @qt_property(str, notify=changed)
+    def reading(self) -> str:
+        return self._reading
+
+    @Slot(int, int)
+    def _show_reading(self, number: int, total: int) -> None:
+        text = self.tr("Reading the text in images: {number} of {total}")
+        self._reading = text.format(number=number, total=total) if number < total else ""
+        self.changed.emit()
+
+    @property
+    def _translated_pictures(self) -> TranslatedPictures | None:
+        return self._translated.result.pictures if self._translated is not None else None
+
+    @qt_property(int, notify=changed)
+    def pictures_translated(self) -> int:
+        """How many images have a translation, or -1 if nobody asked for it."""
+        pictures = self._translated_pictures
+        return pictures.translated if pictures is not None else -1
+
+    @qt_property("QVariantList", notify=changed)
+    def pictures_left(self) -> list[dict[str, object]]:
+        """The images that stay as they are."""
+        pictures = self._translated_pictures
+        if self.file is None or pictures is None:
+            return []
+        texts = {
+            "wordless": (
+                self.tr("images without words"),
+                self.tr("Photos, drawings, and pictures with nothing but numbers."),
+            ),
+            "logos": (
+                self.tr("logos"),
+                self.tr("A few words beside an emblem, or in a header or footer, are a name."),
+            ),
+            "unsure": (
+                self.tr("images that are hard to read"),
+                self.tr("The app is not sure of their text or its language."),
+            ),
+            "same": (
+                self.tr("images that need no translation"),
+                self.tr("Their text is in the target language, or its translation is the same."),
+            ),
+            "slow": (
+                self.tr("images that take too long"),
+                self.tr("Translate them one by one on the Images page."),
+            ),
+            "vectors": (
+                self.tr("drawings in EMF, WMF or SVG"),
+                self.tr("The app cannot change such drawings."),
+            ),
+            "animations": (
+                self.tr("animations"),
+                self.tr("The app cannot change moving images."),
+            ),
+            "unreadable": (
+                self.tr("other images"),
+                self.tr("They are damaged, too large, or in a format that the app does not read."),
+            ),
+        }
+        counts = Counter(dict(self.file.pictures_left))
+        counts.update(dict(pictures.left))
+        return [
+            {"count": counts[kind], "name": name, "reason": reason}
+            for kind, (name, reason) in texts.items()
+            if counts[kind]
+        ]
 
     @qt_property("QVariantList", notify=changed)
     def left(self) -> list[dict[str, object]]:
@@ -313,6 +416,7 @@ class FileController(QObject):
     def _stopped(self) -> None:
         if self._translating or self._opening:
             self._translating = False
+            self._reading = ""
             self._opening = ""
             self.changed.emit()
         self._select_documents()
@@ -401,6 +505,10 @@ class FileController(QObject):
         self._details = self.tr("Characters: {chars} · {size}").format(
             chars=opened.characters, size=describe_size(opened.size)
         )
+        if self.pictures:
+            self._details = self.tr("Characters: {chars} · images: {images} · {size}").format(
+                chars=opened.characters, images=self.pictures, size=describe_size(opened.size)
+            )
         self._forget_translation()
         self._select_documents()
         translation.forget_detected(self._documents[0])
@@ -471,18 +579,13 @@ class FileController(QObject):
         self._recovery.keep(
             self.suggested_name(source.output_suffixes[0]),
             source.path,
-            partial(
-                source.save,
-                translations=done.translations,
-                segment_notes=notes,
-                include_notes_comments=any(notes),
-                hyperlink_budget=done.result.hyperlink_budget,
-            ),
+            partial(_export, source, done, notes),
         )
 
     @Slot(object)
     def _keep_translation(self, result: FileJobResult) -> None:
         self._translating = False
+        self._reading = ""
         if result.translations is not None:
             translation = self._translation
             made_with = translation.glossaries_of(result.preview)
@@ -513,7 +616,10 @@ class FileController(QObject):
             done.detected,
             done.made_with,
             self._hinted,
-            lambda: (file.segments, done.result.preview.text),
+            lambda: (
+                (*file.segments, *(done.result.pictures.segments if done.result.pictures else ())),
+                done.result.preview.text,
+            ),
         )
 
     def show_missing_terms(
@@ -589,14 +695,7 @@ class FileController(QObject):
             self._end_save(written=False)
             return
         worker = FileIOWorker(
-            partial(
-                source.save,
-                destination,
-                done.translations,
-                segment_notes=self._notes if with_notes else (),
-                include_notes_comments=with_notes,
-                hyperlink_budget=done.result.hyperlink_budget,
-            )
+            partial(_export, source, done, self._notes if with_notes else (), destination)
         )
         self._saving = destination
         worker.finished.connect(self._show_saved)
@@ -650,3 +749,20 @@ class FileController(QObject):
             select_in_explorer(self._saved)
         except OSError:
             self._show_problem(self.tr("Could not open the folder."))
+
+
+def _export(
+    source: SourceFile,
+    done: _Translated,
+    notes: Sequence[tuple[PhilologicalNote, ...]],
+    destination: Path,
+) -> None:
+    """Write a translation in the thread of a worker, which also draws the images."""
+    source.save(
+        destination,
+        done.translations,
+        segment_notes=notes,
+        include_notes_comments=any(notes),
+        hyperlink_budget=done.result.hyperlink_budget,
+        pictures=done.result.picture_files() if destination.suffix.lower() != ".txt" else None,
+    )

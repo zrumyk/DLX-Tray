@@ -548,6 +548,8 @@ class Shell(QObject):
             self.settings_requested.emit()
         elif self.files.queue.active and self.files.is_shown:
             self._translate_queue()
+        elif self.files.needs_pictures and translation.source_file is not None:
+            return
         elif translation.source_file is not None:
             self.files.when_discardable(partial(self._translate, translation.source_file))
         else:
