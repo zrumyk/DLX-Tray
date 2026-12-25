@@ -80,7 +80,7 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   which can cost some grammar.
 - Search saved text and file translations case-insensitively in SQLite history, reopen entries in
   the editors, delete individual items, clear history, or configure retention limits.
-- Never lose a finished translation of a file: the app asks when Setup or Windows closes it, and after a crash or a power cut the
+- Keep a finished translation of a file safe: the app asks when Setup or Windows closes it, and after a crash or a power cut the
   next start offers the file again.
 - Take your glossaries, saved translations, settings and history to another computer with one [backup file](#backup).
 - Keep a translation with the star. The **Saved** page has no entry limit, and clearing the history
@@ -129,6 +129,7 @@ lies on one monitor. The recognised text is sent to DLX at once, and the transla
 | Swap the two languages. A text that was read already is sent again only with **R** | **X** |
 | Read the same place again | **R** |
 | Correct the recognised text on the **Images** page | **Enter** |
+| If the app is not sure about the language: read in the offered one / translate anyway | **Enter** / **K** |
 | Close, also from another app | **Esc** |
 
 An amber frame means that the recognition is uncertain. A shortened text appears in full under the pointer. The view is

@@ -13,11 +13,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the profile until it is saved or discarded, so the next start offers it even after a crash or a power cut.
 - **A backup**: **Settings → Backup** writes one file with the glossaries, saved translations and settings, and with the history if you want. It brings them to another computer, adds them to the data there
   or takes its place. You can go back for 7 days. Keys and tokens are never in the file.
-- **All text of a Word file is translated**: text boxes, form fields, footnotes, endnotes, tracked insertions, moved text and links made with fields. Before, a paragraph with a page break, a soft hyphen or
+- **More text of a Word file is translated**: text boxes, form fields, footnotes, endnotes, tracked insertions, moved text and links made with fields. Before, a paragraph with a page break, a soft hyphen or
   the mark of a note in the wrong place could stay in the original language without a word.
 - **The language of a text on the screen or in an image** is found among 30 languages, not only Ukrainian, English and German. If the app is not sure, it says so, sends nothing and lets you choose.
   The same place is then read again.
-- Over the screen you can choose the language of the text (**S**) and swap the languages (**X**) at any time. The choice stays for the next text. **Images** has the button to swap too.
+- Over the screen you can choose the language of the text (**S**) and swap the languages (**X**) at any time. A chosen language stays for the next text, a swap does not. **Images** has the button to swap too.
 - **Files** names what cannot be translated and how much of it there is, for example formulas, comments or charts. **Details** says why.
 
 ### Changed
