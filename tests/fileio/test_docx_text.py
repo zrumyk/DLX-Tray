@@ -28,6 +28,8 @@ _SPACES = " ".join(
         "m": "http://schemas.openxmlformats.org/officeDocument/2006/math",
         "v": "urn:schemas-microsoft-com:vml",
         "c": "http://schemas.openxmlformats.org/drawingml/2006/chart",
+        "cx": "http://schemas.microsoft.com/office/drawing/2014/chartex",
+        "w14": "http://schemas.microsoft.com/office/word/2010/wordml",
         "dgm": "http://schemas.openxmlformats.org/drawingml/2006/diagram",
     }.items()
 )
@@ -155,6 +157,16 @@ def test_a_text_is_translated_in_its_place(read: Save, block: str, expected: lis
         (_p("<w:r><w:drawing><c:chart/></w:drawing></w:r>"), ("charts", 1)),
         (_p("<w:r><w:drawing><dgm:relIds/></w:drawing></w:r>"), ("diagrams", 1)),
         ("<w:altChunk/>", ("other", 1)),
+        (_p("<w:r><w:drawing><cx:chart/></w:drawing></w:r>"), ("charts", 1)),
+        (_p('<w:r><w:pict><v:textpath string="DRAFT"/></w:pict></w:r>'), ("other", 1)),
+        (
+            _p(
+                '<w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:ddList>'
+                '<w:listEntry w:val="Yes"/></w:ddList></w:ffData></w:fldChar></w:r>'
+                '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+            ),
+            ("choices", 1),
+        ),
     ],
 )
 def test_what_stays_is_counted_and_unchanged(read: Save, block: str, left: tuple[str, int]) -> None:
@@ -316,3 +328,64 @@ def test_the_source_bytes_stay_untouched(read: Save) -> None:
     _marked(source)
     assert source.path.read_bytes() == before
     assert ZipFile(BytesIO(before)).testzip() is None
+
+
+def test_a_field_without_an_end_hides_nothing(read: Save) -> None:
+    begin = '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>REF</w:instrText></w:r>'
+    begin += '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+    end = '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+    source = read(
+        _p(begin + _run("Result") + f"<w:del {_CHANGE}>{end}</w:del>"),
+        _p(_run("Text")),
+        _p(_field("TOC", _run("Contents"))),
+    )
+    assert source.segments == ("Result", "Text") and source.left == (("fields", 1),)
+
+
+def test_check_boxes_are_not_sent(read: Save) -> None:
+    box = f"<w:sdt><w:sdtPr><w14:checkbox/></w:sdtPr><w:sdtContent>{_run(chr(0x2610))}"
+    source = read(_p(_run("Agree ") + box + "</w:sdtContent></w:sdt>"))
+    assert source.segments == ("Agree ",) and source.left == ()
+
+
+def test_a_comment_among_the_properties_does_no_harm(read: Save) -> None:
+    source = read(
+        "<w:sdt><w:sdtPr><!-- made by a tool --><w:dataBinding w:xpath='/a'/></w:sdtPr>"
+        f"<w:sdtContent>{_p(_run('Title'))}</w:sdtContent></w:sdt>"
+    )
+    assert _texts(_marked(source)) == ["§Title"]
+
+
+def test_a_link_without_a_space_after_its_command(read: Save) -> None:
+    assert read(_p(_field('HYPERLINK"http://x"', _run("the link")))).segments == ("the link",)
+
+
+def test_versions_of_whole_runs(read: Save) -> None:
+    block = f'<mc:AlternateContent><mc:Choice Requires="wps">{_run("new")}</mc:Choice>'
+    source = read(_p(f"{block}<mc:Fallback>{_run('old')}</mc:Fallback></mc:AlternateContent>"))
+    assert source.segments == ("new",)
+    assert _texts(_marked(source)) == ["§new", "old"]
+
+
+def test_the_old_copy_of_a_box_can_lack_a_paragraph(read: Save) -> None:
+    def content(*texts: str) -> str:
+        return f"<w:txbxContent>{''.join(_p(_run(text)) for text in texts)}</w:txbxContent>"
+
+    source = read(
+        _p(
+            '<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>'
+            f"{content('one', 'two', 'three')}</w:drawing></mc:Choice><mc:Fallback><w:pict>"
+            f"{content('one', 'three')}</w:pict></mc:Fallback></mc:AlternateContent></w:r>"
+        )
+    )
+    assert _texts(_marked(source)) == ["§one", "§two", "§three", "§one", "§three"]
+
+
+def test_a_divided_run_keeps_its_prefixes(read: Save) -> None:
+    space = "urn:example:canvas"
+    run = (
+        f'<w:r xmlns:wpz="{space}"><w:t>One</w:t><mc:AlternateContent><mc:Choice Requires="wpz"/>'
+        "</mc:AlternateContent></w:r>"
+    )
+    choice = next(_marked(read(_p(run))).iter("{*}Choice"))
+    assert choice.nsmap.get(choice.get("Requires")) == space

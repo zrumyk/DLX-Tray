@@ -32,7 +32,7 @@ ModalDialog {
             Accessible.name: `${modelData.count} ${modelData.name}. ${modelData.reason}`
 
             ThemedText {
-                Layout.preferredWidth: 28
+                Layout.preferredWidth: Math.max(28, implicitWidth)
                 Layout.alignment: Qt.AlignTop
                 horizontalAlignment: Text.AlignRight
                 text: line.modelData.count

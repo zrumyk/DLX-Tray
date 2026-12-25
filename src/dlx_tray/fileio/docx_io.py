@@ -111,20 +111,20 @@ def _translate_document(
         comments,
         first_try=translate_paragraph if hyperlink_budget else None,
     )
-    body.blocks(document.element.body)
+    body.story(document.element.body)
     left = body.left
     for part, root in note_parts(document):
         story = TextWalker(_translate_runs, translate, left=left)
         for note in root:
             # The lines above the notes are notes with a type.
             if note.get(qn("w:type"), "normal") == "normal":
-                story.blocks(note)
+                story.story(note)
         if story.changed:
             part._blob = etree.tostring(
                 root, xml_declaration=True, encoding="UTF-8", standalone=True
             )
     for root in _headers_and_footers(document):
-        TextWalker(_translate_runs, translate, left=left).blocks(root)
+        TextWalker(_translate_runs, translate, left=left).story(root)
     left["comments"] += comment_count(document) if not notes else 0
     return left
 

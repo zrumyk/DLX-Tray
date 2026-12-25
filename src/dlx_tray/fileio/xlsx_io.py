@@ -124,6 +124,9 @@ class Workbook:
                     left["comments"] += len(list(self._package.xml(name).iter("{*}comment")))
                 elif kind == "drawing":
                     drawing = self._package.xml(name)
+                    # What old programs show instead of a new chart is no text of the author.
+                    for fallback in list(drawing.iter("{*}Fallback")):
+                        fallback.clear()
                     left["boxes"] += sum(
                         has_letters("".join(body.itertext())) for body in drawing.iter("{*}txBody")
                     )

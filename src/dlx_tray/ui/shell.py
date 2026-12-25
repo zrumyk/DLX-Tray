@@ -1436,6 +1436,8 @@ class Shell(QObject):
         ):
             # A question that waits for an answer must stay in sight.
             if not self._failure:
+                # In the tray nobody could close the list, and it turns the shortcuts off.
+                self.show_left(False)
                 self.window.hide()
             return False
         if self.operations.is_busy:

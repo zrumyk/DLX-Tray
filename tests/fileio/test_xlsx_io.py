@@ -242,3 +242,21 @@ def test_a_workbook_without_texts_is_empty(tmp_path: Path) -> None:
 )
 def test_references_are_understood(references: str, expected: list[xlsx_io.Area]) -> None:
     assert xlsx_io._areas(references) == expected
+
+
+def test_the_words_for_old_programs_are_no_text_box(tmp_path: Path) -> None:
+    path = tmp_path / "book.xlsx"
+    space = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+    old = (
+        f'<mc:AlternateContent xmlns:mc="{space}"><mc:Fallback><xdr:txBody><a:p><a:r><a:t>Not here'
+        "</a:t></a:r></a:p></xdr:txBody></mc:Fallback></mc:AlternateContent></xdr:wsDr>"
+    )
+    with ZipFile(BOOK) as source, ZipFile(path, "w") as copy:
+        for name in source.namelist():
+            data = source.read(name)
+            if name == "xl/drawings/drawing1.xml":
+                assert b"</xdr:wsDr>" in data
+                data = data.replace(b"</xdr:wsDr>", old.encode())
+            copy.writestr(name, data)
+    left = SourceFile.read(path).left
+    assert left == SourceFile.read(BOOK).left == (("boxes", 1), ("charts", 1), ("comments", 2))

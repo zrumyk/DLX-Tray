@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Callable, Iterator
 from copy import deepcopy
@@ -35,10 +36,13 @@ _MATH = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 # Charts and SmartArt have parts of their own.
 _PICTURES_WITH_TEXT = {
     "{http://schemas.openxmlformats.org/drawingml/2006/chart}chart": "charts",
+    "{http://schemas.microsoft.com/office/drawing/2014/chartex}chart": "charts",
     "{http://schemas.openxmlformats.org/drawingml/2006/diagram}relIds": "diagrams",
 }
+_WORD_ART = "{urn:schemas-microsoft-com:vml}textpath"
 # A result that the user has typed. Word writes the result of any other field again.
 _TYPED_FIELDS = {"HYPERLINK", "FORMTEXT"}
+_HIDDEN_MARKS = {qn(f"w:{name}") for name in ("del", "fldSimple", "moveFrom", "txbxContent")}
 # The text of these controls is one of their choices.
 _CHOICES = ("dropDownList", "comboBox", "date", "showingPlcHdr")
 
@@ -77,7 +81,9 @@ def _has_letters(element: etree._Element) -> bool:
 class _Field:
     """Follows a field through the runs, also over the ends of paragraphs."""
 
-    def __init__(self) -> None:
+    def __init__(self, unclosed: set[etree._Element]) -> None:
+        # Nobody would see where the result of such a field ends, so its text is an ordinary one.
+        self._unclosed = unclosed
         self._depth = 0
         self._command = ""
         self._has_result = False
@@ -105,7 +111,7 @@ class _Field:
             self._has_letters |= self.is_closed and any(map(str.isalpha, element.text or ""))
         elif element.tag == qn("w:fldChar"):
             match element.get(qn("w:fldCharType")):
-                case "begin":
+                case "begin" if element not in self._unclosed:
                     self._depth += 1
                     if self._depth == 1:
                         self._command, self._has_result, self._has_letters = "", False, False
@@ -118,7 +124,31 @@ class _Field:
 
 
 def is_typed_field(command: str) -> bool:
-    return (command.split() or [""])[0].upper() in _TYPED_FIELDS
+    name = re.match(r"\s*([A-Za-z]*)", command)
+    return name is not None and name[1].upper() in _TYPED_FIELDS
+
+
+def _field_marks(root: etree._Element) -> Iterator[etree._Element]:
+    """The marks of the fields of one story, without the ones in deleted text and in boxes."""
+    for mark in root.iter(qn("w:fldChar"), qn("w:instrText")):
+        for ancestor in mark.iterancestors():
+            if ancestor is root:
+                yield mark
+                break
+            if ancestor.tag in _HIDDEN_MARKS:
+                break
+
+
+def _unclosed_fields(root: etree._Element) -> set[etree._Element]:
+    """The beginnings of fields whose end is missing, for example because it was deleted."""
+    begun: list[etree._Element] = []
+    for mark in _field_marks(root):
+        kind = mark.get(qn("w:fldCharType"))
+        if kind == "begin":
+            begun.append(mark)
+        elif kind == "end" and begun:
+            begun.pop()
+    return set(begun)
 
 
 class TextWalker:
@@ -139,8 +169,13 @@ class TextWalker:
         # Takes a whole paragraph if it can.
         self._first_try = first_try
         self.left: Counter[str] = Counter() if left is None else left
-        self._field = _Field()
+        self._field = _Field(set())
         self.changed = False
+
+    def story(self, root: etree._Element) -> None:
+        """Visit a text that has its own fields, such as the body, a note or a box."""
+        self._field = _Field(_unclosed_fields(root))
+        self.blocks(root)
 
     def blocks(self, parent: etree._Element) -> None:
         for child in list(parent):
@@ -159,6 +194,11 @@ class TextWalker:
             self._control(element, visit)
         elif element.tag in _WRAPPERS:
             visit(element)
+        elif element.tag == f"{_MARKUP}AlternateContent":
+            # The other versions are for programs that do not know the first one.
+            first = element.find(f"{_MARKUP}Choice")
+            if first is not None:
+                visit(first)
         elif element.tag not in (qn("w:del"), qn("w:moveFrom")):
             self._read_fields(element)
 
@@ -168,6 +208,8 @@ class TextWalker:
             return
         properties = control.find(qn("w:sdtPr"))
         names = [etree.QName(item).localname for item in control.iterfind(qn("w:sdtPr") + "/*")]
+        if "checkbox" in names:
+            return
         if any(name in names for name in _CHOICES):
             self.left["choices"] += _has_letters(content)
             self._read_fields(content)
@@ -176,9 +218,8 @@ class TextWalker:
         visit(content)
         if self.changed and properties is not None:
             # Word would write the text of the bound property over the translation.
-            for binding in list(properties):
-                if etree.QName(binding).localname == "dataBinding":
-                    properties.remove(binding)
+            for binding in list(properties.iterfind("{*}dataBinding")):
+                properties.remove(binding)
         self.changed |= before
 
     def _rows(self, table: etree._Element) -> None:
@@ -241,6 +282,7 @@ class TextWalker:
         anchors = _AtBox(self._anchors, run) if self._anchors is not None else None
         for child in list(run):
             self.left["fields"] += self._field.read(child)
+            self.left["choices"] += any(map(_is_choice, child.iter(qn("w:listEntry"))))
             if child.tag == qn("w:ruby"):
                 self.left["other"] += 1
             elif child.tag not in (qn("w:t"), qn("w:rPr"), qn("w:instrText")):
@@ -248,10 +290,8 @@ class TextWalker:
 
     def _read_fields(self, element: etree._Element) -> None:
         """A wrapper that is not visited can still hold one end of a field."""
-        hidden = {qn(f"w:{name}") for name in ("del", "fldSimple", "moveFrom", "txbxContent")}
-        for part in element.iter(qn("w:fldChar"), qn("w:instrText")):
-            if not any(ancestor.tag in hidden for ancestor in part.iterancestors()):
-                self.left["fields"] += self._field.read(part)
+        for mark in _field_marks(element):
+            self.left["fields"] += self._field.read(mark)
 
     def _drawing(
         self,
@@ -262,12 +302,14 @@ class TextWalker:
     ) -> None:
         if element.tag == _BOX:
             box = TextWalker(self._translate_runs, translate, anchors, left=left)
-            box.blocks(element)
+            box.story(element)
             self.changed |= box.changed
         elif element.tag == f"{_MARKUP}AlternateContent":
             self._two_drawings(element, translate, anchors, left)
         elif element.tag in _PICTURES_WITH_TEXT:
             left[_PICTURES_WITH_TEXT[element.tag]] += 1
+        elif element.tag == _WORD_ART:
+            left["other"] += any(map(str.isalpha, element.get("string", "")))
         else:
             for child in list(element):
                 self._drawing(child, translate, anchors, left)
@@ -289,7 +331,11 @@ class TextWalker:
 
         def repeat(text: str) -> str:
             # A text of its own stays, because nobody would see where it comes from.
-            return known.pop(0)[1] if known and known[0][0] == text else text
+            for index, (source, translation) in enumerate(known):
+                if source == text:
+                    del known[: index + 1]
+                    return translation
+            return text
 
         for child in list(element):
             is_first = child.tag == f"{_MARKUP}Choice" and not known
@@ -314,7 +360,7 @@ def _parts(child: etree._Element) -> list[etree._Element]:
             continue
         if is_text is not is_text_child(item):
             is_text = is_text_child(item)
-            part = child.makeelement(child.tag, dict(child.attrib))
+            part = child.makeelement(child.tag, dict(child.attrib), child.nsmap)
             if properties is not None:
                 part.append(deepcopy(properties))
             parts.append(part)
@@ -329,6 +375,10 @@ def _parts(child: etree._Element) -> list[etree._Element]:
 
 def _own_letters(run: CT_R) -> bool:
     return any(any(map(str.isalpha, text.text or "")) for text in run.iterchildren(qn("w:t")))
+
+
+def _is_choice(entry: etree._Element) -> bool:
+    return any(map(str.isalpha, entry.get(qn("w:val"), "")))
 
 
 def note_parts(document: WordDocument) -> Iterator[tuple[Part, etree._Element]]:
