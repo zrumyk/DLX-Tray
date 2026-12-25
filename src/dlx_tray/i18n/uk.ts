@@ -1732,6 +1732,10 @@
 <context>
     <name>Recovery</name>
     <message>
+        <source>Another program uses this copy. Try again later.</source>
+        <translation>Цю копію використовує інша програма. Спробуйте пізніше.</translation>
+    </message>
+    <message>
         <source>Choose a supported file extension ({extensions}).</source>
         <translation>Виберіть підтримуване розширення файлу ({extensions}).</translation>
     </message>

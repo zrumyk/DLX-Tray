@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from contextlib import suppress
 from functools import partial
 from pathlib import Path
 
@@ -59,6 +60,9 @@ class Recovery(QObject):
         self._copy_failed = False
         # A copy is written with the key that it gets. The user can save before it is ready.
         self._writing: dict[_Work, str] = {}
+        self._removing: dict[_Work, str] = {}
+        # Another program held these copies, so the end of the app tries once more.
+        self._stubborn: set[str] = set()
         self._reading: _Work | None = None
         # The keys that are saved, filled by the thread that saves.
         self._saved_keys: list[str] = []
@@ -97,10 +101,25 @@ class Recovery(QObject):
             self.copy_changed.emit()
 
     def _remove(self, key: str) -> None:
-        try:
-            self._store.remove(key)
-        except OSError as exc:
-            log.warning("Could not remove a kept translation (%s)", type(exc).__name__)
+        work = _Work(partial(self._store.remove, key), self)
+        self._removing[work] = key
+        work.finished.connect(partial(self._removed, work))
+        work.start()
+
+    def _removed(self, work: _Work) -> None:
+        key = self._removing.pop(work, "")
+        if not key:
+            return
+        work.wait()
+        offered = self.file(key) is not None
+        if work.failed:
+            self._stubborn.add(key)
+            if offered:
+                self._show_problem(self.tr("Another program uses this copy. Try again later."))
+        elif offered:
+            self._files = tuple(file for file in self._files if file.key != key)
+            self.changed.emit()
+        work.deleteLater()
 
     @qt_property(bool, notify=copy_changed)
     def copy_failed(self) -> bool:
@@ -112,6 +131,13 @@ class Recovery(QObject):
         for work in tuple(self._writing):
             work.wait()
             self._written(work)
+        for work in tuple(self._removing):
+            work.wait()
+            self._removed(work)
+        for key in self._stubborn:
+            if self.file(key) is None:
+                with suppress(OSError):
+                    self._store.remove(key)
         if self._reading is not None:
             self._reading.wait()
 
@@ -186,9 +212,17 @@ class Recovery(QObject):
         self._show_problem("")
 
         def work() -> None:
+            failure: Exception | None = None
             for file in files:
-                save(file)
-                saved.append(file.key)
+                # One file that cannot be written must not keep the others here.
+                try:
+                    save(file)
+                except (OSError, ValueError) as exc:
+                    failure = exc
+                else:
+                    saved.append(file.key)
+            if failure is not None:
+                raise failure
 
         worker = FileIOWorker(work)
         worker.finished.connect(self._saved)
@@ -214,8 +248,6 @@ class Recovery(QObject):
         self.changed.emit()
 
     def delete(self, *keys: str) -> None:
+        self._show_problem("")
         for key in keys:
             self._remove(key)
-        self._files = tuple(file for file in self._files if file.key not in keys)
-        self._problem = ""
-        self.changed.emit()

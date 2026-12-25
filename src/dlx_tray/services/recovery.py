@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shutil
 from collections.abc import Callable
@@ -16,6 +17,7 @@ from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from time import monotonic, sleep
 from uuid import uuid4
 
 from dlx_tray.fileio.translation import FILE_SUFFIXES, SourceOverwriteError
@@ -24,6 +26,9 @@ log = logging.getLogger(__name__)
 
 _KEY = re.compile(r"[0-9a-f]{32}")
 _ABOUT = "about.json"
+_LONGEST_NAME = 255
+# A virus scanner can hold a new file for a moment, and Windows then refuses to move its folder.
+_PATIENCE = 3.0
 
 
 def new_key() -> str:
@@ -54,10 +59,12 @@ class RecoveryStore:
         try:
             content = temporary / f"file{Path(name).suffix.lower()}"
             export(content)
+            _flush(content)
             created = datetime.now(UTC)
             about = {"name": name, "source": str(source), "created": created.isoformat()}
             (temporary / _ABOUT).write_text(json.dumps(about), encoding="utf-8")
-            final = temporary.rename(self._folder / key)
+            _flush(temporary / _ABOUT)
+            final = _move(temporary, self._folder / key)
         except BaseException:
             shutil.rmtree(temporary, ignore_errors=True)
             raise
@@ -97,7 +104,24 @@ class RecoveryStore:
         folder = self._folder / key
         if _KEY.fullmatch(key) and folder.is_dir():
             # First out of the list, in case that a program still reads the file.
-            shutil.rmtree(folder.rename(folder.with_suffix(".tmp")), ignore_errors=True)
+            shutil.rmtree(_move(folder, folder.with_suffix(".tmp")), ignore_errors=True)
+
+
+def _flush(path: Path) -> None:
+    """Without this a power cut can leave an empty file under its final name."""
+    with path.open("r+b") as stream:
+        os.fsync(stream.fileno())
+
+
+def _move(folder: Path, target: Path) -> Path:
+    deadline = monotonic() + _PATIENCE
+    while True:
+        try:
+            return folder.rename(target)
+        except PermissionError:
+            if monotonic() >= deadline:
+                raise
+            sleep(0.05)
 
 
 def save_copy(file: UnsavedFile, destination: Path) -> None:
@@ -118,7 +142,8 @@ def save_beside_others(file: UnsavedFile, folder: Path) -> Path:
     temporary = _copy_beside(file.content, first)
     try:
         for number in count(1):
-            name = f"{first.stem} ({number}){first.suffix}" if number > 1 else first.name
+            ending = f" ({number}){first.suffix}" if number > 1 else first.suffix
+            name = first.stem[: _LONGEST_NAME - len(ending)] + ending
             try:
                 # On Windows this fails for a name that exists, so no other program can lose a file.
                 return temporary.rename(folder / name)

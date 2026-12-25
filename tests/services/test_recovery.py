@@ -1,6 +1,8 @@
 import json
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Timer
 
 import pytest
 
@@ -126,3 +128,27 @@ def test_saving_into_a_folder_keeps_what_is_there(tmp_path: Path) -> None:
     with pytest.raises(OSError):
         save_beside_others(file, tmp_path / "missing")
     assert len(list(folder.iterdir())) == 3
+
+
+def test_a_scanner_that_holds_the_new_file_does_not_destroy_it(tmp_path: Path) -> None:
+    store, streams = RecoveryStore(tmp_path / "unsaved"), []
+
+    def export(path: Path) -> None:
+        path.write_text("Eins")
+        streams.append(path.open("rb"))
+        Timer(0.3, streams[0].close).start()
+
+    store.write(new_key(), "one.txt", tmp_path / "one.txt", export)
+    assert [file.content.read_text() for file in store.list()] == ["Eins"]
+
+
+def test_a_long_name_gets_a_number_too(tmp_path: Path) -> None:
+    store, folder = RecoveryStore(tmp_path / "unsaved"), tmp_path / "all"
+    folder.mkdir()
+    file = store.write(
+        new_key(), f"{'n' * 251}.txt", tmp_path / "one.txt", lambda path: path.write_text("Eins")
+    )
+    # Long paths are not allowed everywhere, so the folder is reached without this limit.
+    long = Path("\\\\?\\" + str(folder.resolve())) if sys.platform == "win32" else folder
+    names = [save_beside_others(file, long).name for _ in range(2)]
+    assert names == [f"{'n' * 251}.txt", f"{'n' * 247} (2).txt"]

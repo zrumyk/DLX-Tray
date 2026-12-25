@@ -217,7 +217,7 @@ def test_a_saved_or_replaced_translation_leaves_no_copy(
     qtbot.waitUntil(lambda: len(store.list()) == 1 and store.list()[0].key != first.key)
     choose_file(shell, "save_dialog", tmp_path / "Brief.txt")
     qtbot.waitUntil(lambda: shell.files.progress == "saved")
-    assert not store.list()
+    qtbot.waitUntil(lambda: not store.list())
 
 
 def test_a_missing_copy_is_named(
@@ -324,14 +324,16 @@ def test_a_failed_save_of_all_keeps_the_rest(
 
     def once(*args: object) -> object:
         calls.append(args)
-        if len(calls) == 2:
+        if len(calls) == 1:
             raise PermissionError
         return save(*args)  # type: ignore[arg-type]
 
     monkeypatch.setattr(recovery_controller, "save_beside_others", once)
     shell.save_all_recovered(QUrl.fromLocalFile(str(tmp_path)))
     qtbot.waitUntil(lambda: bool(shell.recovery.problem) and not shell.is_busy)
-    assert len(store.list()) == len(shell.recovery.files) == 1
+    qtbot.waitUntil(lambda: len(shell.recovery.files) == 1)
+    # The first one failed, and the second one was still saved.
+    assert len(store.list()) == 1 and len(calls) == 2
 
 
 def test_deleting_asks_first(
@@ -346,6 +348,7 @@ def test_deleting_asks_first(
     assert len(store.list()) == 2
     shell.ask_to_delete_recovered([shell.recovery.files[0]["key"]])
     click(shell, "question_accept")
+    qtbot.waitUntil(lambda: len(shell.recovery.files) == 1)
     assert len(store.list()) == 1 and item(shell, "recovered_name").property("text")
 
 
@@ -370,3 +373,89 @@ def test_a_start_without_unsaved_files_changes_nothing(shell: Shell, qtbot: QtBo
     shell.recovery.load()
     qtbot.waitUntil(lambda: shell.recovery._reading is None)
     assert not found.called and shell.window.property("page") == 0
+
+
+def test_an_abandoned_exit_asks_about_the_file_again(
+    translated: Shell, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, store: RecoveryStore
+) -> None:
+    shell = translated
+    monkeypatch.setattr(shell.automatic, "stop", lambda: False)
+    shell.exit_application()
+    click(shell, "question_accept")
+    assert not shell.is_closed
+    # A dialog opens while the exit waits for DLX.
+    shell.set_file_dialog_open(True)
+    shell._background_stopped()
+    shell.set_file_dialog_open(False)
+    assert not shell.is_closed and store.list()
+    assert _end(shell, qtbot).cancel.called
+    qtbot.waitUntil(lambda: bool(shell.question))
+    click(shell, "question_cancel")
+    shell.exit_application()
+    assert shell.question
+    click(shell, "question_cancel")
+
+
+def test_windows_is_stopped_also_during_an_update(translated: Shell, qtbot: QtBot) -> None:
+    shell = translated
+    # The user has agreed to lose the file, but only for the update.
+    shell._prepare_settings_for_update()
+    assert _end(shell, qtbot).cancel.called
+    qtbot.waitUntil(lambda: bool(shell.question) or bool(shell.updates.stage))
+    shell.updates.dismiss()
+
+
+def test_a_cancelled_save_returns_to_the_edited_settings(translated: Shell, qtbot: QtBot) -> None:
+    shell = translated
+    open_page(shell, "settings")
+    settings = shell.window.property("page")
+    shell.settings.edit("retries", 1)
+    assert shell.settings.dirty
+    shell.exit_application()
+    click(shell, "question_save")
+    _finish_dialog(shell, None)
+    assert shell.window.property("page") == settings and shell.settings.dirty
+
+
+def test_a_copy_in_use_stays_in_the_list(
+    shell: Shell,
+    qtbot: QtBot,
+    leave: Leave,
+    store: RecoveryStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dlx_tray.services import recovery
+
+    monkeypatch.setattr(recovery, "_PATIENCE", 0.1)
+    leave("one.txt")
+    _load(shell, qtbot)
+    [file] = store.list()
+    with file.content.open("rb"):
+        shell.recovery.delete(file.key)
+        qtbot.waitUntil(lambda: bool(shell.recovery.problem))
+        assert shell.recovery.files
+    shell.recovery.delete(file.key)
+    qtbot.waitUntil(lambda: not shell.recovery.files)
+    assert not store.list() and not shell.recovery.problem
+
+
+def test_an_open_dialog_does_not_lose_the_offer(shell: Shell, qtbot: QtBot, leave: Leave) -> None:
+    leave("one.txt")
+    shell.set_file_dialog_open(True)
+    shell.dialog_changed.emit()
+    _load(shell, qtbot)
+    assert shell.window.property("page") == 0
+    shell.set_file_dialog_open(False)
+    shell.dialog_changed.emit()
+    qtbot.waitUntil(lambda: shell.window.property("page") == 1)
+
+
+def test_the_focus_stays_on_the_page_after_a_deletion(
+    shell: Shell, qtbot: QtBot, leave: Leave
+) -> None:
+    leave("one.txt", "two.txt", "three.txt")
+    _load(shell, qtbot)
+    shell.ask_to_delete_recovered([shell.recovery.files[0]["key"]])
+    click(shell, "question_accept")
+    qtbot.waitUntil(lambda: len(shell.recovery.files) == 2)
+    qtbot.waitUntil(item(shell, "recovered_save").hasActiveFocus)

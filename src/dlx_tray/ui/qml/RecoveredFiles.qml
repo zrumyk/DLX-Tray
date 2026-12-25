@@ -28,6 +28,9 @@ Rectangle {
         saveDialog.open();
     }
 
+    // The row with the focus can be gone.
+    onFilesChanged: if (files.length && visible) Qt.callLater(takeFocus)
+
     radius: Theme.panelRadius
     color: Theme.surface
     border.color: Theme.line

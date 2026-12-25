@@ -204,6 +204,7 @@ class Shell(QObject):
         self.automatic.stopped.connect(self._background_stopped)
         self.recovery = Recovery(self.operations, glossary_path.with_name("unsaved"), self)
         self.recovery.found.connect(self._offer_recovered)
+        self.dialog_changed.connect(self._offer_again, Qt.ConnectionType.QueuedConnection)
         self.files = FileController(
             self.operations,
             self.translation,
@@ -239,6 +240,10 @@ class Shell(QObject):
         self._answer: Callable[[bool, bool], None] | None = None
         self._file_dialog_open = False
         self._discard_confirmed = False
+        # The same answer, but only for the exit that ends in an update.
+        self._update_discards = False
+        # Another dialog was open when an earlier start had left files.
+        self._offer_waits = False
         self._diagnostics_message = ""
         names = language_names(ui_language)
         self._language_names = dict(names)
@@ -527,7 +532,7 @@ class Shell(QObject):
         document_terms: tuple[GlossaryEntry, ...] = (),
         document_brief: str = "",
     ) -> None:
-        self._discard_confirmed = False
+        self._discard_confirmed = self._update_discards = False
         languages = self.translation.languages
         options = self.term_options
         if self.ai_mode:
@@ -605,8 +610,9 @@ class Shell(QObject):
     @Slot()
     def save_rejected(self) -> None:
         """The user closed the file dialog without a name, so the app stays open."""
-        self._exit_after_save = False
-        self._allow_end(refused=True)
+        if self._exit_after_save:
+            self._exit_after_save = False
+            self._stay_open()
 
     @Slot()
     def close_file(self) -> None:
@@ -620,8 +626,15 @@ class Shell(QObject):
 
     @Slot()
     def _offer_recovered(self) -> None:
-        if self.files.file is None and not self.dialog_open and not self._closed:
+        """Show them at once, or after the dialog that is open now."""
+        self._offer_waits = self.dialog_open
+        if not self._offer_waits and self.files.file is None and not self._closed:
             self.page_requested.emit("files")
+
+    @Slot()
+    def _offer_again(self) -> None:
+        if self._offer_waits and not self.dialog_open:
+            self._offer_recovered()
 
     @Slot(str, result=QUrl)
     def recovered_url(self, key: str) -> QUrl:
@@ -1152,7 +1165,7 @@ class Shell(QObject):
 
     def _prepare_settings_for_update(self) -> None:
         # The translation itself stays until the app closes, in case the update fails.
-        self._discard_confirmed = self.files.unsaved
+        self._update_discards = self.files.unsaved
         if self.settings.dirty:
             self._ask_to_discard_settings(self.updates.start)
         else:
@@ -1160,7 +1173,7 @@ class Shell(QObject):
 
     @Slot()
     def _update_dismissed(self) -> None:
-        self._discard_confirmed = False
+        self._update_discards = False
 
     @Slot()
     def _exit_for_update(self) -> None:
@@ -1291,7 +1304,7 @@ class Shell(QObject):
     ) -> None:
         if self._question:
             # The new question replaces the one that an exit was waiting for.
-            self._exit_requested = False
+            self._abandon_exit()
         self._question = {
             "title": title,
             "text": text,
@@ -1398,7 +1411,8 @@ class Shell(QObject):
             self.saved_entries.resume()
             if self._close_pending:
                 # A question opened during the cancellation, so the user has to close again.
-                self._close_pending = self._exit_requested = False
+                self._close_pending = False
+                self._abandon_exit()
             return False
         if (
             not self._exit_requested
@@ -1420,7 +1434,7 @@ class Shell(QObject):
                 self._after_selection = self._close_again
             self._selection.controller.close()
             return False
-        if self.files.unsaved and not self._discard_confirmed:
+        if self.files.unsaved and not (self._discard_confirmed or self._update_discards):
             self._ask_to_save(self.tr("Save the translation before you exit?"))
             return False
         if self.settings.dirty and not self.settings.is_busy:
@@ -1452,7 +1466,7 @@ class Shell(QObject):
         # The work of a page was all that kept the window open.
         if self._page_pending and self._waits_for_answer:
             # A question opened in the meantime, so the user has to exit again.
-            self._exit_requested = False
+            self._abandon_exit()
         self._page_pending = False
         self._close_again()
 
@@ -1468,6 +1482,10 @@ class Shell(QObject):
         else:
             self.close_requested()
 
+    def _abandon_exit(self) -> None:
+        """The app stays, so the next exit has to ask about an unsaved file again."""
+        self._exit_requested = self._discard_confirmed = False
+
     # The end of the app with an unsaved file
 
     def _ask_to_save(self, title: str, advice: str = "") -> None:
@@ -1476,8 +1494,7 @@ class Shell(QObject):
                 self._discard_confirmed = True
                 self.exit_application()
             else:
-                self._exit_requested = False
-                self._allow_end(refused=True)
+                self._stay_open()
 
         name = self.files.file_name
         text = (
@@ -1519,7 +1536,14 @@ class Shell(QObject):
                 lambda: self._ask_to_save(self.tr("Could not save the translation"), advice),
             )
         else:
-            self._allow_end(refused=True)
+            self._stay_open()
+
+    def _stay_open(self) -> None:
+        self._abandon_exit()
+        self._allow_end(refused=True)
+        if self.settings.dirty:
+            # Saving has left the page with the edited settings.
+            self.page_requested.emit("settings")
 
     @Slot(QSessionManager)
     def end_session(self, manager: QSessionManager) -> None:
@@ -1739,6 +1763,7 @@ class Shell(QObject):
                 self._selection.controller.close()
             return
         if self._waits_for_answer:
+            self._discard_confirmed = False
             self.restore_from_tray()
             return
         self._exit_requested = True
