@@ -35,8 +35,7 @@ from dlx_tray.core.pipeline import (
 )
 from dlx_tray.core.profiles import ThinkingLevel
 from dlx_tray.fileio.translation import SourceFile
-from dlx_tray.providers.base import BlockTranslator
-from dlx_tray.providers.cloud_ai import CloudAiTranslator
+from dlx_tray.providers.base import AiTranslator, BlockTranslator
 from dlx_tray.providers.deeplx import PROVIDER_NAME as DLX_NAME
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.services.ocr import OcrCancelledError
@@ -91,7 +90,7 @@ class TermExtractionWorker(QObject):
 
     def __init__(
         self,
-        cloud: CloudAiTranslator,
+        cloud: AiTranslator,
         content: str | SourceFile,
         source: Language,
         target: Language,

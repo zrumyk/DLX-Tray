@@ -8,13 +8,14 @@ from fastapi.testclient import TestClient
 from google.genai import errors
 
 from dlx_cloud.app import Services, create_app
-from dlx_cloud.cache import PROMPT_SCHEMA_VERSION, segment_key
+from dlx_cloud.cache import segment_key
 from dlx_cloud.config import CloudSettings
 from dlx_cloud.gemini import (
     MIN_STANDARD_DISPATCH_UNITS,
     Gemini,
 )
 from dlx_tray.contracts.cloud_v1 import CLOUD_CACHE_EPOCH_HEADER, SourceSegment, TranslateRequest
+from dlx_tray.contracts.gemini_requests import PROMPT_SCHEMA_VERSION
 from dlx_tray.contracts.glossary_match import matched_glossary
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import StylisticRegister

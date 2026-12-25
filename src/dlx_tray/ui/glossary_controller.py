@@ -21,7 +21,7 @@ from dlx_tray.core.models import (
     TermGlossary,
 )
 from dlx_tray.fileio.translation import SourceFile
-from dlx_tray.providers.cloud_ai import CloudAiTranslator
+from dlx_tray.providers.base import AiTranslator
 from dlx_tray.services.glossary import Glossary, GlossaryFormatError, GlossaryStore
 from dlx_tray.ui.operations import Operations, Worker
 from dlx_tray.ui.workers import TermExtractionWorker
@@ -260,14 +260,14 @@ class GlossaryController(QObject):
         self._waiting: list[GlossarySelection] = []
         # The switch for all glossaries. It keeps the choice.
         self.paused = False
-        self._cloud: CloudAiTranslator | None = None
+        self._cloud: AiTranslator | None = None
         self._budget = EXTRACT_TERMS_MAX_UNITS
         self._snapshot: TranslationSnapshot | None = None
         self._response: ExtractTermsResponse | None = None
         operations.cancelled.connect(self._forget_request)
         operations.stopped.connect(self._stopped)
 
-    def set_provider(self, cloud: CloudAiTranslator | None, budget: int) -> None:
+    def set_provider(self, cloud: AiTranslator | None, budget: int) -> None:
         self._cloud = cloud
         self._budget = budget
         self.changed.emit()

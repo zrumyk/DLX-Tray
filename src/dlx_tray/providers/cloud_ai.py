@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import re
 from collections.abc import Callable
-from contextlib import suppress
 from dataclasses import replace
 from threading import Event, Lock
 from time import monotonic
@@ -51,12 +49,12 @@ from dlx_tray.core.models import (
     TranslationResult,
 )
 from dlx_tray.core.retry import RequestDispatch, wait_for_request_start
+from dlx_tray.providers._http import send_cancellable
 from dlx_tray.providers.base import parse_retry_after
 
 PROVIDER_NAME = "cloud_ai"
 # The proxy can make two Gemini attempts, each with a 120-second deadline.
 DEFAULT_TIMEOUT = 250.0
-_CANCEL_POLL = 0.05
 
 
 class CloudAiTranslator:
@@ -229,7 +227,7 @@ class CloudAiTranslator:
         started = monotonic()
         response = None
         try:
-            response = asyncio.run(self._send(method, path, body, cancel))
+            response = self._send(method, path, body, cancel)
         except (httpx.HTTPError, UnicodeError):
             if cancel is not None and cancel.is_set():
                 raise TranslationCancelledError("Cancelled during Cloud AI request") from None
@@ -266,41 +264,24 @@ class CloudAiTranslator:
         except ValidationError:
             raise ProviderUnavailableError("Cloud AI returned an invalid response") from None
 
-    async def _send(
+    def _send(
         self, method: str, path: str, body: BaseModel | None, cancel: Event | None
     ) -> httpx.Response:
-        async with httpx.AsyncClient(
-            base_url=self._base_url,
-            timeout=min(self._timeout.read or 5.0, 5.0) if path == "v1/me" else self._timeout,
-            trust_env=True,
-            follow_redirects=False,
-        ) as client:
-            headers = {"Authorization": f"Bearer {self._token}"}
-            if path == "v1/me":
-                headers[CLOUD_CACHE_EPOCH_HEADER] = "1"
-            if isinstance(body, ExtractTermsRequest):
-                headers[EXTRACT_TERMS_FORMAT_HEADER] = EXTRACT_TERMS_BRIEF_FORMAT
-            request = client.request(
-                method,
-                path,
-                headers=headers,
-                json=body.model_dump(mode="json", exclude_none=True) if body is not None else None,
-            )
-            if cancel is None:
-                return await request
-
-            task = asyncio.create_task(request)
-            try:
-                while not task.done():
-                    if cancel.is_set():
-                        raise TranslationCancelledError("Cancelled during Cloud AI request")
-                    await asyncio.wait((task,), timeout=_CANCEL_POLL)
-                return task.result()
-            finally:
-                if not task.done():
-                    task.cancel()
-                    with suppress(asyncio.CancelledError):
-                        await task
+        headers = {"Authorization": f"Bearer {self._token}"}
+        if path == "v1/me":
+            headers[CLOUD_CACHE_EPOCH_HEADER] = "1"
+        if isinstance(body, ExtractTermsRequest):
+            headers[EXTRACT_TERMS_FORMAT_HEADER] = EXTRACT_TERMS_BRIEF_FORMAT
+        request = httpx.Request(
+            method,
+            f"{self._base_url.rstrip('/')}/{path}",
+            headers=headers,
+            json=body.model_dump(mode="json", exclude_none=True) if body is not None else None,
+        )
+        timeout = (
+            httpx.Timeout(min(self._timeout.read or 5.0, 5.0)) if path == "v1/me" else self._timeout
+        )
+        return send_cancellable(request, timeout, cancel or Event())
 
 
 def _response_error(response: httpx.Response) -> TranslationError:

@@ -13,6 +13,7 @@ from google.api_core.exceptions import GoogleAPIError
 from pydantic import ValidationError
 
 from dlx_tray.contracts.cloud_v1 import TranslatedSegment, TranslateRequest
+from dlx_tray.contracts.gemini_requests import PROMPT_SCHEMA_VERSION, prompt_epoch
 from dlx_tray.core.models import AnalysisTier
 
 from .auth import utc_now
@@ -25,14 +26,11 @@ if TYPE_CHECKING:
     from dlx_tray.contracts.cloud_v1 import SourceSegment
     from dlx_tray.contracts.glossary_match import MatchedTerm
 
-PROMPT_SCHEMA_VERSION = "v4"
 LOGGER = logging.getLogger(__name__)
 
 
 def cache_epoch(model_standard: str, model_deep: str) -> str:
-    return sha256(f"{PROMPT_SCHEMA_VERSION}\0{model_standard}\0{model_deep}".encode()).hexdigest()[
-        :12
-    ]
+    return prompt_epoch(model_standard, model_deep)
 
 
 def style_context(request: TranslateRequest) -> str:
