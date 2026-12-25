@@ -6,6 +6,7 @@ import logging
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from pathlib import Path
 from threading import Event, Lock, get_ident
 from time import monotonic
 from typing import TYPE_CHECKING
@@ -145,9 +146,15 @@ class FileJobResult:
     # The images of the document, if the user wants them translated.
     pictures: TranslatedPictures | None = None
 
-    def picture_files(self) -> dict[str, bytes]:
-        """Draw the translated images, which takes some time."""
-        return self.pictures.files() if self.pictures is not None else {}
+    def suffixes(self, source: SourceFile) -> tuple[str, ...]:
+        """The formats that this translation can have, the best one first."""
+        return source.suffixes(with_pictures=self.pictures is not None)
+
+    def picture_files(self, destination: Path) -> dict[str, bytes] | None:
+        """The translated images for a file, or nothing if the user did not want them."""
+        if self.pictures is None or destination.suffix.lower() == ".txt":
+            return None
+        return self.pictures.files()
 
 
 class TranslationWorker(QObject):

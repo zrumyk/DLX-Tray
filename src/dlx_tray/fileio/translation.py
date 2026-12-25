@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from io import BytesIO
@@ -19,17 +20,21 @@ from .docx_io import (
     replace_pictures,
     validate_docx_package,
 )
-from .pdf_io import read_pdf, write_pdf_translation
+from .pdf_io import NoTextLayerError, read_pdf_paragraphs, write_pdf_translation
 from .txt import check_input_file_size, read_txt, write_txt
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from .office import OfficePackage
+    from .pdf_io import PdfParagraph
+    from .pdf_pictures import PdfPackage, PlacedPicture
     from .pictures import DocumentPicture
     from .pieces import Piece
     from .pptx_io import Presentation
     from .xlsx_io import Workbook
+
+log = logging.getLogger(__name__)
 
 FILE_SUFFIXES = (".txt", ".docx", ".pdf", ".srt", ".md", ".markdown", ".pptx", ".xlsx")
 
@@ -58,15 +63,27 @@ class SourceFile:
     pictures: tuple[DocumentPicture, ...] = ()
     pictures_left: tuple[tuple[str, int], ...] = ()
 
+    # Only for a PDF: where its paragraphs and its pictures stand.
+    pdf: PdfPackage | None = None
+    paragraphs: tuple[PdfParagraph, ...] = ()
+    picture_places: tuple[PlacedPicture, ...] = ()
+
     @property
     def picture_count(self) -> int:
         return len(self.pictures) + sum(count for _kind, count in self.pictures_left)
 
     @property
     def output_suffixes(self) -> tuple[str, ...]:
+        return self.suffixes(with_pictures=False)
+
+    def suffixes(self, *, with_pictures: bool) -> tuple[str, ...]:
+        """The formats of the translation. The first one has the most of it."""
         suffix = self.path.suffix.lower()
         if suffix == ".pdf":
-            return ".docx", ".txt"
+            # A PDF cannot get another text, so it is only worth it for its pictures.
+            if not self.segments:
+                return (".pdf",)
+            return (".docx", ".pdf", ".txt") if with_pictures else (".docx", ".txt")
         # The text of a workbook would lose the look of its numbers and dates, and a file with
         # nothing but pictures has no text of its own.
         only_itself = suffix in (".txt", ".xlsx") or not self.segments
@@ -121,7 +138,7 @@ class SourceFile:
                     pictures_left=pictures_left,
                 )
             case ".pdf":
-                return cls(path, tuple(read_pdf(path)))
+                return cls._read_pdf(path)
             case ".docx":
                 check_input_file_size(path)
                 package = path.read_bytes()
@@ -206,7 +223,7 @@ class SourceFile:
     ) -> None:
         """Write the translation. New pictures take the places of the ones with their names."""
         suffix = destination.suffix.lower()
-        if suffix not in self.output_suffixes or (
+        if suffix not in self.suffixes(with_pictures=pictures is not None) or (
             not (self.docx_package and hyperlink_budget) and len(translations) != len(self.segments)
         ):
             raise ValueError("Invalid file translation export.")
@@ -244,15 +261,63 @@ class SourceFile:
             else:
                 replace_pictures(document, pictures or {})
                 _save_docx(document, destination)
+        elif self.pdf is not None and suffix == ".pdf":
+            self.pdf.write(destination, pictures or {})
         elif self.path.suffix.lower() == ".pdf":
             write_pdf_translation(
                 destination,
                 translations,
+                pictures=self._pictures_between(pictures) if pictures is not None else None,
                 segment_notes=segment_notes,
                 include_notes_comments=include_notes_comments,
             )
         else:
             write_txt(destination, self._text(translations, suffix))
+
+    @classmethod
+    def _read_pdf(cls, path: Path) -> SourceFile:
+        from .pdf_pictures import PdfPackage, PdfPictures
+
+        check_input_file_size(path)
+        data = path.read_bytes()
+        package = PdfPackage(data)
+        try:
+            found = package.find()
+        except Exception as exc:
+            # The text can be translated without them.
+            log.warning("Could not look for the pictures of a PDF (%s)", type(exc).__name__)
+            found = PdfPictures()
+        try:
+            paragraphs = tuple(read_pdf_paragraphs(data))
+        except NoTextLayerError:
+            if not found.pictures:
+                raise
+            paragraphs = ()
+        return cls(
+            path,
+            tuple(paragraph.text for paragraph in paragraphs),
+            pictures=tuple(found.pictures),
+            pictures_left=tuple(found.left.items()),
+            pdf=package,
+            paragraphs=paragraphs,
+            picture_places=tuple(found.places),
+        )
+
+    def _pictures_between(
+        self, pictures: Mapping[str, bytes]
+    ) -> dict[int, list[tuple[bytes, float]]]:
+        """All pictures of a PDF for its Word document, the translated and the other ones."""
+        from .pdf_pictures import pictures_between
+
+        readable = {name: picture for picture in self.pictures for name in picture.names}
+        return {
+            number: [
+                (pictures.get(name) or readable[name].read(), width)
+                for name, width in items
+                if name in readable
+            ]
+            for number, items in pictures_between(self.paragraphs, self.picture_places).items()
+        }
 
     def _text(self, translations: tuple[str, ...], suffix: str) -> str:
         if suffix == self.path.suffix.lower():

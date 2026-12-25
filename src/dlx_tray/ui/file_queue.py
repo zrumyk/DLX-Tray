@@ -763,7 +763,7 @@ class FileQueue(QObject):
         source = entry.source
         if self._recovery is None or source is None:
             return
-        suffix = source.output_suffixes[0]
+        suffix = _suffixes(entry)[0]
         entry.copy = self._recovery.keep_also(
             self._suggest_name(entry.path, suffix), entry.path, partial(_write, entry)
         )
@@ -775,7 +775,7 @@ class FileQueue(QObject):
         entry = self._entry(key)
         if entry is None or entry.source is None:
             return Path(), ()
-        suffixes = entry.source.output_suffixes
+        suffixes = _suffixes(entry)
         return entry.path.with_name(self._suggest_name(entry.path, suffixes[0])), suffixes
 
     def save_one(self, key: int, destination: Path, extension: str = "") -> None:
@@ -783,7 +783,7 @@ class FileQueue(QObject):
         entry = self._entry(key)
         if entry is None or entry.result is None or entry.source is None or not self.can_save:
             return
-        suffixes = entry.source.output_suffixes
+        suffixes = _suffixes(entry)
         # The dialog asked about the entered name, but not about the one with the extension.
         asked = bool(destination.suffix)
         if not asked:
@@ -817,7 +817,7 @@ class FileQueue(QObject):
             entry for entry in self.entries if entry.state == "saved"
         ]
         names = {
-            entry.key: self._suggest_name(entry.path, entry.source.output_suffixes[0])
+            entry.key: self._suggest_name(entry.path, _suffixes(entry)[0])
             for entry in entries
             if entry.source is not None
         }
@@ -929,6 +929,13 @@ class FileQueue(QObject):
             self.changed.emit()
 
 
+def _suffixes(entry: _Entry) -> tuple[str, ...]:
+    assert entry.source is not None
+    if entry.result is None:
+        return entry.source.output_suffixes
+    return entry.result.suffixes(entry.source)
+
+
 def _write(entry: _Entry, destination: Path) -> None:
     source, result = entry.source, entry.result
     assert source is not None and result is not None and result.translations is not None
@@ -936,5 +943,5 @@ def _write(entry: _Entry, destination: Path) -> None:
         destination,
         result.translations,
         hyperlink_budget=result.hyperlink_budget,
-        pictures=result.picture_files() if destination.suffix.lower() != ".txt" else None,
+        pictures=result.picture_files(destination),
     )

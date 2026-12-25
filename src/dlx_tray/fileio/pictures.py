@@ -59,6 +59,8 @@ class DocumentPicture:
     repeated: bool = False
     # The largest height at which it is shown, or nothing if the document does not say it.
     height_cm: float | None = None
+    # Whether its format loses details, so that the new one may too.
+    lossy: bool = False
 
 
 @dataclass(slots=True)

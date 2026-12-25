@@ -739,6 +739,10 @@
         <translation>Не вдалося відкрити файл. Перевірте його формат і права доступу.</translation>
     </message>
     <message>
+        <source>{format} · only the images</source>
+        <translation>{format} · лише зображення</translation>
+    </message>
+    <message>
         <source>Choose a different name to keep the original file.</source>
         <translation>Виберіть іншу назву, щоб зберегти початковий файл.</translation>
     </message>
@@ -1092,10 +1096,6 @@
         <translation>Відпустіть файл, щоб відкрити</translation>
     </message>
     <message>
-        <source>DOCX, PPTX, XLSX, Markdown, SRT and TXT keep their format. PDF is saved as DOCX or TXT.</source>
-        <translation>DOCX, PPTX, XLSX, Markdown, SRT і TXT зберігають свій формат. PDF зберігається як DOCX або TXT.</translation>
-    </message>
-    <message>
         <source>Opening file…</source>
         <translation>Відкриваю файл…</translation>
     </message>
@@ -1168,6 +1168,22 @@
         <translation>Перекладено зображень: %1 із %2.</translation>
     </message>
     <message>
+        <source>The whole translation can be saved as DOCX, and the PDF with translated images.</source>
+        <translation>Увесь переклад можна зберегти як DOCX, а PDF — з перекладеними зображеннями.</translation>
+    </message>
+    <message>
+        <source>In the PDF only the images are translated, and its text stays in the original language. The DOCX has the whole translation.</source>
+        <translation>У PDF перекладено лише зображення, а текст лишився мовою оригіналу. Увесь переклад є у DOCX.</translation>
+    </message>
+    <message>
+        <source>The images stand in the DOCX in their order, not in the same places as in the PDF.</source>
+        <translation>У DOCX зображення стоять за порядком, а не на тих самих місцях, що в PDF.</translation>
+    </message>
+    <message>
+        <source>The TXT has no images.</source>
+        <translation>У TXT зображень немає.</translation>
+    </message>
+    <message>
         <source>Another source language is chosen. This is the last translation.</source>
         <translation>Вибрано іншу мову оригіналу. Показано попередній переклад.</translation>
     </message>
@@ -1214,6 +1230,10 @@
     <message>
         <source>Drop one or more files here</source>
         <translation>Перетягніть сюди один або кілька файлів</translation>
+    </message>
+    <message>
+        <source>DOCX, PPTX, XLSX, Markdown, SRT and TXT keep their format. PDF is saved as DOCX, TXT or PDF.</source>
+        <translation>DOCX, PPTX, XLSX, Markdown, SRT і TXT зберігають свій формат. PDF зберігається як DOCX, TXT або PDF.</translation>
     </message>
     <message>
         <source>Open files…</source>
@@ -3094,6 +3114,10 @@
     <message>
         <source>Word document (*.docx)</source>
         <translation>Документ Word (*.docx)</translation>
+    </message>
+    <message>
+        <source>PDF document (*.pdf)</source>
+        <translation>Документ PDF (*.pdf)</translation>
     </message>
     <message>
         <source>PowerPoint presentation (*.pptx)</source>

@@ -1,8 +1,9 @@
 """Reconstruct paragraphs from a PDF text layer and export their translations."""
 
 from collections import Counter
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from io import BytesIO
 from itertools import pairwise
 from pathlib import Path
 from re import compile as re_compile
@@ -10,6 +11,8 @@ from statistics import median_low
 
 import pdfplumber
 from docx import Document
+from docx.document import Document as WordDocument
+from docx.shared import Cm
 
 from dlx_tray.core.models import PhilologicalNote
 
@@ -22,6 +25,8 @@ _LIST_MARKER = re_compile(
 _PAGE_NUMBER = re_compile(r"(?:page\s+)?\d+(?:\s*(?:of|/)\s*\d+)?")
 _SENTENCE_END = tuple('.!?…:;»”"。！？')  # noqa: RUF001
 _CONTINUATION_PUNCTUATION = ",)]"
+# The room between the margins of a new Word document.
+_WIDEST_PICTURE_CM = 15.2
 
 
 class NoTextLayerError(ValueError):
@@ -60,11 +65,24 @@ class _Page:
         return line.text.casefold()
 
 
+@dataclass(frozen=True, slots=True)
+class PdfParagraph:
+    text: str
+    page: int
+    # From the upper edge of the page, in points.
+    top: float
+
+
 def read_pdf(path: Path) -> list[str]:
     """Return reconstructed paragraphs in page order, or raise if there is no text layer."""
     check_input_file_size(path)
+    return [paragraph.text for paragraph in read_pdf_paragraphs(path.read_bytes())]
+
+
+def read_pdf_paragraphs(data: bytes) -> list[PdfParagraph]:
+    """Return the paragraphs with the places where they begin."""
     pages: list[_Page] = []
-    with pdfplumber.open(path) as pdf:
+    with pdfplumber.open(BytesIO(data)) as pdf:
         for page in pdf.pages:
             lines = [
                 _Line(
@@ -80,18 +98,22 @@ def read_pdf(path: Path) -> list[str]:
             pages.append(_Page(page.height, lines))
             page.close()
 
-    paragraphs = _document_paragraphs(pages)
+    paragraphs = _placed_paragraphs(pages)
     if not paragraphs:
         raise NoTextLayerError("The PDF has no extractable text layer.")
     return paragraphs
 
 
 def _document_paragraphs(pages: list[_Page]) -> list[str]:
+    return [paragraph.text for paragraph in _placed_paragraphs(pages)]
+
+
+def _placed_paragraphs(pages: list[_Page]) -> list[PdfParagraph]:
     headers = Counter(page.margin_line(header=True) for page in pages)
     footers = Counter(page.margin_line(header=False) for page in pages)
-    paragraphs: list[str] = []
+    paragraphs: list[PdfParagraph] = []
     previous: tuple[int, _Line] | None = None
-    for page in pages:
+    for number, page in enumerate(pages):
         lines = page.lines
         header = page.margin_line(header=True)
         footer = page.margin_line(header=False)
@@ -101,7 +123,7 @@ def _document_paragraphs(pages: list[_Page]) -> list[str]:
         )
         body = lines[int(has_header) : len(lines) - int(has_footer)]
         if has_header:
-            paragraphs.append(lines[0].text)
+            paragraphs.append(PdfParagraph(lines[0].text, number, lines[0].top))
 
         next_previous: tuple[int, _Line] | None = None
         if body:
@@ -113,21 +135,24 @@ def _document_paragraphs(pages: list[_Page]) -> list[str]:
                 and _continues(previous[1], body[0])
             ):
                 continuation = current.pop(0)
-                separator = "" if continuation[0] in _CONTINUATION_PUNCTUATION else " "
-                paragraphs[previous[0]] += separator + continuation
+                separator = "" if continuation[0][0] in _CONTINUATION_PUNCTUATION else " "
+                begun = paragraphs[previous[0]]
+                paragraphs[previous[0]] = replace(
+                    begun, text=begun.text + separator + continuation[0]
+                )
                 position = len(paragraphs) + len(current) - 1 if current else previous[0]
-            paragraphs.extend(current)
+            paragraphs.extend(PdfParagraph(text, number, top) for text, top in current)
             last = body[-1]
             if (
                 last.bottom >= 0.7 * page.height
                 and not last.bold
-                and not _LIST_MARKER.match(paragraphs[position])
+                and not _LIST_MARKER.match(paragraphs[position].text)
             ):
                 next_previous = position, last
         previous = next_previous
 
         if has_footer:
-            paragraphs.append(lines[-1].text)
+            paragraphs.append(PdfParagraph(lines[-1].text, number, lines[-1].top))
     return paragraphs
 
 
@@ -144,7 +169,8 @@ def _continues(previous: _Line, current: _Line) -> bool:
     )
 
 
-def _page_paragraphs(lines: list[_Line]) -> list[str]:
+def _page_paragraphs(lines: list[_Line]) -> list[tuple[str, float]]:
+    """The paragraphs of a page with the upper edges of their first lines."""
     if not lines:
         return []
 
@@ -163,8 +189,8 @@ def _page_paragraphs(lines: list[_Line]) -> list[str]:
             gaps.append(gap / height)
     gap_limit = max(0.6, median_low(gaps) + 0.25) if len(gaps) >= 2 else 0.6
 
-    paragraphs: list[str] = []
-    paragraph = [lines[0].text]
+    paragraphs: list[tuple[str, float]] = []
+    paragraph, top = [lines[0].text], lines[0].top
     for previous, current in pairwise(lines):
         height = min(previous.height, current.height)
         # An inward shift can start a paragraph. Its following line may return to the margin.
@@ -175,10 +201,11 @@ def _page_paragraphs(lines: list[_Line]) -> list[str]:
             or _LIST_MARKER.match(current.text)
             or current.bold != previous.bold
         ):
-            paragraphs.append(" ".join(paragraph))
+            paragraphs.append((" ".join(paragraph), top))
             paragraph.clear()
+            top = current.top
         paragraph.append(current.text)
-    paragraphs.append(" ".join(paragraph))
+    paragraphs.append((" ".join(paragraph), top))
     return paragraphs
 
 
@@ -188,8 +215,12 @@ def write_pdf_translation(
     *,
     segment_notes: Sequence[tuple[PhilologicalNote, ...]] = (),
     include_notes_comments: bool = False,
+    pictures: Mapping[int, Sequence[tuple[bytes, float]]] | None = None,
 ) -> None:
-    """Export already translated PDF paragraphs to DOCX or TXT."""
+    """Export already translated PDF paragraphs to DOCX or TXT.
+
+    The pictures stand before the paragraphs with these numbers, each with its width in centimetres.
+    """
     suffix = destination.suffix.lower()
     if suffix == ".txt":
         write_txt(destination, "\n\n".join(paragraphs))
@@ -199,9 +230,17 @@ def write_pdf_translation(
 
     document = Document()
     comments = _NoteComments(document, segment_notes) if include_notes_comments else None
-    for text in paragraphs:
+    pictures = pictures or {}
+    for number, text in enumerate(paragraphs):
+        _add_pictures(document, pictures.get(number, ()))
         paragraph = document.add_paragraph()
         run = paragraph.add_run(sanitize_xml_text(text))
         if comments is not None:
             comments.attach(run._r, run._r)
+    _add_pictures(document, pictures.get(len(paragraphs), ()))
     _save_docx(document, destination)
+
+
+def _add_pictures(document: WordDocument, pictures: Sequence[tuple[bytes, float]]) -> None:
+    for data, width in pictures:
+        document.add_picture(BytesIO(data), width=Cm(min(width, _WIDEST_PICTURE_CM)))

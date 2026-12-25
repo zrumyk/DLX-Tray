@@ -49,6 +49,7 @@ _UKRAINIAN = re.compile("[іїєґ]", re.IGNORECASE)
 _NOT_UKRAINIAN = re.compile("[ыэъёўјљњћђџѓќѕ]", re.IGNORECASE)
 
 _CYRILLIC = re.compile("[\u0400-\u04ff]")
+_LOOKALIKE = re.compile("[АВЕІКМНОРСТУХЅЈаеіоркстхусѕј]+")
 
 _COLOURS = {"RGB": "colour", "RGBA": "colour", "P": "colour", "L": "grey", "LA": "grey"}
 
@@ -217,7 +218,10 @@ def _find(
         )
 
     found = recognize(source)
-    if latin and any(_CYRILLIC.search(line.text) for line in found.fragments):
+    lines = [line.text for line in found.fragments]
+    if (latin and any(map(_CYRILLIC.search, lines))) or (
+        source is Language.AUTO and any(map(_has_lookalike, lines))
+    ):
         # The automatic mode took a Latin word for a Cyrillic one. This model knows no such letters.
         again = recognize(Language.DE)
         if again.fragments and not again.unsure:
@@ -239,6 +243,14 @@ def _is_latin(text: str) -> bool:
     return letters >= _ENOUGH_LETTERS and not _CYRILLIC.search(text)
 
 
+def _has_lookalike(line: str) -> bool:
+    """Whether a Latin line has a word of Cyrillic letters that look like Latin ones."""
+    words = re.findall(r"[^\W\d_]+", line)
+    cyrillic = [word for word in words if _CYRILLIC.search(word)]
+    latin = [word for word in words if word not in cyrillic and len(word) > 2]
+    return bool(cyrillic and latin) and all(map(_LOOKALIKE.fullmatch, cyrillic))
+
+
 def _is_ukrainian(text: str) -> bool:
     return bool(_UKRAINIAN.search(text)) and not _NOT_UKRAINIAN.search(text)
 
@@ -249,8 +261,13 @@ def _is_logo(picture: DocumentPicture, pixels: Image.Image, places: Sequence[Pla
         return False
     if picture.repeated or picture.uses >= _LOGO_USES:
         return True
-    is_small = picture.height_cm is not None and picture.height_cm <= _LOGO_HEIGHT_CM
-    return is_small and _has_emblem(pixels, places)
+    if picture.height_cm is None or picture.height_cm > _LOGO_HEIGHT_CM:
+        return False
+    # The engine can take the emblem itself for a sign.
+    has_sign = any(
+        not any(map(str.isalnum, word)) for place in places for word in place.text.split()
+    )
+    return has_sign or _has_emblem(pixels, places)
 
 
 def _has_emblem(pixels: Image.Image, places: Sequence[Place]) -> bool:
@@ -342,10 +359,10 @@ def draw(text: PictureText, answers: dict[int, str]) -> bytes:
     for item in drawn:
         painter.drawImage(item.rect, item.image)
     painter.end()
-    return _encode(result, original)
+    return _encode(result, original, lossy=text.picture.lossy)
 
 
-def _encode(result: QImage, original: Image.Image) -> bytes:
+def _encode(result: QImage, original: Image.Image, *, lossy: bool) -> bytes:
     has_alpha = result.hasAlphaChannel()
     pixels = result.convertToFormat(QImage.Format.Format_RGBA8888)
     picture = Image.frombytes(
@@ -372,6 +389,9 @@ def _encode(result: QImage, original: Image.Image) -> bytes:
         # A profile describes only the colours that it was made for.
         options.pop("icc_profile", None)
     kind = original.format or ""
+    if lossy and picture.mode in ("RGB", "L"):
+        # A photo without a loss would be many times as large.
+        kind = "JPEG"
     if kind == "JPEG":
         options |= {"quality": _JPEG_QUALITY, "optimize": True}
     elif kind == "TIFF":

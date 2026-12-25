@@ -12,6 +12,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 from PySide6.QtCore import QUrl
 from pytestqt.qtbot import QtBot
 from tests.fakes.fake_dlx import FakeDLX, FakeDLXFactory
+from tests.fileio.test_pdf_pictures import make_pdf
 from tests.ui.qml_view import choose_file, click, file_result, item, open_page
 
 from dlx_tray.core.models import Language
@@ -324,6 +325,12 @@ def test_logos_are_left(picture: DocumentPicture, logo: bool) -> None:
 
 
 @pytest.mark.usefixtures("qapp")
+def test_an_emblem_that_was_read_as_a_sign_belongs_to_a_logo(engine: Engine) -> None:
+    engine.lines = (fragment("© Nordhafen"),)
+    assert dict(read(place(data_of(draw()), height_cm=1.0)).left) == {"logos": 1}
+
+
+@pytest.mark.usefixtures("qapp")
 def test_a_long_text_in_a_header_is_no_logo(engine: Engine) -> None:
     engine.lines = (fragment("Please return this form"),)
     assert read(place(data_of(draw()), repeated=True)).segments == ("Please return this form",)
@@ -336,9 +343,12 @@ def test_cyrillic_letters_beside_a_latin_text_are_read_again(engine: Engine) -> 
     engine.answers = [mixed, Recognition("", fragments=(fragment("No swimming"),))]
     assert read(place(data), beside=text).segments == ("No swimming",)
     assert engine.languages == [Language.AUTO, Language.DE]
-    # Too little text says nothing about the language of the document.
-    engine.answers = [mixed]
-    assert read(place(data), beside="Short").segments == (mixed.fragments[0].text,)
+    # A Latin line with a word of letters that look the same needs no text beside it.
+    engine.answers = [mixed, Recognition("", fragments=(fragment("No swimming"),))]
+    assert read(place(data)).segments == ("No swimming",)
+    # Two real languages in one line are not touched.
+    engine.answers = [Recognition("", fragments=(fragment("Вхід Entrance"),))]
+    assert read(place(data), beside="Short", target=Language.DE).segments == ("Вхід Entrance",)
 
 
 def test_cancelling_ends_the_reading(engine: Engine) -> None:
@@ -566,3 +576,60 @@ def test_the_reasons_of_a_listed_file_can_be_read(
     assert [part["name"] for part in shell.left_parts] == ["images without words"]
     click(shell, "left_close")
     assert not shell.left_shown
+
+
+def test_a_scan_is_saved_as_pdf_with_translated_pages(
+    connected: Shell, qtbot: QtBot, engine: Engine, tmp_path: Path
+) -> None:
+    shell, path = connected, tmp_path / "scan.pdf"
+    pages = [draw(), draw("Another page")]
+    pages[0].save(path, "PDF", save_all=True, append_images=pages[1:])
+    choose_file_and_wait(shell, qtbot, path)
+    assert shell.files.only_pictures and shell.files.formats[0]["code"] == ".pdf"
+    assert not item(shell, "file_translate").isEnabled()
+    click(shell, "file_pictures")
+    click(shell, "file_translate")
+    _idle(shell, qtbot)
+    assert item(shell, "file_pictures_done").property("text") == "Images translated: 2 of 2."
+    assert not item(shell, "file_pdf").isVisible()
+    choose_file(shell, "save_dialog", tmp_path / "new.pdf")
+    _idle(shell, qtbot)
+    new = (tmp_path / "new.pdf").read_bytes()
+    assert new.startswith(path.read_bytes()) and len(new) > len(path.read_bytes())
+
+
+def test_a_pdf_with_text_offers_both_formats(
+    connected: Shell, qtbot: QtBot, engine: Engine, tmp_path: Path
+) -> None:
+    shell, path = connected, tmp_path / "page.pdf"
+    ground = b"q 300 0 0 80 50 200 cm /I Do Q BT /T 12 Tf 50 150 Td (A line of the page) Tj ET"
+    path.write_bytes(make_pdf(ground))
+    choose_file_and_wait(shell, qtbot, path)
+    note = item(shell, "file_pdf")
+    assert "DOCX or TXT" in note.property("text")
+    click(shell, "file_pictures")
+    assert "with translated images" in note.property("text")
+    click(shell, "file_translate")
+    _idle(shell, qtbot)
+    assert [entry["name"] for entry in shell.files.formats] == [
+        "DOCX · Word document",
+        "PDF · only the images",
+        "TXT · only the text",
+    ]
+    assert shell.files.format == ".docx" and "in their order" in note.property("text")
+    shell.files.choose_format(".pdf")
+    assert note.property("warns") and "only the images" in note.property("text")
+    choose_file(shell, "save_dialog", tmp_path / "new.pdf")
+    _idle(shell, qtbot)
+    assert (tmp_path / "new.pdf").read_bytes().startswith(path.read_bytes())
+    choose_file(shell, "save_dialog", tmp_path / "new.docx")
+    _idle(shell, qtbot)
+    document = Document(str(tmp_path / "new.docx"))
+    assert len(document.inline_shapes) == 1
+    assert document.paragraphs[-1].text == "[UK] A line of the page"
+    # Without the tick there is nothing that a PDF could show.
+    click(shell, "file_pictures")
+    click(shell, "file_translate")
+    _idle(shell, qtbot)
+    assert [entry["code"] for entry in shell.files.formats] == [".docx", ".txt"]
+    assert shell.files.format == ".docx"

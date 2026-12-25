@@ -85,6 +85,8 @@ _ERROR_MESSAGES = re.compile(
     r"|Could not (?:read|update) Windows startup settings"
     r"|Could not compile or read the Ukrainian UI catalog"
     r"|Could not recognise an image"
+    r"|Could not (?:draw a picture|read a picture of a document|look for the pictures of a PDF"
+    r"|save a translated file)"
     r"|Could not collect diagnostics) \()"
     r"(?P<error>\w+)(?:\)(?:, falling back to (?:deepl|cloud_ai))?)?",
     re.ASCII,
