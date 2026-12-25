@@ -21,6 +21,7 @@ from dlx_tray.contracts.cloud_v1 import (
     TranslateRequest,
 )
 from dlx_tray.contracts.gemini_requests import (
+    MODEL,
     GeminiCall,
     extraction_call,
     polish_call,
@@ -54,7 +55,6 @@ from dlx_tray.providers._http import send_cancellable
 log = logging.getLogger(__name__)
 # The history and the cache of earlier versions know the AI mode by this name.
 PROVIDER_NAME: Final = "cloud_ai"
-MODEL = "gemini-helium"
 URL = "https://generativelanguage.googleapis.com/v1/interactions"
 _TIMEOUT = httpx.Timeout(180.0, connect=10.0)
 _MAX_OUTPUT_TOKENS = {AnalysisTier.STANDARD: 32_768, AnalysisTier.DEEP: 65_536}

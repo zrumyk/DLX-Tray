@@ -54,7 +54,7 @@ def test_gemini_sdk_wire_and_startup(
     settings = CloudSettings(
         token_pepper=SecretStr(PEPPER),
         gemini_api_key=SecretStr("test-api-key"),
-        model_standard="gemini-4-hydrogen-test",
+        model="gemini-test",
     )
     with TestClient(create_app(settings)) as http:
         for status in (429, 503, 200):
@@ -66,9 +66,12 @@ def test_gemini_sdk_wire_and_startup(
     assert harness.services.tokens.inspect(key)[1] == (2_000, 2_000)
     assert issued not in caplog.text
     for body in calls:
-        assert body["model"] == "gemini-4-hydrogen-test"
+        assert body["model"] == "gemini-test"
         assert body["store"] is False
-        assert body["generation_config"] == {"thinking_level": "low", "max_output_tokens": 32_768}
+        assert body["generation_config"] == {
+            "thinking_level": "minimal",
+            "max_output_tokens": 32_768,
+        }
         assert body["response_format"]["mime_type"] == "application/json"
         assert body["response_format"]["schema"]["properties"]["segments"]["type"] == "array"
         assert "response_mime_type" not in body and "tools" not in body

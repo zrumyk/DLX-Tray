@@ -167,7 +167,7 @@ def test_quota_rollovers_and_contention(harness: Harness) -> None:
     assert store.inspect(key)[1] == (1, 1)
 
 
-def test_neon_quota_rounds_up_to_integer_units(harness: Harness) -> None:
+def test_deep_quota_rounds_up_to_integer_units(harness: Harness) -> None:
     store = harness.services.tokens
     _, key = harness.issue(allow_deep_tier=True, daily_char_limit=8, monthly_char_limit=20)
     remaining = store.reserve(key, AnalysisTier.DEEP, 3)

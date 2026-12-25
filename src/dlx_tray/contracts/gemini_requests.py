@@ -23,7 +23,8 @@ from dlx_tray.core.models import Language, StylisticRegister
 from dlx_tray.core.profiles import ThinkingLevel, cloud_thinking_level
 
 # Change this with every change of a prompt or a schema. Saved translations depend on it.
-PROMPT_SCHEMA_VERSION = "v4"
+PROMPT_SCHEMA_VERSION = "v5"
+MODEL = "gemini-helium"
 type Glossaries = Mapping[int, Sequence[MatchedTerm]]
 _HYPERLINK_INSTRUCTION = (
     ' In segments flagged with hyperlink_markup, <hl id="n">…</hl> delimit hyperlinks. '
@@ -115,6 +116,14 @@ V31_CORE_TRANSLATE_INSTRUCTION = (
     "Keep translator notes out of translated text. If the schema includes detected_source, "
     "return a detected source-language code or null."
 )
+# Without this field every model often gave a speaker the gender of the nearest noun.
+VOICES_INSTRUCTION = (
+    "\nBefore the segments, fill voices: in at most 25 words of English, name who speaks and who "
+    "is addressed in the segments, the gender of each, and T or V, judged from the context and the "
+    "brief. The person who acts last in context_before usually speaks first. Every gendered form "
+    "in the segments must agree with it, including adjectives and сам/сама. Write - when no person "
+    "speaks."
+)
 V31_NOTES_ADDENDUM = (
     "\nPhilological notes: return notes: [] for straightforward segments. Give one to four "
     "concise notes in target_lang, each at most 350 characters, only when they clarify a real "
@@ -161,8 +170,18 @@ def _gemini_schema(node: object, *, prop_name: str | None = None) -> object:
     return cleaned
 
 
+class _SpokenTranslation(TranslateResponse):
+    """The answer names the speakers first. Only the model reads that field."""
+
+    # The schema requires it, but a translation without it is good and already paid for.
+    voices: str = ""
+
+
 def _translation_schema(request: TranslateRequest, count: int) -> dict[str, object]:
-    schema = TranslateResponse.model_json_schema()
+    schema = _SpokenTranslation.model_json_schema()
+    # The model writes the fields in this order.
+    schema["properties"] = {name: schema["properties"][name] for name in ("voices", "segments")}
+    schema["required"] = list(schema["properties"])
     segments = schema["properties"]["segments"]
     segments["maxItems"] = count
     definitions = schema["$defs"]
@@ -218,7 +237,7 @@ def translation_call(
     *,
     bridge_segments: Sequence[SourceSegment] = (),
     segment_order: Sequence[int] = (),
-) -> GeminiCall[TranslateResponse]:
+) -> GeminiCall[_SpokenTranslation]:
     indexes = {segment.index for segment in segments}
     instruction = V31_CORE_TRANSLATE_INSTRUCTION
     if request.include_notes:
@@ -226,7 +245,7 @@ def translation_call(
     if any(segment.hyperlink_markup for segment in segments):
         instruction += _HYPERLINK_INSTRUCTION
     return GeminiCall(
-        instruction=instruction,
+        instruction=instruction + VOICES_INSTRUCTION,
         data={
             "source_lang": request.source_lang,
             "target_lang": request.target_lang,
@@ -243,7 +262,7 @@ def translation_call(
                 for segment in segments
             ],
         },
-        response_model=TranslateResponse,
+        response_model=_SpokenTranslation,
         schema=_translation_schema(request, len(segments)),
         thinking_level=cloud_thinking_level(
             request.analysis_tier, request.stylistic_register, request.include_notes

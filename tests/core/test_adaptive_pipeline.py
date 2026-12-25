@@ -315,14 +315,11 @@ def test_deep_budget_splits_and_rejoins_oversized_segments() -> None:
     ("options", "cap"),
     [
         (TranslationOptions(), 25),
-        (TranslationOptions(register=StylisticRegister.ACADEMIC), 20),
-        (TranslationOptions(analysis_tier=AnalysisTier.DEEP), 16),
-        (TranslationOptions(analysis_tier=AnalysisTier.DEEP, include_notes=True), 12),
+        (TranslationOptions(register=StylisticRegister.ACADEMIC), 25),
+        (TranslationOptions(analysis_tier=AnalysisTier.DEEP), 12),
     ],
 )
-def test_desktop_packs_to_the_selected_thinking_level_cap(
-    options: TranslationOptions, cap: int
-) -> None:
+def test_desktop_packs_to_the_cap_of_the_tier(options: TranslationOptions, cap: int) -> None:
     adapter = FakeBlocks()
     job = TranslationJob(translator=adapter, request_delay=0)
     segments = [f"segment {index}" for index in range(cap + 1)]

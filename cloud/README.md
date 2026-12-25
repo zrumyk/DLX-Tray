@@ -26,11 +26,10 @@ repository root.
 | Environment variable | Value |
 | --- | --- |
 | `DLX_CLOUD_TOKEN_PEPPER` | A random secret of at least 32 characters, shared by the service and token admin CLI. Changing it invalidates existing tokens. |
-| `DLX_CLOUD_GEMINI_API_KEY` | API key for the Gemini Developer API. The key must have access to the configured models. |
+| `DLX_CLOUD_GEMINI_API_KEY` | API key for the Gemini Developer API. The key must have access to the configured model. |
 | `DLX_CLOUD_FIRESTORE_PROJECT` | Google Cloud project ID. When omitted, Application Default Credentials supply the project. |
 | `DLX_CLOUD_FIRESTORE_DATABASE` | Firestore Native mode database ID. Defaults to `(default)`. |
-| `DLX_CLOUD_MODEL_STANDARD` | Defaults to `gemini-4-hydrogen`. |
-| `DLX_CLOUD_MODEL_DEEP` | Defaults to `gemini-4-neon`. |
+| `DLX_CLOUD_MODEL` | Defaults to `gemini-helium`. It replaces `DLX_CLOUD_MODEL_STANDARD` and `DLX_CLOUD_MODEL_DEEP`. |
 | `DLX_CLOUD_CACHE_TTL_DAYS` | Defaults to 60 days. |
 | `DLX_CLOUD_MAX_BODY_SIZE` | Maximum POST body size in bytes. Defaults to 524288. |
 | `DLX_CLOUD_REQUESTS_PER_MINUTE` | Per-token sliding-window request limit within each Cloud Run instance. Defaults to 120. |
@@ -92,7 +91,7 @@ Send the personal token in the `Authorization: Bearer …` header of `/v1` reque
   proxy's prompt schema and model configuration, including on full cache hits.
 - `POST /v1/extract-terms` with `X-DLX-Terms-Format: brief` accepts up to 45,000 sampled UTF-16
   units and returns a document brief and citation-form glossary candidates with part of speech and
-  sense notes. Every valid token can use it. Hydrogen uses low thinking by default and accepts
+  sense notes. Every valid token can use it. It uses low thinking by default and accepts
   `thinking_level: "medium"`. Requests without the header receive the v3.0 term fields. The proxy
   resamples legacy input above 45,000 units, up to the former 60,000-unit request limit.
 - `POST /v1/translate` accepts the reviewed `document_brief` of up to 600 characters on each block.
@@ -100,7 +99,7 @@ Send the personal token in the `Authorization: Bearer …` header of `/v1` reque
   placeholders around link labels.
 - `POST /v1/polish` accepts a translation block and its positional `drafts` array. It returns
   only indexed repairs with reasons. An empty `repairs` array keeps the entire draft.
-  Hydrogen uses medium thinking and charges standard quota units for source, draft, and
+  It uses medium thinking and charges standard quota units for source, draft, and
   forwarded context. The editorial check never uses a shared cache.
 
 Update the proxy before using the expanded term review, AI DOCX links, or editorial checks
@@ -113,10 +112,10 @@ a per-tier minimum (`500` UTF-16 units for `standard`, `1,500` for `deep`) and t
 units of the uncached segments plus forwarded context, style hint, brief and glossary entries.
 On a partial hit, forwarded context includes the closest preceding source paragraphs and cached
 source paragraphs between the first and last misses in that Gemini block.
-Hydrogen charges that amount. Neon multiplies it by 2.5 and rounds up per dispatch. New tokens
+The standard tier charges that amount. The deep tier multiplies it by 2.5 and rounds up per dispatch. New tokens
 default to 900,000 units per UTC day and 1,800,000 per UTC month. Existing token limits and
-current counters remain in effect. The model output ceiling is 32,768 tokens on Hydrogen and
-65,536 on Neon. Requests rejected before dispatch cost zero quota.
+current counters remain in effect. The model output ceiling is 32,768 tokens for standard and
+65,536 for deep. Requests rejected before dispatch cost zero quota.
 
 Gemini Interactions use `store=False`. Shared Firestore documents contain translated output,
 notes, language and model-tier metadata, and timestamps under a SHA-256 key. The cache omits
