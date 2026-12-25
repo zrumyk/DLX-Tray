@@ -109,9 +109,9 @@ log = logging.getLogger(__name__)
 _MAIN = Path(__file__).with_name("qml") / "Main.qml"
 _ICON = Path(__file__).parents[1] / "resources" / "dlx-tray.ico"
 _PLACEMENT_DELAY_MS = 100
-# Windows needs a moment to draw the screen without the app.
 # How many file names a question has room for.
 _NAMED_FILES = 6
+# Windows needs a moment to draw the screen without the app.
 _CAPTURE_DELAY_MS = 150
 
 
@@ -578,14 +578,18 @@ class Shell(QObject):
 
     @Slot(int)
     def translate_again(self, key: int) -> None:
-        """Try a failed file of the list once more, after the ones that wait."""
+        """Try a failed file of the list once more, together with the ones that wait."""
+        if self.translation.requires_settings:
+            self.settings_requested.emit()
+            return
         self.files.queue.wait_again(key)
         if not self.files.queue.running:
             self._translate_queue()
 
     @Slot()
     def _show_queue_status(self) -> None:
-        self.status.show_queue(self.files.queue.status)
+        queue = self.files.queue
+        self.status.show_queue(queue.status, waits=queue.is_paused)
 
     @Slot()
     def _tell_queue_languages(self) -> None:
@@ -676,11 +680,24 @@ class Shell(QObject):
             self.files.queue.save_one(key, Path(url.toLocalFile()), suffixes[index])
 
     @Slot(object)
-    def _ask_to_discard_listed(self, keys: list[int]) -> None:
+    def _ask_to_discard_listed(self, keys: list[int] | None) -> None:
+        """Ask before rows go away, all of them without keys."""
+
         def answer(accepted: bool, _option: bool) -> None:
             if accepted:
                 self.files.queue.discard(keys)
 
+        names = self.files.unsaved_names
+        if keys is None and len(names) > 1:
+            self._ask(
+                self.tr("Discard unsaved translations?"),
+                self._list_unsaved(names),
+                self.tr("Discard"),
+                answer,
+                save=self.tr("Save all…"),
+                on_save=self.save_requested.emit,
+            )
+            return
         self._ask(
             self.tr("Discard file translation?"),
             self.tr("The file translation has not been saved. Discard it?"),

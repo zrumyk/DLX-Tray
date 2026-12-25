@@ -57,6 +57,7 @@ type State = Literal[
     "waiting",
     "working",
     "paused",
+    "stopping",
     "done",
     "saved",
     "failed",
@@ -158,6 +159,8 @@ class FileQueue(QObject):
         self._pauses = 0
         self._silent = 0
         self._resume_at = 0.0
+        # The requests of the job that wait for the end of a limit, with its time.
+        self._callers: dict[int, float] = {}
         # Whether the job ends the present pause and needs no answer.
         self._waits_itself = False
         self._note = ""
@@ -166,6 +169,7 @@ class FileQueue(QObject):
         self._stopped_by_limit = False
         self._names_file = False
         self._folder = Path()
+        self._last_saved: Path | None = None
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self._count_down)
@@ -261,6 +265,7 @@ class FileQueue(QObject):
             "waiting": self.tr("Waiting"),
             "working": self.tr("Translating… {percent}%").format(percent=percent),
             "paused": self.tr("Paused by the limit, {percent}%").format(percent=percent),
+            "stopping": self.tr("Cancelling…"),
             "done": self.tr("Translated, not saved"),
             "saved": self.tr("Saved"),
             "cancelled": self.tr("Cancelled"),
@@ -287,11 +292,17 @@ class FileQueue(QObject):
                 self._update(entry)
 
     @property
+    def is_paused(self) -> bool:
+        return self._current is not None and self._current.state == "paused"
+
+    @property
     def status(self) -> str:
         """What the status line says while the queue runs."""
         entry = self._current
-        if not self._runs or entry is None or entry.state == "opening":
+        if entry is None or entry.state == "opening":
             return ""
+        if entry.state == "stopping":
+            return self.tr("Cancelling…")
         if entry.state == "paused":
             return self.tr("Request limit: the queue goes on in {seconds} s").format(
                 seconds=max(1, whole_seconds(self._resume_at - monotonic()))
@@ -354,7 +365,7 @@ class FileQueue(QObject):
                     "Add the others later."
                 ).format(files=MAX_FILES, size=MAX_BYTES // 1024**2)
             )
-        self._say(" ".join(notes), warns=True)
+        self._say(" ".join(notes), warns=bool(notes))
         if added:
             first = len(self.entries)
             self._rows.beginInsertRows(QModelIndex(), first, first + len(added) - 1)
@@ -378,6 +389,16 @@ class FileQueue(QObject):
             self.discard_requested.emit([key])
         else:
             self.discard([key])
+
+    @Slot()
+    def clear(self) -> None:
+        """Empty the list, after a question if a translation would be lost."""
+        if self._operations.is_busy:
+            return
+        if self.unsaved:
+            self.discard_requested.emit(None)
+        else:
+            self.discard()
 
     def discard(self, keys: Sequence[int] | None = None) -> None:
         """Take rows away, all of them without keys, and the copies of their translations too."""
@@ -426,6 +447,8 @@ class FileQueue(QObject):
             and (entry.state in ("failed", "cancelled") or self._is_outdated(entry))
         ):
             entry.state, entry.problem, entry.share = "waiting", "", 0.0
+            # The old translation is saved, and the next one can have another language.
+            entry.result = entry.saved = None
             self._update(entry)
 
     @Slot()
@@ -436,6 +459,7 @@ class FileQueue(QObject):
     def halt(self) -> None:
         """Start no other file. The present one ends by itself or with its cancellation."""
         self._runs = False
+        self.changed.emit()
         for entry in list(self.entries):
             if entry.state == "opening" and entry is not self._current:
                 # Nobody knows yet what is in it.
@@ -444,7 +468,15 @@ class FileQueue(QObject):
     @Slot()
     def _operation_cancelled(self) -> None:
         # Not only the button of the queue cancels, but also an exit of the app.
-        if self._current is not None and not self._cancels_one:
+        entry = self._current
+        if entry is None:
+            return
+        self._timer.stop()
+        if entry.state in ("working", "paused"):
+            # The server can still take its time to answer.
+            entry.state = "stopping"
+            self._update(entry)
+        if not self._cancels_one:
             self.halt()
 
     @Slot(object)
@@ -496,10 +528,12 @@ class FileQueue(QObject):
         worker = self._make_worker(entry.source)
         if worker is None:
             self._runs = False
+            self._say(self.tr("The queue has stopped, because the connection is lost."), warns=True)
             self.changed.emit()
             return
         self._current, self._worker = entry, worker
         self._outcome, self._pauses = "cancelled", 0
+        self._callers.clear()
         entry.state, entry.share, entry.problem = "working", 0.0, ""
         entry.languages = self._languages
         worker.progress.connect(self._show_progress)
@@ -532,7 +566,7 @@ class FileQueue(QObject):
 
     @Slot(object, float, object)
     def _wait_started(
-        self, _caller: int, deadline: float, error_type: type[TranslationError]
+        self, caller: int, deadline: float, error_type: type[TranslationError]
     ) -> None:
         """The job itself waits for the end of a limit before it asks for the part again."""
         entry, worker = self._current, self._worker
@@ -540,14 +574,15 @@ class FileQueue(QObject):
             return
         if not issubclass(error_type, RateLimitedError):
             return
-        if entry.state == "paused":
+        others, self._callers[caller] = bool(self._callers), deadline
+        if others and entry.state == "paused":
             # Another request of the same file waits too.
-            self._resume_at = max(self._resume_at, deadline)
+            self._resume_at = min(self._callers.values())
         elif entry.state == "working" and self._outcome != "waiting":
             self._pauses += 1
             if self._pauses > _MAX_PAUSES:
                 self._outcome = "waiting"
-                self._give_up()
+                self._give_up(waits=True)
                 worker.cancel()
                 return
             self._resume_at = deadline
@@ -557,9 +592,12 @@ class FileQueue(QObject):
         self._update(entry)
 
     @Slot(object)
-    def _wait_finished(self, _caller: int) -> None:
+    def _wait_finished(self, caller: int) -> None:
+        self._callers.pop(caller, None)
         entry = self._current
-        if entry is not None and entry.state == "paused" and self._waits_itself:
+        if self._callers:
+            self._resume_at = min(self._callers.values())
+        elif entry is not None and entry.state == "paused" and self._waits_itself:
             self._timer.stop()
             entry.state = "working"
             self._update(entry)
@@ -581,7 +619,7 @@ class FileQueue(QObject):
                 self._timer.start()
                 self._count_down()
                 return
-            self._give_up()
+            self._give_up(waits=True)
             self._outcome = "waiting"
         else:
             self._outcome, entry.problem = "failed", reason_for(error)
@@ -590,15 +628,13 @@ class FileQueue(QObject):
                 self._give_up()
         worker.answer_failure(FailureAction.CANCEL)
 
-    def _give_up(self) -> None:
+    def _give_up(self, *, waits: bool = False) -> None:
         """The other files would fail in the same way."""
         self._runs = False
         self._stopped_by_limit = True
         self._say(
-            self.tr(
-                "The translation service does not answer, so the queue has stopped. "
-                "The other files still wait."
-            ),
+            self.tr("The translation service does not answer, so the queue has stopped.")
+            + (" " + self.tr("The other files still wait.") if waits or self.waiting else ""),
             warns=True,
         )
 
@@ -700,7 +736,7 @@ class FileQueue(QObject):
             self.save_ended.emit(False)
             return
         entries = [entry for entry in self.entries if entry.state == "done"] or [
-            entry for entry in self.entries if entry.result is not None
+            entry for entry in self.entries if entry.state == "saved"
         ]
         names = {
             entry.key: self._suggest_name(entry.path, entry.source.output_suffixes[0])
@@ -738,6 +774,7 @@ class FileQueue(QObject):
 
     @Slot(object)
     def _show_saved(self, saved: _Saved) -> None:
+        self._last_saved = next(reversed(saved.paths.values()), self._last_saved)
         for entry in self.entries:
             path = saved.paths.get(entry.key)
             if path is not None:
@@ -801,14 +838,14 @@ class FileQueue(QObject):
     @Slot(int)
     def show_in_folder(self, key: int) -> None:
         """Mark a saved file in Explorer, or with 0 the last one that was saved."""
-        saved = [entry for entry in self.entries if entry.saved is not None]
-        entry = self._entry(key) if key else (saved[-1] if saved else None)
-        if entry is None or entry.saved is None:
+        entry = self._entry(key)
+        path = entry.saved if entry is not None else self._last_saved
+        if path is None:
             return
         try:
-            if not entry.saved.exists():
+            if not path.exists():
                 raise FileNotFoundError
-            select_in_explorer(entry.saved)
+            select_in_explorer(path)
         except OSError:
             self._say(self.tr("The saved file is no longer in its folder."), warns=True)
             self.changed.emit()

@@ -17,6 +17,7 @@ class StatusController(QObject):
         self._message = ""
         self._pause = ""
         self._queue = ""
+        self._queue_waits = False
         self._outcome = ""
         translation.status_changed.connect(self.changed)
         translation.state_changed.connect(self.changed)
@@ -45,10 +46,10 @@ class StatusController(QObject):
             self._pause = pause
             self.changed.emit()
 
-    def show_queue(self, text: str) -> None:
+    def show_queue(self, text: str, *, waits: bool) -> None:
         """Show which file of several ones is translated, or how long the queue waits."""
-        if text != self._queue:
-            self._queue = text
+        if (text, waits) != (self._queue, self._queue_waits):
+            self._queue, self._queue_waits = text, waits
             self.changed.emit()
 
     @qt_property(str, notify=changed)
@@ -60,8 +61,9 @@ class StatusController(QObject):
     def text(self) -> str:
         translation = self._translation
         return (
-            self._queue
+            (self._queue if self._queue_waits else "")
             or translation.retry_text
+            or self._queue
             or self._pause
             or self._message
             or translation.connection_status

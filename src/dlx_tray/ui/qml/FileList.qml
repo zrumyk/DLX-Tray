@@ -141,8 +141,9 @@ Rectangle {
         clip: true
         spacing: Theme.gap
         boundsBehavior: Flickable.StopAtBounds
-        // Tab goes through the buttons of the rows.
+        // Tab goes through the buttons of the rows, so all of them have to exist. There are few.
         keyNavigationEnabled: false
+        cacheBuffer: 100 * count
         model: sheet.queue.rows
         Accessible.role: Accessible.List
         Accessible.name: qsTr("Files")
@@ -162,7 +163,7 @@ Rectangle {
             required property string words
             required property real share
             required property bool outdated
-            readonly property bool works: state_name === "working" || state_name === "paused"
+            readonly property bool works: ["working", "paused", "stopping"].includes(state_name)
             readonly property bool warns: ["bad", "failed", "paused"].includes(state_name)
             readonly property bool translated: state_name === "done" || state_name === "saved"
 
@@ -174,6 +175,12 @@ Rectangle {
             border.color: Theme.line
             Accessible.role: Accessible.ListItem
             Accessible.name: `${name}, ${words}`
+            // The button with the focus has to be seen.
+            function reveal(focused: bool): void {
+                if (focused)
+                    rows.positionViewAtIndex(index, ListView.Contain);
+            }
+
             // The file that is translated stays in sight.
             onWorksChanged: if (works) rows.positionViewAtIndex(index, ListView.Contain)
 
@@ -244,6 +251,7 @@ Rectangle {
                     hint: qsTr("Translate %1 again").arg(row.name)
                     enabled: sheet.queue.running || sheet.translation.can_start
                     onClicked: sheet.shell.translate_again(row.key)
+                    onActiveFocusChanged: row.reveal(activeFocus)
                 }
                 ActionButton {
                     objectName: "row_save"
@@ -253,6 +261,7 @@ Rectangle {
                     glyph: "\uE74E"
                     hint: qsTr("Save %1…").arg(row.name)
                     onClicked: sheet.saveRow(row.key)
+                    onActiveFocusChanged: row.reveal(activeFocus)
                 }
                 ActionButton {
                     objectName: "row_show"
@@ -261,15 +270,17 @@ Rectangle {
                     glyph: "\uE838"
                     hint: qsTr("Show %1 in its folder").arg(row.name)
                     onClicked: sheet.queue.show_in_folder(row.key)
+                    onActiveFocusChanged: row.reveal(activeFocus)
                 }
                 ActionButton {
                     objectName: "row_remove"
                     quiet: true
-                    enabled: row.state_name !== "opening"
+                    enabled: row.state_name !== "opening" && row.state_name !== "stopping"
                     glyph: "\uE711"
                     glyphColor: Theme.muted
                     hint: row.works ? qsTr("Cancel %1").arg(row.name) : qsTr("Remove %1 from the list").arg(row.name)
                     onClicked: sheet.queue.remove(row.key)
+                    onActiveFocusChanged: row.reveal(activeFocus)
                 }
             }
         }
@@ -300,7 +311,7 @@ Rectangle {
             text: sheet.queue.note
             actionName: "list_note_action"
             action: sheet.queue.note_action === "folder" ? qsTr("Another folder…") : sheet.queue.note_action === "show" ? qsTr("Show") : ""
-            onTextChanged: if (text && visible)
+            onTextChanged: if (text && sheet.visible)
                 Accessible.announce(text)
             onTriggered: sheet.queue.note_action === "folder" ? sheet.saveAll() : sheet.queue.show_in_folder(0)
         }
@@ -308,6 +319,17 @@ Rectangle {
             Layout.fillWidth: true
             spacing: Theme.gap
 
+            ActionButton {
+                objectName: "list_clear"
+                visible: !sheet.queue.running
+                enabled: !sheet.busy
+                quiet: true
+                raised: sheet.queue.finished
+                glyph: "\uE894"
+                text: sheet.narrow ? "" : qsTr("Clear the list")
+                hint: text ? "" : qsTr("Clear the list")
+                onClicked: sheet.queue.clear()
+            }
             Item {
                 Layout.fillWidth: true
             }

@@ -8,8 +8,9 @@ from unittest.mock import Mock
 
 import pytest
 from docx import Document
-from PySide6.QtCore import QMetaObject, QObject, QPointF, QUrl
+from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QUrl
 from PySide6.QtQuick import QQuickItem
+from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.fakes.fake_dlx import FakeDLX, FakeDLXFactory
 from tests.ui.qml_view import choose_file, click, item, open_page
@@ -338,6 +339,8 @@ def test_cancel_one_file_and_all_of_them(
     # The languages belong to all files of the run.
     assert not item(connected, "target_languages").property("enabled")
     queue.remove(queue.entries[1].key)
+    # The server has not answered yet.
+    assert _states(queue)[1] == "stopping" and connected.status.text == "Cancelling…"
     held.set()
     _wait(connected, qtbot)
     assert _states(queue) == ["done", "cancelled", "done"]
@@ -348,6 +351,7 @@ def test_cancel_one_file_and_all_of_them(
     click(connected, "list_translate")
     qtbot.waitUntil(lambda: _states(queue)[1] == "working")
     click(connected, "list_cancel")
+    assert not item(connected, "list_cancel").isVisible()
     held.set()
     _wait(connected, qtbot)
     # What is finished stays.
@@ -519,3 +523,97 @@ def test_the_cache_answers_a_repeated_file_without_a_request(
         queue = _add(shell, qtbot, _write(tmp_path, one="Same", two="Same"))
         _translate(shell, qtbot)
         assert _states(queue) == ["done"] * 2 and asked == ["Same"]
+
+
+@pytest.mark.parametrize("step", ["503", "ok"])
+def test_an_old_translation_is_not_saved_for_a_new_language(
+    connected: Shell, qtbot: QtBot, tmp_path: Path, server: FakeDLX, step: str
+) -> None:
+    queue = _add(connected, qtbot, _three(tmp_path)[:2])
+    _translate(connected, qtbot)
+    folder = tmp_path / "Out"
+    folder.mkdir()
+    _choose_folder(connected, qtbot, folder)
+    server.on_request = lambda _texts, _target: step
+    connected.translation.choose_target(Language.DE.value)
+    if step == "ok":
+        # It only waits for its turn.
+        queue.wait_again(queue.entries[0].key)
+    else:
+        connected.translate_again(queue.entries[0].key)
+        _wait(connected, qtbot)
+    before = _states(queue)
+    assert before == ["waiting" if step == "ok" else "failed", "saved"]
+    _choose_folder(connected, qtbot, folder)
+    assert _states(queue) == before
+    assert sorted(path.name for path in folder.iterdir()) == [
+        "one-translated.txt",
+        "two-translated (2).txt",
+        "two-translated.txt",
+    ]
+
+
+def test_the_keys_reach_every_row_of_a_long_list(
+    connected: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    connected.window.resize(640, 480)
+    texts = {f"file{number:02}": "Text" for number in range(30)}
+    queue = _add(connected, qtbot, _write(tmp_path, **texts))
+    view = item(connected, "file_rows")
+    rows = view.property("contentItem")
+    qtbot.waitUntil(item(connected, "list_translate").hasActiveFocus)
+    # The rows out of sight come with the next frames.
+    qtbot.waitUntil(lambda: len(rows.childItems()) >= 30)
+    view.setProperty("contentY", 0)
+    _row(connected, "row_remove", 0).forceActiveFocus()
+    seen = set()
+    for _ in range(40):
+        focused = connected.window.activeFocusItem()
+        if focused is None or focused.objectName() != "row_remove":
+            break
+        name = focused.property("hint")
+        seen.add(name)
+        top = focused.mapToItem(view, QPointF()).y()
+        assert -1 <= top <= view.height() - focused.height() + 1, name
+        QTest.keyClick(connected.window, Qt.Key.Key_Tab)
+    assert len(seen) == len(queue.entries) == 30
+
+
+def test_the_list_is_emptied_at_once(connected: Shell, qtbot: QtBot, tmp_path: Path) -> None:
+    queue = _add(connected, qtbot, _three(tmp_path))
+    click(connected, "list_clear")
+    assert not queue.active and not connected.question
+    _add(connected, qtbot, _three(tmp_path))
+    _translate(connected, qtbot)
+    click(connected, "list_clear")
+    assert "one.txt, two.txt, three.txt." in connected.question["text"] and queue.active
+    click(connected, "question_accept")
+    assert not queue.active
+
+
+def test_the_last_saved_file_is_shown(
+    connected: Shell, qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shown = Mock()
+    monkeypatch.setattr(file_queue, "select_in_explorer", shown)
+    queue = _add(connected, qtbot, _three(tmp_path))
+    _translate(connected, qtbot)
+    queue.save_one(queue.entries[2].key, tmp_path / "third.txt")
+    _wait(connected, qtbot)
+    folder = tmp_path / "Out"
+    folder.mkdir()
+    _choose_folder(connected, qtbot, folder)
+    click(connected, "list_note_action")
+    shown.assert_called_once_with(folder / "two-translated.txt")
+    queue.show_in_folder(queue.entries[2].key)
+    shown.assert_called_with(tmp_path / "third.txt")
+    (tmp_path / "third.txt").unlink()
+    queue.show_in_folder(queue.entries[2].key)
+    assert "no longer" in queue.note
+
+
+def test_a_lost_connection_is_named(connected: Shell, qtbot: QtBot, tmp_path: Path) -> None:
+    queue = _add(connected, qtbot, _three(tmp_path))
+    queue.start(lambda _source: None, connected.translation.languages)
+    assert not queue.running and "connection" in queue.note
+    assert _states(queue) == ["waiting"] * 3

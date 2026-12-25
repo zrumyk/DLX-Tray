@@ -806,6 +806,10 @@
         <translation>Показати</translation>
     </message>
     <message>
+        <source>Clear the list</source>
+        <translation>Очистити список</translation>
+    </message>
+    <message>
         <source>Add files…</source>
         <translation>Додати файли…</translation>
     </message>
@@ -861,6 +865,10 @@
         <translation>Пауза через ліміт, {percent}%</translation>
     </message>
     <message>
+        <source>Cancelling…</source>
+        <translation>Скасування…</translation>
+    </message>
+    <message>
         <source>Translated, not saved</source>
         <translation>Перекладено, не збережено</translation>
     </message>
@@ -889,12 +897,20 @@
         <translation>Відкриваю файл…</translation>
     </message>
     <message>
+        <source>The queue has stopped, because the connection is lost.</source>
+        <translation>Черга зупинилася, бо немає зв&apos;язку із сервісом перекладу.</translation>
+    </message>
+    <message>
         <source>File {number} of {total}</source>
         <translation>Файл {number} із {total}</translation>
     </message>
     <message>
-        <source>The translation service does not answer, so the queue has stopped. The other files still wait.</source>
-        <translation>Сервіс перекладу не відповідає, тому черга зупинилася. Решта файлів чекає.</translation>
+        <source>The translation service does not answer, so the queue has stopped.</source>
+        <translation>Сервіс перекладу не відповідає, тому черга зупинилася.</translation>
+    </message>
+    <message>
+        <source>The other files still wait.</source>
+        <translation>Решта файлів чекає.</translation>
     </message>
     <message>
         <source>The translation failed.</source>
