@@ -48,6 +48,8 @@ _NEAR = 40
 _RING = 4
 _SPECKS = 20
 _CALM_SHARE = 0.92
+# Letters that differ less from their ground could not be read.
+_LEAST_CONTRAST = 80
 # White letters on an empty ground were made for a dark page.
 _LIGHT = 180
 DARK_PAGE = "#202020"
@@ -307,14 +309,23 @@ def _on_plain_ground(calm: Image.Image, place: Place) -> Place:
     if not seen:
         return place
     ground = seen.most_common(1)[0][0]
-    near = sum(
-        count
-        for colour, count in seen.items()
-        if max(abs(a - b) for a, b in zip(colour, ground, strict=True)) <= _SPECKS
-    )
+    near = sum(count for colour, count in seen.items() if _distance(colour, ground) <= _SPECKS)
     if near < _CALM_SHARE * seen.total():
         return place
-    return replace(place, plain=True, background=(ground[0], ground[1], ground[2]))
+    # White letters without a speck can look like the ground, and the ground then like the ink.
+    if _distance(place.background, ground) <= _SPECKS:
+        ink = place.ink
+    elif _distance(place.ink, ground) <= _NEAR:
+        ink = place.background
+    else:
+        return place
+    if _distance(ink, ground) < _LEAST_CONTRAST:
+        return place
+    return replace(place, plain=True, background=(ground[0], ground[1], ground[2]), ink=ink)
+
+
+def _distance(one: Sequence[int], other: Sequence[int]) -> int:
+    return max(abs(a - b) for a, b in zip(one, other, strict=True))
 
 
 def _is_latin(text: str) -> bool:

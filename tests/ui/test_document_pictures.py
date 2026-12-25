@@ -161,6 +161,24 @@ def test_the_specks_of_a_photo_format_do_not_cost_the_ground(engine: Engine) -> 
     assert all(abs(int(a) - b) < 30 for a, b in zip(corner, ground, strict=True))
 
 
+@pytest.mark.usefixtures("qapp")
+@pytest.mark.parametrize("quality", [75, 50, 30])
+@pytest.mark.parametrize("ground", [(13, 106, 88), (170, 30, 30), (30, 60, 170), (20, 20, 20)])
+def test_bold_letters_are_never_drawn_in_the_colour_of_their_ground(
+    engine: Engine, ground: tuple[int, int, int], quality: int
+) -> None:
+    """The many white pixels of bold capitals look like a ground, and the noisy one like ink."""
+    image = Image.new("RGB", (200, 60), ground)
+    font = ImageFont.truetype("segoeuib.ttf", 20)
+    ImageDraw.Draw(image).text((70, 15), "SAVE", fill="white", font=font)
+    engine.lines = (Fragment("SAVE", 70, 21, 124, 36, 54, 95),)
+    data = translated(place(data_of(image, "JPEG", quality=quality)), "Зберегти")
+    result = opened(data).convert("L").crop((62, 14, 190, 46))
+    darkest, lightest = result.getextrema()
+    assert isinstance(darkest, int) and isinstance(lightest, int)
+    assert lightest - darkest > 90
+
+
 @pytest.mark.usefixtures("qapp", "engine")
 def test_an_empty_ground_stays_empty() -> None:
     result = opened(translated(place(data_of(draw(mode="RGBA", ground=(0, 0, 0, 0))))))
