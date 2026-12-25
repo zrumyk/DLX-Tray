@@ -36,7 +36,7 @@ _RETURN = "_x000D_"
 
 class Workbook:
     def __init__(self, data: bytes) -> None:
-        self._package = package = OfficePackage(data)
+        self.package = package = OfficePackage(data)
         self._main = package.main_part()
         related = package.related(self._main)
         self._strings_name = next(
@@ -71,7 +71,12 @@ class Workbook:
         self.segments = tuple(texts)
         self.left = self._count_left()
 
-    def save(self, destination: Path, translations: tuple[str, ...]) -> None:
+    def save(
+        self,
+        destination: Path,
+        translations: tuple[str, ...],
+        pictures: Mapping[str, bytes] | None = None,
+    ) -> None:
         if len(translations) != len(self.segments):
             raise ValueError("Invalid file translation export.")
         words = {
@@ -80,13 +85,13 @@ class Workbook:
             if source != text
         }
         changed: dict[str, etree._Element] = {}
-        strings = self._package.xml(self._strings_name) if self._strings_name else None
+        strings = self.package.xml(self._strings_name) if self._strings_name else None
         # New strings follow the last old one.
         old = [item for item in strings if tag(item) == "si"] if strings is not None else []
         last = old[-1] if old else None
         added: dict[int, str] = {}
         for name in self._sheets:
-            root = self._package.xml(name)
+            root = self.package.xml(name)
             for cell, item in self._text_cells(name, root):
                 if not any(text in words for _, text in _styled_texts(item)):
                     continue
@@ -111,19 +116,19 @@ class Workbook:
             changed[self._strings_name] = strings
         if changed:
             changed[self._main] = self._recalculating()
-        self._package.write(destination, changed)
+        self.package.write(destination, {**changed, **(pictures or {})})
 
     def _count_left(self) -> tuple[tuple[str, int], ...]:
         """Text boxes, charts and comments lie over the cells and stay as they are."""
         left: Counter[str] = Counter()
         for sheet in self._sheets:
-            for kind, name in self._package.related(sheet).values():
-                if name not in self._package:
+            for kind, name in self.package.related(sheet).values():
+                if name not in self.package:
                     continue
                 if kind == "comments":
-                    left["comments"] += len(list(self._package.xml(name).iter("{*}comment")))
+                    left["comments"] += len(list(self.package.xml(name).iter("{*}comment")))
                 elif kind == "drawing":
-                    drawing = self._package.xml(name)
+                    drawing = self.package.xml(name)
                     # What old programs show instead of a new chart is no text of the author.
                     for fallback in list(drawing.iter("{*}Fallback")):
                         fallback.clear()
@@ -136,7 +141,7 @@ class Workbook:
 
     def _recalculating(self) -> etree._Element:
         """Let Excel refresh every result, because a formula can show a translated cell."""
-        root = self._package.xml(self._main)
+        root = self.package.xml(self._main)
         settings = root.find("{*}calcPr")
         if settings is None:
             settings = etree.Element(etree.QName(etree.QName(root).namespace, "calcPr"))
@@ -189,9 +194,9 @@ class Workbook:
                     labels.add(_whole_text(item).casefold())
             labels.update(_choices(root))
             filters = [root]
-            for kind, part in self._package.related(name).values():
-                if kind == "table" and part in self._package:
-                    filters.append(self._package.xml(part))
+            for kind, part in self.package.related(name).values():
+                if kind == "table" and part in self.package:
+                    filters.append(self.package.xml(part))
             for element in filters:
                 for value in element.iterfind("{*}autoFilter/{*}filterColumn/{*}filters/{*}filter"):
                     labels.add(value.get("val", "").strip().casefold())
@@ -199,7 +204,7 @@ class Workbook:
 
     def _kept_areas(self) -> dict[str, list[Area]]:
         """Find the cells whose text also stands somewhere else in the workbook."""
-        package = self._package
+        package = self.package
         kept: dict[str, list[Area]] = {name: [] for name in self._sheets}
         sheets = {title.casefold(): name for name, title in self._sheets.items()}
         names = {

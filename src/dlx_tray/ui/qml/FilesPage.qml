@@ -93,7 +93,7 @@ Item {
     Loader {
         active: page.shell.left_shown
         sourceComponent: LeftDialog {
-            parts: page.file.left
+            parts: page.shell.left_parts
             visible: true
             onAnswered: page.shell.show_left(false)
         }
@@ -129,7 +129,8 @@ Item {
             shell: page.shell
             onOpenRequested: page.chooseFile()
         }
-        onLoaded: if (page.visible) (item as RecoveredFiles).takeFocus()
+        onLoaded: if (page.visible)
+            (item as RecoveredFiles).takeFocus()
     }
     Loader {
         id: files
@@ -267,20 +268,57 @@ Item {
                 name: page.file.file_name || page.file.opening_name
                 line: page.file.file_name ? page.file.details : qsTr("Opening file…")
                 // The translation keeps its drawing with another name or format.
-                onNameChanged: if (name) present()
+                onNameChanged: if (name)
+                    present()
             }
-            HintArea {
-                Layout.alignment: Qt.AlignRight
-                hint: page.translation.unavailable_text
+            PageNote {
+                objectName: "file_only_pictures"
+                Layout.fillWidth: true
+                visible: page.file.only_pictures
+                warns: page.file.needs_pictures
+                glyph: warns ? "\uE7BA" : "\uE946"
+                text: page.file.needs_pictures ? qsTr("This file has no text, only images. To translate it, tick the box below.") : qsTr("This file has no text, only images.")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.gap
 
-                ActionButton {
-                    objectName: "file_translate"
-                    primary: page.file.progress === "new"
-                    enabled: page.translation.in_file && page.translation.can_translate
-                    text: page.finished ? qsTr("Translate again") : qsTr("Translate")
-                    hint: page.translation.unavailable_text || qsTr("Translate (Ctrl+Enter)")
-                    onClicked: page.shell.translate()
+                ThemedCheck {
+                    objectName: "file_pictures"
+                    visible: page.file.pictures > 0
+                    Layout.fillWidth: true
+                    enabled: !page.shell.operations_controller.is_busy
+                    text: qsTr("Translate images")
+                    checked: page.file.translates_pictures
+                    onToggled: page.file.translate_pictures(checked)
                 }
+                Item {
+                    visible: !page.file.pictures
+                    Layout.fillWidth: true
+                }
+                HintArea {
+                    Layout.alignment: Qt.AlignRight
+                    hint: page.translation.unavailable_text
+
+                    ActionButton {
+                        objectName: "file_translate"
+                        primary: page.file.progress === "new"
+                        enabled: page.translation.in_file && page.translation.can_translate && !page.file.needs_pictures
+                        text: page.finished ? qsTr("Translate again") : qsTr("Translate")
+                        hint: page.translation.unavailable_text || qsTr("Translate (Ctrl+Enter)")
+                        onClicked: page.shell.translate()
+                    }
+                }
+            }
+            ThemedText {
+                objectName: "file_pictures_note"
+                visible: page.file.pictures > 0
+                Layout.fillWidth: true
+                Layout.topMargin: -6
+                text: qsTr("The images stay on this computer. Only their text is sent.")
+                color: Theme.muted
+                font.pixelSize: Theme.noteText
+                wrapMode: Text.Wrap
             }
         }
     }
@@ -331,6 +369,8 @@ Item {
                 translated: page.finished
                 name: page.finished || page.working ? page.file.result_name : ""
                 line: {
+                    if (page.working && page.file.reading)
+                        return page.file.reading;
                     if (page.working)
                         return page.shell.operations_controller.maximum && page.shell.operations_controller.can_cancel ? qsTr("Translating… %1%").arg(Math.floor(100 * page.done)) : page.shell.operations_controller.text;
                     if (!page.finished)
@@ -372,6 +412,16 @@ Item {
                 text: qsTr("Not translated: %1.").arg(page.file.left.map(part => qsTr("%1: %2").arg(part.name).arg(part.count)).join(", "))
                 action: qsTr("Details")
                 actionName: "file_left_details"
+                onTriggered: page.shell.show_left(true)
+            }
+            PageNote {
+                objectName: "file_pictures_done"
+                Layout.fillWidth: true
+                visible: page.finished && page.file.pictures_translated >= 0
+                glyph: "\uE91B"
+                text: qsTr("Images translated: %1 of %2.").arg(page.file.pictures_translated).arg(page.file.pictures)
+                action: page.file.pictures_left.length ? qsTr("Details") : ""
+                actionName: "file_pictures_details"
                 onTriggered: page.shell.show_left(true)
             }
             PageNote {

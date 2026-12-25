@@ -691,6 +691,26 @@
         <translation>WordArt, водяні знаки, вбудовані документи й підписи над літерами.</translation>
     </message>
     <message>
+        <source>They are damaged, too large, or of a kind that the app does not change.</source>
+        <translation>Вони пошкоджені, завеликі або такі, яких програма не змінює.</translation>
+    </message>
+    <message>
+        <source>images that were skipped</source>
+        <translation>пропущені зображення</translation>
+    </message>
+    <message>
+        <source>Their text was not translated, because its request failed.</source>
+        <translation>Їхній текст не перекладено, бо запит не вдався.</translation>
+    </message>
+    <message>
+        <source>images that were not read</source>
+        <translation>непрочитані зображення</translation>
+    </message>
+    <message>
+        <source>The text recognition did not start. Install DLX Tray again.</source>
+        <translation>Розпізнавання тексту не запустилося. Встановіть DLX Tray ще раз.</translation>
+    </message>
+    <message>
         <source>{format} · as the original</source>
         <translation>{format} · як оригінал</translation>
     </message>
@@ -739,6 +759,74 @@
         <translation>{name}-переклад{extension}</translation>
     </message>
     <message>
+        <source>Reading the text in images: {number} of {total}</source>
+        <translation>Читаю текст у зображеннях: {number} із {total}</translation>
+    </message>
+    <message>
+        <source>images without words</source>
+        <translation>зображення без слів</translation>
+    </message>
+    <message>
+        <source>Photos, drawings, and pictures with nothing but numbers.</source>
+        <translation>Фотографії, малюнки й зображення, на яких лише числа.</translation>
+    </message>
+    <message>
+        <source>logos</source>
+        <translation>логотипи</translation>
+    </message>
+    <message>
+        <source>A few words beside an emblem, or in a header or footer, are a name.</source>
+        <translation>Кілька слів біля емблеми або в колонтитулі програма вважає назвою.</translation>
+    </message>
+    <message>
+        <source>images that are hard to read</source>
+        <translation>зображення, які важко прочитати</translation>
+    </message>
+    <message>
+        <source>The app is not sure of their text or its language.</source>
+        <translation>Програма не певна в їхньому тексті або мові.</translation>
+    </message>
+    <message>
+        <source>images that need no translation</source>
+        <translation>зображення, які не треба перекладати</translation>
+    </message>
+    <message>
+        <source>Their text is in the target language, or its translation is the same.</source>
+        <translation>Їхній текст уже мовою перекладу, або переклад такий самий.</translation>
+    </message>
+    <message>
+        <source>images that take too long</source>
+        <translation>зображення, які читаються надто довго</translation>
+    </message>
+    <message>
+        <source>Translate them one by one on the Images page.</source>
+        <translation>Перекладіть їх по одному на сторінці «Зображення».</translation>
+    </message>
+    <message>
+        <source>drawings in EMF, WMF or SVG</source>
+        <translation>креслення EMF, WMF або SVG</translation>
+    </message>
+    <message>
+        <source>The app cannot change such drawings.</source>
+        <translation>Програма не вміє змінювати такі креслення.</translation>
+    </message>
+    <message>
+        <source>animations</source>
+        <translation>анімації</translation>
+    </message>
+    <message>
+        <source>The app cannot change moving images.</source>
+        <translation>Програма не вміє змінювати рухомі зображення.</translation>
+    </message>
+    <message>
+        <source>other images</source>
+        <translation>інші зображення</translation>
+    </message>
+    <message>
+        <source>Characters: {chars} · images: {images} · {size}</source>
+        <translation>Символів: {chars} · зображень: {images} · {size}</translation>
+    </message>
+    <message>
         <source>Choose a supported file extension ({extensions}).</source>
         <translation>Виберіть підтримуване розширення файлу ({extensions}).</translation>
     </message>
@@ -768,6 +856,10 @@
     <message>
         <source>Files</source>
         <translation>Файли</translation>
+    </message>
+    <message>
+        <source>What stays as it is in %1</source>
+        <translation>Що лишилося без змін у %1</translation>
     </message>
     <message>
         <source>Try again</source>
@@ -804,6 +896,10 @@
     <message>
         <source>Show</source>
         <translation>Показати</translation>
+    </message>
+    <message>
+        <source>Translate images</source>
+        <translation>Перекласти зображення</translation>
     </message>
     <message>
         <source>Clear the list</source>
@@ -845,6 +941,14 @@
         <translation>Символів: {count}</translation>
     </message>
     <message>
+        <source>images: {number} of {total}</source>
+        <translation>зображень: {number} із {total}</translation>
+    </message>
+    <message>
+        <source>images: {count}</source>
+        <translation>зображень: {count}</translation>
+    </message>
+    <message>
         <source>Left in the original language: {count}</source>
         <translation>Залишено мовою оригіналу: {count}</translation>
     </message>
@@ -855,6 +959,14 @@
     <message>
         <source>Waiting</source>
         <translation>Чекає</translation>
+    </message>
+    <message>
+        <source>Only images. Tick “Translate images”.</source>
+        <translation>Лише зображення. Увімкніть «Перекласти зображення».</translation>
+    </message>
+    <message>
+        <source>Reading images: {number} of {total}</source>
+        <translation>Читаю зображення: {number} із {total}</translation>
     </message>
     <message>
         <source>Translating… {percent}%</source>
@@ -988,6 +1100,18 @@
         <translation>Відкриваю файл…</translation>
     </message>
     <message>
+        <source>This file has no text, only images. To translate it, tick the box below.</source>
+        <translation>У цьому файлі немає тексту, лише зображення. Щоб його перекласти, увімкніть галочку нижче.</translation>
+    </message>
+    <message>
+        <source>This file has no text, only images.</source>
+        <translation>У цьому файлі немає тексту, лише зображення.</translation>
+    </message>
+    <message>
+        <source>Translate images</source>
+        <translation>Перекласти зображення</translation>
+    </message>
+    <message>
         <source>Translate again</source>
         <translation>Перекласти знову</translation>
     </message>
@@ -998,6 +1122,10 @@
     <message>
         <source>Translate (Ctrl+Enter)</source>
         <translation>Перекласти (Ctrl+Enter)</translation>
+    </message>
+    <message>
+        <source>The images stay on this computer. Only their text is sent.</source>
+        <translation>Зображення не залишають комп&apos;ютер. Надсилається лише їхній текст.</translation>
     </message>
     <message>
         <source>Translation</source>
@@ -1034,6 +1162,10 @@
     <message>
         <source>Details</source>
         <translation>Докладніше</translation>
+    </message>
+    <message>
+        <source>Images translated: %1 of %2.</source>
+        <translation>Перекладено зображень: %1 із %2.</translation>
     </message>
     <message>
         <source>Another source language is chosen. This is the last translation.</source>
@@ -3583,6 +3715,10 @@
     <message>
         <source>Starting translation…</source>
         <translation>Початок перекладу…</translation>
+    </message>
+    <message>
+        <source>Reading images: {number} of {total}</source>
+        <translation>Читаю зображення: {number} із {total}</translation>
     </message>
     <message>
         <source>Translation cancelled.</source>

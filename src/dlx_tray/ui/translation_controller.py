@@ -81,6 +81,8 @@ class TranslationController(QObject):
     # Whether actions are available: connection, languages, detected source or input changed.
     state_changed = Signal()
     languages_changed = Signal()
+    # How many images of the file are read, of how many.
+    pictures_read = Signal(int, int)
     # A whole document was replaced, so its view should return to the start.
     text_replaced = Signal(object)
     counter_changed = Signal()
@@ -147,6 +149,8 @@ class TranslationController(QObject):
         self._can_add_api_key = False
         self.key_offered = False
         self._open_history: Callable[[], HistoryStore] | None = None
+        # Whether the images of a file are translated too.
+        self.translates_pictures = False
         self._counter_text = ""
         self._pieces = 0
         self._count_timer = QTimer(self)
@@ -631,6 +635,7 @@ class TranslationController(QObject):
         if worker is None:
             return
         worker.progress.connect(self._show_progress)
+        worker.pictures_read.connect(self._show_reading)
         worker.finished.connect(self._show_finished)
         self._running_glossaries = None if self.ai_mode else options.term_glossaries
         self.started.emit()
@@ -690,7 +695,13 @@ class TranslationController(QObject):
         if job is None:
             return None
         worker = TranslationWorker(
-            job, content, source, target, self._formality, self._open_history
+            job,
+            content,
+            source,
+            target,
+            self._formality,
+            self._open_history,
+            reads_pictures=self.translates_pictures,
         )
         worker.dlx_rate_limited.connect(self._show_rate_limit)
         worker.retry_wait_started.connect(self._start_retry_wait)
@@ -769,6 +780,12 @@ class TranslationController(QObject):
     def _progress_text(self, processed: int, total: int) -> str:
         text = self.tr("Paragraphs completed {processed} of {total}")
         return text.format(processed=processed, total=total)
+
+    @Slot(int, int)
+    def _show_reading(self, number: int, total: int) -> None:
+        text = self.tr("Reading images: {number} of {total}").format(number=number, total=total)
+        self.operations.report(number, total, text)
+        self.pictures_read.emit(number, total)
 
     @Slot(int, int, str)
     def _show_progress(self, processed: int, total: int, text: str) -> None:

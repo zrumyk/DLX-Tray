@@ -21,15 +21,21 @@ class OfficePackage:
         # The limits for the size of an archive are the same for every Office format.
         validate_docx_package(data)
         self._data = data
-        with ZipFile(BytesIO(data)) as archive:
-            self._names = frozenset(archive.namelist())
+        # It stays open, because each new one reads the list of all parts again.
+        self._archive = ZipFile(BytesIO(data))
+        self._names = frozenset(self._archive.namelist())
 
     def __contains__(self, name: str) -> bool:
         return name in self._names
 
+    def read(self, name: str) -> bytes:
+        return self._archive.read(name)
+
+    def size(self, name: str) -> int:
+        return self._archive.getinfo(name).file_size
+
     def xml(self, name: str) -> etree._Element:
-        with ZipFile(BytesIO(self._data)) as archive:
-            data = archive.read(name)
+        data = self.read(name)
         parser = etree.XMLParser(resolve_entities=False, no_network=True)
         return etree.fromstring(data, parser)
 
@@ -54,7 +60,7 @@ class OfficePackage:
                 return target
         raise ValueError("The Office package has no document.")
 
-    def write(self, destination: Path, changed: Mapping[str, etree._Element]) -> None:
+    def write(self, destination: Path, changed: Mapping[str, etree._Element | bytes]) -> None:
         """Atomically save a copy with these parts replaced."""
         temporary: Path | None = None
         try:
@@ -65,15 +71,14 @@ class OfficePackage:
                     ZipFile(stream, "w", ZIP_DEFLATED) as copy,
                 ):
                     for info in source.infolist():
-                        root = changed.get(info.filename)
-                        copy.writestr(
-                            info,
-                            source.read(info)
-                            if root is None
-                            else etree.tostring(
-                                root, xml_declaration=True, encoding="UTF-8", standalone=True
-                            ),
-                        )
+                        part = changed.get(info.filename)
+                        if part is None:
+                            part = source.read(info)
+                        elif not isinstance(part, bytes):
+                            part = etree.tostring(
+                                part, xml_declaration=True, encoding="UTF-8", standalone=True
+                            )
+                        copy.writestr(info, part)
             temporary.replace(destination)
             temporary = None
         finally:

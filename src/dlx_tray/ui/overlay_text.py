@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -26,6 +27,7 @@ _FAMILY = "Segoe UI"
 _MEASURED_SIZE = 100
 _SMALLEST_SHARE = 0.7
 _SMALLEST_PIXELS = 11
+_NEAR = 12
 # A paragraph may be a little higher than its place before its letters shrink.
 _SPARE_HEIGHT = 0.55
 _LABEL_PADDING = 7
@@ -265,6 +267,60 @@ def draw_enlarged(
         painter.restore()
     painter.end()
     return result
+
+
+def erase_text(
+    picture: QImage, original: QImage, drawn: Sequence[DrawnText], label: Label, page: QColor
+) -> None:
+    """Take the old text out of a picture with transparency, whose empty parts stay empty.
+
+    The places were found on a page of this colour.
+    """
+    painter = QPainter(picture)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    for item in drawn:
+        place = item.place
+        ground = _ground(original, place, page)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        for line in place.lines if place.plain else ():
+            area = QRectF(line.left - 2, line.top - 2, line.width + 5, line.height + 5)
+            painter.fillRect(area.toAlignedRect(), ground)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        _draw_label(painter, place, item.rect, label)
+    painter.end()
+
+
+def _ground(picture: QImage, place: Place, page: QColor) -> QColor:
+    """The colour around the lines of a place, with its transparency."""
+
+    def is_ground(colour: QColor) -> bool:
+        # A border near the letters, or what is outside of a highlight, looks different.
+        share = colour.alphaF()
+        shown = (
+            share * own + (1 - share) * other
+            for own, other in (
+                (colour.red(), page.red()),
+                (colour.green(), page.green()),
+                (colour.blue(), page.blue()),
+            )
+        )
+        return all(abs(a - b) <= _NEAR for a, b in zip(shown, place.background, strict=True))
+
+    seen: Counter[int] = Counter()
+    for line in place.lines:
+        left, right = round(line.left) - 3, round(line.right) + 3
+        top, bottom = round(line.top) - 2, round(line.bottom) + 2
+        rows = range(top, bottom + 1, max(1, (bottom - top) // 8))
+        columns = range(left, right + 1, max(1, (right - left) // 24))
+        points = [(x, y) for y in rows for x in (left, right)]
+        points += [(x, y) for x in columns for y in (top, bottom)]
+        seen.update(
+            picture.pixel(x, y)
+            for x, y in points
+            if 0 <= x < picture.width() and 0 <= y < picture.height()
+        )
+    colours = (QColor.fromRgba(value) for value, _count in seen.most_common())
+    return next(filter(is_ground, colours), QColor(*place.background))
 
 
 def _erase(painter: QPainter, places: Sequence[Place]) -> None:

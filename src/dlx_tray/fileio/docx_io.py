@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
@@ -144,6 +144,17 @@ def _save_docx(document: WordDocument, destination: Path) -> None:
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+
+
+def replace_pictures(document: WordDocument, pictures: Mapping[str, bytes]) -> None:
+    """Give the parts with these names other bytes of the same format."""
+    package = document.part.package
+    if not pictures or package is None:
+        return
+    for part in package.iter_parts():
+        data = pictures.get(str(part.partname).removeprefix("/"))
+        if data is not None:
+            part._blob = data
 
 
 def _headers_and_footers(document: WordDocument) -> Iterator[etree._Element]:
