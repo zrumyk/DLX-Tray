@@ -9,7 +9,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 - **An unsaved translation of a file is no longer lost** when Setup or Windows closes the app, also from the tray. The app asks first, and Windows shows why it waits. A copy of the finished file stays in
   the profile until it is saved or discarded, so the next start offers it even after a crash or a power cut.
-
 - **All text of a Word file is translated**: text boxes, form fields, footnotes, endnotes, tracked insertions, moved text and links made with fields. Before, a paragraph with a page break, a soft hyphen or
   the mark of a note in the wrong place could stay in the original language without a word.
 - **The language of a text on the screen or in an image** is found among 30 languages, not only Ukrainian, English and German. If the app is not sure, it says so, sends nothing and lets you choose.
@@ -21,6 +20,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An exit with an unsaved file offers **Save…** beside **Close without saving**.
 - **Setup has the look of the app**: its colours, its icon and a picture, in the light or the dark theme that Windows uses. Its texts are shorter in both languages. The window of an update and
   the uninstaller look the same.
+
+### Fixed
+- The app could freeze in rare cases at the end of a translation, a saved file or another task.
 
 ## [4.6.0] - 2026-12-24
 

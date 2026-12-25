@@ -690,7 +690,6 @@ class TranslationController(QObject):
         worker = self._make_worker(text, source, target, options)
         if worker is None:
             return None
-        # A slot of this object runs in the thread of the interface. A lambda would not.
         worker.progress.connect(self._show_progress_apart)
         # An answer from the cache can come before the start returns.
         worker.finished.connect(finished)

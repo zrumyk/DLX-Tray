@@ -47,7 +47,8 @@ class WorkerThread(QThread):
 
     Never move a worker into its thread and delete it there. Qt holds a lock while it deletes an
     object that listens to a signal, and PySide then waits for Python. The interface can hold
-    Python and wait for the same lock, and the app hangs.
+    Python and wait for the same lock, and the app hangs. PySide 6.12 holds Python in this way
+    while it connects a signal to a signal and in `disconnect`, so do neither in a thread.
     """
 
     def __init__(self, worker: Worker, parent: QObject) -> None:
