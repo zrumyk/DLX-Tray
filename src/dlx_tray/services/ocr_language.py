@@ -6,6 +6,7 @@ model of the right language is surer than the others about the same lines.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -47,6 +48,16 @@ _RELATIVES = 3
 _LEAST_ALONE = 93.0
 # So few letters can look like the ones of another script.
 _FEW_LETTERS = 12
+_SPREAD = 12.0
+# A slash or a colon between two words, as in "Yes/No", is no address.
+_ADDRESS = re.compile(
+    r"\\|://|^www\.|\w@\w|^\W*[A-Za-z]:[/\\]|/.*\.\w|\.\w+/|\w\.[A-Za-z][A-Za-z0-9]{1,4}\W*$"
+)
+# Letters that the first models do not know at all. Names and paths are read better than this.
+_NONSENSE = 60.0
+_LONG_SHARE = 0.15
+# Rows of icons reach nearly 75 with one of these models.
+_LEAST_BESIDE = 80.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +85,10 @@ class _Sample:
     bottom: float
 
     @property
+    def width(self) -> float:
+        return self.right - self.left
+
+    @property
     def letters(self) -> int:
         return sum(map(str.isalpha, self.text))
 
@@ -89,10 +104,14 @@ def judge(
     deadline: float,
 ) -> Verdict:
     """Compare the first reading with the ones of other models, if it is not sure."""
-    samples = _samples(first, fragments, scale)
-    if not samples:
+    found = _lines(first, fragments, scale)
+    if not found:
         # Numbers need no language, and a picture without lines has nothing to compare.
         return Verdict(unsure=not first.lines)
+    typical = _typical(found)
+    samples = _samples(found, typical) if typical < _SURE else _unread(found)
+    if not samples:
+        return Verdict()
     size = sum(len(item.text) for item in samples)
     sure = sum(item.confidence * len(item.text) for item in samples) / size
     if sure >= _SURE:
@@ -102,10 +121,22 @@ def judge(
     ask = partial(_ask, crops, cancel, models, deadline)
     letters = [letter for sample in samples for letter in sample.text if letter.isalpha()]
     chosen = () if language is Language.AUTO else (language,)
-    is_cyrillic = sum(map(_is_cyrillic, letters)) > 0.8 * len(letters)
+    is_cyrillic = sum(map(_is_cyrillic, letters)) > 0.5 * len(letters)
+    # The models of the far scripts know English beside their own letters, but no Cyrillic and no
+    # umlauts, so clear lines with them would become rubbish.
+    plain = "".join(item.text for item in found if item.confidence >= _LEAST_FIRST).isascii()
+    if typical >= _SURE:
+        # Most of it is clear, and only letters of another kind would be lost without a word.
+        far = ask(_FAR) if language is Language.AUTO else []
+        if not far or far[0].confidence < _LEAST_BESIDE:
+            return Verdict()
+        keeps = plain and ocr.MODELS[far[0].language].endswith("+eng")
+        return Verdict(far[0].language) if keeps else Verdict(unsure=True)
     if sure < _UNREADABLE:
         far = ask((*_FAR, *chosen))
         if far and far[0].language in _FAR and far[0].confidence >= _LEAST_FAR:
+            if language is Language.AUTO and not plain:
+                return Verdict(unsure=True)
             return _compare(far, language, sure, is_cyrillic)
         scores = ask((*_LATIN, *_CYRILLIC, *(item for item in chosen if item in _FAR)))
     else:
@@ -116,8 +147,8 @@ def judge(
     return _compare(scores, language, sure, is_cyrillic)
 
 
-def _samples(first: ocr.Reading, fragments: Sequence[ocr.Fragment], scale: float) -> list[_Sample]:
-    """The lines with the most letters, also of text that only the search for buttons has found."""
+def _lines(first: ocr.Reading, fragments: Sequence[ocr.Fragment], scale: float) -> list[_Sample]:
+    """All lines with words, also of text that only the search for buttons has found."""
     found = [
         _Sample(line.text, _confidence(words), line.left, line.top, line.right, line.bottom)
         for line, words in zip(first.lines, first.words, strict=True)
@@ -127,8 +158,46 @@ def _samples(first: ocr.Reading, fragments: Sequence[ocr.Fragment], scale: float
         if not any(line.left <= x <= line.right and line.top <= y <= line.bottom for line in found):
             box = (value * scale for value in (item.left, item.top, item.right, item.bottom))
             found.append(_Sample(item.text, item.confidence, *box))
-    found.sort(key=lambda sample: -sample.letters)
-    return [sample for sample in found[:_SAMPLE_LINES] if sample.letters]
+    found = [sample for sample in found if sample.letters]
+    return [sample for sample in found if not _is_address(sample.text)] or found
+
+
+def _is_address(text: str) -> bool:
+    """A path or a link belongs to no language, and it is often the longest line of a window."""
+    letters = sum(map(str.isalpha, text))
+    inside = sum(
+        sum(map(str.isalpha, word)) for word in text.split() if _ADDRESS.search(word) is not None
+    )
+    return 2 * inside > letters
+
+
+def _typical(found: Sequence[_Sample]) -> float:
+    """The confidence that half of the text reaches. Icons and names cannot pull it down.
+
+    The width counts and not the letters, because a wrong model finds few of them.
+    """
+    ordered = sorted(found, key=lambda sample: -sample.confidence)
+    half, seen = sum(sample.width for sample in ordered) / 2, 0.0
+    for sample in ordered:
+        seen += sample.width
+        if seen >= half:
+            return sample.confidence
+    return 0.0
+
+
+def _unread(found: Sequence[_Sample]) -> list[_Sample]:
+    """Long lines in an otherwise clear picture that make no sense."""
+    width = sum(sample.width for sample in found)
+    lines = [item for item in found if item.confidence < _NONSENSE]
+    lines.sort(key=lambda sample: -sample.width)
+    return [item for item in lines[:_SAMPLE_LINES] if item.width >= _LONG_SHARE * width]
+
+
+def _samples(found: Sequence[_Sample], typical: float) -> list[_Sample]:
+    """The longest of the lines that are neither clear already nor much worse than usual."""
+    usual = [item for item in found if typical - _SPREAD <= item.confidence < _SURE]
+    usual.sort(key=lambda sample: -sample.letters)
+    return usual[:_SAMPLE_LINES]
 
 
 def _compare(scores: list[_Score], language: Language, sure: float, was_cyrillic: bool) -> Verdict:

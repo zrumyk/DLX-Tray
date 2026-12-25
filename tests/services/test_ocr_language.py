@@ -213,3 +213,132 @@ def test_a_damaged_model_does_not_stop_the_others(tmp_path: Path) -> None:
     (tmp_path / "lit.traineddata").write_bytes(b"damaged")
     text = "List przyszed\u0142 dzi\u015b rano, ale nikt nie znalaz\u0142 czasu."
     assert recognize(draw(text), AUTO, cancel=Event(), models=tmp_path).language is PL
+
+
+def lines(*items: tuple[str, float]) -> Reading:
+    """A window with lines that the first reading is differently sure about."""
+    return Reading(
+        tuple(
+            Line(text, 10, 40 * n, 10 + 9 * len(text), 40 * n + 20, 40, 1)
+            for n, (text, _) in enumerate(items)
+        ),
+        tuple(
+            tuple(Word(word, confidence, 0, 0, 9, 9) for word in text.split())
+            for text, confidence in items
+        ),
+        tuple(confidence for _, confidence in items),
+        1,
+    )
+
+
+def judged(first: Reading) -> Verdict:
+    return judge(
+        draw("x" + "\n" * 12, width=400), first, (), 1.0, AUTO, Event(), None, monotonic() + 9
+    )
+
+
+def test_a_path_or_a_link_says_nothing_about_the_language(monkeypatch: pytest.MonkeyPatch) -> None:
+    models = Models(monkeypatch, NL=92, FR=88)
+    window = lines(
+        ("Save changes before closing?", 96),
+        (r"C:\Users\Public\Documents\Projects\report-2026.docx", 65),
+        ("https://example.org/download/latest/files", 60),
+        ("OK", 90),
+    )
+    assert judged(window) == Verdict() and not models.asked
+    # Nothing else is there, so it has to do.
+    assert judged(lines((r"C:\Users\Public\Documents", 65))).unsure is False
+
+
+def test_most_letters_decide_and_not_the_worst_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    models = Models(monkeypatch, PL=96, CS=92, SK=91, SL=91)
+    english = ("The harbour office opens in the morning.", 96), ("Edit View Help \u00a9 = o", 70)
+    assert judged(lines(*english)) == Verdict() and not models.asked
+    # A clear English line in a Polish window does not hide the others.
+    polish = ("List przyszedl dzis rano, ale nikt", 90), ("Otworz ostatni plik", 89)
+    assert judged(lines(*polish, ("Open settings", 97))) == Verdict(PL)
+
+
+def test_names_in_a_cyrillic_text_do_not_make_it_latin(monkeypatch: pytest.MonkeyPatch) -> None:
+    models = Models(monkeypatch, UK=92, RU=85, BG=80)
+    # "External DLX Tray"
+    text = "\u0417\u043e\u0432\u043d\u0456\u0448\u043d\u0456\u0439 DLX Tray"
+    assert verdict(text, 88) == Verdict()
+    assert set(models.asked) == set(ocr_language._CYRILLIC)
+
+
+@pytest.mark.parametrize("beside", ["2026-12-25", "OK", "12 KB"])
+def test_two_words_with_a_slash_are_no_address(
+    monkeypatch: pytest.MonkeyPatch, beside: str
+) -> None:
+    Models(monkeypatch, PL=96, CS=90, SK=90, SL=90)
+    assert judged(lines(("Wiacz/wytacz", 88), (beside, 96))) == Verdict(PL)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (r"C:\Users\Public", True),
+        ("https://example.org/a", True),
+        ("example.org/download", True),
+        ("www.example.org", True),
+        ("name@example.org", True),
+        ("Open report-2026.docx", True),
+        ("Yes/No/Cancel", False),
+        ("Uwaga:nowe zasady", False),
+        ("Zapisz. Zamknij", False),
+        ("Save the file report.docx before closing the window", False),
+    ],
+)
+def test_an_address_is_known_by_its_signs(text: str, expected: bool) -> None:
+    assert ocr_language._is_address(text) is expected
+
+
+def test_an_unread_line_in_a_clear_picture_is_looked_at(monkeypatch: pytest.MonkeyPatch) -> None:
+    menu = [(name, 96.0) for name in ("File", "Edit", "View", "Help", "Tools", "Window")]
+    models = Models(monkeypatch, JA=85)
+    # Three letters for a line of a third of the width, and before it a short piece of rubbish.
+    assert judged(lines(*menu, ("ZL", 30))) == Verdict() and not models.asked
+    assert judged(lines(*menu, ("ZL" + " " * 10 + "a", 30))) == Verdict(Language.JA)
+    models = Models(monkeypatch, JA=40)
+    assert judged(lines(*menu, ("ZL" + " " * 10 + "a", 30))) == Verdict()
+    assert set(models.asked) == set(ocr_language._FAR)
+
+
+def test_a_clear_text_is_not_given_to_a_model_that_cannot_read_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    unread = "ZL" + " " * 10 + "a", 30.0
+    ukrainian = [("\u0417\u0431\u0435\u0440\u0435\u0433\u0442\u0438", 96.0)] * 3
+    german = [("\u00c4nderungen", 96.0), ("Speichern", 96.0), ("Entw\u00fcrfe", 96.0)]
+    english = [("Save changes", 96.0), ("Drafts", 96.0), ("Settings", 96.0)]
+    Models(monkeypatch, JA=88)
+    assert judged(lines(*ukrainian, unread)) == Verdict(unsure=True)
+    assert judged(lines(*german, unread)) == Verdict(unsure=True)
+    assert judged(lines(*english, unread)) == Verdict(Language.JA)
+    # The same if the unread line is the longest part of the picture.
+    long = "ZL" + " " * 60 + "a", 30.0
+    assert judged(lines(ukrainian[0], long)) == Verdict(unsure=True)
+    assert judged(lines(english[0], long)) == Verdict(Language.JA)
+    # This model comes without the English one.
+    Models(monkeypatch, KO=88)
+    assert judged(lines(*english, unread)) == Verdict(unsure=True)
+    # A row of icons is no reason to ask.
+    Models(monkeypatch, AR=74)
+    assert judged(lines(*ukrainian, unread)) == Verdict()
+
+
+@needs("eng", "deu", "ukr", "jpn", "kor", "ell", "ara", "chi_sim")
+def test_a_ukrainian_window_never_becomes_rubbish() -> None:
+    # "Save", "Drafts" and "Settings"
+    clear = "\n".join(
+        (
+            "\u0417\u0431\u0435\u0440\u0435\u0433\u0442\u0438",
+            "\u0427\u0435\u0440\u043d\u0435\u0442\u043a\u0438",
+            "\u041d\u0430\u043b\u0430\u0448\u0442\u0443\u0432\u0430\u043d\u043d\u044f",
+        )
+    )
+    picture = draw(clear + "\n\u03a0\u03b1\u03c1\u03ac\u03b8\u03c5\u03c1\u03bf")
+    found = recognize(picture, AUTO, cancel=Event(), reviewed=False)
+    texts = [item.text for item in found.fragments]
+    assert found.language is AUTO and texts[:3] == clear.split("\n")
