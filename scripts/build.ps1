@@ -98,6 +98,9 @@ try {
     $wheel = Get-Item -Path (Join-Path $env:UV_PROJECT_ENVIRONMENT 'Lib/site-packages/tesserocr-*.dist-info/licenses')
     $licenses = Join-Path $distDir '_internal/tesserocr-licenses'
     Copy-Item -LiteralPath $wheel.FullName -Destination $licenses -Recurse
+    # PDFium and its libraries have theirs in the wheel of its Python package.
+    $wheel = Get-Item -Path (Join-Path $env:UV_PROJECT_ENVIRONMENT 'Lib/site-packages/pypdfium2-*.dist-info/licenses')
+    Copy-Item -LiteralPath $wheel.FullName -Destination (Join-Path $distDir '_internal/pypdfium2-licenses') -Recurse
     Write-Host "Built $(Join-Path $distDir "$appName.exe")"
 }
 finally {

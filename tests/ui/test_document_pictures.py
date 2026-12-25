@@ -17,6 +17,7 @@ from tests.ui.qml_view import choose_file, click, file_result, item, open_page
 
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import TranslationJob
+from dlx_tray.fileio.pdf_pictures import PdfPackage
 from dlx_tray.fileio.pictures import DocumentPicture
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services import ocr
@@ -328,6 +329,8 @@ def test_logos_are_left(picture: DocumentPicture, logo: bool) -> None:
 def test_an_emblem_that_was_read_as_a_sign_belongs_to_a_logo(engine: Engine) -> None:
     engine.lines = (fragment("© Nordhafen"),)
     assert dict(read(place(data_of(draw()), height_cm=1.0)).left) == {"logos": 1}
+    engine.lines = (fragment("Save & exit"),)
+    assert read(place(data_of(draw()), height_cm=1.0)).segments == ("Save & exit",)
 
 
 @pytest.mark.usefixtures("qapp")
@@ -349,6 +352,10 @@ def test_cyrillic_letters_beside_a_latin_text_are_read_again(engine: Engine) -> 
     # Two real languages in one line are not touched.
     engine.answers = [Recognition("", fragments=(fragment("Вхід Entrance"),))]
     assert read(place(data), beside="Short", target=Language.DE).segments == ("Вхід Entrance",)
+    # The small word belongs to the other lines, which another model would lose.
+    lines = "Встановіть програми", "Excel і Word"  # noqa: RUF001
+    engine.answers = [Recognition("", fragments=tuple(map(fragment, lines)))]
+    assert " ".join(read(place(data), target=Language.DE).segments) == " ".join(lines)
 
 
 def test_cancelling_ends_the_reading(engine: Engine) -> None:
@@ -633,3 +640,25 @@ def test_a_pdf_with_text_offers_both_formats(
     _idle(shell, qtbot)
     assert [entry["code"] for entry in shell.files.formats] == [".docx", ".txt"]
     assert shell.files.format == ".docx"
+
+
+def test_a_locked_pdf_says_that_its_images_stay(
+    connected: Shell, qtbot: QtBot, engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell, path = connected, tmp_path / "locked.pdf"
+    path.write_bytes(
+        make_pdf(b"q 300 0 0 80 50 200 cm /I Do Q BT /T 12 Tf 50 150 Td (A line of the page) Tj ET")
+    )
+    monkeypatch.setattr(PdfPackage, "_group", lambda _package, shown: [()] * len(shown))
+    choose_file_and_wait(shell, qtbot, path)
+    click(shell, "file_pictures")
+    click(shell, "file_translate")
+    _idle(shell, qtbot)
+    assert not engine.languages
+    assert item(shell, "file_pictures_done").property("text") == "Images translated: 0 of 1."
+    assert [part["name"] for part in shell.files.pictures_left] == ["other images"]
+    # A PDF without a change is not worth a file, and the DOCX still has the image.
+    assert [entry["code"] for entry in shell.files.formats] == [".docx", ".txt"]
+    choose_file(shell, "save_dialog", tmp_path / "new.docx")
+    _idle(shell, qtbot)
+    assert len(Document(str(tmp_path / "new.docx")).inline_shapes) == 1

@@ -73,7 +73,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   `.docx` (preserving headings, lists, tables, headers, and footers), and text-layer `.pdf` files
   (reconstructing paragraphs across page breaks and exporting to `.docx` or `.txt`). With **Translate images** a scanned
   `.pdf` is saved as `.pdf` with translated pages. A `.pdf` with its own text keeps that text in the original language there, and
-  the `.docx` has the whole translation with the images in their order. Encrypted files keep their images as they are.
+  the `.docx` has the whole translation with the images in their order. Encrypted files keep their images as they
+  are, and a digital signature is no longer valid after a change.
   Presentations (`.pptx`) keep images, charts, animations, and links. Slides, tables, notes, and chart titles are
   translated, SmartArt and chart data are not. A paragraph takes the style of most of its letters, and a longer text can
   leave a small shape.

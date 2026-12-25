@@ -1248,6 +1248,10 @@
         <translation>Переклад PDF можна зберегти як DOCX або TXT.</translation>
     </message>
     <message>
+        <source>The DOCX has the text of the scanned pages, not their images.</source>
+        <translation>У DOCX є текст сканованих сторінок, а самих зображень немає.</translation>
+    </message>
+    <message>
         <source>Language of this translation: %1.</source>
         <translation>Мова цього перекладу: %1.</translation>
     </message>

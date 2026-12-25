@@ -234,6 +234,11 @@ class FileController(QObject):
         """Whether nothing can be translated before the user ticks the images."""
         return self.only_pictures and not self.translates_pictures
 
+    @qt_property(bool, notify=changed)
+    def places_pictures(self) -> bool:
+        """Whether the DOCX of a PDF has its images, and not only the text of scanned pages."""
+        return self.file is not None and self.file.places_pictures
+
     @qt_property(str, notify=changed)
     def reading(self) -> str:
         return self._reading

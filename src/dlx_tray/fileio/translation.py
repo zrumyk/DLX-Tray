@@ -303,21 +303,34 @@ class SourceFile:
             picture_places=tuple(found.places),
         )
 
+    @property
+    def places_pictures(self) -> bool:
+        """Whether the Word document of a PDF gets pictures, and not only the text of its scans."""
+        return bool(self._order_of_pictures())
+
+    def _order_of_pictures(self) -> dict[int, list[tuple[str, float]]]:
+        if self.pdf is None:
+            return {}
+        from .pdf_pictures import pictures_between
+
+        return pictures_between(self.paragraphs, self.picture_places)
+
     def _pictures_between(
         self, pictures: Mapping[str, bytes]
     ) -> dict[int, list[tuple[bytes, float]]]:
         """All pictures of a PDF for its Word document, the translated and the other ones."""
-        from .pdf_pictures import pictures_between
-
-        readable = {name: picture for picture in self.pictures for name in picture.names}
-        return {
-            number: [
-                (pictures.get(name) or readable[name].read(), width)
-                for name, width in items
-                if name in readable
-            ]
-            for number, items in pictures_between(self.paragraphs, self.picture_places).items()
-        }
+        assert self.pdf is not None
+        result: dict[int, list[tuple[bytes, float]]] = {}
+        for number, items in self._order_of_pictures().items():
+            for name, width in items:
+                try:
+                    data = pictures.get(name) or self.pdf.read_small(name)
+                except Exception as exc:
+                    # The text of the document is worth more than one of its pictures.
+                    log.warning("Could not read a picture of a document (%s)", type(exc).__name__)
+                    continue
+                result.setdefault(number, []).append((data, width))
+        return result
 
     def _text(self, translations: tuple[str, ...], suffix: str) -> str:
         if suffix == self.path.suffix.lower():

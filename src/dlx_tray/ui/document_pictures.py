@@ -37,6 +37,8 @@ _LEAST_LETTERS = 2
 _ENOUGH_LETTERS = 100
 _LOGO_WORDS = 3
 _LOGO_USES = 3
+# These stand in a text or on a button.
+_USUAL_SIGNS = frozenset(("&", "-", "–", "—", "/", "+", "|", "→", "←", "»", "«", "?", "!", "…"))  # noqa: RUF001
 _LOGO_HEIGHT_CM = 3.0
 # How much of the area of its text an emblem takes at least.
 _EMBLEM_SHARE = 0.35
@@ -220,7 +222,7 @@ def _find(
     found = recognize(source)
     lines = [line.text for line in found.fragments]
     if (latin and any(map(_CYRILLIC.search, lines))) or (
-        source is Language.AUTO and any(map(_has_lookalike, lines))
+        source is Language.AUTO and _has_lookalikes(lines)
     ):
         # The automatic mode took a Latin word for a Cyrillic one. This model knows no such letters.
         again = recognize(Language.DE)
@@ -243,12 +245,16 @@ def _is_latin(text: str) -> bool:
     return letters >= _ENOUGH_LETTERS and not _CYRILLIC.search(text)
 
 
-def _has_lookalike(line: str) -> bool:
-    """Whether a Latin line has a word of Cyrillic letters that look like Latin ones."""
-    words = re.findall(r"[^\W\d_]+", line)
-    cyrillic = [word for word in words if _CYRILLIC.search(word)]
-    latin = [word for word in words if word not in cyrillic and len(word) > 2]
-    return bool(cyrillic and latin) and all(map(_LOOKALIKE.fullmatch, cyrillic))
+def _has_lookalikes(lines: Sequence[str]) -> bool:
+    """Whether the only Cyrillic words of a picture have letters that look like Latin ones."""
+    words = [re.findall(r"[^\W\d_]+", line) for line in lines]
+    cyrillic = [word for line in words for word in line if _CYRILLIC.search(word)]
+    beside_latin = any(
+        any(word in cyrillic for word in line)
+        and any(word not in cyrillic and len(word) > 2 for word in line)
+        for line in words
+    )
+    return beside_latin and all(map(_LOOKALIKE.fullmatch, cyrillic))
 
 
 def _is_ukrainian(text: str) -> bool:
@@ -264,8 +270,9 @@ def _is_logo(picture: DocumentPicture, pixels: Image.Image, places: Sequence[Pla
     if picture.height_cm is None or picture.height_cm > _LOGO_HEIGHT_CM:
         return False
     # The engine can take the emblem itself for a sign.
+    text = " ".join(place.text for place in places).split()
     has_sign = any(
-        not any(map(str.isalnum, word)) for place in places for word in place.text.split()
+        not any(map(str.isalnum, word)) and word not in _USUAL_SIGNS for word in (text[0], text[-1])
     )
     return has_sign or _has_emblem(pixels, places)
 

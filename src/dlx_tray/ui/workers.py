@@ -148,7 +148,7 @@ class FileJobResult:
 
     def suffixes(self, source: SourceFile) -> tuple[str, ...]:
         """The formats that this translation can have, the best one first."""
-        return source.suffixes(with_pictures=self.pictures is not None)
+        return source.suffixes(with_pictures=bool(self.pictures and self.pictures.translated))
 
     def picture_files(self, destination: Path) -> dict[str, bytes] | None:
         """The translated images for a file, or nothing if the user did not want them."""
@@ -398,7 +398,8 @@ class TranslationWorker(QObject):
         )
 
     def _read_pictures(self, source: SourceFile) -> PictureReading | None:
-        if not self._reads_pictures or not source.pictures:
+        # A file whose images cannot be changed still says so.
+        if not self._reads_pictures or not source.picture_count:
             return None
         from dlx_tray.ui.document_pictures import read_pictures
 

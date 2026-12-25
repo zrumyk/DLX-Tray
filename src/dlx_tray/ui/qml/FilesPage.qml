@@ -443,7 +443,9 @@ Item {
                         return page.file.translates_pictures && page.file.pictures ? qsTr("The whole translation can be saved as DOCX, and the PDF with translated images.") : qsTr("The translation of a PDF can be saved as DOCX or TXT.");
                     if (page.file.format === ".pdf")
                         return qsTr("In the PDF only the images are translated, and its text stays in the original language. The DOCX has the whole translation.");
-                    return page.file.format === ".docx" ? qsTr("The images stand in the DOCX in their order, not in the same places as in the PDF.") : qsTr("The TXT has no images.");
+                    if (page.file.format === ".txt")
+                        return qsTr("The TXT has no images.");
+                    return page.file.places_pictures ? qsTr("The images stand in the DOCX in their order, not in the same places as in the PDF.") : qsTr("The DOCX has the text of the scanned pages, not their images.");
                 }
             }
             PageNote {

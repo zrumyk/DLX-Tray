@@ -1,10 +1,12 @@
 """Read the pictures of a PDF and append new ones to its bytes (ADR-088)."""
 
+import re
 import zlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from io import BytesIO
 from pathlib import Path
 
+import pdfplumber
 import pypdfium2 as pdfium
 import pytest
 from docx import Document
@@ -37,19 +39,26 @@ def _image(image: Image.Image, more: bytes = b"") -> bytes:
 
 
 def make_pdf(
-    content: bytes, *, page: bytes = b"", image: bytes = b"", streams: bool = False
+    content: bytes,
+    *,
+    page: bytes = b"",
+    image: bytes = b"",
+    streams: bool = False,
+    form: bytes = FORM,
+    more: Sequence[bytes] = (),
 ) -> bytes:
     """A page with the picture /I, a form /F that shows it too, and a font /T."""
-    resources = b"/Resources<</XObject<</I 5 0 R/F 6 0 R>>/Font<</T 7 0 R>>>>"
+    resources = b"/Resources<</XObject<</I 5 0 R/F 6 0 R/J 9 0 R>>/Font<</T 7 0 R>>>>"
     objects = [
         b"<</Type/Catalog/Pages 2 0 R>>",
         b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
         b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 300]/Contents 4 0 R%s%s>>" % (page, resources),
         _stream(b"", content),
         image or _image(marked()),
-        _stream(b"/Type/XObject/Subtype/Form/BBox[0 0 400 300]" + resources, FORM),
+        _stream(b"/Type/XObject/Subtype/Form/BBox[0 0 400 300]" + resources, form),
         b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
         _image(Image.linear_gradient("L").resize((120, 40))),
+        *more,
     ]
     data, places = b"%PDF-1.7\n", []
     for number, item in enumerate(objects, 1):
@@ -276,3 +285,174 @@ def test_the_word_file_of_a_pdf_has_its_pictures(tmp_path: Path) -> None:
         source.save(tmp_path / "none.pdf", ("Рядок",))
     source.save(tmp_path / "new.pdf", ("Рядок",), pictures={name: new})
     assert render((tmp_path / "new.pdf").read_bytes()).getpixel((55, 25)) == BLUE
+
+
+def unchanged(data: bytes, folder: Path) -> tuple[Image.Image, Image.Image]:
+    """The page before and after every picture was replaced by itself."""
+    package = PdfPackage(data)
+    pictures = package.find().pictures
+    assert pictures
+    package.write(folder / "same.pdf", {item.names[0]: item.read() for item in pictures})
+    new = (folder / "same.pdf").read_bytes()
+    assert len(new) > len(data)
+    return render(data), render(new)
+
+
+def is_same(before: Image.Image, after: Image.Image, near: int = 60) -> bool:
+    difference = ImageChops.difference(before, after).convert("L")
+    return difference.point([255 * (value > near) for value in range(256)]).getbbox() is None
+
+
+MASKED = _image(marked(), b"/SMask 8 0 R")
+
+
+@pytest.mark.parametrize("image", [b"", MASKED])
+@pytest.mark.parametrize(
+    "matrix",
+    [
+        b"260 150 -40 69 60 60",
+        b"300 10 -3 80 50 100",
+        b"300 0 30 80 40 100",
+        b"0 240 -80 0 200 20",
+        b"-300 0 0 80 350 100",
+    ],
+)
+def test_a_turned_or_skewed_picture_keeps_its_look(
+    tmp_path: Path, matrix: bytes, image: bytes
+) -> None:
+    shown = b"0 0.5 0 rg 0 0 400 300 re f q %s cm /I Do Q" % matrix
+    assert is_same(*unchanged(make_pdf(shown, image=image), tmp_path))
+    in_form = make_pdf(b"0 0.5 0 rg 0 0 400 300 re f /F Do", image=image, form=shown)
+    assert is_same(*unchanged(in_form, tmp_path))
+
+
+def test_the_same_pixels_with_another_mask_are_another_picture(tmp_path: Path) -> None:
+    """The layers of some scans are black, and only their masks have the words."""
+    black = Image.new("RGB", (120, 40))
+    masks = [Image.new("L", (120, 40)) for _ in range(2)]
+    for number, mask in enumerate(masks):
+        ImageDraw.Draw(mask).rectangle((60 * number, 0, 60 * number + 40, 39), fill=255)
+    old = make_pdf(
+        SHOWN + b" q 300 0 0 80 50 50 cm /J Do Q",
+        image=_image(black, b"/SMask 10 0 R"),
+        more=[_image(black, b"/SMask 11 0 R"), _image(masks[0]), _image(masks[1])],
+    )
+    found = PdfPackage(old).find()
+    assert [item.uses for item in found.pictures] == [1, 1] and not found.left
+    before, after = unchanged(old, tmp_path)
+    assert is_same(before, after)
+    assert after.getpixel((60, 40)) == (0, 0, 0) != after.getpixel((60, 200))
+
+
+def _wrong_start(data: bytes) -> bytes:
+    head, _, _ = data.rpartition(b"startxref")
+    return head + b"startxref\n7\n%%EOF"
+
+
+DAMAGES: dict[str, Callable[[bytes], bytes]] = {
+    "start": _wrong_start,
+    "before": lambda data: b"\n\njunk\n" + data,
+    "no end": lambda data: data.replace(b"%%EOF", b""),
+    "page after": lambda data: data + b"\0\0\0<html></html>",
+    "sign after": lambda data: data + b"\n\x1a",
+    "one line": lambda data: re.sub(rb"startxref\s+(\d+)\s+", rb"startxref \1 ", data),
+    "information": lambda data: data.replace(b"/Root 1 0 R", b"/Root 1 0 R/Info<</Title(A)>>"),
+}
+
+
+@pytest.mark.parametrize(
+    ("name", "streams"),
+    [
+        *((name, False) for name in DAMAGES),
+        # The library that reads the text cannot repair the others.
+        *((name, True) for name in ("no end", "page after", "information")),
+    ],
+)
+def test_a_damaged_file_gets_its_pictures_too(tmp_path: Path, name: str, streams: bool) -> None:
+    old = DAMAGES[name](make_pdf(SHOWN + WORDS, streams=streams))
+    package = PdfPackage(old)
+    found = package.find()
+    assert not found.left
+    package.write(tmp_path / "new.pdf", {found.pictures[0].names[0]: png(marked(mark=BLUE))})
+    new = (tmp_path / "new.pdf").read_bytes()
+    assert new.startswith(old) and render(new).getpixel((55, 25)) == BLUE
+    assert text_of(new) == text_of(old)
+    # Another reader finds the new picture too.
+    with pdfplumber.open(BytesIO(new)) as document:
+        assert document.pages[0].extract_text() == "A line of the page"
+        (image,) = document.pages[0].images
+        assert image["stream"].get_data()[:3] == bytes(BLUE)
+
+
+def test_a_picture_that_cannot_be_found_again_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(_update: object) -> dict[int, tuple[bytes, str]]:
+        raise ValueError
+
+    monkeypatch.setattr("dlx_tray.fileio.pdf_pictures._Update.objects", fail)
+    package = PdfPackage(make_pdf(SHOWN))
+    found = package.find()
+    assert not found.pictures and found.left == {"others": 1}
+    # It can still be shown somewhere else, but not be replaced.
+    name = found.places[0].name
+    assert opened(package.read_small(name)).size == (120, 40)
+    with pytest.raises(ValueError, match="cannot be replaced"):
+        package.write(tmp_path / "new.pdf", {name: png(marked())})
+
+
+@pytest.mark.parametrize(
+    ("page", "matrices"),
+    [
+        (b"", (b"150 0 0 40 50 200", b"150 0 0 40 50 60")),
+        # The reader sees them in this order after the turn.
+        (b"/Rotate 90", (b"0 150 -40 0 100 50", b"0 150 -40 0 300 50")),
+        (b"/Rotate 180", (b"-150 0 0 -40 350 60", b"-150 0 0 -40 350 200")),
+        (b"/CropBox[0 50 400 290]", (b"150 0 0 40 50 200", b"150 0 0 40 50 60")),
+    ],
+)
+def test_the_order_follows_what_a_reader_sees(
+    tmp_path: Path, page: bytes, matrices: tuple[bytes, bytes]
+) -> None:
+    content = b" ".join(
+        b"q %s cm /%s Do Q" % (matrix, name)
+        for matrix, name in zip(matrices, (b"I", b"J"), strict=True)
+    )
+    found = PdfPackage(make_pdf(content, page=page, more=[_image(marked(mark=BLUE))])).find()
+    first, second = found.places
+    assert first.top < first.bottom <= second.top < second.bottom
+    assert first.right - first.left == pytest.approx(150)
+    assert first.bottom - first.top == pytest.approx(40)
+    # The place agrees with the one of the text.
+    data = make_pdf(content, page=page, more=[_image(marked(mark=BLUE))])
+    with pdfplumber.open(BytesIO(data)) as document:
+        seen = sorted(image["top"] for image in document.pages[0].images)
+    assert seen == pytest.approx([first.top, second.top])
+
+
+def test_photos_stay_small_in_the_word_file_and_a_bad_one_is_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    photo = Image.effect_noise((600, 400), 80).convert("RGB")
+    stream = BytesIO()
+    photo.save(stream, "JPEG", quality=85)
+    head = b"/Type/XObject/Subtype/Image/Width 600/Height 400/BitsPerComponent 8"
+    image = _stream(head + b"/ColorSpace/DeviceRGB/Filter/DCTDecode", stream.getvalue())
+    path = tmp_path / "photo.pdf"
+    path.write_bytes(make_pdf(SHOWN + WORDS, image=image))
+    source = SourceFile.read(path)
+    source.save(tmp_path / "new.docx", ("Рядок",), pictures={})
+    assert (tmp_path / "new.docx").stat().st_size < 2 * path.stat().st_size + 40_000
+
+    def fail(_package: PdfPackage, _name: str) -> bytes:
+        raise pdfium.PdfiumError("broken")
+
+    monkeypatch.setattr(PdfPackage, "read_small", fail)
+    source.save(tmp_path / "text.docx", ("Рядок",), pictures={})
+    assert not Document(str(tmp_path / "text.docx")).inline_shapes
+
+
+def test_a_hidden_layer_stays_hidden(tmp_path: Path) -> None:
+    old = make_pdf(SHOWN, image=_image(marked(), b"/OC 7 0 R/Interpolate true"))
+    new = replaced(old, marked(mark=BLUE), tmp_path)[len(old) :]
+    assert b"/OC 7 0 R" in new and b"/Interpolate true" in new
