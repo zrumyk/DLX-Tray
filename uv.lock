@@ -272,14 +272,14 @@ wheels = [
 
 [[package]]
 name = "deepl"
-version = "1.33.0"
+version = "2.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/68/1e/4b6e9fbf38831222f585716f29e95698e6cf872452ccc3057cbd5e6f62c8/deepl-1.33.0.tar.gz", hash = "sha256:ddec330fc7b617406131fed81137fd3bb43d1bae03ecbd48c8b8e9cb5851e303", size = 109590, upload-time = "2026-11-02T11:38:06.092Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fe/53/d98665eb97e8a5c1a4be40e5e96dfe3c2d82bf7e057796e709b2eedb7cc9/deepl-2.1.0.tar.gz", hash = "sha256:35bb04d76da2beb6a2bf084a9601ab49c7567729b3bd1faf592472508cf5a530", size = 118098, upload-time = "2026-12-11T16:51:52.047Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9b/76/d19edbd1b7e5efd4739aa9080898a1bc954d23e8a808fd11dc3c5be01094/deepl-1.33.0-py3-none-any.whl", hash = "sha256:68f59500c65998e3b6a250060820f3e3552b739314dde996375272f7aa27bf66", size = 94935, upload-time = "2026-11-02T11:38:04.817Z" },
+    { url = "https://files.pythonhosted.org/packages/4a/8e/1f81009c585227eb78ce21b3a1f7ed0d92025fd15120cdf81290a48f1762/deepl-2.1.0-py3-none-any.whl", hash = "sha256:2dded6f2b722f0b86fd86495c108356066d51c87759865149339c682558db322", size = 99991, upload-time = "2026-12-11T16:51:50.44Z" },
 ]
 
 [[package]]
