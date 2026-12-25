@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from functools import partial
@@ -589,7 +590,7 @@ class Shell(QObject):
     @Slot()
     def _show_queue_status(self) -> None:
         queue = self.files.queue
-        self.status.show_queue(queue.status, waits=queue.is_paused)
+        self.status.show_queue(queue.status, waits=queue.is_waiting)
 
     @Slot()
     def _tell_queue_languages(self) -> None:
@@ -659,7 +660,7 @@ class Shell(QObject):
         """Where the dialog for all files begins, because Windows would offer the one of the app."""
         file = next(iter(self.recovery.unsaved), None) if recovered else None
         folder = file.source.parent if file is not None else self.files.queue.folder
-        if folder is None or not folder.is_dir():
+        if folder is None or not os.path.isdir(folder):  # noqa: PTH112 - never raises
             documents = QStandardPaths.StandardLocation.DocumentsLocation
             folder = Path(QStandardPaths.writableLocation(documents))
         return QUrl.fromLocalFile(str(folder))

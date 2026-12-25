@@ -292,8 +292,9 @@ class FileQueue(QObject):
                 self._update(entry)
 
     @property
-    def is_paused(self) -> bool:
-        return self._current is not None and self._current.state == "paused"
+    def is_waiting(self) -> bool:
+        """Whether its status matters more than a wait of the job."""
+        return self._current is not None and self._current.state in ("paused", "stopping")
 
     @property
     def status(self) -> str:
@@ -607,6 +608,9 @@ class FileQueue(QObject):
         """Answer in the place of the dialog, so one file never holds up the others."""
         entry, worker = self._current, self._worker
         if entry is None or not isinstance(worker, TranslationWorker):
+            return
+        if entry.state == "stopping":
+            # The user was quicker, and the cancellation has answered the job.
             return
         if isinstance(error, RateLimitedError):
             self._pauses += 1

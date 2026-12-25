@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 from docx import Document
-from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QUrl
+from PySide6.QtCore import QMetaObject, QObject, QPoint, QPointF, Qt, QUrl
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
@@ -294,8 +294,12 @@ def test_the_waits_of_the_job_itself_are_pauses_too(
         qtbot.waitUntil(lambda: _states(queue) == ["done", "paused", "waiting"])
         assert "the queue goes on in" in shell.status.text
         assert "Paused by the limit" in _row(shell, "row_words", 1).property("text")
+        shown = []
+        shell.status.changed.connect(lambda: shown.append(shell.status.text))
         release.set()
         _wait(shell, qtbot)
+        # The limit is over, so its message does not hide the place in the list.
+        assert "File 3 of 3" in shown and "DLX rate limit reached." not in shown
         assert _states(queue) == ["done"] * 3
 
         # A limit without an end stops the queue before the job gives up.
@@ -577,6 +581,32 @@ def test_the_keys_reach_every_row_of_a_long_list(
         assert -1 <= top <= view.height() - focused.height() + 1, name
         QTest.keyClick(connected.window, Qt.Key.Key_Tab)
     assert len(seen) == len(queue.entries) == 30
+
+
+def test_a_click_on_a_row_at_the_edge_is_not_lost(
+    connected: Shell, qtbot: QtBot, tmp_path: Path
+) -> None:
+    connected.window.resize(640, 480)
+    texts = {f"file{number:02}": "Text" for number in range(12)}
+    queue = _add(connected, qtbot, _write(tmp_path, **texts))
+    view = item(connected, "file_rows")
+    qtbot.waitUntil(item(connected, "list_translate").hasActiveFocus)
+    # Only the upper half of the cross of this row can be seen.
+    row = next(
+        row
+        for row in range(12)
+        if _row(connected, "row_remove", row).mapToItem(view, QPointF()).y() > view.height() - 40
+    )
+    cross = _row(connected, "row_remove", row)
+    top = cross.mapToItem(view, QPointF()).y()
+    view.setProperty("contentY", view.property("contentY") + top - view.height() + 14)
+    place = cross.mapToScene(QPointF(cross.width() / 2, 8)).toPoint()
+    left = Qt.MouseButton.LeftButton
+    QTest.mousePress(connected.window, left, pos=place)
+    QTest.mouseMove(connected.window, place + QPoint(1, 0))
+    QTest.qWait(20)
+    QTest.mouseRelease(connected.window, left, pos=place + QPoint(1, 0))
+    assert len(queue.entries) == 11
 
 
 def test_the_list_is_emptied_at_once(connected: Shell, qtbot: QtBot, tmp_path: Path) -> None:

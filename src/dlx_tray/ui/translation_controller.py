@@ -581,6 +581,10 @@ class TranslationController(QObject):
         self._retry_waits.pop(caller, None)
         self._update_retry()
 
+    @property
+    def waits_to_retry(self) -> bool:
+        return bool(self._retry_waits)
+
     @Slot()
     def _update_retry(self) -> None:
         now = monotonic()

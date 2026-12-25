@@ -175,7 +175,7 @@ Rectangle {
             border.color: Theme.line
             Accessible.role: Accessible.ListItem
             Accessible.name: `${name}, ${words}`
-            // The button with the focus has to be seen.
+            // The button with the focus of the keys has to be seen. A click must not move it away.
             function reveal(focused: bool): void {
                 if (focused)
                     rows.positionViewAtIndex(index, ListView.Contain);
@@ -251,7 +251,7 @@ Rectangle {
                     hint: qsTr("Translate %1 again").arg(row.name)
                     enabled: sheet.queue.running || sheet.translation.can_start
                     onClicked: sheet.shell.translate_again(row.key)
-                    onActiveFocusChanged: row.reveal(activeFocus)
+                    onVisualFocusChanged: row.reveal(visualFocus)
                 }
                 ActionButton {
                     objectName: "row_save"
@@ -261,7 +261,7 @@ Rectangle {
                     glyph: "\uE74E"
                     hint: qsTr("Save %1…").arg(row.name)
                     onClicked: sheet.saveRow(row.key)
-                    onActiveFocusChanged: row.reveal(activeFocus)
+                    onVisualFocusChanged: row.reveal(visualFocus)
                 }
                 ActionButton {
                     objectName: "row_show"
@@ -270,7 +270,7 @@ Rectangle {
                     glyph: "\uE838"
                     hint: qsTr("Show %1 in its folder").arg(row.name)
                     onClicked: sheet.queue.show_in_folder(row.key)
-                    onActiveFocusChanged: row.reveal(activeFocus)
+                    onVisualFocusChanged: row.reveal(visualFocus)
                 }
                 ActionButton {
                     objectName: "row_remove"
@@ -280,7 +280,7 @@ Rectangle {
                     glyphColor: Theme.muted
                     hint: row.works ? qsTr("Cancel %1").arg(row.name) : qsTr("Remove %1 from the list").arg(row.name)
                     onClicked: sheet.queue.remove(row.key)
-                    onActiveFocusChanged: row.reveal(activeFocus)
+                    onVisualFocusChanged: row.reveal(visualFocus)
                 }
             }
         }

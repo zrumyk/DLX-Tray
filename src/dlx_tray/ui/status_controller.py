@@ -61,9 +61,8 @@ class StatusController(QObject):
     def text(self) -> str:
         translation = self._translation
         return (
-            (self._queue if self._queue_waits else "")
+            (self._queue if self._queue_waits or not translation.waits_to_retry else "")
             or translation.retry_text
-            or self._queue
             or self._pause
             or self._message
             or translation.connection_status
