@@ -107,19 +107,19 @@ def test_pages_have_names_fit_and_follow_the_keyboard(
             window.activeFocusItem().setFocus(False)
             QTest.qWait(100)
             items = list(_visible(window.contentItem()))
-            for item in items:
-                painted = item.property("paintedWidth")
-                if item.inherits("QQuickText") and item.property("text"):
-                    assert painted <= item.width() + 2, (page, _label(item))
-            stops = {item for item in items if item.activeFocusOnTab() and item.isEnabled()}
-            for item in stops:
-                interface = QAccessible.queryAccessibleInterface(item)
+            for shown in items:
+                painted = shown.property("paintedWidth")
+                if shown.inherits("QQuickText") and shown.property("text"):
+                    assert painted <= shown.width() + 2, (page, _label(shown))
+            stops = {shown for shown in items if shown.activeFocusOnTab() and shown.isEnabled()}
+            for stop in stops:
+                interface = QAccessible.queryAccessibleInterface(stop)
                 text = QAccessible.Text
                 # Qt gives no name of a password field.
                 kind = text.Description if interface.state().passwordEdit else text.Name
-                assert interface.text(kind), (page, _label(item))
+                assert interface.text(kind), (page, _label(stop))
             missed = stops - _tab_through(filled)
-            assert not missed, (page, [_label(item) for item in missed])
+            assert not missed, (page, [_label(stop) for stop in missed])
     filled.files.unsaved = False
 
 

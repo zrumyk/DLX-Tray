@@ -192,9 +192,15 @@ def test_a_change_during_a_request_counts_for_its_answer(
     shell.translation.choose_source("EN")
     shell.automatic._typing.setInterval(10)
     shell.automatic.set_enabled(True)
+
+    def choose() -> None:
+        # The answer can come before a test that only looks now and then sees the request.
+        if shell.automatic._request is not None and not shell.chosen_glossaries:
+            shell.glossary.use(glossary)
+
+    shell.automatic.changed.connect(choose)
     shell.translation.replace_text(shell.translation.source_document, "The harbour is old.")
-    qtbot.waitUntil(lambda: shell.automatic._request is not None)
-    shell.glossary.use(glossary)
+    qtbot.waitUntil(lambda: bool(shell.chosen_glossaries))
     qtbot.waitUntil(lambda: shell.automatic.state == "current")
     _idle(shell, qtbot)
     # The answer came without the terms, so it is offered again.
