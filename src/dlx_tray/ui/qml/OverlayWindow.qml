@@ -68,7 +68,7 @@ Window {
                 root.view.copy();
             else if (event.key === Qt.Key_Escape)
                 root.view.escape();
-            else if ((event.key === Qt.Key_R || event.nativeScanCode === Theme.scanCodeR) && !root.view.choosing)
+            else if ((event.key === Qt.Key_R || event.nativeScanCode === Theme.scanCodeR) && (!root.view.choosing || root.view.offered))
                 root.view.repeat();
             else if (event.key === Qt.Key_L || event.nativeScanCode === Theme.scanCodeL)
                 root.view.show_languages("target");
@@ -425,8 +425,9 @@ Window {
             readonly property string choice: root.view.choosing
             onChoiceChanged: {
                 if (choice) {
-                    list.currentIndex = root.view.languages.findIndex(item => item.code === root.view.chosen_code);
-                    list.positionViewAtIndex(list.currentIndex, ListView.Center);
+                    // Nobody has asked for this list yet, so Enter must not choose from it.
+                    list.currentIndex = root.view.offered ? -1 : root.view.languages.findIndex(item => item.code === root.view.chosen_code);
+                    list.positionViewAtIndex(Math.max(0, list.currentIndex), ListView.Center);
                     list.forceActiveFocus(Qt.PopupFocusReason);
                 } else {
                     // Otherwise the scope would give the focus back to the list.
@@ -449,12 +450,17 @@ Window {
                 Keys.onPressed: event => {
                     if (event.modifiers & Qt.AltModifier)
                         return;
+                    const moves = [Qt.Key_Escape, Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End].includes(event.key);
+                    if (root.view.offered && !moves && currentIndex < 0) {
+                        event.accepted = false;
+                        return;
+                    }
                     // Nothing else may reach the keys of the view.
                     event.accepted = true;
                     if (event.key === Qt.Key_Escape)
                         root.view.escape();
                     else if (event.key === Qt.Key_Up)
-                        decrementCurrentIndex();
+                        currentIndex = Math.max(0, currentIndex - 1);
                     else if (event.key === Qt.Key_Down)
                         incrementCurrentIndex();
                     else if (event.key === Qt.Key_Home)

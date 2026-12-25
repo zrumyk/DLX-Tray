@@ -294,7 +294,8 @@ def recognize(
 ) -> Recognition:
     """Read a picture, and look for its language if the first reading seems to be another one.
 
-    A review gives the text more attempts. A trusted language is taken as it is.
+    A review gives the text more attempts. A trusted language was chosen for this very picture, so
+    only another one that fits clearly better can put it in doubt.
     """
     from dlx_tray.services.ocr_language import judge
 
@@ -306,12 +307,18 @@ def recognize(
         return _read_twice(picture, used, cancel, models, deadline, reviewed=reviewed)
 
     best, scale, fragments = read()
-    if not trusted:
-        verdict = judge(picture, best, scale, language, cancel, models, deadline)
+    try:
+        verdict = judge(picture, best, fragments, scale, language, cancel, models, deadline)
+    except OcrTimeoutError:
+        # The text is there, only nobody knows whether it is the right one.
+        unsure = True
+    else:
         unsure, suggestion = verdict.unsure, verdict.better
         if suggestion is not None and language is Language.AUTO:
             used, suggestion = suggestion, None
             best, scale, fragments = read()
+    if trusted and suggestion is None and fragments:
+        unsure = False
     log.info(
         "Recognised an image of %d x %d pixels in %.1f s (%d lines, confidence %.0f, %s)",
         picture.width,

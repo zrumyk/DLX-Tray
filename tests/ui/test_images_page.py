@@ -38,6 +38,7 @@ class FakeOcr:
         self.answers: list[Answer] = []
         self.languages: list[Language] = []
         self.sizes: list[tuple[int, int]] = []
+        self.trusted: list[bool] = []
         self.held = Event()
         self.held.set()
 
@@ -45,6 +46,7 @@ class FakeOcr:
         self, picture: ocr.Picture, language: Language, *, cancel: Event, trusted: bool
     ) -> Recognition:
         self.languages.append(language)
+        self.trusted.append(trusted)
         self.sizes.append((picture.width, picture.height))
         self.held.wait(5)
         if cancel.is_set():
@@ -830,3 +832,28 @@ def test_the_languages_of_an_image_can_be_swapped(
     click(shell, "image_swap")
     assert shell.images.language is Language.PL and shell.image_result.outdated == "language"
     assert len(translator.calls) == 1
+
+
+def test_a_language_is_trusted_only_for_the_image_it_was_chosen_for(
+    shell: Shell, qtbot: QtBot, show: Show, engine: FakeOcr
+) -> None:
+    show(Recognition("Hafen", unsure=True))
+    shell.images.read_as("PL")
+    finish(shell, qtbot)
+    show()
+    assert engine.trusted == [False, True, False]
+
+
+def test_corrections_are_not_lost_to_a_doubtful_reading(
+    shell: Shell, qtbot: QtBot, show: Show, engine: FakeOcr
+) -> None:
+    show()
+    shell.images.choose_language("PL")
+    engine.answers.append(Recognition("Mosf", unsure=True))
+    shell.images.read_text()
+    finish(shell, qtbot)
+    shell.images.document.setPlainText("my own words")
+    click(shell, "doubt_keep")
+    assert shell.question and shell.images.text == "my own words"
+    shell.answer_question(True, False)
+    assert shell.images.text == "Mosf"

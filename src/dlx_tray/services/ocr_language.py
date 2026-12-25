@@ -6,6 +6,7 @@ model of the right language is surer than the others about the same lines.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
@@ -60,9 +61,26 @@ class _Score:
     confidence: float
 
 
+@dataclass(frozen=True, slots=True)
+class _Sample:
+    """A line, in the pixels that the engine got."""
+
+    text: str
+    confidence: float
+    left: float
+    top: float
+    right: float
+    bottom: float
+
+    @property
+    def letters(self) -> int:
+        return sum(map(str.isalpha, self.text))
+
+
 def judge(
     picture: ocr.Picture,
     first: ocr.Reading,
+    fragments: Sequence[ocr.Fragment],
     scale: float,
     language: Language,
     cancel: Event,
@@ -70,42 +88,68 @@ def judge(
     deadline: float,
 ) -> Verdict:
     """Compare the first reading with the ones of other models, if it is not sure."""
-    samples = sorted(
-        zip(first.lines, first.words, strict=True),
-        key=lambda item: -sum(map(str.isalpha, item[0].text)),
-    )[:_SAMPLE_LINES]
-    samples = [item for item in samples if any(map(str.isalpha, item[0].text))]
+    samples = _samples(first, fragments, scale)
     if not samples:
         # Numbers need no language, and a picture without lines has nothing to compare.
         return Verdict(unsure=not first.lines)
-    sure = _confidence([word for _, words in samples for word in words])
+    size = sum(len(item.text) for item in samples)
+    sure = sum(item.confidence * len(item.text) for item in samples) / size
     if sure >= _SURE:
         return Verdict()
     whole = ocr.image_of(picture.pixels(scale))
-    crops = [_crop(whole, line) for line, _ in samples]
+    crops = [_crop(whole, sample) for sample in samples]
     ask = partial(_ask, crops, cancel, models, deadline)
-    letters = [letter for line, _ in samples for letter in line.text if letter.isalpha()]
+    letters = [letter for sample in samples for letter in sample.text if letter.isalpha()]
     chosen = () if language is Language.AUTO else (language,)
+    is_cyrillic = sum(map(_is_cyrillic, letters)) > 0.8 * len(letters)
     if sure < _UNREADABLE:
         far = ask((*_FAR, *chosen))
         if far and far[0].language in _FAR and far[0].confidence >= _LEAST_FAR:
-            return _compare(far, language, sure)
+            return _compare(far, language, sure, is_cyrillic)
         scores = ask((*_LATIN, *_CYRILLIC, *(item for item in chosen if item in _FAR)))
     else:
-        is_cyrillic = sum(map(_is_cyrillic, letters)) > 0.8 * len(letters)
         likely = _CYRILLIC if is_cyrillic else _LATIN
         if is_cyrillic and len(letters) < _FEW_LETTERS:
             likely += _LATIN
         scores = ask(tuple(dict.fromkeys((*likely, *chosen))))
-    return _compare(scores, language, sure)
+    return _compare(scores, language, sure, is_cyrillic)
 
 
-def _compare(scores: list[_Score], language: Language, sure: float) -> Verdict:
+def _samples(first: ocr.Reading, fragments: Sequence[ocr.Fragment], scale: float) -> list[_Sample]:
+    """The lines with the most letters, also of text that only the search for buttons has found."""
+    found = [
+        _Sample(line.text, _confidence(words), line.left, line.top, line.right, line.bottom)
+        for line, words in zip(first.lines, first.words, strict=True)
+    ]
+    for item in fragments:
+        x, y = (item.left + item.right) / 2 * scale, (item.top + item.bottom) / 2 * scale
+        if not any(line.left <= x <= line.right and line.top <= y <= line.bottom for line in found):
+            box = (value * scale for value in (item.left, item.top, item.right, item.bottom))
+            found.append(_Sample(item.text, item.confidence, *box))
+    found.sort(key=lambda sample: -sample.letters)
+    return [sample for sample in found[:_SAMPLE_LINES] if sample.letters]
+
+
+def _compare(scores: list[_Score], language: Language, sure: float, was_cyrillic: bool) -> Verdict:
     best = scores[0] if scores else _Score(language, 0.0)
     own = NATIVE if language is Language.AUTO else (language,)
     of_own = max((item.confidence for item in scores if item.language in own), default=0.0)
     if best.confidence < _LEAST_FAR:
         return Verdict(unsure=sure < _LEAST_ALONE)
+    if was_cyrillic and best.language in _LATIN:
+        # Short words look alike in both scripts, and the three models together can choose the
+        # wrong one. Real Latin letters are read by many models, and nearly without a doubt.
+        latin = [item for item in scores if item.language in (Language.EN, Language.DE)]
+        cyrillic = [item.confidence for item in scores if item.language in _CYRILLIC]
+        if best.confidence < _SURE:
+            return Verdict(unsure=max(sure, of_own) < _LEAST_FIRST)
+        if (
+            language is Language.AUTO
+            and latin
+            and latin[0].confidence - max(sure, *cyrillic) >= _LEAD
+            and best.confidence - latin[0].confidence < _LEAD
+        ):
+            return Verdict(latin[0].language)
     is_far = best.language in _FAR
     if best.language not in own and best.confidence >= (_LEAST_FAR if is_far else _LEAST):
         lead = best.confidence - max(of_own, sure if language is Language.AUTO else 0.0)
@@ -130,12 +174,16 @@ def _ask(
         # Without the English model that usually comes along, or all would read English equally.
         names = ocr.MODELS[language].removesuffix("+eng")
         words: list[ocr.Word] = []
-        with ocr.engine(names, models, cancel, deadline) as api:
-            for crop in crops:
-                pixels = ocr.Pixels(crop.tobytes(), *crop.size, crop.width)
-                mode = tesserocr.PSM.SINGLE_LINE
-                reading = ocr.read_pixels(api, pixels, mode, cancel, deadline)
-                words += [word for line in reading.words for word in line]
+        try:
+            with ocr.engine(names, models, cancel, deadline) as api:
+                for crop in crops:
+                    pixels = ocr.Pixels(crop.tobytes(), *crop.size, crop.width)
+                    mode = tesserocr.PSM.SINGLE_LINE
+                    reading = ocr.read_pixels(api, pixels, mode, cancel, deadline)
+                    words += [word for line in reading.words for word in line]
+        except ocr.OcrUnavailableError:
+            # A damaged model of a language that is perhaps never needed.
+            return _Score(language, 0.0)
         letters = [letter for word in words for letter in word.text if letter.isalpha()]
         # The Chinese model also knows Latin letters, but then the text is not Chinese.
         fits = sum(_script(letter) == _script_of(language) for letter in letters)
@@ -155,18 +203,18 @@ def _ask(
     return sorted(scores, key=lambda item: -item.confidence)
 
 
-def _confidence(words: list[ocr.Word]) -> float:
+def _confidence(words: Sequence[ocr.Word]) -> float:
     letters = sum(len(word.text) for word in words)
     return sum(word.confidence * len(word.text) for word in words) / max(1, letters)
 
 
-def _crop(whole: Image.Image, line: ocr.Line) -> Image.Image:
+def _crop(whole: Image.Image, line: _Sample) -> Image.Image:
     return whole.crop(
         (
-            max(0, line.left - 8),
-            max(0, line.top - 6),
-            min(whole.width, line.right + 8, line.left + _SAMPLE_WIDTH),
-            min(whole.height, line.bottom + 6),
+            max(0, round(line.left) - 8),
+            max(0, round(line.top) - 6),
+            min(whole.width, round(line.right) + 8, round(line.left) + _SAMPLE_WIDTH),
+            min(whole.height, round(line.bottom) + 6),
         )
     )
 

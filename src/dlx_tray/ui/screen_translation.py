@@ -191,6 +191,8 @@ class ScreenTranslation(QObject):
         # The pair of the shown text, if the languages were swapped after it was read.
         self._read_pair: tuple[Language, Language] | None = None
         self._choosing: Choice = ""
+        # The list has opened by itself, so the keys still belong to the view.
+        self._offered = False
         # The last region cannot be read again. Stays until the user does something else.
         self._lost_monitor = False
         self._revision = 0
@@ -225,7 +227,7 @@ class ScreenTranslation(QObject):
             return self.note
         if self._stage == "same":
             return self.tr("The text is already in this language: {language}").format(
-                language=self._names[self._target]
+                language=self._names[(self._read_pair or self.pair)[1]]
             )
         if self._original:
             return self.tr("Original")
@@ -388,10 +390,16 @@ class ScreenTranslation(QObject):
         """Which list of languages is open: `source`, `target` or nothing."""
         return self._choosing
 
+    @qt_property(bool, notify=changed)
+    def offered(self) -> bool:
+        """Whether the list has opened by itself."""
+        return self._offered
+
     @Slot(str)
     def show_languages(self, choice: Choice) -> None:
         if choice != self._choosing:
             self._choosing = choice
+            self._offered = False
             self.changed.emit()
 
     @Slot(str)
@@ -411,18 +419,22 @@ class ScreenTranslation(QObject):
             return
         self._source = self.chosen_source = source
         self.source_chosen.emit(source)
-        self._read_picture()
+        self._read_picture(chosen=True)
 
     @Slot()
     def read_as_suggested(self) -> None:
+        """Only for this region, because the app and not the user has named the language."""
         if self._stage == "unsure" and self._suggestion is not None:
-            self.choose_source(self._suggestion.value)
+            self._begin_action()
+            self._source = self._suggestion
+            self._read_picture(chosen=True)
 
     @Slot()
     def keep_language(self) -> None:
         """The user has looked at the text and trusts the reading."""
         if self._stage == "unsure" and self._places:
             self._begin_action()
+            self._suggestion = None
             self._translate()
 
     @qt_property(bool, notify=changed)
@@ -447,7 +459,7 @@ class ScreenTranslation(QObject):
             self._change(announce=True)
             return
         self._source, self._target = swapped
-        if self._drawn or self._stage == "same":
+        if self._places and self._stage != "unsure":
             # Nothing is sent before the user asks for it.
             self._read_pair = before
             self._change()
@@ -500,7 +512,7 @@ class ScreenTranslation(QObject):
     def _begin_action(self) -> None:
         """Whatever the user does next closes the list and answers the warning."""
         if self._lost_monitor or self._choosing:
-            self._lost_monitor = False
+            self._lost_monitor = self._offered = False
             self._choosing = ""
             self.changed.emit()
 
@@ -564,8 +576,11 @@ class ScreenTranslation(QObject):
         self._read_picture()
         self.active_changed.emit()
 
-    def _read_picture(self) -> None:
-        """Read the region from the picture that was taken, whatever the screen shows now."""
+    def _read_picture(self, *, chosen: bool = False) -> None:
+        """Read the region from the picture that was taken, whatever the screen shows now.
+
+        A language that was chosen for this text is doubted only for a better one.
+        """
         self._leave_work()
         self._forget_text()
         self._stage = "reading"
@@ -578,7 +593,13 @@ class ScreenTranslation(QObject):
             from dlx_tray.services.placement import find_places
             from dlx_tray.ui.overlay_text import FontMetrics, to_rgb
 
-            found = ocr.recognize(ScaledPicture(picture), source, cancel=cancel, reviewed=False)
+            found = ocr.recognize(
+                ScaledPicture(picture),
+                source,
+                cancel=cancel,
+                reviewed=False,
+                trusted=chosen and source is not Language.AUTO,
+            )
             if cancel.is_set():
                 raise ocr.OcrCancelledError
             pixels = to_rgb(picture)
@@ -618,7 +639,7 @@ class ScreenTranslation(QObject):
         self._read_in = Language.AUTO
         self._problem = ""
         self._choosing = ""
-        self._original = self._lacks_terms = self._lost_monitor = False
+        self._original = self._lacks_terms = self._lost_monitor = self._offered = False
         self._read_pair = None
 
     def _leave_work(self) -> None:
@@ -650,8 +671,6 @@ class ScreenTranslation(QObject):
         self._countdown.stop()
         self._stage = stage
         self._problem = message
-        if stage == "empty":
-            self._choosing = ""
         self._change(announce=True)
 
     def _read(self, step: _Step[_Read]) -> None:
@@ -672,12 +691,18 @@ class ScreenTranslation(QObject):
         elif self._places or read.suggestion is not None:
             self._stage = "unsure"
             # With an offer the list would only hide it.
-            self._choosing = "" if read.suggestion is not None else "source"
+            if read.suggestion is None:
+                self._offer_languages()
             self._change(announce=True)
         else:
+            self._offer_languages()
             self._fail(self.tr("No text found"), "empty")
+
+    def _offer_languages(self) -> None:
+        """Open the list by itself, unless the user is just looking at the other one."""
+        self._offered = self._choosing != "target"
+        if self._offered:
             self._choosing = "source"
-            self.changed.emit()
 
     def _translate(self) -> None:
         assert self.translator is not None

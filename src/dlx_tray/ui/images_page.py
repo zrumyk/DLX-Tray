@@ -299,6 +299,8 @@ class ImagesPage(QObject):
         self._path: Path | None = None
         # What to do with the text once it is read.
         self._after: Callable[[], None] | None = None
+        # The language was chosen for the present image and not for an earlier one.
+        self._chosen_here = False
         # The same while the user is asked about the language.
         self._after_doubt: Callable[[], None] | None = None
         self._has_picture = False
@@ -405,9 +407,13 @@ class ImagesPage(QObject):
         read, after = self._unsure, self._after_doubt
         if read is None or not read.paragraphs:
             return
-        self._take(read, self.language)
-        if after is not None:
-            after()
+
+        def use() -> None:
+            self._take(read, self.language)
+            if after is not None:
+                after()
+
+        self.when_discardable(use)
 
     def _take(self, read: ReadPicture, language: Language) -> None:
         self._read_language = language
@@ -422,6 +428,7 @@ class ImagesPage(QObject):
     def choose_language(self, code: str) -> None:
         """The next reading uses it. Only one that is running begins again at once."""
         self.language = Language(code)
+        self._chosen_here = self._has_picture
         self._forget_doubt()
         self.clear_notice()
         if self._stage == "reading":
@@ -635,7 +642,10 @@ class ImagesPage(QObject):
 
     def _start(self, known: ocr.Recognition | None, *, reads: bool, is_new: bool = False) -> None:
         assert self._load is not None
-        job = _Recognition(self._load, self.language, known, self, reads=reads)
+        if is_new:
+            self._chosen_here = False
+        trusted = self._chosen_here and not self.is_automatic
+        job = _Recognition(self._load, self.language, known, self, reads=reads, trusted=trusted)
         self._job = job
         self._running.add(job)
         job.image_read.connect(lambda image, preview: self._image_read(job, image, preview))

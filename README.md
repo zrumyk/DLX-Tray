@@ -123,7 +123,7 @@ lies on one monitor. The recognised text is sent to DLX at once, and the transla
 | Copy the translation | **Ctrl+C** |
 | Choose another language for the translation, for the screen only | **L** |
 | Choose the language of the text, and read the same place again | **S** |
-| Swap the two languages. Nothing is sent before **R** | **X** |
+| Swap the two languages. A text that was read already is sent again only with **R** | **X** |
 | Read the same place again | **R** |
 | Correct the recognised text on the **Images** page | **Enter** |
 | Close, also from another app | **Esc** |

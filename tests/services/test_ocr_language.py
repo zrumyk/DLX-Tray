@@ -1,5 +1,6 @@
 """Find the language of a picture. The models themselves are read only where they are present."""
 
+import shutil
 from pathlib import Path
 from threading import Event
 from time import monotonic
@@ -43,7 +44,7 @@ class Models:
 def verdict(text: str, confidence: float, language: Language = AUTO) -> Verdict:
     end = monotonic() + 9
     first = reading(text, confidence)
-    return judge(draw("x"), first, 1.0, language, Event(), None, end)
+    return judge(draw("x"), first, (), 1.0, language, Event(), None, end)
 
 
 def test_a_sure_reading_asks_nobody(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -80,7 +81,7 @@ def test_what_nobody_can_read_is_not_sure(monkeypatch: pytest.MonkeyPatch) -> No
     # A picture without any line.
     nothing = Reading((), (), (), 0.0)
     end = monotonic() + 9
-    assert judge(draw("x"), nothing, 1.0, AUTO, Event(), None, end) == Verdict(unsure=True)
+    assert judge(draw("x"), nothing, (), 1.0, AUTO, Event(), None, end) == Verdict(unsure=True)
 
 
 def test_numbers_need_no_language(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -137,3 +138,54 @@ def test_the_real_models_find_a_language(text: str, language: Language) -> None:
     found = recognize(draw(text), AUTO, cancel=Event())
     assert found.language is language and not found.unsure and found.text == text
     assert isinstance(draw(text), Drawing)
+
+
+def test_text_that_only_the_second_look_found_counts_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    Models(monkeypatch, PL=96, CS=90, SK=90, SL=90)
+    first = reading("12 345,67", 96)
+    button = ocr.Fragment("Usun zatacznik", 10, 60, 200, 80, 40, 70)
+    end = monotonic() + 9
+    picture = draw("x")
+    assert judge(picture, first, (button,), 1.0, AUTO, Event(), None, end) == Verdict(PL)
+    # The same line found twice is one line.
+    twice = ocr.Fragment("12 345,67", 5, 5, 100, 15, 20, 70)
+    assert judge(picture, first, (twice,), 2.0, AUTO, Event(), None, end) == Verdict()
+
+
+@pytest.mark.parametrize(
+    ("scores", "expected"),
+    [
+        # "Port", which the three models together have read as "\u0420\u043e\u0433\u0456".
+        ({"HU": 97, "DE": 96.9, "ES": 96.7, "UK": 89.5}, Verdict(DE)),
+        ({"HU": 97, "EN": 96.9, "ES": 96.7, "UK": 95}, Verdict()),
+        # A Ukrainian word that another model turns into nonsense.
+        ({"PT": 87.5, "UK": 87, "RU": 79}, Verdict()),
+        ({"PT": 87.5, "UK": 84, "RU": 79}, Verdict(unsure=True)),
+    ],
+)
+def test_short_words_are_not_read_in_the_wrong_script(
+    monkeypatch: pytest.MonkeyPatch, scores: dict[str, float], expected: Verdict
+) -> None:
+    Models(monkeypatch, **scores)
+    assert verdict("\u0420\u043e\u0433\u0456", 83) == expected
+
+
+@needs("eng", "deu", "ukr")
+def test_a_failed_check_keeps_the_text_and_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*_args: Any) -> None:
+        raise ocr.OcrTimeoutError
+
+    monkeypatch.setattr(ocr_language, "judge", fail)
+    found = recognize(draw("Save changes"), AUTO, cancel=Event())
+    assert found.text == "Save changes" and found.unsure
+    # The user has just chosen this language, so there is nothing to ask.
+    assert not recognize(draw("Save changes"), EN, cancel=Event(), trusted=True).unsure
+
+
+@needs("eng", "deu", "ukr", "pol")
+def test_a_damaged_model_does_not_stop_the_others(tmp_path: Path) -> None:
+    for name in ("eng", "deu", "ukr", "pol"):
+        shutil.copy(ocr.resolve_models() / f"{name}.traineddata", tmp_path)
+    (tmp_path / "lit.traineddata").write_bytes(b"damaged")
+    text = "List przyszed\u0142 dzi\u015b rano, ale nikt nie znalaz\u0142 czasu."
+    assert recognize(draw(text), AUTO, cancel=Event(), models=tmp_path).language is PL
