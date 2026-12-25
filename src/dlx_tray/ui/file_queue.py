@@ -36,7 +36,14 @@ from dlx_tray.fileio.translation import FILE_SUFFIXES, SourceFile, SourceOverwri
 from dlx_tray.services.recovery import write_beside_others
 from dlx_tray.ui.explorer import select_in_explorer
 from dlx_tray.ui.failure_text import reason_for
-from dlx_tray.ui.opened_file import OpenedFile, describe_size, file_kind, open_failure_text
+from dlx_tray.ui.opened_file import (
+    OpenedFile,
+    describe_left,
+    describe_pictures_left,
+    describe_size,
+    file_kind,
+    open_failure_text,
+)
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.recovery_controller import Recovery
@@ -86,6 +93,7 @@ class _Entry:
     result: FileJobResult | None = None
     # What the translation was made with.
     languages: Languages | None = None
+    with_pictures: bool = False
     # The copy that survives the end of the app.
     copy: str = ""
     saved: Path | None = None
@@ -102,7 +110,7 @@ class _Saved:
 
 
 class _Rows(QAbstractListModel):
-    ROLES = ("key", "kind", "name", "details", "state_name", "words", "share", "outdated")
+    ROLES = ("kept", "key", "kind", "name", "details", "state_name", "words", "share", "outdated")
 
     def __init__(self, queue: FileQueue) -> None:
         super().__init__(queue)
@@ -260,7 +268,11 @@ class FileQueue(QObject):
             details = describe_size(entry.size)
         else:
             details = self.tr("Characters: {count}").format(count=self._number(entry.characters))
-            if entry.source.picture_count:
+            if entry.result is not None and entry.result.pictures is not None:
+                details += "  ·  " + self.tr("images: {number} of {total}").format(
+                    number=entry.result.pictures.translated, total=entry.source.picture_count
+                )
+            elif entry.source.picture_count:
                 details += "  ·  " + self.tr("images: {count}").format(
                     count=entry.source.picture_count
                 )
@@ -293,11 +305,29 @@ class FileQueue(QObject):
             "words": words,
             "share": entry.share,
             "outdated": self._is_outdated(entry),
+            # Something in it was left as it is, and the reasons can be shown.
+            "kept": bool(self.kept_parts(entry.key)),
         }
 
     def _is_outdated(self, entry: _Entry) -> bool:
-        """Whether a saved translation has another pair of languages than the page."""
-        return entry.state == "saved" and self._chosen not in (None, entry.languages)
+        """Whether a saved translation was made with other choices than the ones of the page."""
+        if entry.state != "saved" or entry.source is None:
+            return False
+        other_pictures = entry.with_pictures != self._translates_pictures
+        return (
+            self._chosen not in (None, entry.languages)
+            or (other_pictures and bool(entry.source.pictures))
+        ) and self._can_wait(entry)
+
+    def kept_parts(self, key: int) -> list[dict[str, object]]:
+        """What a translated file still has in its own language, with the reasons."""
+        entry = self._entry(key)
+        if entry is None or entry.source is None or entry.result is None:
+            return []
+        pictures = entry.result.pictures
+        return describe_left(entry.source) + (
+            describe_pictures_left(entry.source, pictures) if pictures is not None else []
+        )
 
     def _can_wait(self, entry: _Entry) -> bool:
         return self._translates_pictures or bool(entry.source and entry.source.segments)
@@ -312,7 +342,7 @@ class FileQueue(QObject):
         for entry in self.entries:
             if entry.state in ("waiting", "wordless"):
                 entry.state = "waiting" if self._can_wait(entry) else "wordless"
-                self._update(entry)
+            self._update(entry)
 
     def set_languages(self, languages: Languages) -> None:
         self._chosen = languages
@@ -476,7 +506,8 @@ class FileQueue(QObject):
             and entry.source is not None
             and (entry.state in ("failed", "cancelled") or self._is_outdated(entry))
         ):
-            entry.state, entry.problem, entry.share = "waiting", "", 0.0
+            entry.state = "waiting" if self._can_wait(entry) else "wordless"
+            entry.problem, entry.share = "", 0.0
             # The old translation is saved, and the next one can have another language.
             entry.result = entry.saved = None
             self._update(entry)
@@ -566,6 +597,7 @@ class FileQueue(QObject):
         self._callers.clear()
         entry.state, entry.share, entry.problem = "working", 0.0, ""
         entry.languages = self._languages
+        entry.with_pictures = self._translates_pictures
         worker.pictures_read.connect(self._show_reading)
         worker.progress.connect(self._show_progress)
         worker.retry_wait_started.connect(self._wait_started)

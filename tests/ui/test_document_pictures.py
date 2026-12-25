@@ -93,7 +93,7 @@ def read(
 
 
 def place(data: bytes, name: str = "a.png", **values: object) -> DocumentPicture:
-    return DocumentPicture([name], data, 1, **values)  # type: ignore[arg-type]
+    return DocumentPicture([name], lambda: data, 1, **values)  # type: ignore[arg-type]
 
 
 def translated(picture: DocumentPicture, answer: str = "Ліворуч") -> bytes:
@@ -153,6 +153,63 @@ def test_a_filled_place_of_a_transparent_picture_keeps_its_colour() -> None:
     assert result.getpixel((19, 34)) == (200, 220, 240, 255) and result.getpixel((1, 1))[3] == 0  # type: ignore[index]
 
 
+@pytest.mark.usefixtures("qapp", "engine")
+def test_a_half_transparent_ground_keeps_its_colour() -> None:
+    ground = (0, 90, 160, 110)
+    result = opened(translated(place(data_of(draw(mode="RGBA", ground=ground)))))
+    assert {result.getpixel(point) for point in ((19, 34), (200, 70), (5, 5))} == {ground}
+    # The letters of the old text are gone.
+    assert result.getpixel((250, 45)) == ground
+
+
+@pytest.mark.usefixtures("qapp")
+def test_white_letters_on_an_empty_ground_are_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    image = Image.new("RGBA", (420, 90), (0, 0, 0, 0))
+    font = ImageFont.truetype("segoeui.ttf", 28)
+    ImageDraw.Draw(image).text((20, 25), WORDS, fill="white", font=font)
+
+    def look(shown: ocr.Picture, _language: Language, **_options: object) -> Recognition:
+        pixels = shown.pixels(1)
+        assert min(pixels.data) < 60 < 200 < max(pixels.data)
+        return Recognition("", fragments=(fragment(WORDS),))
+
+    monkeypatch.setattr(ocr, "recognize", look)
+    result = opened(translated(place(data_of(image))))
+    assert result.getpixel((2, 2))[3] == 0  # type: ignore[index]
+    # The new letters are white too.
+    colours = [colour for _count, colour in result.getcolors(result.width * result.height) or ()]
+    solid = [colour for colour in colours if isinstance(colour, tuple) and colour[3] > 250]
+    assert solid and all(min(colour[:3]) > 230 for colour in solid)
+
+
+@pytest.mark.usefixtures("qapp", "engine")
+def test_a_picture_that_cannot_be_drawn_keeps_the_document(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    good, bad = place(data_of(draw()), "good.png"), place(data_of(draw(), "JPEG"), "bad.jpg")
+    write = document_pictures._write
+
+    def fail(image: Image.Image, kind: str, options: dict[str, object]) -> bytes:
+        if kind == "JPEG":
+            raise SystemError
+        return write(image, kind, options)
+
+    monkeypatch.setattr(document_pictures, "_write", fail)
+    result = TranslatedPictures(read(bad, good), ["Ліворуч", "Ліворуч"])
+    assert list(result.files()) == ["good.png"]
+    assert result.translated == 1 and result.left == (("others", 1),)
+
+
+@pytest.mark.usefixtures("qapp", "engine")
+def test_notes_that_are_too_long_are_left_out() -> None:
+    old = data_of(draw(), "JPEG", exif=b"Exif\0\0" + bytes(60_000))
+    # A camera can write them in two parts, which Pillow joins.
+    marker = old.index(b"\xff\xe1")
+    size = int.from_bytes(old[marker + 2 : marker + 4]) + 2
+    twice = old[: marker + size] + old[marker : marker + size] + old[marker + size :]
+    assert opened(translated(place(twice))).format == "JPEG"
+
+
 @pytest.mark.usefixtures("qapp")
 def test_what_cannot_be_translated_is_left_and_counted(engine: Engine) -> None:
     data = data_of(draw())
@@ -163,12 +220,20 @@ def test_what_cannot_be_translated_is_left_and_counted(engine: Engine) -> None:
         Recognition("", fragments=(fragment(WORDS, doubtful=True),)),
         ocr.OcrTimeoutError(),
         RuntimeError(),
+        ocr.OcrUnavailableError(),
         Recognition("", fragments=(fragment("Поверніть ліворуч біля мосту"),)),
         Recognition("", fragments=(fragment(WORDS),)),
     ]
-    reading = read(*[place(data)] * 8, place(b"\xff\xd8\xff damaged"))
+    reading = read(*[place(data)] * 9, place(b"\xff\xd8\xff damaged"))
     assert reading.segments == (WORDS,)
-    assert reading.left == {"wordless": 2, "unsure": 2, "slow": 1, "unreadable": 2, "same": 1}
+    assert reading.left == {
+        "wordless": 2,
+        "unsure": 2,
+        "slow": 1,
+        "others": 2,
+        "engine": 1,
+        "same": 1,
+    }
 
 
 @pytest.mark.usefixtures("qapp", "engine")
@@ -188,7 +253,7 @@ def _with_emblem() -> bytes:
     ("picture", "logo"),
     [
         (place(data_of(draw()), repeated=True), True),
-        (DocumentPicture(["a.png"], data_of(draw()), 3), True),
+        (DocumentPicture(["a.png"], lambda: data_of(draw()), 3), True),
         (place(_with_emblem(), height_cm=2.0), True),
         # A large picture is no logo, and a small one without an emblem is a label.
         (place(_with_emblem(), height_cm=6.0), False),
@@ -393,3 +458,52 @@ def test_the_pictures_are_drawn_once(
     choose_file(connected, "save_dialog", tmp_path / "out.docx")
     _idle(connected, qtbot)
     assert drawn == [1] and _picture(tmp_path / "out.docx") == copy
+
+
+def test_a_new_tick_offers_the_saved_files_again(
+    connected: Shell, qtbot: QtBot, engine: Engine, make_word: MakeWord, tmp_path: Path
+) -> None:
+    shell, queue = connected, connected.files.queue
+    paths = [make_word("one.docx"), make_word("two.docx", "")]
+    shell.open_files([QUrl.fromLocalFile(str(path)) for path in paths])
+    _idle(shell, qtbot)
+    click(shell, "list_translate")
+    _idle(shell, qtbot)
+    folder = tmp_path / "Out"
+    folder.mkdir()
+    shell.save_all_files(QUrl.fromLocalFile(str(folder)))
+    _idle(shell, qtbot)
+    first = queue.entries[0]
+    assert first.state == "saved" and not queue.describe(first)["outdated"]
+    click(shell, "list_pictures")
+    assert queue.describe(first)["outdated"]
+    shell.translate_again(first.key)
+    _idle(shell, qtbot)
+    assert [entry.state for entry in queue.entries] == ["done", "done"]
+    assert "images: 1 of 1" in str(queue.describe(first)["details"])
+    # Without the tick a file with nothing but images cannot wait.
+    click(shell, "list_pictures")
+    queue.entries[1].state = "cancelled"
+    queue.wait_again(queue.entries[1].key)
+    assert queue.entries[1].state == "wordless"
+
+
+def test_the_reasons_of_a_listed_file_can_be_read(
+    connected: Shell, qtbot: QtBot, engine: Engine, make_word: MakeWord
+) -> None:
+    shell = connected
+    engine.answers = [Recognition("")]
+    paths = [make_word("one.docx"), make_word("two.docx")]
+    shell.open_files([QUrl.fromLocalFile(str(path)) for path in paths])
+    _idle(shell, qtbot)
+    click(shell, "list_pictures")
+    click(shell, "list_translate")
+    _idle(shell, qtbot)
+    assert [shell.files.queue.describe(entry)["kept"] for entry in shell.files.queue.entries] == [
+        True,
+        False,
+    ]
+    shell.show_listed_left(shell.files.queue.entries[0].key)
+    assert [part["name"] for part in shell.left_parts] == ["images without words"]
+    click(shell, "left_close")
+    assert not shell.left_shown

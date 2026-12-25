@@ -259,6 +259,8 @@ class Shell(QObject):
         self._save_answer: Callable[[], None] | None = None
         self._file_dialog_open = False
         self._left_shown = False
+        # The row of the list that it belongs to, or nothing for the open file.
+        self._left_key = 0
         self._discard_confirmed = False
         # The same answer, but only for the exit that ends in an update.
         self._update_discards = False
@@ -741,8 +743,22 @@ class Shell(QObject):
         """Whether the list of what a file keeps in its language is open."""
         return self._left_shown
 
+    @qt_property("QVariantList", notify=dialog_changed)
+    def left_parts(self) -> list[dict[str, object]]:
+        """What that list names, for the open file or for one of several."""
+        if self._left_key:
+            return self.files.queue.kept_parts(self._left_key)
+        return [*self.files.left, *self.files.pictures_left]
+
+    @Slot(int)
+    def show_listed_left(self, key: int) -> None:
+        self._left_key = key
+        self._left_shown = True
+        self.dialog_changed.emit()
+
     @Slot(bool)
     def show_left(self, shown: bool) -> None:
+        self._left_key = 0
         self._left_shown = shown
         self.dialog_changed.emit()
 

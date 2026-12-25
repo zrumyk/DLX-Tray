@@ -691,6 +691,26 @@
         <translation>WordArt, водяні знаки, вбудовані документи й підписи над літерами.</translation>
     </message>
     <message>
+        <source>They are damaged, too large, or of a kind that the app does not change.</source>
+        <translation>Вони пошкоджені, завеликі або такі, яких програма не змінює.</translation>
+    </message>
+    <message>
+        <source>images that were skipped</source>
+        <translation>пропущені зображення</translation>
+    </message>
+    <message>
+        <source>Their text was not translated, because its request failed.</source>
+        <translation>Їхній текст не перекладено, бо запит не вдався.</translation>
+    </message>
+    <message>
+        <source>images that were not read</source>
+        <translation>непрочитані зображення</translation>
+    </message>
+    <message>
+        <source>The text recognition did not start. Install DLX Tray again.</source>
+        <translation>Розпізнавання тексту не запустилося. Встановіть DLX Tray ще раз.</translation>
+    </message>
+    <message>
         <source>{format} · as the original</source>
         <translation>{format} · як оригінал</translation>
     </message>
@@ -803,10 +823,6 @@
         <translation>інші зображення</translation>
     </message>
     <message>
-        <source>They are damaged, too large, or in a format that the app does not read.</source>
-        <translation>Вони пошкоджені, завеликі або у форматі, якого програма не читає.</translation>
-    </message>
-    <message>
         <source>Characters: {chars} · images: {images} · {size}</source>
         <translation>Символів: {chars} · зображень: {images} · {size}</translation>
     </message>
@@ -840,6 +856,10 @@
     <message>
         <source>Files</source>
         <translation>Файли</translation>
+    </message>
+    <message>
+        <source>What stays as it is in %1</source>
+        <translation>Що лишилося без змін у %1</translation>
     </message>
     <message>
         <source>Try again</source>
@@ -919,6 +939,10 @@
     <message>
         <source>Characters: {count}</source>
         <translation>Символів: {count}</translation>
+    </message>
+    <message>
+        <source>images: {number} of {total}</source>
+        <translation>зображень: {number} із {total}</translation>
     </message>
     <message>
         <source>images: {count}</source>

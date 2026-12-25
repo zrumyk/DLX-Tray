@@ -67,8 +67,10 @@ class SourceFile:
         suffix = self.path.suffix.lower()
         if suffix == ".pdf":
             return ".docx", ".txt"
-        # The text of a workbook would lose the look of its numbers and dates.
-        return (suffix,) if suffix in (".txt", ".xlsx") else (suffix, ".txt")
+        # The text of a workbook would lose the look of its numbers and dates, and a file with
+        # nothing but pictures has no text of its own.
+        only_itself = suffix in (".txt", ".xlsx") or not self.segments
+        return (suffix,) if only_itself else (suffix, ".txt")
 
     @classmethod
     def read(cls, path: Path) -> SourceFile:

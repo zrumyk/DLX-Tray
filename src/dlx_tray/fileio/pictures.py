@@ -6,8 +6,10 @@ This module knows places and bytes. The interface reads and draws the pictures.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from functools import partial
+from hashlib import sha256
 from io import BytesIO
 from typing import TYPE_CHECKING
 
@@ -46,9 +48,10 @@ _MOST_PICTURE_BYTES = 64 * 1024 * 1024
 class DocumentPicture:
     """One picture, however often the document shows it."""
 
-    # The parts with these very bytes.
+    # The parts with the same bytes.
     names: list[str]
-    data: bytes
+    # Every read unpacks it again, because an open file must not hold all of its pictures.
+    read: Callable[[], bytes]
     uses: int = 0
     # Whether it stands in a header, a footer or a master.
     repeated: bool = False
@@ -79,15 +82,15 @@ def find_pictures(package: OfficePackage) -> DocumentPictures:
     """List every different picture in the order of the document."""
     found = DocumentPictures()
     by_name: dict[str, list[_Use]] = {}
-    for use in _uses(package):
+    for use in _uses(package, found.left):
         by_name.setdefault(use.name, []).append(use)
-    by_data: dict[bytes, DocumentPicture] = {}
+    known: dict[bytes, DocumentPicture] = {}
     for name, uses in by_name.items():
         if name.lower().endswith(_VECTOR_ENDINGS):
             found.left["vectors"] += 1
             continue
         if package.size(name) > _MOST_PICTURE_BYTES:
-            found.left["unreadable"] += 1
+            found.left["others"] += 1
             continue
         data = package.read(name)
         kind = picture_kind(data)
@@ -99,11 +102,12 @@ def find_pictures(package: OfficePackage) -> DocumentPictures:
             found.left["animations"] += 1
             continue
         if not kind:
-            found.left["unreadable"] += 1
+            found.left["others"] += 1
             continue
-        picture = by_data.get(data)
+        digest = sha256(data).digest()
+        picture = known.get(digest)
         if picture is None:
-            picture = by_data[data] = DocumentPicture([], data)
+            picture = known[digest] = DocumentPicture([], partial(package.read, name))
             found.pictures.append(picture)
         picture.names.append(name)
         picture.uses += len(uses)
@@ -144,7 +148,7 @@ def _is_animated(data: bytes) -> bool:
         return False
 
 
-def _uses(package: OfficePackage) -> Iterator[_Use]:
+def _uses(package: OfficePackage, left: Counter[str]) -> Iterator[_Use]:
     """Follow the parts of the document and give every place of a picture."""
     main = package.main_part()
     waiting, seen = [(main, "", False)], {main}
@@ -154,7 +158,11 @@ def _uses(package: OfficePackage) -> Iterator[_Use]:
         # A sheet can have a million cells, and its pictures stand in a drawing of their own.
         named: set[str] = set()
         if related and own_kind != "worksheet":
-            root = package.xml(name)
+            try:
+                root = package.xml(name)
+            except etree.XMLSyntaxError:
+                # The other parts can still have good pictures.
+                continue
             for element in _shown(root):
                 yield from _uses_of(element, related, package, repeated=repeated)
             if name == main:
@@ -163,19 +171,39 @@ def _uses(package: OfficePackage) -> Iterator[_Use]:
             if kind in _NAMED and identity not in named:
                 # A slide or a sheet that the document does not list is not shown.
                 continue
-            if kind in _FOLLOWED and target in package and target not in seen:
+            if target not in package or target in seen:
+                continue
+            if kind == "richValueRel" or (kind == "image" and own_kind == "worksheet"):
+                # A picture in a cell or behind a sheet has no shape that could be read.
                 seen.add(target)
-                waiting.append((target, kind, repeated or kind in _REPEATED))
+                images = (
+                    package.related(target).values() if kind == "richValueRel" else ((kind, ""),)
+                )
+                left["others"] += sum(image == "image" for image, _name in images)
+            elif kind in _FOLLOWED:
+                seen.add(target)
+                # The old drawings of a sheet hold its header and the frames of its comments.
+                is_header = kind == "vmlDrawing" and own_kind == "worksheet"
+                waiting.append((target, kind, repeated or is_header or kind in _REPEATED))
 
 
 def _shown(root: etree._Element) -> Iterator[etree._Element]:
-    """Skip the copy of a shape that only old programs show. Both have the same picture."""
+    """Skip the copy of a shape for programs that do not know the new one."""
     for element in root.iter():
-        name = tag(element)
-        if name in ("blip", "imagedata", "fill") and not (
-            name != "blip" and any(tag(parent) == "Fallback" for parent in element.iterancestors())
-        ):
+        if tag(element) in ("blip", "imagedata", "fill") and not _is_fallback(element):
             yield element
+
+
+def _is_fallback(element: etree._Element) -> bool:
+    for parent in element.iterancestors():
+        if tag(parent) != "Fallback":
+            continue
+        around = parent.getparent()
+        choice = around.find("{*}Choice") if around is not None else None
+        # Office shows the fallback of an embedded object, whose first form is the oldest one.
+        if choice is None or choice.get("Requires") != "v":
+            return True
+    return False
 
 
 def _uses_of(
@@ -210,5 +238,24 @@ def _height_cm(element: etree._Element) -> float | None:
             continue
         height = size.get("cy", "") if size is not None else ""
         if height.isdecimal():
-            return int(height) / _EMU_PER_CM
+            return int(height) * _group_scale(parent) / _EMU_PER_CM
     return None
+
+
+def _group_scale(shape: etree._Element) -> float:
+    """A group has its own units, and groups can stand in groups."""
+    scale = 1.0
+    if tag(shape) in ("inline", "anchor"):
+        # Word writes the size on the page here.
+        return scale
+    for group in shape.iterancestors():
+        if tag(group) not in ("grpSp", "wgp"):
+            continue
+        shown = group.find("{*}grpSpPr/{*}xfrm/{*}ext")
+        inner = group.find("{*}grpSpPr/{*}xfrm/{*}chExt")
+        if shown is None or inner is None:
+            continue
+        height, units = shown.get("cy", ""), inner.get("cy", "")
+        if height.isdecimal() and units.isdecimal() and int(units):
+            scale *= int(height) / int(units)
+    return scale

@@ -21,19 +21,18 @@ class OfficePackage:
         # The limits for the size of an archive are the same for every Office format.
         validate_docx_package(data)
         self._data = data
-        with ZipFile(BytesIO(data)) as archive:
-            self._names = frozenset(archive.namelist())
+        # It stays open, because each new one reads the list of all parts again.
+        self._archive = ZipFile(BytesIO(data))
+        self._names = frozenset(self._archive.namelist())
 
     def __contains__(self, name: str) -> bool:
         return name in self._names
 
     def read(self, name: str) -> bytes:
-        with ZipFile(BytesIO(self._data)) as archive:
-            return archive.read(name)
+        return self._archive.read(name)
 
     def size(self, name: str) -> int:
-        with ZipFile(BytesIO(self._data)) as archive:
-            return archive.getinfo(name).file_size
+        return self._archive.getinfo(name).file_size
 
     def xml(self, name: str) -> etree._Element:
         data = self.read(name)

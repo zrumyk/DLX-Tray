@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from io import BytesIO
 from pathlib import Path
+from time import perf_counter
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import lxml.etree as etree
@@ -62,7 +63,7 @@ def media(path: Path) -> dict[str, bytes]:
 def test_the_pictures_of_a_word_file_are_counted_once(tmp_path: Path) -> None:
     chart, logo = picture(), picture(colour="blue")
     pictures = found(word(tmp_path, chart, chart, header=logo)).pictures
-    assert [(item.data, item.uses, item.repeated) for item in pictures] == [
+    assert [(item.read(), item.uses, item.repeated) for item in pictures] == [
         (chart, 2, False),
         (logo, 1, True),
     ]
@@ -101,7 +102,7 @@ def test_the_kind_comes_from_the_bytes(tmp_path: Path, data: bytes, kind: str) -
     assert picture_kind(data) == kind
     path = word(tmp_path, picture())
     result = found(replaced(path, dict.fromkeys(media(path), data)))
-    reason = {"animation": "animations", "vector": "vectors", "": "unreadable"}.get(kind)
+    reason = {"animation": "animations", "vector": "vectors", "": "others"}.get(kind)
     assert dict(result.left) == ({reason: 1} if reason else {})
     assert len(result.pictures) == (not reason)
 
@@ -153,10 +154,85 @@ def test_a_file_with_nothing_but_pictures_can_be_opened(tmp_path: Path) -> None:
         SourceFile.read(word(tmp_path, text=""))
 
 
-def test_damaged_relations_keep_the_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail(_package: OfficePackage) -> DocumentPictures:
-        raise etree.XMLSyntaxError("", 0, 0, 0)
+def test_a_damaged_part_keeps_the_text_and_the_other_pictures(tmp_path: Path) -> None:
+    path = word(tmp_path, picture(), header=picture(colour="blue"))
+    broken = replaced(path, {"word/footnotes.xml": b"<", "word/header1.xml": b"<"})
+    (item,) = found(broken).pictures
+    assert item.read() == picture()
 
-    monkeypatch.setattr("dlx_tray.fileio.pictures.find_pictures", fail)
-    source = SourceFile.read(word(tmp_path, picture()))
-    assert source.segments == ("Text",) and not source.picture_count
+
+CHOICE = """<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+<mc:Choice Requires="{name}">{choice}</mc:Choice><mc:Fallback>{shape}</mc:Fallback>
+</mc:AlternateContent>"""
+
+
+@pytest.mark.parametrize(
+    ("name", "both", "uses"), [("a14", False, 0), ("a14", True, 1), ("v", False, 1)]
+)
+def test_the_copy_for_old_programs_is_not_shown(
+    tmp_path: Path, name: str, both: bool, uses: int
+) -> None:
+    """An equation of PowerPoint has a picture that only old versions show."""
+    slide = "ppt/slides/slide2.xml"
+    source = FIXTURES_DIR / "harbor_plan.pptx"
+    text = OfficePackage(source.read_bytes()).read(slide).decode()
+    start, end = text.index("<p:pic>"), text.index("</p:pic>") + len("</p:pic>")
+    shape = text[start:end]
+    around = CHOICE.format(name=name, choice=shape if both else "", shape=shape)
+    path = tmp_path / "deck.pptx"
+    path.write_bytes(source.read_bytes())
+    result = found(replaced(path, {slide: (text[:start] + around + text[end:]).encode()}))
+    assert [item.uses for item in result.pictures] == ([uses] if uses else [])
+
+
+def test_a_group_changes_the_size_of_its_picture(tmp_path: Path) -> None:
+    slide = "ppt/slides/slide2.xml"
+    source = FIXTURES_DIR / "harbor_plan.pptx"
+    text = OfficePackage(source.read_bytes()).read(slide).decode()
+    (alone,) = found(source).pictures
+    group = (
+        '<p:grpSp><p:grpSpPr><a:xfrm><a:ext cx="100" cy="500"/><a:chExt cx="10" cy="50"/>'
+        "</a:xfrm></p:grpSpPr>"
+    )
+    start, end = text.index("<p:pic>"), text.index("</p:pic>") + len("</p:pic>")
+    changed = text[:start] + group + text[start:end] + "</p:grpSp>" + text[end:]
+    path = tmp_path / "deck.pptx"
+    path.write_bytes(source.read_bytes())
+    (item,) = found(replaced(path, {slide: changed.encode()})).pictures
+    assert alone.height_cm is not None
+    assert item.height_cm == pytest.approx(10 * alone.height_cm)
+
+
+def test_pictures_in_cells_and_behind_a_sheet_are_counted(tmp_path: Path) -> None:
+    source = FIXTURES_DIR / "garden.xlsx"
+    kind = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    package = OfficePackage(source.read_bytes())
+    end = "</Relationships>"
+    book, sheet = "xl/_rels/workbook.xml.rels", "xl/worksheets/_rels/sheet1.xml.rels"
+    cells = f'<Relationship Id="x1" Type="{kind}/richValueRel" Target="richData/rel.xml"/>'
+    ground = f'<Relationship Id="x2" Type="{kind}/image" Target="../media/ground.png"/>'
+    path = tmp_path / "book.xlsx"
+    path.write_bytes(source.read_bytes())
+    changed = replaced(
+        path,
+        {
+            book: package.read(book).decode().replace(end, cells + end).encode(),
+            sheet: package.read(sheet).decode().replace(end, ground + end).encode(),
+        },
+    )
+    with ZipFile(changed, "a") as archive:
+        image = f'<Relationship Id="r1" Type="{kind}/image" Target="../media/cell.png"/>'
+        archive.writestr("xl/richData/rel.xml", "<rel/>")
+        archive.writestr("xl/richData/_rels/rel.xml.rels", f"<Relationships>{image}{end}")
+        for name in ("cell", "ground"):
+            archive.writestr(f"xl/media/{name}.png", picture())
+    result = found(changed)
+    assert len(result.pictures) == 1 and dict(result.left) == {"others": 2}
+
+
+def test_performance_with_hundreds_of_pictures(tmp_path: Path) -> None:
+    pictures = [picture(colour=f"#{number:06x}") for number in range(400)]
+    package = OfficePackage(word(tmp_path, *pictures).read_bytes())
+    started = perf_counter()
+    assert len(find_pictures(package).pictures) == 400
+    assert perf_counter() - started < 0.8

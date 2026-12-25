@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -273,31 +274,32 @@ def erase_text(picture: QImage, original: QImage, drawn: Sequence[DrawnText], la
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     for item in drawn:
         place = item.place
-        empty = place.plain and _is_transparent(original, place)
-        for line in place.lines if empty else ():
+        ground = _ground(original, place)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        for line in place.lines if place.plain else ():
             area = QRectF(line.left - 2, line.top - 2, line.width + 5, line.height + 5)
-            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
-            painter.fillRect(area.toAlignedRect(), Qt.GlobalColor.transparent)
-            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-        if not empty:
-            _erase(painter, (place,))
+            painter.fillRect(area.toAlignedRect(), ground)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
         _draw_label(painter, place, item.rect, label)
     painter.end()
 
 
-def _is_transparent(picture: QImage, place: Place) -> bool:
-    """Whether the ground around the letters of a place is empty."""
-    box = place.box
-    middle = (box.top + box.bottom) // 2
-    points = [
-        (x, y) for y in (box.top - 2, middle, box.bottom + 2) for x in (box.left - 2, box.right + 2)
-    ]
-    seen = [
-        picture.pixelColor(x, y).alpha()
-        for x, y in points
-        if 0 <= x < picture.width() and 0 <= y < picture.height()
-    ]
-    return not seen or sum(alpha < 128 for alpha in seen) > len(seen) / 2
+def _ground(picture: QImage, place: Place) -> QColor:
+    """The colour around the lines of a place, with its transparency."""
+    seen: Counter[int] = Counter()
+    for line in place.lines:
+        left, right = round(line.left) - 3, round(line.right) + 3
+        top, bottom = round(line.top) - 2, round(line.bottom) + 2
+        rows = range(top, bottom + 1, max(1, (bottom - top) // 8))
+        columns = range(left, right + 1, max(1, (right - left) // 24))
+        points = [(x, y) for y in rows for x in (left, right)]
+        points += [(x, y) for x in columns for y in (top, bottom)]
+        seen.update(
+            picture.pixel(x, y)
+            for x, y in points
+            if 0 <= x < picture.width() and 0 <= y < picture.height()
+        )
+    return QColor.fromRgba(seen.most_common(1)[0][0]) if seen else QColor(*place.background)
 
 
 def _erase(painter: QPainter, places: Sequence[Place]) -> None:

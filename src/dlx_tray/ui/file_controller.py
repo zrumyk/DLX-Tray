@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -17,7 +16,14 @@ from dlx_tray.core.models import Language, MissingTerm, PhilologicalNote, TermGl
 from dlx_tray.fileio.translation import SourceFile, SourceOverwriteError
 from dlx_tray.ui.explorer import select_in_explorer
 from dlx_tray.ui.file_queue import FileQueue
-from dlx_tray.ui.opened_file import OpenedFile, describe_size, file_kind, open_failure_text
+from dlx_tray.ui.opened_file import (
+    OpenedFile,
+    describe_left,
+    describe_pictures_left,
+    describe_size,
+    file_kind,
+    open_failure_text,
+)
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.recovery_controller import Recovery
@@ -254,76 +260,14 @@ class FileController(QObject):
         pictures = self._translated_pictures
         if self.file is None or pictures is None:
             return []
-        texts = {
-            "wordless": (
-                self.tr("images without words"),
-                self.tr("Photos, drawings, and pictures with nothing but numbers."),
-            ),
-            "logos": (
-                self.tr("logos"),
-                self.tr("A few words beside an emblem, or in a header or footer, are a name."),
-            ),
-            "unsure": (
-                self.tr("images that are hard to read"),
-                self.tr("The app is not sure of their text or its language."),
-            ),
-            "same": (
-                self.tr("images that need no translation"),
-                self.tr("Their text is in the target language, or its translation is the same."),
-            ),
-            "slow": (
-                self.tr("images that take too long"),
-                self.tr("Translate them one by one on the Images page."),
-            ),
-            "vectors": (
-                self.tr("drawings in EMF, WMF or SVG"),
-                self.tr("The app cannot change such drawings."),
-            ),
-            "animations": (
-                self.tr("animations"),
-                self.tr("The app cannot change moving images."),
-            ),
-            "unreadable": (
-                self.tr("other images"),
-                self.tr("They are damaged, too large, or in a format that the app does not read."),
-            ),
-        }
-        counts = Counter(dict(self.file.pictures_left))
-        counts.update(dict(pictures.left))
-        return [
-            {"count": counts[kind], "name": name, "reason": reason}
-            for kind, (name, reason) in texts.items()
-            if counts[kind]
-        ]
+        return describe_pictures_left(self.file, pictures)
 
     @qt_property("QVariantList", notify=changed)
     def left(self) -> list[dict[str, object]]:
         """What stays in the original language because the app cannot translate it."""
         if self.file is None:
             return []
-        texts = {
-            "formulas": (self.tr("formulas"), self.tr("They stay as they were.")),
-            "fields": (
-                self.tr("fields, such as the contents and references"),
-                self.tr("Word writes them anew: Ctrl+A, then F9."),
-            ),
-            "comments": (self.tr("comments"), self.tr("They belong to their authors.")),
-            "charts": (self.tr("charts"), self.tr("Change their texts in the program itself.")),
-            "diagrams": (self.tr("SmartArt"), self.tr("Change its texts in the program itself.")),
-            "choices": (
-                self.tr("lists and placeholders of forms"),
-                self.tr("Their texts have to match the choices."),
-            ),
-            "boxes": (self.tr("text boxes"), self.tr("The app translates only the cells.")),
-            "other": (
-                self.tr("other parts"),
-                self.tr("WordArt, watermarks, embedded documents and small notes over letters."),
-            ),
-        }
-        return [
-            {"count": count, "name": texts[kind][0], "reason": texts[kind][1]}
-            for kind, count in self.file.left
-        ]
+        return describe_left(self.file)
 
     @qt_property(int, notify=changed)
     def skipped(self) -> int:

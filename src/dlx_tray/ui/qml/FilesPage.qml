@@ -93,7 +93,7 @@ Item {
     Loader {
         active: page.shell.left_shown
         sourceComponent: LeftDialog {
-            parts: page.file.left.concat(page.file.pictures_left)
+            parts: page.shell.left_parts
             visible: true
             onAnswered: page.shell.show_left(false)
         }

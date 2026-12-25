@@ -376,7 +376,12 @@ class TranslationWorker(QObject):
         if reading is not None and len(translations) == len(segments):
             from dlx_tray.ui.document_pictures import TranslatedPictures
 
-            pictures = TranslatedPictures(reading, translations[own:])
+            pictures = TranslatedPictures(
+                reading, translations[own:], complete=None not in preview.chunk_providers
+            )
+            if not preview.cancelled and preview.error is None:
+                # Afterwards the count is final, and saving takes no longer than without them.
+                pictures.files()
         return FileJobResult(
             preview,
             None if preview.cancelled or preview.error else tuple(translations[:own]),

@@ -155,6 +155,7 @@ Rectangle {
             id: row
 
             required property int index
+            required property bool kept
             required property int key
             required property string kind
             required property string name
@@ -241,6 +242,16 @@ Rectangle {
                     size: 14
                     text: "\uE73E"
                     color: Theme.accent
+                }
+                ActionButton {
+                    objectName: "row_kept"
+                    visible: row.translated && row.kept
+                    quiet: true
+                    glyph: "\uE946"
+                    glyphColor: Theme.muted
+                    hint: qsTr("What stays as it is in %1").arg(row.name)
+                    onClicked: sheet.shell.show_listed_left(row.key)
+                    onVisualFocusChanged: row.reveal(visualFocus)
                 }
                 ActionButton {
                     objectName: "row_again"

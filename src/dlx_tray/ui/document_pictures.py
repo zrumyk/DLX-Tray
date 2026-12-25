@@ -16,6 +16,7 @@ from threading import Event, Lock
 from typing import TYPE_CHECKING, Any
 
 from PIL import Image
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage, QPainter
 
 from dlx_tray.core.models import Language
@@ -38,11 +39,16 @@ _LOGO_HEIGHT_CM = 3.0
 # How much of the area of its text an emblem takes at least.
 _EMBLEM_SHARE = 0.35
 _NEAR = 40
+# White letters on an empty ground were made for a dark page.
+_LIGHT = 180
+_MOST_SEEN = 0.7
 # Letters of Ukrainian that no other language of the app has, and those that it does not have.
 _UKRAINIAN = re.compile("[іїєґ]", re.IGNORECASE)
 _NOT_UKRAINIAN = re.compile("[ыэъёўјљњћђџѓќѕ]", re.IGNORECASE)
 
 _CYRILLIC = re.compile("[\u0400-\u04ff]")
+
+_COLOURS = {"RGB": "colour", "RGBA": "colour", "P": "colour", "L": "grey", "LA": "grey"}
 
 type Report = Callable[[int, int], None]
 
@@ -69,7 +75,10 @@ class PictureReading:
 class TranslatedPictures:
     """The answers for the pictures of a document. They are drawn once, for the first file."""
 
-    def __init__(self, reading: PictureReading, translations: Sequence[str]) -> None:
+    def __init__(
+        self, reading: PictureReading, translations: Sequence[str], *, complete: bool = True
+    ) -> None:
+        """An answer that changes nothing can also be a part that the user has skipped."""
         remaining = iter(translations)
         self._left = Counter(reading.left)
         self._texts: list[tuple[PictureText, dict[int, str]]] = []
@@ -84,7 +93,7 @@ class TranslatedPictures:
             if answers:
                 self._texts.append((text, answers))
             else:
-                self._left["same"] += 1
+                self._left["same" if complete else "skipped"] += 1
         self.segments = reading.segments
         self._lock = Lock()
         self._files: dict[str, bytes] | None = None
@@ -101,12 +110,18 @@ class TranslatedPictures:
         """Draw the pictures. A copy for the next start and the user can ask at the same time."""
         with self._lock:
             if self._files is None:
-                self._files = {
-                    name: data
-                    for text, answers in self._texts
-                    for data in [draw(text, answers)]
-                    for name in text.picture.names
-                }
+                self._files = files = {}
+                for item in tuple(self._texts):
+                    text, answers = item
+                    try:
+                        data = draw(text, answers)
+                    except Exception as exc:
+                        # One picture must not keep the whole document from being saved.
+                        log.warning("Could not draw a picture (%s)", type(exc).__name__)
+                        self._texts.remove(item)
+                        self._left["others"] += 1
+                    else:
+                        files.update(dict.fromkeys(text.picture.names, data))
             return self._files
 
 
@@ -136,9 +151,11 @@ def read_pictures(
             raise
         except ocr.OcrTimeoutError:
             places, reason = (), "slow"
+        except ocr.OcrUnavailableError:
+            places, reason = (), "engine"
         except Exception as exc:
             log.warning("Could not read a picture of a document (%s)", type(exc).__name__)
-            places, reason = (), "unreadable"
+            places, reason = (), "others"
         if places:
             texts.append(PictureText(picture, places))
         else:
@@ -158,7 +175,7 @@ def _read(
     from dlx_tray.services.placement import find_places
     from dlx_tray.ui.overlay_text import FontMetrics, to_rgb
 
-    flat = on_white(_decode(picture.data)[1])
+    flat = _flattened(_decode(picture.read())[1])
 
     def recognize(language: Language) -> ocr.Recognition:
         return ocr.recognize(
@@ -271,18 +288,36 @@ def _decode(data: bytes) -> tuple[Image.Image, QImage]:
     return original, image.convertToFormat(QImage.Format.Format_RGB32) if opaque else image
 
 
+def _flattened(image: QImage) -> QImage:
+    """Put a transparent picture on a ground on which its letters can be seen."""
+    if not image.hasAlphaChannel():
+        return image
+    small = image.scaled(200, 200, Qt.AspectRatioMode.KeepAspectRatio)
+    colours = [small.pixelColor(x, y) for y in range(small.height()) for x in range(small.width())]
+    seen = [colour.lightness() for colour in colours if colour.alpha() > 127]
+    is_light = bool(seen) and sum(seen) > _LIGHT * len(seen)
+    if not is_light or len(seen) > _MOST_SEEN * len(colours):
+        return on_white(image)
+    opaque = QImage(image.size(), QImage.Format.Format_RGB32)
+    opaque.fill(QColor("#202020"))
+    painter = QPainter(opaque)
+    painter.drawImage(opaque.rect(), image)
+    painter.end()
+    return opaque
+
+
 def draw(text: PictureText, answers: dict[int, str]) -> bytes:
     """Return the picture with these translations, in its own format and size."""
     from dlx_tray.ui.overlay_text import Label, draw_translations, erase_text, to_rgb
 
-    original, image = _decode(text.picture.data)
-    flat = on_white(image)
+    original, image = _decode(text.picture.read())
+    flat = _flattened(image)
     places = [text.places[index] for index in answers]
     label = Label(QColor("white"), QColor("#1a1a1a"))
     result, drawn = draw_translations(flat, to_rgb(flat), places, [*answers.values()], label, 1.0)
     if image.hasAlphaChannel():
         # Only the places of the text change, and a transparent ground stays transparent.
-        result = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+        result = image.convertToFormat(QImage.Format.Format_ARGB32)
         erase_text(result, image, drawn, label)
     painter = QPainter(result)
     for item in drawn:
@@ -312,17 +347,33 @@ def _encode(result: QImage, original: Image.Image) -> bytes:
     options: dict[str, Any] = {}
     # The size on paper, the colours and the turn of a photo belong to the picture.
     for name in ("dpi", "exif", "icc_profile"):
-        if original.info.get(name) and not (name == "icc_profile" and original.mode == "CMYK"):
+        if original.info.get(name):
             options[name] = original.info[name]
+    if _COLOURS.get(original.mode) != _COLOURS.get(picture.mode):
+        # A profile describes only the colours that it was made for.
+        options.pop("icc_profile", None)
     kind = original.format or ""
     if kind == "JPEG":
         options |= {"quality": _JPEG_QUALITY, "optimize": True}
     elif kind == "TIFF":
         options["compression"] = "group4" if picture.mode == "1" else "tiff_lzw"
         options.pop("exif", None)
+        if min(options.get("dpi", (0, 0))) <= 1:
+            # A file without a resolution has this one.
+            options.pop("dpi", None)
     elif kind in ("GIF", "BMP"):
         options.pop("exif", None)
         options.pop("icc_profile", None)
+    try:
+        return _write(picture, kind, options)
+    except Exception:
+        # The notes of a camera can be too long to be written again.
+        for name in ("dpi", "exif", "icc_profile"):
+            options.pop(name, None)
+        return _write(picture, kind, options)
+
+
+def _write(picture: Image.Image, kind: str, options: dict[str, Any]) -> bytes:
     stream = BytesIO()
     picture.save(stream, kind, **options)
     return stream.getvalue()
