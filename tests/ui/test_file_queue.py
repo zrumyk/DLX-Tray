@@ -14,7 +14,7 @@ from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.fakes.fake_dlx import FakeDLX, FakeDLXFactory
-from tests.fakes.fake_gemini import gemini_route, translate_all
+from tests.fakes.fake_gemini import gemini_client, gemini_route, translate_all
 from tests.ui.qml_view import choose_file, click, item, open_page
 
 from dlx_tray.core.models import Language
@@ -361,6 +361,34 @@ def test_a_used_up_gemini_key_keeps_the_other_files(
     )
     assert route.call_count == 1
     assert "The other files still wait." in item(shell, "list_note").property("text")
+
+
+def test_a_running_queue_keeps_its_service(
+    shell: Shell, qtbot: QtBot, tmp_path: Path, server: FakeDLX, respx_mock: respx.MockRouter
+) -> None:
+    """The next files must not follow the page that is open by then."""
+    respx_mock.post(f"{server.url}/translate").pass_through()
+    gemini = gemini_route(respx_mock, "translate").mock(side_effect=translate_all)
+    with DeeplxTranslator(server.url, server.token) as dlx:
+        jobs = {
+            True: TranslationJob(translator=gemini_client(tmp_path, paid="x"), request_delay=0),
+            False: TranslationJob(translator=dlx, request_delay=0),
+        }
+
+        def connect() -> None:
+            shell.set_dlx_connection(
+                "Ready", jobs[shell.ai_mode], select_job=lambda _options, ai: jobs[ai]
+            )
+
+        shell.mode_changed.connect(connect)
+        shell.tools.set_ai_mode(True)
+        open_page(shell, "files")
+        queue = _add(shell, qtbot, _three(tmp_path))
+        click(shell, "list_translate")
+        open_page(shell, "images")
+        assert not shell.ai_mode
+        _wait(shell, qtbot)
+    assert _states(queue) == ["done"] * 3 and gemini.call_count == 3
 
 
 def test_two_silent_files_stop_the_queue(

@@ -216,7 +216,7 @@ def test_status_line_shows_outcomes_and_connection(shell: Shell, qtbot: QtBot) -
     assert text.property("text") == "Translation complete."
     assert details.property("text") == "DLX ready · Provider: DLX"
     assert not item(shell, "add_api_key").isVisible()
-    shell.translation.key_offered = True
+    shell.translation._key_helps = shell.translation._can_add_api_key = True
     shell.translation.status_changed.emit()
     with qtbot.waitSignal(shell.settings_requested):
         click(shell, "add_api_key")
@@ -292,7 +292,7 @@ def test_status_and_detected_language_fit_a_narrow_window(shell: Shell, qtbot: Q
     shell.window.setWidth(640)
     shell.set_dlx_connection("Using an external DLX server at 127.0.0.1")
     shell.translation._show_provider("dlx")
-    shell.translation.key_offered = True
+    shell.translation._key_helps = shell.translation._can_add_api_key = True
     shell.show_message("Translation complete. Could not save to history.")
     shell.translation.detected_source = Language.PT
     shell.translation.state_changed.emit()

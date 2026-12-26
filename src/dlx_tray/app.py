@@ -356,11 +356,9 @@ def _run_window(
 
     stack.callback(close_official)
 
-    def select_job(
-        options: TranslationOptions = DEFAULT_TRANSLATION_OPTIONS,
-    ) -> TranslationJob | None:
+    def select_job(options: TranslationOptions, ai: bool) -> TranslationJob | None:
         translator: Translator | BlockTranslator | None
-        if window.ai_mode:
+        if ai:
             translator = gemini
         elif settings.dlx_mode == "official_only":
             translator = official
@@ -413,7 +411,7 @@ def _run_window(
             )
         else:
             status = dlx_status
-        job = select_job()
+        job = select_job(DEFAULT_TRANSLATION_OPTIONS, window.ai_mode)
         window.set_dlx_connection(
             status,
             job,
@@ -429,7 +427,8 @@ def _run_window(
             select_job=select_job,
         )
         unavailable = ""
-        if window.ai_mode:
+        # Only the Text page has this option, whichever page is open.
+        if window.uses_ai("text"):
             unavailable = QCoreApplication.translate("Startup", "Not available in AI mode.")
         elif settings.dlx_mode == "official_only":
             unavailable = QCoreApplication.translate(

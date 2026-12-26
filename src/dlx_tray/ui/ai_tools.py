@@ -51,13 +51,14 @@ class AiTools(QObject):
 
     @qt_property(bool, notify=mode_changed)
     def ai_mode(self) -> bool:
-        return self._translation.ai_mode
+        """Whether the Text and the Files page translate with AI."""
+        return bool(self._translation.ai_pages)
 
     @Slot(bool)
     def set_ai_mode(self, enabled: bool) -> None:
         if not self.available or not self.can_change or enabled == self.ai_mode:
             return
-        self._translation.set_ai_mode(enabled)
+        self._translation.set_ai_pages(*(("text", "files") if enabled else ()))
         self.mode_changed.emit()
         self._translation.update_counter()
 

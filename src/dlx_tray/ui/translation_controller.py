@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from time import monotonic
+from typing import Literal
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QTextCursor, QTextDocument
@@ -37,7 +38,10 @@ from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.text_loader import TextLoader
 from dlx_tray.ui.workers import FileJobResult, TranslationWorker
 
-type JobSelector = Callable[[TranslationOptions], TranslationJob | None]
+# The pages that translate. The others leave the last one of them as it is.
+type WorkPage = Literal["text", "files", "images"]
+# Gives the job for the options, and for AI or not.
+type JobSelector = Callable[[TranslationOptions, bool], TranslationJob | None]
 
 # Splitting this much ordinary text takes a few milliseconds. Many tiny paragraphs take longer.
 _IMMEDIATE_COUNT_CHARS = 10_000
@@ -139,7 +143,9 @@ class TranslationController(QObject):
         self._made_with: dict[QTextDocument, MadeWith | None] = {}
         self._running_glossaries: tuple[TermGlossary, ...] | None = None
         self.source_file: SourceFile | None = None
-        self.ai_mode = False
+        self.page: WorkPage = "text"
+        # The pages whose translations go to Gemini. Images are never one of them.
+        self.ai_pages: frozenset[WorkPage] = frozenset()
         self.job = job
         self._select_job: JobSelector | None = None
         self._chunk_size = job.chunk_budget if job else chunk_size
@@ -148,7 +154,10 @@ class TranslationController(QObject):
         self.connection_status = ""
         self.requires_settings = False
         self._can_add_api_key = False
-        self.key_offered = False
+        # DLX has reached its limit, so a key for another service would help.
+        self._key_helps = False
+        # What a running translation started with. Another page can have another service.
+        self._running_status = ""
         self._open_history: Callable[[], HistoryStore] | None = None
         # Whether the images of a file are translated too.
         self.translates_pictures = False
@@ -502,8 +511,13 @@ class TranslationController(QObject):
 
     # Provider configuration
 
-    def set_ai_mode(self, enabled: bool) -> None:
-        self.ai_mode = enabled
+    @property
+    def ai_mode(self) -> bool:
+        """Whether the page of now translates with AI."""
+        return self.page in self.ai_pages
+
+    def set_ai_pages(self, *pages: WorkPage) -> None:
+        self.ai_pages = frozenset(pages)
         self.clear_status()
 
     def set_history(self, path: Path, *, enabled: bool, limit: int) -> None:
@@ -525,8 +539,6 @@ class TranslationController(QObject):
         self._select_job = select_job
         self.requires_settings = requires_settings
         self._can_add_api_key = can_add_api_key
-        if not can_add_api_key:
-            self.key_offered = False
         self.unavailable_reason = status if job is None else None
         self.connection_status = status
         if job is not None:
@@ -535,10 +547,20 @@ class TranslationController(QObject):
             self._chunk_size = chunk_size
         if formality is not None:
             self._formality = formality
-        self.status_changed.emit()
+        # The limit of DLX says nothing on a page with AI.
+        self._update_retry()
         self.update_counter()
 
     # Status
+
+    @property
+    def shown_status(self) -> str:
+        """The service of the running translation, or else the one of the page."""
+        return self._running_status or self.connection_status
+
+    @property
+    def key_offered(self) -> bool:
+        return self._key_helps and self._can_add_api_key
 
     @property
     def provider_text(self) -> str:
@@ -557,8 +579,7 @@ class TranslationController(QObject):
 
     def clear_status(self) -> None:
         self.provider = None
-        self.rate_limited = False
-        self.key_offered = False
+        self.rate_limited = self._key_helps = False
         self._retry_waits.clear()
         self._update_retry()
 
@@ -612,12 +633,13 @@ class TranslationController(QObject):
                 self._retry_timer.start()
         else:
             self._retry_timer.stop()
-            self.retry_text = self.tr("DLX rate limit reached.") if self.rate_limited else ""
+            limited = self.rate_limited and not self.ai_mode
+            self.retry_text = self.tr("DLX rate limit reached.") if limited else ""
         self.status_changed.emit()
 
     @Slot()
     def open_key_settings(self) -> None:
-        self.key_offered = False
+        self._key_helps = False
         self.status_changed.emit()
         self.settings_requested.emit()
 
@@ -634,7 +656,7 @@ class TranslationController(QObject):
             return
         if self._count_timer.isActive():
             self.update_counter()
-        worker = self._make_worker(content, source, target, options)
+        worker = self._make_worker(content, source, target, options, ai=self.ai_mode)
         if worker is None:
             return
         worker.progress.connect(self._show_progress)
@@ -648,6 +670,7 @@ class TranslationController(QObject):
         self.result_document.clear()
         self.message_changed.emit("")
         self.clear_status()
+        self._running_status = self.connection_status
         in_file = self.source_file is not None
         self.operations.start(
             worker,
@@ -662,9 +685,11 @@ class TranslationController(QObject):
         source: Language,
         target: Language,
         options: TranslationOptions,
+        *,
+        ai: bool,
     ) -> TranslationWorker | None:
         """Prepare a translation whose problems and waits appear like those of every other one."""
-        worker = self._create_worker(content, source, target, options)
+        worker = self._create_worker(content, source, target, options, ai=ai)
         if worker is None:
             return None
         worker.provider_changed.connect(self._show_provider)
@@ -673,12 +698,16 @@ class TranslationController(QObject):
         return worker
 
     def make_quiet_worker(
-        self, content: SourceFile, options: TranslationOptions
+        self, content: SourceFile, options: TranslationOptions, *, ai: bool, status: str
     ) -> TranslationWorker | None:
-        """Prepare a file of a list with the languages of now. The caller answers its failures."""
-        worker = self._create_worker(content, *self.languages, options)
+        """Prepare a file of a list with the languages of now. The caller answers its failures.
+
+        ``status`` names the service, because another page can be open by then.
+        """
+        worker = self._create_worker(content, *self.languages, options, ai=ai)
         if worker is not None:
             self.clear_status()
+            self._running_status = status
             worker.provider_changed.connect(self._show_provider)
         return worker
 
@@ -688,12 +717,14 @@ class TranslationController(QObject):
         source: Language,
         target: Language,
         options: TranslationOptions,
+        *,
+        ai: bool,
     ) -> TranslationWorker | None:
         if self._select_job is not None:
-            job = self._select_job(options)
+            job = self._select_job(options, ai)
         else:
             job = self.job
-            if job is not None and (self.ai_mode or options.term_glossaries):
+            if job is not None and (ai or options.term_glossaries):
                 job = replace(job, default_options=options)
         if job is None:
             return None
@@ -721,13 +752,13 @@ class TranslationController(QObject):
         options: TranslationOptions,
         finished: Callable[[JobResult], None],
     ) -> TranslationWorker | None:
-        """Translate a text of another page. The documents of the Text page stay as they are.
+        """Translate a text of another page without AI. The documents of the Text page stay.
 
         ``finished`` is a slot of a QObject in the thread of the interface.
         """
         if not self.can_start:
             return None
-        worker = self._make_worker(text, source, target, options)
+        worker = self._make_worker(text, source, target, options, ai=False)
         if worker is None:
             return None
         worker.progress.connect(self._show_progress_apart)
@@ -739,6 +770,7 @@ class TranslationController(QObject):
         self.message_changed.emit("")
         self.clear_status()
         self.provider = provider
+        self._running_status = self.connection_status
         self.status_changed.emit()
         self.operations.start(worker, self.tr("Starting translation…"), cancellable=True)
         return worker
@@ -771,7 +803,7 @@ class TranslationController(QObject):
                 shown.target_text,
                 shown.provider,
                 missing_terms=result.missing_terms,
-                made_with=MadeWith.by(result, glossaries) if not self.ai_mode else None,
+                made_with=MadeWith.by(result, glossaries),
             )
         self.state_changed.emit()
         self.message_changed.emit(self.tr("Translation complete."))
@@ -907,7 +939,8 @@ class TranslationController(QObject):
     @Slot(object)
     def _stopped(self, worker: Worker) -> None:
         self._failure_pending = False
-        if isinstance(worker, TranslationWorker) and self.rate_limited and self._can_add_api_key:
-            self.key_offered = True
+        self._running_status = ""
+        if isinstance(worker, TranslationWorker) and self.rate_limited:
+            self._key_helps = True
         self._retry_waits.clear()
         self._update_retry()
