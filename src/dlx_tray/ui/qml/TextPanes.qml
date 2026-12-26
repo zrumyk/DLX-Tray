@@ -229,6 +229,54 @@ Item {
         border.width: Theme.contrast ? 1 : 0
         border.color: Theme.line
 
+        Behavior on color {
+            ColorAnimation {
+                duration: Theme.medium
+            }
+        }
+
+        // While the sheet is empty the waves stand in its middle. No line ever crosses a text.
+        AiWaves {
+            id: waves
+            objectName: "ai_waves"
+
+            readonly property bool waits: panes.asksAi && result.length === 0
+            // They begin above the words that name the key.
+            readonly property real rest: Math.max(middle, parent.height - height - 64)
+            readonly property real middle: parent.height * 0.46 - height / 2
+
+            x: 1
+            // They fade where they are.
+            y: waits || opacity > 0 ? middle : rest
+            width: parent.width - 2
+            height: Math.max(20, Math.min(84, parent.height - 170))
+            // After a problem they become flat and go.
+            opacity: waits && !problem.shown ? 1 : 0
+            moving: waits && !problem.shown
+            flat: problem.shown
+            paid: panes.shell.ai_work.paid
+
+            Behavior on y {
+                enabled: waves.waits
+                NumberAnimation {
+                    duration: 2 * Theme.slow
+                    easing.type: Easing.OutCubic
+                }
+            }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Theme.medium
+                    easing.type: Easing.OutCubic
+                }
+            }
+        }
+        AiHem {
+            objectName: "ai_hem"
+            shown: panes.ai && !waves.waits && !problem.shown
+            moving: panes.asksAi && result.length > 0
+            paid: panes.asksAi ? panes.shell.ai_work.paid : panes.shell.text_cost.paid === true
+        }
+
         ResultHead {
             width: parent.width
             shell: panes.shell
@@ -320,14 +368,6 @@ Item {
                 visible: panes.working && !panes.asksAi
                 operations: panes.shell.operations_controller
             }
-            ProgressLine {
-                visible: panes.asksAi && !problem.shown
-                Layout.fillWidth: true
-                Layout.leftMargin: Theme.resultMargin
-                Layout.rightMargin: 14
-                operations: panes.shell.operations_controller
-                ai: true
-            }
             AiProgress {
                 id: progress
                 onEnded: translate.forceActiveFocus(Qt.OtherFocusReason)
@@ -350,12 +390,14 @@ Item {
                 readonly property bool tight: resultSheet.width < 380
 
                 CopyButton {
+                    id: copy
                     objectName: "copy_result"
                     enabled: result.length > 0 && !panes.translation.is_loading
                     raised: true
                     onCopyRequested: panes.copyRequested()
                 }
                 StarButton {
+                    id: star
                     objectName: "star"
                     bare: footer.tight || (costSign.visible && resultSheet.width < 520)
                     quiet: true
@@ -370,9 +412,7 @@ Item {
                     id: costSign
                     objectName: "ai_cost"
                     // It gives way to the buttons.
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.maximumWidth: implicitWidth
+                    Layout.maximumWidth: Math.max(0, footer.width - copy.width - star.width - 3 * footer.spacing)
                     cost: panes.shell.text_cost
                     brief: footer.tight
                 }

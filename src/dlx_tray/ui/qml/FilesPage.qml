@@ -349,6 +349,17 @@ Item {
         border.width: Theme.contrast ? 1 : 0
         border.color: Theme.line
 
+        Behavior on color {
+            ColorAnimation {
+                duration: Theme.medium
+            }
+        }
+
+        AiHem {
+            shown: page.ai && !page.asksAi && !fileProblem.shown
+            paid: page.file.is_paid
+        }
+
         ResultHead {
             width: parent.width
             shell: page.shell
@@ -394,8 +405,23 @@ Item {
                     return [page.file.progress === "saved" ? qsTr("Translation saved.") : qsTr("Translated. Not saved yet."), page.file.cost].filter(part => part).join(" · ");
                 }
                 lineColor: page.file.progress === "unsaved" ? Theme.warn : Theme.muted
+
+                AiWaves {
+                    objectName: "file_waves"
+                    visible: page.asksAi && !Theme.contrast
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    height: 12
+                    moving: !fileProblem.shown
+                    flat: fileProblem.shown
+                    paid: page.shell.ai_work.paid
+                }
             }
             AiProblem {
+                id: fileProblem
                 objectName: "file_ai_problem"
                 Layout.fillWidth: true
                 visible: shown

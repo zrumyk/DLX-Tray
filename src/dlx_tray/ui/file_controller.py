@@ -201,6 +201,12 @@ class FileController(QObject):
         """The choices for AI behind the translation of the open file."""
         return self._translated.options if self._translated is not None else None
 
+    @qt_property(bool, notify=changed)
+    def is_paid(self) -> bool:
+        """Whether the paid key has answered for this file."""
+        done = self._translated
+        return done is not None and done.cost is not None and done.cost.is_paid
+
     @qt_property(str, notify=changed)
     def cost(self) -> str:
         """What AI has cost for this file."""
