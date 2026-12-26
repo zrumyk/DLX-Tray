@@ -15,6 +15,7 @@ from dlx_tray.core import chunker
 from dlx_tray.core.diagnostics import DiagnosticProvider
 from dlx_tray.core.models import (
     Formality,
+    FreeLimitPause,
     Language,
     LocalCooldownError,
     MissingTerm,
@@ -600,6 +601,8 @@ class TranslationController(QObject):
             deadline, error_type = min(self._retry_waits.values(), key=lambda wait: wait[0])
             if issubclass(error_type, LocalCooldownError):
                 warning = self.tr("Tray cooldown. Retrying in {seconds} s.")
+            elif issubclass(error_type, FreeLimitPause):
+                warning = self.tr("The free Gemini key goes on in {seconds} s.")
             elif issubclass(error_type, RateLimitedError):
                 warning = self.tr("Rate limited. Retrying in {seconds} s.")
             else:

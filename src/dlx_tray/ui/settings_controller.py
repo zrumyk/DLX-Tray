@@ -13,7 +13,9 @@ from PySide6.QtCore import QObject, QThread, Signal, Slot
 
 from dlx_tray.config import Settings
 from dlx_tray.core.models import AuthError, TranslationError
+from dlx_tray.providers.gemini_usage import PlanUsage
 from dlx_tray.secrets import GEMINI_PLANS, GeminiPlan
+from dlx_tray.ui.failure_text import clock_time
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +29,10 @@ _PREFERENCES = (
     "history_enabled",
     "cache_enabled",
     "check_updates",
+    "gemini_daily_limit",
+    "gemini_monthly_limit",
+    "gemini_text_pause",
+    "gemini_file_pause",
 )
 
 
@@ -58,6 +64,10 @@ class _SettingsOperation(QThread):
             self.error = type(exc)
         finally:
             self._operation = None
+
+
+def _grouped(number: int) -> str:
+    return f"{number:,}".replace(",", "\u00a0")
 
 
 def _check_all(
@@ -98,6 +108,7 @@ class SettingsController(QObject):
         save: Callable[[Settings, str | None], str | None],
         check_key: Callable[[str], None],
         check_gemini_key: Callable[[str], None] | None = None,
+        gemini_usage: Callable[[], Mapping[GeminiPlan, PlanUsage]] | None = None,
         clear_cache: Callable[[], None] | None = None,
         autostart_registered: bool | None = None,
         set_autostart: Callable[[bool], None] | None = None,
@@ -110,6 +121,7 @@ class SettingsController(QObject):
         self._check_key = check_key
         self._check_gemini_key = check_gemini_key
         self._clear_cache = clear_cache
+        self._gemini_usage = gemini_usage
         self._autostart_registered = autostart_registered
         self._set_autostart = set_autostart
         self._operation: _SettingsOperation | None = None
@@ -262,6 +274,52 @@ class SettingsController(QObject):
         }
         self.gemini_message = "\n".join(texts[plan][result] for plan, result in results.items())
         self.changed.emit()
+
+    def usage_text(self) -> str:
+        """Describe what each stored key has done."""
+        keys = self.credentials.gemini_keys
+        if self._gemini_usage is None or not any(keys.values()):
+            return ""
+        try:
+            usage = self._gemini_usage()
+        except TranslationError:
+            return self.tr("Could not read the use of the keys.")
+        lines = []
+        if keys["free"] is not None:
+            free = usage["free"]
+            lines.append(
+                self.tr(
+                    "Free key: {today} of {limit} requests today, {month} this month, "
+                    "{tokens} tokens this month."
+                ).format(
+                    today=free.requests_today,
+                    limit=free.per_day,
+                    month=free.requests_month,
+                    tokens=_grouped(free.tokens_month),
+                )
+            )
+            if free.resets_at is not None:
+                lines.append(
+                    self.tr("It is used up for today and works again at {time}.").format(
+                        time=clock_time(free.resets_at)
+                    )
+                )
+        if keys["paid"] is not None:
+            paid = usage["paid"]
+            lines.append(
+                self.tr(
+                    "Paid key: ${usd_today} of ${day} today, ${usd_month} of ${month} this month, "
+                    "{requests} requests and {tokens} tokens this month."
+                ).format(
+                    usd_today=f"{paid.usd_today:.2f}",
+                    day=f"{self._settings.gemini_daily_limit:.2f}",
+                    usd_month=f"{paid.usd_month:.2f}",
+                    month=f"{self._settings.gemini_monthly_limit:.2f}",
+                    requests=paid.requests_month,
+                    tokens=_grouped(paid.tokens_month),
+                )
+            )
+        return "\n".join(lines)
 
     def clear_cache(self) -> None:
         """Remove cached translations. The view asks for confirmation first."""

@@ -250,6 +250,10 @@ class RateLimitedError(TranslationError):
         self.retry_after = retry_after
 
 
+class FreeLimitPause(RateLimitedError):  # noqa: N818
+    """Nothing failed. The free Gemini key may be used again after ``retry_after`` seconds."""
+
+
 class LocalCooldownError(RateLimitedError):
     """Tray deferred the request because its provider cooldown is still active."""
 
@@ -280,6 +284,19 @@ class CloudQuotaExceededError(TranslationError):
 
 class GeminiDailyLimitError(CloudQuotaExceededError):
     """The Gemini key has no requests left for today."""
+
+    def __init__(self, message: str, resets_at: float | None = None) -> None:
+        super().__init__(message)
+        # In seconds since 1970.
+        self.resets_at = resets_at
+
+
+class OwnSpendLimitError(CloudQuotaExceededError):
+    """The next request could cost more than the user allows."""
+
+
+class GeminiUsageError(TranslationError):
+    """The use of a Gemini key could not be recorded, so nothing was sent."""
 
 
 class GeminiSpendingLimitError(CloudQuotaExceededError):

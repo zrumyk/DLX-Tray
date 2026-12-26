@@ -30,6 +30,7 @@ class SettingsPage(QObject):
     """Keep one set of edited values, and start a new one after saving or discarding them."""
 
     changed = Signal()
+    usage_changed = Signal()
     # A field, named as in `values`, needs the focus.
     field_requested = Signal(str)
     clear_cache_requested = Signal()
@@ -42,6 +43,7 @@ class SettingsPage(QObject):
         self._make = _plain_controller
         self._saved = False
         self._stopping = False
+        self._usage = ""
         # A failed save can have stored a part of the values.
         self._save_failed = False
         self._controller: SettingsController | None = None
@@ -77,10 +79,17 @@ class SettingsPage(QObject):
             self._stopping = False
             self.stopped.emit()
 
+    def _read_usage(self) -> None:
+        usage = self.controller.usage_text()
+        if usage != self._usage:
+            self._usage = usage
+            self.usage_changed.emit()
+
     @Slot()
     def _show_saved(self) -> None:
         self._saved = True
         self._start()
+        self._read_usage()
 
     @Slot(bool)
     def show(self, visible: bool) -> None:
@@ -88,6 +97,8 @@ class SettingsPage(QObject):
         if visible and not self.dirty and not self.controller.is_busy:
             self._saved = False
             self._start()
+        if visible:
+            self._read_usage()
 
     def stop(self) -> bool:
         """Return whether nothing runs. Otherwise `stopped` follows."""
@@ -194,6 +205,10 @@ class SettingsPage(QObject):
     @qt_property(str, notify=changed)
     def gemini_message(self) -> str:
         return self.controller.gemini_message
+
+    @qt_property(str, notify=usage_changed)
+    def gemini_usage(self) -> str:
+        return self._usage
 
     # Actions
 

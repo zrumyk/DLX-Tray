@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, QDateTime, QLocale
 
 from dlx_tray.core.models import (
     AuthError,
@@ -14,7 +14,9 @@ from dlx_tray.core.models import (
     DlxForbiddenError,
     GeminiDailyLimitError,
     GeminiSpendingLimitError,
+    GeminiUsageError,
     LocalCooldownError,
+    OwnSpendLimitError,
     ProviderUnavailableError,
     RateLimitedError,
     TextTooLongError,
@@ -31,6 +33,13 @@ class FailureText:
     heading: str
     reason: str
     choices: str
+
+
+def clock_time(moment: float) -> str:
+    """Write a time of the next 24 hours on the clock of the user."""
+    return QLocale().toString(
+        QDateTime.fromSecsSinceEpoch(round(moment)).time(), QLocale.FormatType.ShortFormat
+    )
 
 
 def describe_failure(failure: ChunkFailure) -> FailureText:
@@ -89,7 +98,22 @@ def reason_for(error: TranslationError) -> str:
     if isinstance(error, CloudEditorialCheckError):
         return translate("ErrorDialog", "Gemini could not complete the editorial check.")
     if isinstance(error, GeminiDailyLimitError):
-        return translate("ErrorDialog", "The Gemini key has no requests left for today.")
+        if error.resets_at is None:
+            return translate("ErrorDialog", "The Gemini key has no requests left for today.")
+        return translate(
+            "ErrorDialog",
+            "The free Gemini key has no requests left for today. It works again at {time}.",
+        ).format(time=clock_time(error.resets_at))
+    if isinstance(error, OwnSpendLimitError):
+        return translate(
+            "ErrorDialog",
+            "The spend limit for the paid Gemini key is reached. You can change it in Settings.",
+        )
+    if isinstance(error, GeminiUsageError):
+        return translate(
+            "ErrorDialog",
+            "The use of the Gemini key could not be recorded, so nothing was sent.",
+        )
     if isinstance(error, GeminiSpendingLimitError):
         return translate(
             "ErrorDialog", "The Google project has reached its spend cap or has no credit left."

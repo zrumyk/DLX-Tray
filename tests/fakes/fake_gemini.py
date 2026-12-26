@@ -1,6 +1,7 @@
 """Answer requests to Gemini in the wire format of its Interactions API."""
 
 import json
+from pathlib import Path
 from typing import Any, Literal
 
 import httpx
@@ -11,7 +12,8 @@ from dlx_tray.contracts.gemini_requests import (
     V31_EDITORIAL_REPAIR_INSTRUCTION,
     VOICES_INSTRUCTION,
 )
-from dlx_tray.providers.gemini import URL
+from dlx_tray.providers.gemini import URL, GeminiTranslator
+from dlx_tray.providers.gemini_usage import GeminiUsage
 
 type Task = Literal["translate", "polish", "extract"]
 # All tasks go to one address. The instruction tells them apart.
@@ -55,3 +57,9 @@ def translate_all(request: httpx.Request, prefix: str = "Translated ") -> httpx.
     return gemini_answer(
         {"segments": [{"index": item["index"], "text": prefix + item["text"]} for item in segments]}
     )
+
+
+def gemini_client(folder: Path, **keys: str) -> GeminiTranslator:
+    """A client with one or both keys, whose use is counted in the folder."""
+    plans = {"free": keys.get("free"), "paid": keys.get("paid")}
+    return GeminiTranslator(plans, GeminiUsage(folder / "gemini-usage.sqlite3"))

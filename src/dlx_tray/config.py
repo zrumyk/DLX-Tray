@@ -171,6 +171,12 @@ class Settings(BaseSettings):
     target_lang: Language = Language.UK
     window_geometry: str | None = None
     dlx_mode: DlxMode = "dlx_with_deepl_fallback"
+    # Dollars for the paid Gemini key. Zero keeps it unused.
+    gemini_daily_limit: float = Field(default=2.0, ge=0, le=1_000)
+    gemini_monthly_limit: float = Field(default=10.0, ge=0, le=1_000)
+    # Seconds to wait for the free key before the paid one is used.
+    gemini_text_pause: int = Field(default=15, ge=0, le=60)
+    gemini_file_pause: int = Field(default=60, ge=0, le=60)
     term_extraction_budget: int = Field(
         default=EXTRACT_TERMS_MAX_UNITS, ge=MIN_MAX_UNITS, le=EXTRACT_TERMS_LEGACY_MAX_UNITS
     )

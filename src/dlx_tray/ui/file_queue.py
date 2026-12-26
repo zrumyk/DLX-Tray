@@ -25,6 +25,8 @@ from PySide6.QtCore import (
 )
 
 from dlx_tray.core.models import (
+    CloudQuotaExceededError,
+    FreeLimitPause,
     Language,
     ProviderUnavailableError,
     RateLimitedError,
@@ -654,7 +656,8 @@ class FileQueue(QObject):
             # Another request of the same file waits too.
             self._resume_at = min(self._callers.values())
         elif entry.state == "working" and self._outcome != "waiting":
-            self._pauses += 1
+            # The pauses of the free Gemini key are planned, however many a long file needs.
+            self._pauses += not issubclass(error_type, FreeLimitPause)
             if self._pauses > _MAX_PAUSES:
                 self._outcome = "waiting"
                 self._give_up(waits=True)
@@ -702,16 +705,19 @@ class FileQueue(QObject):
         else:
             self._outcome, entry.problem = "failed", reason_for(error)
             self._silent = self._silent + 1 if isinstance(error, ProviderUnavailableError) else 0
-            if self._silent >= _MAX_SILENT_FILES:
+            if isinstance(error, CloudQuotaExceededError):
+                # The next file would meet the same limit.
+                self._give_up(waits=True, why=entry.problem)
+            elif self._silent >= _MAX_SILENT_FILES:
                 self._give_up()
         worker.answer_failure(FailureAction.CANCEL)
 
-    def _give_up(self, *, waits: bool = False) -> None:
+    def _give_up(self, *, waits: bool = False, why: str = "") -> None:
         """The other files would fail in the same way."""
         self._runs = False
         self._stopped_by_limit = True
         self._say(
-            self.tr("The translation service does not answer, so the queue has stopped.")
+            (why or self.tr("The translation service does not answer, so the queue has stopped."))
             + (" " + self.tr("The other files still wait.") if waits or self.waiting else ""),
             warns=True,
         )
