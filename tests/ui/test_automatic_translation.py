@@ -1,5 +1,6 @@
 """Translate while the user types, with a scripted DLX server."""
 
+import sys
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from datetime import UTC, datetime
@@ -423,6 +424,8 @@ def test_closing_waits_for_the_request(shell: Shell, connect: Connect, qtbot: Qt
     assert result(shell) == "" and typing.requests == [["one"]]
 
 
+# Tracing for the coverage costs a third more time. The CI runs this again without it.
+@pytest.mark.skipif("coverage" in sys.modules, reason="timing is meaningless under coverage")
 def test_typing_performance_with_the_option_on(
     shell: Shell, connect: Connect, qtbot: QtBot
 ) -> None:
