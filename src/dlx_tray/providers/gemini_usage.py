@@ -10,7 +10,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -48,7 +48,9 @@ _CREATE = (
     "daily INTEGER NOT NULL DEFAULT 0, per_minute INTEGER, per_day INTEGER)",
 )
 # "sent" waits for its answer, "done" has one and "lost" never got one. A "failed" request costs
-# nothing but counts for Google, and a "limited" one was refused by a limit.
+# nothing but counts for Google, and a "limited" one was refused by a limit. A "held" row is no
+# request. It keeps the money for one that has to follow, at most for an hour.
+_HELD = 3600.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +84,8 @@ class Ticket:
     plan: GeminiPlan
     key: str
     flex: bool = False
+    # The row that keeps the money for the request after this one.
+    held: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,11 +171,13 @@ class GeminiUsage:
         skip_free: bool = False,
         flex: bool = False,
         later: Tokens | None = None,
+        release: int | None = None,
     ) -> Ticket:
         """Choose the key for one request and write the request down, or say why none can go.
 
         A Flex request reserves the full price, because Google can serve it as a normal one.
-        ``later`` is a second request that the first one is useless without. It must fit too.
+        ``later`` is a second request that the first one is useless without. Its money is
+        kept for it, and ``release`` gives such money back to the request that it was kept for.
 
         A short wait for the free key is better than money, so it ends in ``FreeLimitPause``.
         """
@@ -179,6 +185,7 @@ class GeminiUsage:
         paid = keys["paid"]
         with self._connection() as connection:
             now = self._now()
+            self._release(connection, release)
             wait = resets_at = None
             if free is not None:
                 key = _fingerprint(free)
@@ -197,9 +204,12 @@ class GeminiUsage:
                     today + needed <= limits.daily_usd and month + needed <= limits.monthly_usd
                 )
                 if affordable and (wait is None or wait > pause):
-                    return self._insert(
-                        connection, _fingerprint(paid), "paid", now, expected.usd, flex=flex
-                    )
+                    key = _fingerprint(paid)
+                    ticket = self._insert(connection, key, "paid", now, expected.usd, flex=flex)
+                    if later is None:
+                        return ticket
+                    held = self._insert(connection, key, "paid", now, later.usd, state="held")
+                    return replace(ticket, held=held.id)
                 if not affordable and wait is None:
                     raise OwnSpendLimitError("The spend limit of the user is reached")
         if wait is not None:
@@ -236,8 +246,9 @@ class GeminiUsage:
         day, month = _own_periods(now)
         return connection.execute(
             "SELECT COALESCE(SUM(CASE WHEN sent_at >= ? THEN usd END), 0), COALESCE(SUM(usd), 0) "
-            "FROM requests WHERE plan = 'paid' AND sent_at >= ?",
-            (day, month),
+            "FROM requests WHERE plan = 'paid' AND sent_at >= ? "
+            "AND (state != 'held' OR sent_at > ?)",
+            (day, month, now - _HELD),
         ).fetchone()
 
     @staticmethod
@@ -249,20 +260,45 @@ class GeminiUsage:
         usd: float,
         *,
         flex: bool = False,
+        state: str = "sent",
     ) -> Ticket:
         connection.execute("DELETE FROM requests WHERE sent_at < ?", (now - _KEEP_DAYS * 86_400,))
         cursor = connection.execute(
-            "INSERT INTO requests (key, plan, sent_at, state, usd) VALUES (?, ?, ?, 'sent', ?)",
-            (key, plan, now, usd),
+            "INSERT INTO requests (key, plan, sent_at, state, usd) VALUES (?, ?, ?, ?, ?)",
+            (key, plan, now, state, usd),
         )
         assert cursor.lastrowid is not None
         return Ticket(cursor.lastrowid, plan, key, flex)
 
-    def finish(self, ticket: Ticket, tokens: Tokens | None, *, flex: bool = False) -> None:
-        """Replace the expected cost by the real one. Without tokens the expected one stays."""
+    @staticmethod
+    def _release(connection: sqlite3.Connection, held: int | None) -> None:
+        connection.execute("DELETE FROM requests WHERE id = ? AND state = 'held'", (held,))
+
+    def release(self, held: int) -> None:
+        """Give back the money for a request that will not follow."""
+        with self._connection() as connection:
+            self._release(connection, held)
+
+    def finish(
+        self,
+        ticket: Ticket,
+        tokens: Tokens | None,
+        *,
+        flex: bool = False,
+        at_least: Tokens | None = None,
+    ) -> None:
+        """Replace the expected cost by the real one.
+
+        Without tokens the expected one stays, unless what is known already costs more.
+        """
         with self._connection() as connection:
             if tokens is None:
                 self._set_state(connection, ticket, "lost")
+                if at_least is not None and ticket.plan == "paid":
+                    connection.execute(
+                        "UPDATE requests SET usd = MAX(usd, ?) WHERE id = ?",
+                        (at_least.usd, ticket.id),
+                    )
                 return
             usd = tokens.usd * (FLEX_SHARE if flex else 1.0)
             connection.execute(
@@ -330,12 +366,14 @@ class GeminiUsage:
                 since = google_day(now)[0] if plan == "free" else day
                 requests, tokens, usd = connection.execute(
                     "SELECT COUNT(*), COALESCE(SUM(input + output), 0), COALESCE(SUM(usd), 0) "
-                    "FROM requests WHERE plan = ? AND sent_at >= ? AND state != 'limited'",
+                    "FROM requests WHERE plan = ? AND sent_at >= ? "
+                    "AND state NOT IN ('limited', 'held')",
                     (plan, month),
                 ).fetchone()
                 today, usd_today = connection.execute(
                     "SELECT COUNT(*), COALESCE(SUM(usd), 0) "
-                    "FROM requests WHERE plan = ? AND sent_at >= ? AND state != 'limited'",
+                    "FROM requests WHERE plan = ? AND sent_at >= ? "
+                    "AND state NOT IN ('limited', 'held')",
                     (plan, since),
                 ).fetchone()
                 hold = None
