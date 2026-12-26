@@ -1,19 +1,35 @@
 """Send one HTTP request that the user can cancel."""
 
 import asyncio
+from collections.abc import Mapping
 from contextlib import suppress
 from threading import Event
 
 import httpx
 
-from dlx_tray.core.models import TranslationCancelledError
+from dlx_tray.core.models import TranslationCancelledError, TranslationError
 
 _CANCEL_POLL = 0.05
 
 
-async def _send(request: httpx.Request, timeout: httpx.Timeout, cancel: Event) -> httpx.Response:
-    async with httpx.AsyncClient(timeout=timeout, trust_env=True, follow_redirects=False) as client:
-        task = asyncio.create_task(client.send(request))
+def _client(timeout: httpx.Timeout) -> httpx.AsyncClient:
+    try:
+        return httpx.AsyncClient(timeout=timeout, trust_env=True, follow_redirects=False)
+    except (ImportError, ValueError):
+        # Windows can name a SOCKS proxy, which httpx cannot use here.
+        raise TranslationError("The proxy of the system is not supported") from None
+
+
+async def _send(
+    method: str,
+    url: str,
+    headers: Mapping[str, str],
+    json: object,
+    timeout: httpx.Timeout,
+    cancel: Event,
+) -> httpx.Response:
+    async with _client(timeout) as client:
+        task = asyncio.create_task(client.request(method, url, headers=headers, json=json))
         try:
             while not task.done():
                 if cancel.is_set():
@@ -28,7 +44,12 @@ async def _send(request: httpx.Request, timeout: httpx.Timeout, cancel: Event) -
 
 
 def send_cancellable(
-    request: httpx.Request, timeout: httpx.Timeout, cancel: Event
+    method: str,
+    url: str,
+    *,
+    headers: Mapping[str, str],
+    json: object,
+    timeout: httpx.Timeout,
+    cancel: Event,
 ) -> httpx.Response:
-    request.extensions["timeout"] = timeout.as_dict()
-    return asyncio.run(_send(request, timeout, cancel))
+    return asyncio.run(_send(method, url, headers, json, timeout, cancel))
