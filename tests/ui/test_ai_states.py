@@ -193,6 +193,7 @@ def test_every_problem_names_what_helps(
     assert not shell.failure and not shell.dialog_open
     assert shell.work.title == "The translation waits for your answer" and not shell.work.note
     assert _text(shell, "ai_problem_title") == title
+    assert _text(shell, "ai_work_title") == shell.work.title
     qtbot.waitUntil(lambda: _button(shell, actions[0]).hasActiveFocus())
     open_page(shell, "history")
     assert shell.ai_problem == problem

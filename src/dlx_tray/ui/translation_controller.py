@@ -1055,6 +1055,7 @@ class TranslationController(QObject):
         if not isinstance(operations.worker, TranslationWorker) or not operations.can_cancel:
             return
         self._failure_pending = True
+        self.cost_changed.emit()
         self.failure_raised.emit(
             ChunkFailure(
                 operations.value + 1,
