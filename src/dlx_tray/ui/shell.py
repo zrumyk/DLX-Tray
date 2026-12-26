@@ -694,6 +694,8 @@ class Shell(QObject):
         self.translation.page = page
         yield
         self.tools.page_opened(before)
+        # The line names the service of a translation only on its own page.
+        self.translation.status_changed.emit()
         self.panel.changed.emit()
 
     @Slot("QVariantList", result=bool)
