@@ -302,7 +302,7 @@ def test_silent_free_key_gets_all_its_time_if_the_paid_one_has_no_money(
     assert send() == "Ok"
     assert _keys(route) == ["free", "paid", "free"]
     waits = [call.request.extensions["timeout"]["read"] for call in route.calls]
-    assert waits == [90, 300, 300]
+    assert waits == [20, 300, 300]
     # A second silence ends it, and the user learns what is missing.
     route.side_effect = [httpx.ReadTimeout("x"), NO_MONEY[0], httpx.ReadTimeout("x")]
     with pytest.raises(GeminiSpendingLimitError):
@@ -745,13 +745,14 @@ def test_refusal_that_cannot_be_recorded_ends_the_request(
 
 
 @pytest.mark.parametrize(
-    ("keys", "limits", "seconds"),
+    ("keys", "limits", "in_file", "seconds"),
     [
-        (BOTH, GeminiLimits(), 90),
+        (BOTH, GeminiLimits(), False, 20),
+        (BOTH, GeminiLimits(), True, 90),
         # Nobody takes over, so the free key gets all the time it needs.
-        (BOTH, GeminiLimits(daily_usd=0.0), 300),
-        (ONLY_FREE, GeminiLimits(), 300),
-        (ONLY_PAID, GeminiLimits(), 300),
+        (BOTH, GeminiLimits(daily_usd=0.0), False, 300),
+        (ONLY_FREE, GeminiLimits(), False, 300),
+        (ONLY_PAID, GeminiLimits(), False, 300),
     ],
 )
 def test_silent_free_key_is_left_sooner_if_the_paid_one_can_take_over(
@@ -759,11 +760,29 @@ def test_silent_free_key_is_left_sooner_if_the_paid_one_can_take_over(
     send: Send,
     keys: dict[GeminiPlan, str | None],
     limits: GeminiLimits,
+    in_file: bool,
     seconds: float,
 ) -> None:
     route = respx_mock.post(URL).mock(side_effect=translate_all)
-    send(keys, limits)
+    send(keys, limits, in_file=in_file)
     assert route.calls.last.request.extensions["timeout"]["read"] == seconds
+
+
+@pytest.mark.parametrize(
+    ("length", "least", "most"), [(3_000, 20, 20), (8_000, 40, 43), (11_900, 59, 63)]
+)
+def test_long_text_gives_the_free_key_more_time(
+    respx_mock: respx.MockRouter, usage: GeminiUsage, length: int, least: float, most: float
+) -> None:
+    route = respx_mock.post(URL).mock(side_effect=translate_all)
+    GeminiTranslator(BOTH, usage, GeminiLimits()).translate_block(
+        ContextBlock((IndexedSegment(0, "t" * length),)),
+        Language.EN,
+        Language.UK,
+        TranslationOptions(),
+        RequestDispatch(Event(), 0, 1, Clock().sleep),
+    )
+    assert least <= route.calls.last.request.extensions["timeout"]["read"] <= most
 
 
 def test_lost_free_request_is_named(respx_mock: respx.MockRouter, send: Send) -> None:

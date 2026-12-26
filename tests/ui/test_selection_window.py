@@ -164,7 +164,6 @@ def test_popup_translates_and_keeps_the_text_page(
         )
 
 
-@pytest.mark.usefixtures("ai_available")
 @pytest.mark.parametrize("size", [20, 800])
 @pytest.mark.parametrize("step", ["ok", "429-retry-after-15", "503"])
 def test_popup_in_ai_mode_uses_only_dlx(
@@ -234,7 +233,6 @@ def test_popup_in_ai_mode_uses_only_dlx(
         process.stop.assert_called_once_with()
 
 
-@pytest.mark.usefixtures("ai_available")
 def test_open_in_ai_waits_for_translate(
     run_shell: RunShell,
     hotkey: SelectionHotkey,
@@ -504,7 +502,6 @@ def test_a_delayed_close_finishes_the_popup_first(
     assert order == ["popup", "window"] and shell.is_closed
 
 
-@pytest.mark.usefixtures("ai_available")
 def test_open_in_ai_asks_about_edited_settings_and_keeps_the_file(shell: Shell) -> None:
     shell.translation.replace_text(shell.translation.source_document, "Draft")
     shell.files.unsaved = True

@@ -118,8 +118,8 @@ def test_every_setting_is_saved(shell: Shell, connect: Connect) -> None:
     assert (settings.chunk_size, settings.dlx_concurrency) == (900, 1)
     assert (settings.request_delay, settings.retries, settings.history_limit) == (1.25, 0, 70)
     assert settings.history_enabled and not settings.cache_enabled
-    # The disabled Gemini fields keep what they show.
-    assert not item(shell, "gemini_free_key").isEnabled()
+    # The Gemini fields keep what they show.
+    assert item(shell, "gemini_free_key").isEnabled()
     assert settings.gemini_free_key.get_secret_value() == "token"
     assert settings.gemini_paid_key is None
     autostart.assert_called_once_with(True)
@@ -422,7 +422,6 @@ def test_a_question_during_the_check_ends_the_exit(
     assert not shell.is_closed and not shell.is_closing
 
 
-@pytest.mark.usefixtures("ai_available")
 def test_limits_and_use_of_the_gemini_keys(shell: Shell, connect: Connect) -> None:
     usage = {
         "free": PlanUsage(3, 41, 1_234_567, per_day=20),

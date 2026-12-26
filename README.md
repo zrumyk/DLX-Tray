@@ -2,7 +2,7 @@
 
 A desktop translator for Windows built with Python 3.12 and PySide6. DLX Tray translates
 text and documents with bundled [DLX](https://github.com/OwO-Network/DLX) or the official DeepL API.
-Translation with [Gemini AI](#gemini-ai-and-philological-translation) is temporarily unavailable.
+With your own key it can also translate with [Gemini AI](#gemini-ai-and-philological-translation).
 
 > Download the latest Windows installer from the [Releases](https://github.com/zrumyk/DLX-Tray/releases) page.
 
@@ -207,9 +207,7 @@ Clear the checkbox and save to remove the startup entry. Windows can also disabl
 
 ## Gemini AI and philological translation
 
-> **Coming soon.** AI is unavailable from version 3.1.1 until its cost and quality are accepted. The
-> app names it only in **Settings → Gemini AI** and sends nothing to Google. Your glossaries and annotated
-> history are kept. The rest of this section describes what is prepared.
+> Released versions from 3.1.1 to 4.8.0 show AI as "Coming soon". It returns with the next version.
 
 AI mode uses Google Gemini with your own keys. Enter them in **Settings → Gemini AI** and select
 **Check the keys**. They are kept in Windows Credential Manager, and the app asks Google directly.
@@ -225,7 +223,8 @@ AI mode uses Google Gemini with your own keys. Enter them in **Settings → Gemi
   the register, glossary, notes, and analysis controls.
 - **Both keys.** The free key goes first. Google allows it 5 requests a minute and 20 a day for this model (December
   2026). The app waits for a short pause, and otherwise the paid key takes over until the free one works again. It also
-  takes over when the free plan is overloaded.
+  takes over when the free plan is overloaded or does not answer: after 20 seconds for a text, up to 90 seconds for a long one,
+  and after 90 seconds for a file. If the paid key has no money, the app stays with the free one.
 - **Spend limit.** The app counts every request of the paid key and sends none that is expected to pass $2 a day or $10
   a month. Settings can change both. A single unusual answer can cost up to three times what the app expects. It counts with the prices of 26 December 2026 and does not see other programs, so set a
   limit in the Google project as well. **Settings → Gemini AI** shows requests, tokens and dollars for each key.

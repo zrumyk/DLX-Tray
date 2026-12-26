@@ -43,8 +43,6 @@ from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.workers import FileJobResult
 
-pytestmark = pytest.mark.usefixtures("ai_available")
-
 
 @pytest.fixture
 def cloud(shell: Shell, tmp_path: Path) -> GeminiTranslator:

@@ -420,7 +420,7 @@ Item {
                 enabled: page.shell.ai_tools.available
 
                 Note {
-                    text: page.shell.ai_tools.available ? qsTr("The app asks Google directly with your own keys. One key is enough. With both, the free one goes first, and the paid one takes over when the free one is used up.") : qsTr("AI translation is off for now. The keys that are saved here stay.")
+                    text: page.shell.ai_tools.available ? qsTr("The app asks Google directly with your own keys. One key is enough. With both, the free one goes first, and the paid one takes over when the free one is used up, overloaded or slow.") : qsTr("AI translation is off for now. The keys that are saved here stay.")
                 }
                 Line {
                     label: qsTr("Free Gemini key")

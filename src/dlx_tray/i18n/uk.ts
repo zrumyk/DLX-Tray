@@ -3141,8 +3141,8 @@
         <translation>Переклад через ШІ поки вимкнено. Збережені тут ключі залишаться.</translation>
     </message>
     <message>
-        <source>The app asks Google directly with your own keys. One key is enough. With both, the free one goes first, and the paid one takes over when the free one is used up.</source>
-        <translation>Програма звертається до Google напряму з вашими ключами. Досить одного ключа. Якщо є обидва, спершу працює безкоштовний, а коли його ліміт вичерпано, платний.</translation>
+        <source>The app asks Google directly with your own keys. One key is enough. With both, the free one goes first, and the paid one takes over when the free one is used up, overloaded or slow.</source>
+        <translation>Програма звертається до Google напряму з вашими ключами. Досить одного ключа. Якщо є обидва, спершу працює безкоштовний. Платний підхоплює, коли той вичерпано, перевантажено або він довго не відповідає.</translation>
     </message>
     <message>
         <source>Free Gemini key</source>

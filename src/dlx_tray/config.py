@@ -52,9 +52,9 @@ type Theme = Literal["system", "light", "dark"]
 type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 type DlxMode = Literal["dlx_with_deepl_fallback", "dlx_only", "official_only"]
 
-# Off until the owner accepts its cost and quality (ADR-071). While it is off, the UI shows AI as
-# "Coming soon" and no request goes to Gemini. Saved keys, glossaries and notes stay untouched.
-AI_AVAILABLE: bool = False
+# The owner accepted its cost and quality on 26 December 2026 (ADR-095). While it is off, the UI
+# shows AI as "Coming soon" and no request goes to Gemini. Saved keys, glossaries and notes stay.
+AI_AVAILABLE: bool = True
 
 DEFAULT_SELECTION_HOTKEY = "Ctrl+C,C"
 DEFAULT_CAPTURE_HOTKEY = "Ctrl+Shift+Y"
