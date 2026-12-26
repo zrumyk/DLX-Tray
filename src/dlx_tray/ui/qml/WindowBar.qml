@@ -107,7 +107,7 @@ Rectangle {
             glyph: "\uE82D"
             text: qsTr("Glossaries")
         }
-        // It switches a mode and opens no page. Until AI returns, only the settings name it.
+        // It switches a mode and opens no page. While AI is off for everyone, only the settings name it.
         Entry {
             id: ai
             objectName: "nav_ai"

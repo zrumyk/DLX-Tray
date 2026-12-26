@@ -223,7 +223,7 @@ AI mode uses Google Gemini with your own keys. Enter them in **Settings → Gemi
   the register, glossary, notes, and analysis controls.
 - **Both keys.** The free key goes first. Google allows it 5 requests a minute and 20 a day for this model (December
   2026). The app waits for a short pause, and otherwise the paid key takes over until the free one works again. It also
-  takes over when the free plan is overloaded or does not answer: after 20 seconds for a text, up to 90 seconds for a long one,
+  takes over when the free plan is overloaded or does not answer: after 20 seconds for a text, 30 with **Deep analysis**, up to 90 for a long one,
   and after 90 seconds for a file. If the paid key has no money, the app stays with the free one.
 - **Spend limit.** The app counts every request of the paid key and sends none that is expected to pass $2 a day or $10
   a month. Settings can change both. A single unusual answer can cost up to three times what the app expects. It counts with the prices of 26 December 2026 and does not see other programs, so set a

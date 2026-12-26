@@ -14,6 +14,7 @@ import respx
 
 from dlx_tray.contracts.cloud_v1 import ExtractTermsRequest
 from dlx_tray.core.models import (
+    AnalysisTier,
     CloudAuthError,
     ContextBlock,
     FreeLimitPause,
@@ -769,17 +770,29 @@ def test_silent_free_key_is_left_sooner_if_the_paid_one_can_take_over(
 
 
 @pytest.mark.parametrize(
-    ("length", "least", "most"), [(3_000, 20, 20), (8_000, 40, 43), (11_900, 59, 63)]
+    ("length", "tier", "least", "most"),
+    [
+        (3_000, AnalysisTier.STANDARD, 20, 20),
+        (8_000, AnalysisTier.STANDARD, 40, 43),
+        (11_900, AnalysisTier.STANDARD, 59, 63),
+        (3_000, AnalysisTier.DEEP, 30, 30),
+        (7_900, AnalysisTier.DEEP, 49, 53),
+    ],
 )
-def test_long_text_gives_the_free_key_more_time(
-    respx_mock: respx.MockRouter, usage: GeminiUsage, length: int, least: float, most: float
+def test_long_or_deep_text_gives_the_free_key_more_time(
+    respx_mock: respx.MockRouter,
+    usage: GeminiUsage,
+    length: int,
+    tier: AnalysisTier,
+    least: float,
+    most: float,
 ) -> None:
     route = respx_mock.post(URL).mock(side_effect=translate_all)
     GeminiTranslator(BOTH, usage, GeminiLimits()).translate_block(
         ContextBlock((IndexedSegment(0, "t" * length),)),
         Language.EN,
         Language.UK,
-        TranslationOptions(),
+        TranslationOptions(analysis_tier=tier),
         RequestDispatch(Event(), 0, 1, Clock().sleep),
     )
     assert least <= route.calls.last.request.extensions["timeout"]["read"] <= most
