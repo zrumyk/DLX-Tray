@@ -28,7 +28,7 @@ Item {
     // Also for an operation of the other page, which locks this one.
     readonly property bool working: shell.operations_controller.is_busy
     // Whether AI works on the text of this page.
-    readonly property bool asksAi: working && active && shell.ai_work.running
+    readonly property bool asksAi: working && active && shell.ai_work.page === "text"
     // An unknown code finds nothing.
     readonly property string detected: languageName(translation.detected_code)
     // While the user types, the last found language stays in the heading until the next answer.

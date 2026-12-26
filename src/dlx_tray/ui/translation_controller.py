@@ -60,10 +60,14 @@ class ChunkFailure:
     number: int
     total: int
     error: TranslationError
-    in_file: bool
+    page: WorkPage
     count: int
     # All requests with AI of the job. Several parts run at once, so none belongs to one part.
     cost: JobCost | None = None
+
+    @property
+    def in_file(self) -> bool:
+        return self.page == "files"
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,6 +198,8 @@ class TranslationController(QObject):
         self.lengths: tuple[int, ...] = ()
         # What the running translation with AI, or the last one, has cost.
         self.job_cost: JobCost | None = None
+        # The page that the running translation belongs to.
+        self.running_page: WorkPage = "text"
         self._costs: dict[QTextDocument, JobCost | None] = {}
         # Sources whose translation lacks a part, which is no reason to hide what it cost.
         self._partly: dict[QTextDocument, tuple[Language, Language]] = {}
@@ -351,6 +357,12 @@ class TranslationController(QObject):
             and not self.operations.is_busy
             and not self.is_loading
         )
+
+    def can_start_with(self, *, ai: bool) -> bool:
+        """The same for a page that is not open. The connection belongs to the open one."""
+        if ai == self.ai_mode:
+            return self.can_start
+        return not self.operations.is_busy and not self.is_loading
 
     @qt_property(bool, notify=state_changed)
     def can_translate(self) -> bool:
@@ -778,6 +790,7 @@ class TranslationController(QObject):
         worker.progress.connect(self._show_progress)
         worker.pictures_read.connect(self._show_reading)
         worker.finished.connect(self._show_finished)
+        self.running_page = "files" if self.source_file is not None else "text"
         self._running_glossaries = None if self.ai_mode else options.term_glossaries
         self.running_options = options if self.ai_mode else None
         self.started.emit()
@@ -826,6 +839,7 @@ class TranslationController(QObject):
         if worker is not None:
             self.clear_status()
             self._running_status = status
+            self.running_page = "files"
             worker.provider_changed.connect(self._show_provider)
         return worker
 
@@ -873,16 +887,22 @@ class TranslationController(QObject):
         target: Language,
         options: TranslationOptions,
         finished: Callable[[JobResult], None],
+        *,
+        ai: bool = False,
+        status: str = "",
     ) -> TranslationWorker | None:
-        """Translate a text of another page without AI. The documents of the Text page stay.
+        """Translate the text of an image. The documents of the Text page stay.
 
-        ``finished`` is a slot of a QObject in the thread of the interface.
+        ``finished`` is a slot of a QObject in the thread of the interface. ``status`` names the
+        service, because another page can be open by then.
         """
-        if not self.can_start:
+        if not self.can_start_with(ai=ai):
             return None
-        worker = self._make_worker(text, source, target, options, ai=False)
+        worker = self._make_worker(text, source, target, options, ai=ai)
         if worker is None:
             return None
+        self.running_page = "images"
+        self.running_options = options if ai else None
         worker.progress.connect(self._show_progress_apart)
         # An answer from the cache can come before the start returns.
         worker.finished.connect(finished)
@@ -892,13 +912,18 @@ class TranslationController(QObject):
         self.message_changed.emit("")
         self.clear_status()
         self.provider = provider
-        self._running_status = self.connection_status
+        self._running_status = status or self.connection_status
         self.status_changed.emit()
         self.operations.start(worker, self.tr("Starting translation…"), cancellable=True)
         return worker
 
     def show_translation(
-        self, shown: Translation, result: JobResult, glossaries: tuple[TermGlossary, ...]
+        self,
+        shown: Translation,
+        result: JobResult,
+        glossaries: tuple[TermGlossary, ...],
+        cost: JobCost | None = None,
+        options: TranslationOptions | None = None,
     ) -> None:
         """Put a finished translation of another page into the text documents."""
         self.source_language, self.target_language = shown.source_lang, shown.target_lang
@@ -924,9 +949,18 @@ class TranslationController(QObject):
                 shown.source_text,
                 shown.target_text,
                 shown.provider,
+                result.annotations,
                 missing_terms=result.missing_terms,
-                made_with=MadeWith.by(result, glossaries),
+                # The terms of AI are among its choices.
+                made_with=MadeWith.by(result, glossaries) if options is None else None,
+                cost=cost,
+                options=options,
             )
+        elif cost is not None:
+            self._partly[self.source_document] = self.languages
+            self._costs[self.source_document] = cost
+        if result.annotations is not None:
+            self.annotated.emit(result.annotations, shown.source_text, shown.target_text, False)
         self.state_changed.emit()
         self.message_changed.emit(self.tr("Translation complete."))
 
@@ -985,16 +1019,17 @@ class TranslationController(QObject):
         if file_result is not None:
             self.file_finished.emit(file_result)
         self.message_changed.emit(
-            self._cancelled_text if result.cancelled else self.tr("Translation complete.")
+            self.cancelled_text(self.job_cost)
+            if result.cancelled
+            else self.tr("Translation complete.")
         )
 
-    @property
-    def _cancelled_text(self) -> str:
+    def cancelled_text(self, cost: JobCost | None) -> str:
         text = self.tr("Translation cancelled.")
-        if self.job_cost is None or not self.job_cost.amount:
+        if cost is None or not cost.amount:
             return text
-        cost = self.tr("Google may have charged {cost}.").format(cost=self.job_cost.amount)
-        return f"{text} {cost}"
+        charged = self.tr("Google may have charged {cost}.").format(cost=cost.amount)
+        return f"{text} {charged}"
 
     def _show_text_result(self, result: JobResult) -> None:
         source_text = document_text(self.source_document)
@@ -1061,7 +1096,7 @@ class TranslationController(QObject):
                 operations.value + 1,
                 operations.maximum,
                 error,
-                self.source_file is not None,
+                self.running_page,
                 count,
                 self.job_cost,
             )

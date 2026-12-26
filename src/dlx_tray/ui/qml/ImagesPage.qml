@@ -19,7 +19,12 @@ Item {
     readonly property bool hasText: images.stage === "text" && !images.needs_reading
     readonly property bool canTranslate: shell.translation_controller.can_start && !working && !asksLanguage && (images.needs_reading || images.has_text)
     // What the user changed after the translation.
-    readonly property string outdated: translation.outdated || (finished && shell.image_term_changes.differs ? "terms" : "")
+    readonly property string outdated: translation.outdated || (finished && shell.image_term_changes.differs ? "terms" : finished && shell.image_made_differently ? "choices" : "")
+    // Whether this page translates with AI.
+    readonly property bool ai: shell.ai_tools.ai_pages.includes("images")
+    readonly property bool asksAi: translation.stage === "translating" && shell.ai_work.page === "images"
+    // Before the text is read nobody knows what it costs.
+    readonly property string price: !ai ? "" : shell.ai_prices.price || (shell.ai_prices.can_cost ? qsTr("The price is known after the text is read.") : "")
     // The question about the language has its own buttons to go on.
     readonly property bool asksLanguage: images.doubt.code !== undefined
     property bool textWanted: false
@@ -34,14 +39,21 @@ Item {
             (doubt.item as LanguageDoubt).takeFocus();
         else if (empty)
             capture.forceActiveFocus(Qt.OtherFocusReason);
+        else if (problem.shown)
+            problem.takeFocus();
         else if (textShown)
             pane.takeFocus();
+        else if (asksAi)
+            aiProgress.takeFocus();
         else if (working)
             cancel.forceActiveFocus(Qt.OtherFocusReason);
         else if (finished && save.enabled)
             save.forceActiveFocus(Qt.OtherFocusReason);
-        else
+        else if (translate.enabled)
             translate.forceActiveFocus(Qt.OtherFocusReason);
+        else
+            // The service can still be starting.
+            readButton.forceActiveFocus(Qt.OtherFocusReason);
     }
     // The next step back: the open list, the text, the running work, the translation, then the image.
     function stepBack(): void {
@@ -189,8 +201,16 @@ Item {
         anchors.fill: parent
         radius: Theme.panelRadius
         color: page.finished ? Theme.result : Theme.surface
-        border.width: page.finished && !Theme.contrast ? 0 : 1
+        border.width: (page.finished || page.ai) && !Theme.contrast ? 0 : 1
         border.color: Theme.line
+
+        AiTint {
+            shown: page.ai
+        }
+        AiHem {
+            shown: page.ai && !page.asksAi && !problem.shown
+            paid: page.translation.cost.paid === true
+        }
 
         Row {
             id: languages
@@ -402,12 +422,30 @@ Item {
                     }
                     ProgressLine {
                         objectName: "image_progress"
-                        visible: page.working
+                        visible: page.working && !page.asksAi
                         width: parent.width
                         operations: page.shell.operations_controller
                         label: page.reading ? qsTr("Reading the text…") : qsTr("Translation progress")
                         // The reading has no steps, and the operation can be the one of another page.
                         indeterminate: page.reading || operations.maximum === 0
+                    }
+                    // The waves need a ground of their own, because a picture can have any colour.
+                    Rectangle {
+                        visible: page.asksAi && !Theme.contrast
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: 18
+                        color: Theme.surface
+
+                        AiWaves {
+                            objectName: "image_waves"
+                            anchors.fill: parent
+                            anchors.margins: 3
+                            moving: !problem.shown
+                            flat: problem.shown
+                            paid: page.shell.ai_work.paid
+                        }
                     }
                     ActionButton {
                         objectName: "image_original"
@@ -422,7 +460,7 @@ Item {
                         onClicked: page.translation.show_original()
                     }
                     Rectangle {
-                        visible: view.source
+                        visible: view.source && !page.asksAi
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
                         anchors.margins: 10
@@ -474,7 +512,14 @@ Item {
                     }
                 }
                 Rectangle {
+                    id: textPanel
                     objectName: "image_text_panel"
+                    readonly property var notes: page.finished && (!page.ai || page.shell.ai_tools.include_notes) ? page.translation.notes : []
+                    // A low panel has no room for both texts and the notes, so a button brings them.
+                    readonly property bool low: height < 440
+                    property bool notesWanted: false
+                    readonly property bool onlyNotes: low && notesWanted && notes.length > 0
+
                     visible: page.textShown
                     Layout.fillWidth: page.narrow
                     Layout.preferredWidth: page.narrow ? -1 : Math.min(400, page.width * 0.4)
@@ -515,6 +560,7 @@ Item {
                         TextPane {
                             id: pane
                             objectName: "image_pane"
+                            visible: !textPanel.onlyNotes
                             // The text on its way must stay the one that was sent.
                             locked: page.translation.stage === "translating"
                             Layout.fillWidth: true
@@ -527,6 +573,7 @@ Item {
                             finishInput: () => page.shell.finish_input()
                         }
                         ThemedText {
+                            visible: !textPanel.onlyNotes
                             Layout.fillWidth: true
                             Layout.leftMargin: Theme.gapLarge
                             Layout.rightMargin: Theme.gapLarge
@@ -539,13 +586,13 @@ Item {
                             Accessible.name: text
                         }
                         Rectangle {
-                            visible: page.finished
+                            visible: page.finished && !textPanel.onlyNotes
                             Layout.fillWidth: true
                             implicitHeight: 1
                             color: Theme.line
                         }
                         ThemedText {
-                            visible: page.finished
+                            visible: page.finished && !textPanel.onlyNotes
                             Layout.leftMargin: Theme.gapLarge
                             Layout.topMargin: Theme.gapMedium
                             text: qsTr("Translation: %1").arg(page.translation.target_name)
@@ -555,7 +602,7 @@ Item {
                         TextPane {
                             id: resultPane
                             objectName: "image_result_pane"
-                            visible: page.finished
+                            visible: page.finished && !textPanel.onlyNotes
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             textSize: Theme.previewText
@@ -564,17 +611,43 @@ Item {
                             editorName: "image_result_text"
                             readOnly: true
                         }
-                        ActionButton {
-                            objectName: "image_open_text"
+                        NotesPanel {
+                            visible: notes.length > 0 && (!textPanel.low || textPanel.onlyNotes)
+                            Layout.fillWidth: true
+                            Layout.fillHeight: textPanel.onlyNotes
+                            Layout.preferredHeight: 124
+                            prefix: "image_"
+                            inner: true
+                            beside: false
+                            ofFile: true
+                            notes: textPanel.notes
+                        }
+                        RowLayout {
                             visible: page.finished
                             Layout.alignment: Qt.AlignRight
                             Layout.margins: 10
                             Layout.topMargin: Theme.gapSmall
-                            enabled: page.shell.translation_controller.can_start
-                            glyph: "\uE8D2"
-                            text: qsTr("Open in “Text”")
-                            hint: qsTr("Open the text and the translation on the Text page")
-                            onClicked: page.shell.open_image_text()
+                            spacing: Theme.gap
+
+                            ActionButton {
+                                objectName: "image_notes"
+                                visible: textPanel.low && textPanel.notes.length > 0
+                                quiet: true
+                                current: textPanel.onlyNotes
+                                glyph: "\uE70B"
+                                glyphColor: Theme.ai
+                                text: qsTr("Notes: %1").arg(textPanel.notes.length)
+                                onClicked: textPanel.notesWanted = !textPanel.notesWanted
+                            }
+                            ActionButton {
+                                objectName: "image_open_text"
+                                visible: page.finished
+                                enabled: page.shell.translation_controller.can_start
+                                glyph: "\uE8D2"
+                                text: qsTr("Open in “Text”")
+                                hint: qsTr("Open the text and the translation on the Text page")
+                                onClicked: page.shell.open_image_text()
+                            }
                         }
                     }
                 }
@@ -591,8 +664,32 @@ Item {
                     visibleRows: page.height < 480 ? 2 : 4
                 }
             }
+            AiProblem {
+                id: problem
+                objectName: "image_ai_problem"
+                visible: shown
+                Layout.fillWidth: true
+                shell: page.shell
+                place: "images"
+                onAnswered: goesOn => {
+                    if (goesOn)
+                        aiProgress.takeFocus();
+                    else
+                        // The card is still there, and a translation can begin meanwhile.
+                        Qt.callLater(page.takeFocus);
+                }
+            }
+            AiProgress {
+                id: aiProgress
+                visible: page.asksAi
+                Layout.fillWidth: true
+                Layout.topMargin: 14 - Theme.gap
+                work: page.shell.ai_work
+                operations: page.shell.operations_controller
+                remark: problem.shown ? "" : qsTr("AI gets only the text, not the image.")
+            }
             RowLayout {
-                visible: !page.empty
+                visible: !page.empty && !page.asksAi
                 Layout.fillWidth: true
                 Layout.topMargin: 14 - Theme.gap
                 spacing: Theme.gap
@@ -602,7 +699,7 @@ Item {
                 Icon {
                     visible: note.text
                     size: 14
-                    text: page.working ? "\uE895" : parent.warns ? "\uE7BA" : page.outdated === "terms" ? "\uE82D" : page.outdated === "text" ? "\uE70F" : page.outdated ? "\uE774" : "\uE946"
+                    text: page.working ? "\uE895" : parent.warns ? "\uE7BA" : page.outdated === "terms" ? "\uE82D" : page.outdated === "choices" ? "\uE8D2" : page.outdated === "text" ? "\uE70F" : page.outdated ? "\uE774" : "\uE946"
                     color: parent.warns ? Theme.warn : Theme.accent
                 }
                 ThemedText {
@@ -622,14 +719,17 @@ Item {
                             return qsTr("The text was corrected. This is the last translation.");
                         if (page.outdated === "terms")
                             return qsTr("Translated with other terms.");
+                        if (page.outdated === "choices")
+                            return page.shell.image_made_differently;
                         const doubt = page.images.doubtful ? qsTr("The text is uncertain. Compare it with the image.") : "";
                         if (page.finished && page.translation.note)
                             return [page.translation.note, doubt].filter(Boolean).join(" ");
                         if (!page.finished && !page.shell.translation_controller.can_start && page.shell.translation_controller.unavailable_text)
                             return page.shell.translation_controller.unavailable_text;
+                        const price = page.finished ? "" : page.price;
                         if (doubt)
-                            return doubt + (page.finished || !page.images.is_automatic ? "" : " " + qsTr("If it is in another language, choose it above."));
-                        return "";
+                            return [doubt, page.finished || !page.images.is_automatic ? "" : qsTr("If it is in another language, choose it above."), price].filter(Boolean).join(" ");
+                        return price;
                     }
                     wrapMode: Text.Wrap
                     maximumLineCount: 3
@@ -638,6 +738,11 @@ Item {
                     font.pixelSize: Theme.noteText
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
+                }
+                AiCost {
+                    objectName: "image_ai_cost"
+                    cost: page.translation.cost
+                    brief: page.narrow
                 }
                 ActionButton {
                     id: cancel
@@ -648,6 +753,7 @@ Item {
                     onClicked: page.reading ? page.images.stop_reading() : page.translation.back()
                 }
                 ActionButton {
+                    id: readButton
                     objectName: "image_text_button"
                     visible: !page.working && (page.images.needs_reading || page.images.stage === "text")
                     raised: true
@@ -675,6 +781,7 @@ Item {
                         id: save
                         objectName: "image_save"
                         primary: !page.outdated
+                        ai: page.ai
                         quiet: page.outdated
                         raised: true
                         enabled: page.translation.has_picture && !page.translation.is_saving
@@ -692,6 +799,7 @@ Item {
                         id: translate
                         objectName: "image_translate"
                         primary: true
+                        ai: page.ai
                         enabled: page.canTranslate
                         text: qsTr("Translate")
                         hint: page.shell.translation_controller.unavailable_text || qsTr("Translate (Ctrl+Enter)")

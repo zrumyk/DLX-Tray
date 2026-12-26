@@ -407,6 +407,8 @@ class Shell(QObject):
         )
         self.image_result.saved.connect(self._show_image_saved)
         self.image_result.changed.connect(self._image_changed)
+        self.image_result.changed.connect(self.choices_changed)
+        self.image_result.changed.connect(self.prices.changed)
         self._image_term_changes = TermChanges(
             lambda: self.image_result.shown,
             self.image_result.show_missing_terms,
@@ -614,13 +616,18 @@ class Shell(QObject):
         self.translation.translate(content, *self.translation.languages, options)
 
     def _options(
-        self, document_terms: tuple[GlossaryEntry, ...] = (), document_brief: str = ""
+        self,
+        document_terms: tuple[GlossaryEntry, ...] = (),
+        document_brief: str = "",
+        languages: tuple[Language, Language] | None = None,
+        page: WorkPage | None = None,
     ) -> TranslationOptions:
-        if not self.ai_mode:
+        page = page or self.translation.page
+        if not self.uses_ai(page):
             return self.term_options
         return replace(
-            self.tools.options,
-            glossary=self.glossary.terms(*self.translation.languages),
+            self.tools.page_options[page],
+            glossary=self.glossary.terms(*(languages or self.translation.languages)),
             document_glossary=document_terms,
             document_brief=document_brief,
         )
@@ -1082,7 +1089,20 @@ class Shell(QObject):
         if self.translation.requires_settings:
             self.settings_requested.emit()
             return
-        self.images.read(lambda: self.image_result.start(self.term_options))
+        ai, status = self.ai_mode, self.translation.connection_status
+
+        def start() -> None:
+            # Until the text is read the user can choose something else for it, or open another
+            # page. The choices of that page are not for this image.
+            chosen = self.uses_ai("images")
+            options = self._options(languages=self._image_languages, page="images")
+            self.image_result.start(options, ai=chosen, status=status if chosen is ai else "")
+
+        self.images.read(start)
+
+    @property
+    def _image_languages(self) -> tuple[Language, Language]:
+        return self.images.language, self.translation.languages[1]
 
     @Slot(result="QStringList")
     def image_filters(self) -> list[str]:
@@ -1137,6 +1157,9 @@ class Shell(QObject):
             return
         self.images.keep_text()
         self.page_requested.emit("text")
+        if result[4] is not None:
+            # What AI has made belongs to its sheet, where typing cannot replace it.
+            self.tools.set_ai_mode(True)
         self.translation.show_translation(*result)
 
     # History
@@ -1689,7 +1712,7 @@ class Shell(QObject):
                 price=self._price_again(failure),
                 has_paid_key=self.prices.has_paid_key,
             )
-            self._problem_page = "files" if failure.in_file else "text"
+            self._problem_page = failure.page
             self._update_problem()
         else:
             self._failure = asdict(describe_failure(failure))
@@ -1701,7 +1724,11 @@ class Shell(QObject):
 
     def _price_again(self, failure: ChunkFailure) -> str:
         """What another try of the failed part costs. The finished parts are not sent again."""
-        lengths = self.files.lengths if failure.in_file else self.translation.lengths
+        lengths = {
+            "text": self.translation.lengths,
+            "files": self.files.lengths,
+            "images": self.image_result.lengths,
+        }[failure.page]
         if len(lengths) == failure.total:
             lengths = lengths[failure.number - 1 :][: failure.count]
         options = self.translation.running_options
@@ -1775,20 +1802,27 @@ class Shell(QObject):
             return
         self.page_requested.emit(page)
         self.tools.set_ai_mode(False)
-        if self.translation.can_translate:
+        if page == "images" and self.translation.can_start:
+            self.translate_image()
+        elif page != "images" and self.translation.can_translate:
             self.translate()
         else:
             # DLX can still be starting. The user decides later, because the text can change.
             self.show_message(self.translation.unavailable_text)
 
-    def _made_differently(self, made: TranslationOptions | None, page: WorkPage) -> str:
+    def _made_differently(
+        self,
+        made: TranslationOptions | None,
+        page: WorkPage,
+        languages: tuple[Language, Language] | None = None,
+    ) -> str:
         """Say that a translation by AI was made with other choices than those of the page."""
         if made is None or not self.uses_ai(page):
             return ""
         now = self.tools.page_options[page]
         if made.register is not now.register:
             return other_style(made.register)
-        if made.glossary != self.glossary.terms(*self.translation.languages):
+        if made.glossary != self.glossary.terms(*(languages or self.translation.languages)):
             return self.tr("Translated with other terms.")
         chosen = replace(
             made,
@@ -1807,6 +1841,11 @@ class Shell(QObject):
     @qt_property(str, notify=choices_changed)
     def file_made_differently(self) -> str:
         return self._made_differently(self.files.ai_options, "files")
+
+    @qt_property(str, notify=choices_changed)
+    def image_made_differently(self) -> str:
+        made = self.image_result.made_with
+        return self._made_differently(made[0], "images", made[1]) if made is not None else ""
 
     @Slot()
     def _withdraw_failure(self) -> None:
@@ -2136,7 +2175,7 @@ class Shell(QObject):
         if page == "text":
             return Content((self.translation.lengths,))
         if page == "images":
-            return Content()
+            return Content((self.image_result.lengths,))
         files = self.files
         reads = files.translates_pictures
         if files.queue.active:

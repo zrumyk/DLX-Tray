@@ -146,6 +146,8 @@ Popup {
                 }
             }
             RowLayout {
+                // The short text of an image has no terms of its own.
+                visible: panel.tools.page !== "images"
                 spacing: Theme.gap
 
                 ActionButton {
