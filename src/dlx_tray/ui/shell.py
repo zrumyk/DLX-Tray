@@ -91,6 +91,7 @@ from dlx_tray.ui.translation_controller import (
     ChunkFailure,
     JobSelector,
     TranslationController,
+    WorkPage,
     document_text,
 )
 from dlx_tray.ui.tray import TrayIcon
@@ -604,10 +605,10 @@ class Shell(QObject):
         if not self.translation.can_start:
             return
         self._discard_confirmed = self._update_discards = False
-        # The languages cannot change while it runs, and the glossaries stay as they are now.
-        options = self._options()
+        # The languages cannot change while it runs. The glossaries and the service stay as now.
+        options, ai = self._options(), self.ai_mode
         self.files.queue.start(
-            lambda source: self.translation.make_quiet_worker(source, options),
+            lambda source: self.translation.make_quiet_worker(source, options, ai=ai),
             self.translation.languages,
         )
 
@@ -624,11 +625,18 @@ class Shell(QObject):
     @Slot(bool)
     def show_file(self, shown: bool) -> None:
         self.files.show_file(shown)
-        self.panel.changed.emit()
+        self._show_work_page("files" if shown else "text")
 
     @Slot()
     def show_neither(self) -> None:
         self.files.show_neither()
+        self._show_work_page("images")
+
+    def _show_work_page(self, page: WorkPage) -> None:
+        before = self.ai_mode
+        self.translation.page = page
+        if self.ai_mode != before:
+            self.mode_changed.emit()
         self.panel.changed.emit()
 
     @Slot("QVariantList", result=bool)
@@ -1855,7 +1863,11 @@ class Shell(QObject):
 
     @property
     def ai_mode(self) -> bool:
+        """Whether the page of now translates with AI."""
         return self.translation.ai_mode
+
+    def uses_ai(self, page: WorkPage) -> bool:
+        return page in self.translation.ai_pages
 
     @property
     def is_busy(self) -> bool:

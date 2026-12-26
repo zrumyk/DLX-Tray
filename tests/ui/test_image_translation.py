@@ -10,6 +10,7 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
+import respx
 from PySide6.QtCore import QRect, Qt, QUrl
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter
 from PySide6.QtQuick import QQuickItem
@@ -17,6 +18,7 @@ from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.core.test_pipeline import FakeTranslator
 from tests.fakes.fake_dlx import FakeDLXFactory
+from tests.fakes.fake_gemini import gemini_route, translate_all
 from tests.ui.conftest import RunShell
 from tests.ui.qml_view import choose_file, click, item, open_page, write
 
@@ -31,6 +33,7 @@ from dlx_tray.core.models import (
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RequestDispatch, RetryPolicy
 from dlx_tray.services import ocr
+from dlx_tray.services.deeplx_process import DLXProcess
 from dlx_tray.services.glossary import Glossary
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.services.ocr import Fragment, Recognition, TextLine
@@ -671,3 +674,50 @@ def test_the_filter_of_the_dialog_chooses_the_kind(
     shell.image_result.back()
     shell.save_image(QUrl.fromLocalFile(str(tmp_path / "x.png")), 0)
     assert "Could not save the image" in shell.status.text
+
+
+@pytest.mark.parametrize("key", ["paid-fixture", ""])
+def test_images_use_dlx_while_ai_is_on(
+    key: str,
+    run_shell: RunShell,
+    fake_dlx: FakeDLXFactory,
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+    respx_mock: respx.MockRouter,
+) -> None:
+    """The switch of the Text and the Files page costs no money on this one."""
+    gemini = gemini_route(respx_mock, "translate").mock(side_effect=translate_all)
+    monkeypatch.setattr(ocr, "recognize", lambda *_args, **_options: recognition())
+
+    def check(shell: Shell) -> None:
+        click(shell, "nav_ai")
+        qtbot.waitUntil(lambda: shell._selection_status == "DLX ready")
+        write(shell, "Draft")
+        open_page(shell, "images")
+        assert shell.translation.connection_status == "DLX ready"
+        shell.images.open_image(picture())
+        read(shell, qtbot)
+        translate(shell, qtbot)
+        assert shell.image_result.result is not None
+        assert shell.image_result.result[0].provider == "dlx"
+        # The text goes on with AI, and nothing was sent for it.
+        open_page(shell, "text")
+        assert shell.ai_mode and not shell.automatic.available
+        status = "Using Gemini" if key else "Add a Gemini key in Settings"
+        assert shell.translation.connection_status == status
+
+    sent: list[str] = []
+
+    def answer(texts: list[str], step: str) -> str:
+        sent.extend(texts)
+        return step
+
+    with fake_dlx([]) as server:
+        server.on_request = answer
+        respx_mock.post(f"{server.url}/translate").pass_through()
+        process = Mock(spec=DLXProcess, base_url=server.url, token=server.token)
+        monkeypatch.setattr(app, "DLXProcess", Mock(return_value=process))
+        run_shell(
+            Settings.model_validate({"gemini_paid_key": key, "translate_while_typing": True}), check
+        )
+    assert sorted(sent) == sorted(LINES) and not gemini.called

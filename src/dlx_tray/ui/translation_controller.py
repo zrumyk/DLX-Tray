@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from time import monotonic
+from typing import Literal
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QTextCursor, QTextDocument
@@ -37,7 +38,10 @@ from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.text_loader import TextLoader
 from dlx_tray.ui.workers import FileJobResult, TranslationWorker
 
-type JobSelector = Callable[[TranslationOptions], TranslationJob | None]
+# The pages that translate. The others leave the last one of them as it is.
+type WorkPage = Literal["text", "files", "images"]
+# Gives the job for the options, and for AI or not.
+type JobSelector = Callable[[TranslationOptions, bool], TranslationJob | None]
 
 # Splitting this much ordinary text takes a few milliseconds. Many tiny paragraphs take longer.
 _IMMEDIATE_COUNT_CHARS = 10_000
@@ -139,7 +143,9 @@ class TranslationController(QObject):
         self._made_with: dict[QTextDocument, MadeWith | None] = {}
         self._running_glossaries: tuple[TermGlossary, ...] | None = None
         self.source_file: SourceFile | None = None
-        self.ai_mode = False
+        self.page: WorkPage = "text"
+        # The pages whose translations go to Gemini. Images are never one of them.
+        self.ai_pages: frozenset[WorkPage] = frozenset()
         self.job = job
         self._select_job: JobSelector | None = None
         self._chunk_size = job.chunk_budget if job else chunk_size
@@ -502,8 +508,13 @@ class TranslationController(QObject):
 
     # Provider configuration
 
-    def set_ai_mode(self, enabled: bool) -> None:
-        self.ai_mode = enabled
+    @property
+    def ai_mode(self) -> bool:
+        """Whether the page of now translates with AI."""
+        return self.page in self.ai_pages
+
+    def set_ai_pages(self, *pages: WorkPage) -> None:
+        self.ai_pages = frozenset(pages)
         self.clear_status()
 
     def set_history(self, path: Path, *, enabled: bool, limit: int) -> None:
@@ -634,7 +645,7 @@ class TranslationController(QObject):
             return
         if self._count_timer.isActive():
             self.update_counter()
-        worker = self._make_worker(content, source, target, options)
+        worker = self._make_worker(content, source, target, options, ai=self.ai_mode)
         if worker is None:
             return
         worker.progress.connect(self._show_progress)
@@ -662,9 +673,11 @@ class TranslationController(QObject):
         source: Language,
         target: Language,
         options: TranslationOptions,
+        *,
+        ai: bool,
     ) -> TranslationWorker | None:
         """Prepare a translation whose problems and waits appear like those of every other one."""
-        worker = self._create_worker(content, source, target, options)
+        worker = self._create_worker(content, source, target, options, ai=ai)
         if worker is None:
             return None
         worker.provider_changed.connect(self._show_provider)
@@ -673,10 +686,10 @@ class TranslationController(QObject):
         return worker
 
     def make_quiet_worker(
-        self, content: SourceFile, options: TranslationOptions
+        self, content: SourceFile, options: TranslationOptions, *, ai: bool
     ) -> TranslationWorker | None:
         """Prepare a file of a list with the languages of now. The caller answers its failures."""
-        worker = self._create_worker(content, *self.languages, options)
+        worker = self._create_worker(content, *self.languages, options, ai=ai)
         if worker is not None:
             self.clear_status()
             worker.provider_changed.connect(self._show_provider)
@@ -688,12 +701,14 @@ class TranslationController(QObject):
         source: Language,
         target: Language,
         options: TranslationOptions,
+        *,
+        ai: bool,
     ) -> TranslationWorker | None:
         if self._select_job is not None:
-            job = self._select_job(options)
+            job = self._select_job(options, ai)
         else:
             job = self.job
-            if job is not None and (self.ai_mode or options.term_glossaries):
+            if job is not None and (ai or options.term_glossaries):
                 job = replace(job, default_options=options)
         if job is None:
             return None
@@ -721,13 +736,13 @@ class TranslationController(QObject):
         options: TranslationOptions,
         finished: Callable[[JobResult], None],
     ) -> TranslationWorker | None:
-        """Translate a text of another page. The documents of the Text page stay as they are.
+        """Translate a text of another page without AI. The documents of the Text page stay.
 
         ``finished`` is a slot of a QObject in the thread of the interface.
         """
         if not self.can_start:
             return None
-        worker = self._make_worker(text, source, target, options)
+        worker = self._make_worker(text, source, target, options, ai=False)
         if worker is None:
             return None
         worker.progress.connect(self._show_progress_apart)
@@ -771,7 +786,7 @@ class TranslationController(QObject):
                 shown.target_text,
                 shown.provider,
                 missing_terms=result.missing_terms,
-                made_with=MadeWith.by(result, glossaries) if not self.ai_mode else None,
+                made_with=MadeWith.by(result, glossaries),
             )
         self.state_changed.emit()
         self.message_changed.emit(self.tr("Translation complete."))
