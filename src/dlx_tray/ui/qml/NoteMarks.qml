@@ -15,28 +15,39 @@ Item {
     property real to: -1
     property var spots: []
 
+    // The last place of a phrase that stands on the line of its first one. It is found by the height,
+    // because a line can run from the right to the left.
+    function lineEnd(at: int, end: int): int {
+        const y = words.positionToRectangle(at).y;
+        let last = at;
+        let beyond = end + 1;
+        while (beyond - last > 1) {
+            const middle = Math.floor((last + beyond) / 2);
+            if (words.positionToRectangle(middle).y > y)
+                beyond = middle;
+            else
+                last = middle;
+        }
+        return last;
+    }
     // The words of a phrase line by line.
     function pieces(note: int, start: int, end: int): list<var> {
         const found = [];
-        let at = start;
-        while (at < end && found.length < 20) {
+        for (let at = start; at < end && found.length < 20; at++) {
             const first = words.positionToRectangle(at);
-            const next = Math.min(end, Math.max(at + 1, words.positionAt(words.width, first.y + first.height / 2)));
-            let last = words.positionToRectangle(next);
-            // After the last word of a line the place is already on the next one, and the space before it is not.
-            if (last.y > first.y)
-                last = words.positionToRectangle(next - 1);
-            const left = Math.min(first.x, last.x);
+            // Before the space at the end of a line, or the end of the phrase.
+            at = lineEnd(at, end);
+            const last = words.positionToRectangle(at);
             if (Math.abs(last.x - first.x) > 1)
                 found.push({
                     note,
+                    start,
                     line: true,
-                    x: left,
+                    x: Math.min(first.x, last.x),
                     y: first.y,
                     width: Math.abs(last.x - first.x),
                     height: first.height
                 });
-            at = next;
         }
         return found;
     }
@@ -55,7 +66,8 @@ Item {
                     note: mark.note,
                     start: mark.start,
                     line: false,
-                    x: 6,
+                    // Beside the beginning of the paragraph.
+                    x: line.x > words.width / 2 ? words.width - 18 : 6,
                     y: line.y,
                     width: 12,
                     height: line.height
@@ -122,7 +134,8 @@ Item {
             id: spot
 
             required property var modelData
-            readonly property bool chosen: modelData.note === marks.notes.chosen
+            // One sign stands for all notes about its paragraph.
+            readonly property bool chosen: modelData.line ? modelData.note === marks.notes.chosen : modelData.start === marks.notes.chosen_paragraph
 
             objectName: modelData.line ? "note_line" : "note_sign"
             x: modelData.x

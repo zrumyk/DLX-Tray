@@ -16,6 +16,10 @@ from dlx_tray.ui.qt_property import qt_property
 
 # AI is asked to quote the explained words of the translation in these marks.
 _QUOTED = re.compile("«([^«»]+)»")
+# Thai, Lao, Burmese, Khmer, Chinese and Japanese put no spaces between words.
+_UNSPACED = re.compile(
+    "[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]"
+)
 
 
 def _qt_positions(text: str, places: Iterable[int]) -> dict[int, int]:
@@ -29,13 +33,34 @@ def _qt_positions(text: str, places: Iterable[int]) -> dict[int, int]:
     return positions
 
 
+def _parts_a_word(text: str, place: int) -> bool:
+    """Whether a place stands between two letters of one word."""
+    if not 0 < place < len(text):
+        return False
+    around = text[place - 1 : place + 1]
+    return around.isalnum() and not _UNSPACED.search(around)
+
+
+def _whole_words(quoted: str, text: str, start: int, end: int) -> list[int]:
+    """Where the quoted words stand, but not inside of longer words."""
+    found = []
+    place = text.find(quoted, start, end)
+    while place >= 0:
+        if not _parts_a_word(text, place) and not _parts_a_word(text, place + len(quoted)):
+            found.append(place)
+        place = text.find(quoted, place + 1, end)
+    return found
+
+
 def _quoted_place(note: PhilologicalNote, text: str, start: int, end: int) -> tuple[int, int]:
     """The words of the paragraph that a note is about, or only where the paragraph begins."""
     for quoted in _QUOTED.findall(note.text):
-        place = text.find(quoted, start, end)
-        # Of two equal phrases nobody can tell which one is meant.
-        if place >= 0 and text.find(quoted, place + 1, end) < 0:
-            return place, place + len(quoted)
+        places = _whole_words(quoted, text, start, end)
+        if len(places) == 1:
+            return places[0], places[0] + len(quoted)
+        if places:
+            # Nobody can tell which one is meant, and later quotations are about other words.
+            break
     return start, start
 
 
@@ -94,6 +119,12 @@ class NotesController(QObject):
         """The note whose place is marked, or -1."""
         return self._chosen
 
+    @qt_property(int, notify=chosen_changed)
+    def chosen_paragraph(self) -> int:
+        """Where the paragraph of the chosen note begins, or -1 if the note has a phrase."""
+        place = self._places[self._chosen] if self._chosen >= 0 else None
+        return place.start if place is not None and place.start == place.end else -1
+
     def _choose(self, index: int) -> None:
         if index != self._chosen:
             self._chosen = index
@@ -117,17 +148,18 @@ class NotesController(QObject):
         if in_source:
             self._choose(here[0] if here else -1)
             return
-        # The words under the cursor go before a note about the whole paragraph.
-        self._choose(
-            min(
-                here,
-                key=lambda index: (
-                    not self._places[index].start <= position <= self._places[index].end,
-                    self._places[index].start != self._places[index].end,
-                ),
-                default=-1,
+
+        def distance(index: int) -> tuple[bool, bool, bool]:
+            place = self._places[index]
+            # The words under the cursor go before a note about the whole paragraph, and of several
+            # such notes the chosen one stays.
+            return (
+                not (place.start < place.end and place.start <= position <= place.end),
+                place.start != place.end,
+                index != self._chosen,
             )
-        )
+
+        self._choose(min(here, key=distance, default=-1))
 
     @Slot(int, int, result="QVariantList")
     def marks(self, first: int, last: int) -> list[dict[str, int]]:

@@ -95,8 +95,14 @@ Rectangle {
         // The place in the text chooses too, so the list follows and never leads by itself.
         currentIndex: panel.chosen
         highlightFollowsCurrentItem: false
-        onCurrentIndexChanged: if (currentIndex >= 0)
-            positionViewAtIndex(currentIndex, ListView.Contain)
+        onCurrentIndexChanged: {
+            if (currentIndex < 0)
+                return;
+            positionViewAtIndex(currentIndex, ListView.Contain);
+            // A long note begins at the top.
+            if (itemAtIndex(currentIndex)?.height > height)
+                positionViewAtIndex(currentIndex, ListView.Beginning);
+        }
         Accessible.role: Accessible.List
         Accessible.name: title.text
 
@@ -105,14 +111,34 @@ Rectangle {
         }
 
         // Without a place in a text the keys only scroll.
+        function scroll(distance: real): void {
+            contentY = Math.max(originY, Math.min(originY + Math.max(0, contentHeight - height), contentY + distance));
+        }
+        function pick(index: int): void {
+            panel.picked(Math.max(0, Math.min(count - 1, index)));
+        }
         function go(step: int): void {
-            if (panel.ofFile)
-                contentY = Math.max(0, Math.min(contentHeight - height, contentY + step * Theme.gapHuge));
+            const row = itemAtIndex(panel.chosen);
+            // The rest of a long note comes before the next one.
+            const hidden = !row ? 0 : step > 0 ? row.y + row.height - contentY - height : contentY - row.y;
+            if (panel.ofFile || hidden > 1 && row.height > height)
+                scroll(step * (panel.ofFile ? Theme.gapHuge : Math.min(hidden, height / 2)));
             else
-                panel.picked(Math.max(0, Math.min(count - 1, panel.chosen + step)));
+                pick(panel.chosen + step);
         }
         Keys.onUpPressed: go(-1)
         Keys.onDownPressed: go(1)
+        Keys.onPressed: event => {
+            const pages = event.key === Qt.Key_PageDown ? 1 : event.key === Qt.Key_PageUp ? -1 : 0;
+            const ends = event.key === Qt.Key_End ? 1 : event.key === Qt.Key_Home ? -1 : 0;
+            if (!pages && !ends)
+                return;
+            event.accepted = true;
+            if (pages || panel.ofFile)
+                scroll(pages ? pages * height * 0.8 : ends * contentHeight);
+            else
+                pick(ends > 0 ? count - 1 : 0);
+        }
         Keys.onReturnPressed: if (panel.chosen >= 0)
             panel.picked(panel.chosen)
 

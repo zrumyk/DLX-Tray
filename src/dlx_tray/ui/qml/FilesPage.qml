@@ -44,6 +44,9 @@ Item {
         return notesOf > 0 ? lists && list ? file.file_queue.notes_of(notesOf) : [] : notesOf < 0 && !lists ? file.notes : [];
     }
     readonly property bool showsNotes: notes.length > 0
+    // The notes of the next translation must not cover its file.
+    onShowsNotesChanged: if (!showsNotes)
+        Qt.callLater(forgetNotes)
     readonly property bool beside: width >= Theme.notesBesideWidth
     // A narrow window shows either the files or the notes.
     readonly property bool showsFiles: !showsNotes || beside
@@ -53,6 +56,10 @@ Item {
         notesOf = notesOf === key ? 0 : key;
         if (showsNotes && !beside)
             Qt.callLater(notesPanel.takeFocus);
+    }
+    function forgetNotes(): void {
+        if (!showsNotes)
+            notesOf = 0;
     }
     function closeNotes(): void {
         notesOf = 0;

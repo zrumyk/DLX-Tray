@@ -94,13 +94,7 @@ def _translate(shell: Shell, qtbot: QtBot) -> None:
 
 def _marks(shell: Shell) -> list[tuple[str, int]]:
     """The marks on the page with the numbers of their notes."""
-
-    def search(parent: QQuickItem) -> list[QQuickItem]:
-        found = [parent] if parent.objectName() in ("note_line", "note_sign") else []
-        return found + [each for child in parent.childItems() for each in search(child)]
-
-    marks = search(item(shell, "result_pane"))
-    return [(mark.objectName(), mark.property("modelData")["note"]) for mark in marks]
+    return [(spot.objectName(), spot.property("modelData")["note"]) for spot in _spots(shell)]
 
 
 def _show(source: str, target: str, *notes: str) -> NotesController:
@@ -122,6 +116,9 @@ def _show(source: str, target: str, *notes: str) -> NotesController:
         ("Without a quotation.", (0, 0)),
         # The source first and then the translation.
         ("«cat» became «кіт».", (6, 9)),
+        # Not the end of a longer word, and not the alternative that the note names later.
+        ("«ім»: them.", (0, 0)),
+        ("«дім» twice, «кіт» once.", (0, 0)),
         ("«»", (0, 0)),
         ("«кіт", (0, 0)),
     ],
@@ -132,6 +129,93 @@ def test_a_note_finds_its_words_only_if_they_are_clear(note: str, place: tuple[i
     # The emoji takes two places and the end of a line one.
     assert (mark["start"], mark["end"]) == place
     assert not notes.marks(50, 100)
+
+
+def test_words_of_a_language_without_spaces_are_found() -> None:
+    (mark,) = _show("x", "港が目を覚ます", "«目を覚ます»: 比喩").marks(0, 100)
+    assert (mark["start"], mark["end"]) == (2, 7)
+
+
+def _spots(shell: Shell) -> list[QQuickItem]:
+    def search(parent: QQuickItem) -> list[QQuickItem]:
+        found = [parent] if parent.objectName() in ("note_line", "note_sign") else []
+        return found + [each for child in parent.childItems() for each in search(child)]
+
+    return search(item(shell, "result_pane"))
+
+
+def _annotate(shell: Shell, text: str, *notes: str) -> None:
+    """Show a translation with notes for its only paragraph."""
+    use_ai(shell)
+    shell.tools.set_include_notes(True)
+    shell.translation.source_document.setPlainText("Source")
+    shell.translation.result_document.setPlainText(text)
+    found = tuple(PhilologicalNote(NoteKind.IDIOM, note) for note in notes)
+    segment = SegmentAnnotation(0, 0, (), (), found)
+    shell.notes.show(
+        TranslationAnnotations(StylisticRegister.NEUTRAL, (segment,)), "Source", text, False
+    )
+    QTest.qWait(60)
+
+
+@pytest.mark.parametrize(
+    ("words", "phrase"),
+    [
+        ("слово " * 12, "перша друга третя четверта шоста сьома восьма десята"),
+        ("كلمة " * 14, "الميناء يستيقظ قبل المدينة وتعود القوارب الأولى في الخامسة"),
+    ],
+    ids=["left to right", "right to left"],
+)
+def test_a_phrase_is_marked_on_all_of_its_lines(shell: Shell, words: str, phrase: str) -> None:
+    text = f"{words}{phrase} {words}".strip()
+    _annotate(shell, text, f"«{phrase}»: x", "About all.", "Also about all.")
+    result = item(shell, "result_text")
+    start = text.index(phrase)
+    for width in (1100, 700, 640):
+        shell.window.resize(width, 600)
+        QTest.qWait(80)
+        lines = [spot for spot in _spots(shell) if spot.objectName() == "note_line"]
+        heights = {_place(result, at).y() for at in range(start, start + len(phrase))}
+        # One piece for each line, and all of them together are as long as the phrase.
+        assert {round(line.y() + line.height() / 2) for line in lines} == {
+            round(height) for height in heights
+        }
+        assert len(lines) == len(heights) and all(line.width() > 20 for line in lines)
+        ends = [_place(result, at).x() for at in (start, start + len(phrase))]
+        first = min(lines, key=lambda line: line.y())
+        last = max(lines, key=lambda line: line.y())
+        for line, end in ((first, ends[0]), (last, ends[1])):
+            assert min(abs(line.x() - end), abs(line.x() + line.width() - end)) < 2
+    (sign,) = (spot for spot in _spots(shell) if spot.objectName() == "note_sign")
+    begins_right = _place(result, 0).x() > result.width() / 2
+    assert (sign.x() > result.width() / 2) == begins_right
+    # The sign stands for both notes about the paragraph.
+    assert not sign.property("chosen")
+    for note in (1, 2):
+        shell.notes.choose(note)
+        assert sign.property("chosen")
+    shell.notes.inspect(0, False)
+    assert shell.notes.chosen == 2
+
+
+def test_a_long_note_can_be_read_with_the_keys(shell: Shell) -> None:
+    shell.window.resize(640, 480)
+    _annotate(shell, "Гавань", "Long explanation. " * 20, "Short.")
+    rows = item(shell, "notes_list")
+    rows.forceActiveFocus()
+    row_height = rows.property("currentItem").height()
+    assert row_height > rows.height()
+    seen = 0.0
+    while shell.notes.chosen == 0:
+        seen = rows.property("contentY") + rows.height()
+        QTest.keyClick(shell.window, Qt.Key.Key_Down)
+    assert seen >= row_height - 1
+    QTest.keyClick(shell.window, Qt.Key.Key_Home)
+    assert shell.notes.chosen == 0 and rows.property("contentY") == 0
+    QTest.keyClick(shell.window, Qt.Key.Key_PageDown)
+    assert rows.property("contentY") > 0 and shell.notes.chosen == 0
+    QTest.keyClick(shell.window, Qt.Key.Key_End)
+    assert shell.notes.chosen == 1
 
 
 def test_marks_and_the_list_show_each_other(shell: Shell, ai: _Annotating, qtbot: QtBot) -> None:
@@ -250,6 +334,12 @@ def test_a_file_and_a_list_show_their_notes(
     qtbot.waitUntil(lambda: not item(shell, "save_file").isVisible())
     click(shell, "file_notes_close")
     assert item(shell, "save_file").isVisible() and item(shell, "file_notes").hasActiveFocus()
+    # The notes of the next translation do not open by themselves over its file.
+    click(shell, "file_notes")
+    shell.files.unsaved = False
+    shell.translate()
+    qtbot.waitUntil(lambda: shell.files.can_save and not shell.is_busy)
+    assert shell.files.notes and item(shell, "save_file").isVisible()
     shell.window.resize(1100, 700)
 
     shell.files.unsaved = False
