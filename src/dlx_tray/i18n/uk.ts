@@ -597,6 +597,10 @@
         <translation>Досягнуто ліміту запитів до сервісу перекладу.</translation>
     </message>
     <message>
+        <source>Gemini is overloaded for the free key, and the Google project of the paid key has reached its spend cap or has no credit left.</source>
+        <translation>Gemini перевантажений для безкоштовного ключа, а проєкт Google платного ключа досяг ліміту витрат або не має коштів.</translation>
+    </message>
+    <message>
         <source>The translation provider is unavailable.</source>
         <translation>Сервіс перекладу недоступний.</translation>
     </message>

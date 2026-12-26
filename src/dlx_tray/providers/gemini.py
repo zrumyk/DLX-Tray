@@ -182,7 +182,13 @@ class GeminiTranslator:
         in_file: bool = False,
     ) -> ExtractTermsResponse:
         dispatch = RequestDispatch(cancel or Event(), 0, 1, event_sleep, in_file=in_file)
-        return self._ask(extraction_call(request), AnalysisTier.STANDARD, dispatch, waits=True)
+        try:
+            return self._ask(extraction_call(request), AnalysisTier.STANDARD, dispatch, waits=True)
+        except ProviderUnavailableError as error:
+            # Nothing repeats this search, so the user has to know why the paid key did not help.
+            if isinstance(error.__cause__, GeminiSpendingLimitError):
+                raise error.__cause__ from None
+            raise
 
     def translate_block(
         self,
@@ -430,8 +436,14 @@ class GeminiTranslator:
                         raise
                 else:
                     raise
-            if failed is not None and keys["paid"] is None:
-                raise failed
+            if failed is None or keys["paid"] is not None:
+                continue
+            if no_money is None or not isinstance(failed, UnansweredRequestError):
+                raise failed from no_money
+            if ticket.plan == "free":
+                raise no_money
+            # The free key had little time, because the paid one was to take over. Now it gets all.
+            failed = None
 
     def _record(self, step: Callable[[], None]) -> None:
         """Write down how a request ended. A failure must not hide an answer that is paid for.

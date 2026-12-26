@@ -143,6 +143,12 @@ def reason_for(error: TranslationError) -> str:
         return translate("ErrorDialog", "Tray paused DLX requests after a rate limit.")
     if isinstance(error, RateLimitedError):
         return translate("ErrorDialog", "The translation provider is rate-limited.")
+    if isinstance(error.__cause__, GeminiSpendingLimitError):
+        return translate(
+            "ErrorDialog",
+            "Gemini is overloaded for the free key, and the Google project of the paid key "
+            "has reached its spend cap or has no credit left.",
+        )
     if isinstance(error, ProviderUnavailableError):
         return translate("ErrorDialog", "The translation provider is unavailable.")
     if isinstance(error, TextTooLongError):
