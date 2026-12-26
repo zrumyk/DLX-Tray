@@ -281,6 +281,7 @@ class TranslationJob:
             concurrency,
             pacing_sleep,
             clock=RequestStartClock(monotonic) if block_translator else None,
+            in_file=file_segments is not None,
         )
         batch_size = profile.max_segments if profile is not None else 1
         # What the official API has answered before, in case DLX fails.

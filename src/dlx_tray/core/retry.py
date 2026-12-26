@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from dlx_tray.core.models import (
+    FreeLimitPause,
     ProviderUnavailableError,
     RateLimitedError,
     TranslationCancelledError,
@@ -55,6 +56,8 @@ class RequestDispatch:
     on_start: Callable[[], None] = lambda: None
     clock: RequestStartClock | None = None
     ticket: DispatchTicket | None = None
+    # A file can wait longer for a free request than a text that the user looks at.
+    in_file: bool = False
     may_observe_cooldown: Callable[[DispatchTicket | None], bool] = lambda _ticket: True
 
 
@@ -176,7 +179,8 @@ def call_with_retry[T](
         except RETRYABLE_ERRORS as error:
             if cancel.is_set():
                 raise TranslationCancelledError("cancelled during the request") from error
-            if attempt >= policy.max_attempts:
+            planned = isinstance(error, FreeLimitPause)
+            if attempt >= policy.max_attempts and not planned:
                 raise
             if (
                 isinstance(error, RateLimitedError)
@@ -184,7 +188,7 @@ def call_with_retry[T](
                 and error.retry_after > policy.max_retry_after
             ):
                 raise
-            delay = policy.delay_for(error, attempt, rng)
+            delay = error.retry_after or 0.0 if planned else policy.delay_for(error, attempt, rng)
             if on_retry is not None:
                 on_retry(attempt, delay, error)
             try:
@@ -193,4 +197,5 @@ def call_with_retry[T](
             finally:
                 if on_retry_finished is not None:
                     on_retry_finished()
-            attempt += 1
+            # A planned pause is no failure, so it takes nothing from the retries.
+            attempt += not planned

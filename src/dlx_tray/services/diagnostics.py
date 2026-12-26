@@ -57,6 +57,7 @@ _SAFE_MESSAGES = re.compile(
     r"|Invalid saved window geometry encoding"
     r"|Qt could not restore the saved window geometry"
     r"|Gemini request failed \(HTTP \d{3}\)"
+    r"|Could not record the end of a Gemini request"
     r"|Invalid Gemini answer \(attempt \d\)"
     r"|Update (?:check|download) failed \((?:offline|rate_limited|unexpected|not_installable"
     r"|mismatch|disk)\)"
@@ -110,7 +111,11 @@ _ERROR_NAMES = frozenset(
         "CloudAuthError",
         "CloudQuotaExceededError",
         "GeminiDailyLimitError",
+        "GeminiOfflineError",
         "GeminiSpendingLimitError",
+        "GeminiUsageError",
+        "OwnSpendLimitError",
+        "FreeLimitPause",
         "UnansweredRequestError",
         "CloudEditorialCheckError",
         "DlxAuthError",

@@ -7,18 +7,22 @@ from threading import Event
 from unittest.mock import Mock
 
 import pytest
+import respx
 from docx import Document
 from PySide6.QtCore import QMetaObject, QObject, QPoint, QPointF, Qt, QUrl
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.fakes.fake_dlx import FakeDLX, FakeDLXFactory
+from tests.fakes.fake_gemini import gemini_route, translate_all
 from tests.ui.qml_view import choose_file, click, item, open_page
 
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RetryPolicy
 from dlx_tray.providers.deeplx import DeeplxTranslator
+from dlx_tray.providers.gemini import GeminiTranslator
+from dlx_tray.providers.gemini_usage import GeminiUsage
 from dlx_tray.services.cache import TranslationCache
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.services.recovery import RecoveryStore
@@ -307,6 +311,56 @@ def test_the_waits_of_the_job_itself_are_pauses_too(
         _add(shell, qtbot, _write(tmp_path, four="Four"))
         _translate(shell, qtbot)
         assert _states(queue) == ["done"] * 3 + ["waiting"] and queue.stopped
+
+
+def test_planned_pauses_of_the_free_gemini_key_never_stop_the_queue(
+    shell: Shell, qtbot: QtBot, tmp_path: Path, respx_mock: respx.MockRouter
+) -> None:
+    gemini_route(respx_mock, "translate").mock(side_effect=translate_all)
+    now = [1_800_000_000.0]
+    pauses: list[float] = []
+
+    def sleep(seconds: float, cancel: Event) -> bool:
+        pauses.append(seconds)
+        now[0] += seconds
+        return not cancel.is_set()
+
+    usage = GeminiUsage(tmp_path / "usage.sqlite3", now=lambda: now[0])
+    translator = GeminiTranslator({"free": "fixture", "paid": None}, usage)
+    job = TranslationJob(
+        translator=translator,
+        request_delay=0,
+        sleep=sleep,
+        retry_policy=RetryPolicy(max_attempts=1),
+    )
+    shell.set_dlx_connection("Using Gemini", job)
+    open_page(shell, "files")
+    # Every part fills a request, so the file needs more than four minutes of the free plan.
+    text = "\n\n".join(f"{number} " + "word " * 2_300 for number in range(22))
+    queue = _add(shell, qtbot, _write(tmp_path, long=text, short="Two"))
+    _translate(shell, qtbot)
+    assert _states(queue) == ["done", "done"] and not queue.stopped
+    assert len(pauses) > 3
+
+
+def test_a_used_up_gemini_key_keeps_the_other_files(
+    shell: Shell, qtbot: QtBot, tmp_path: Path, respx_mock: respx.MockRouter
+) -> None:
+    route = gemini_route(respx_mock, "translate").respond(
+        429, json={"error": {"message": "limit: 20 requests per day. Please retry in 2h."}}
+    )
+    usage = GeminiUsage(tmp_path / "usage.sqlite3")
+    translator = GeminiTranslator({"free": "fixture", "paid": None}, usage)
+    shell.set_dlx_connection("Using Gemini", TranslationJob(translator=translator, request_delay=0))
+    open_page(shell, "files")
+    queue = _add(shell, qtbot, _three(tmp_path))
+    _translate(shell, qtbot)
+    assert _states(queue) == ["failed", "waiting", "waiting"] and queue.stopped
+    assert "no requests left for today. It works again at" in item(shell, "list_note").property(
+        "text"
+    )
+    assert route.call_count == 1
+    assert "The other files still wait." in item(shell, "list_note").property("text")
 
 
 def test_two_silent_files_stop_the_queue(

@@ -420,7 +420,7 @@ Item {
                 enabled: page.shell.ai_tools.available
 
                 Note {
-                    text: page.shell.ai_tools.available ? qsTr("The app asks Google directly with your own keys. One key is enough. With both, the free one goes first.") : qsTr("AI translation is off for now. The keys that are saved here stay.")
+                    text: page.shell.ai_tools.available ? qsTr("The app asks Google directly with your own keys. One key is enough. With both, the free one goes first, and the paid one takes over when the free one is used up.") : qsTr("AI translation is off for now. The keys that are saved here stay.")
                 }
                 Line {
                     label: qsTr("Free Gemini key")
@@ -469,6 +469,54 @@ Item {
                         objectName: "gemini_message"
                         text: page.settings.gemini_message
                     }
+                }
+                Line {
+                    label: qsTr("Spend limit for a day ($)")
+                    note: page.overrides.gemini_daily_limit ?? ""
+
+                    Count {
+                        field: "gemini_daily_limit"
+                        label: qsTr("Spend limit for a day ($)")
+                        decimals: 2
+                        to: 1000
+                    }
+                }
+                Line {
+                    label: qsTr("Spend limit for a month ($)")
+                    note: page.overrides.gemini_monthly_limit ?? qsTr("The app counts with the prices of 26 December 2026. A limit in the Google project protects you as well.")
+
+                    Count {
+                        field: "gemini_monthly_limit"
+                        label: qsTr("Spend limit for a month ($)")
+                        decimals: 2
+                        to: 1000
+                    }
+                }
+                Line {
+                    label: qsTr("Wait for the free key, text (s)")
+                    note: page.overrides.gemini_text_pause ?? ""
+
+                    Count {
+                        field: "gemini_text_pause"
+                        label: qsTr("Wait for the free key, text (s)")
+                        to: 60
+                        stepSize: 5
+                    }
+                }
+                Line {
+                    label: qsTr("Wait for the free key, file (s)")
+                    note: page.overrides.gemini_file_pause ?? qsTr("If the free key is free again within this time, the app waits. Otherwise it uses the paid key.")
+
+                    Count {
+                        field: "gemini_file_pause"
+                        label: qsTr("Wait for the free key, file (s)")
+                        to: 60
+                        stepSize: 5
+                    }
+                }
+                Note {
+                    objectName: "gemini_usage"
+                    text: page.settings.gemini_usage
                 }
             }
         }

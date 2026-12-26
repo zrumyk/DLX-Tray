@@ -16,7 +16,13 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.conftest import FIXTURES_DIR, FakeDLXFactory
-from tests.fakes.fake_gemini import gemini_answer, gemini_input, gemini_route, translate_all
+from tests.fakes.fake_gemini import (
+    gemini_answer,
+    gemini_client,
+    gemini_input,
+    gemini_route,
+    translate_all,
+)
 from tests.ui.qml_view import choose_file, click, drag, file_result, item, press_keys, type_text
 
 from dlx_tray.contracts.cloud_v1 import ExtractedTerm, ExtractTermsResponse
@@ -41,9 +47,9 @@ pytestmark = pytest.mark.usefixtures("ai_available")
 
 
 @pytest.fixture
-def cloud(shell: Shell) -> GeminiTranslator:
+def cloud(shell: Shell, tmp_path: Path) -> GeminiTranslator:
     """Turn AI on and connect the shell to the mocked service."""
-    cloud = GeminiTranslator("fixture")
+    cloud = gemini_client(tmp_path, paid="fixture")
     shell.set_dlx_connection("Using Gemini", TranslationJob(translator=cloud, request_delay=0))
     shell.set_glossary_provider(cloud, 45_000)
     shell.translation.choose_source("EN")

@@ -5,16 +5,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, QDateTime, QLocale
 
 from dlx_tray.core.models import (
     AuthError,
+    CloudAuthError,
     CloudEditorialCheckError,
     DlxAuthError,
     DlxForbiddenError,
     GeminiDailyLimitError,
     GeminiSpendingLimitError,
+    GeminiUsageError,
     LocalCooldownError,
+    OwnSpendLimitError,
     ProviderUnavailableError,
     RateLimitedError,
     TextTooLongError,
@@ -31,6 +34,13 @@ class FailureText:
     heading: str
     reason: str
     choices: str
+
+
+def clock_time(moment: float) -> str:
+    """Write a time of the next 24 hours on the clock of the user."""
+    return QLocale().toString(
+        QDateTime.fromSecsSinceEpoch(round(moment)).time(), QLocale.FormatType.ShortFormat
+    )
 
 
 def describe_failure(failure: ChunkFailure) -> FailureText:
@@ -89,7 +99,23 @@ def reason_for(error: TranslationError) -> str:
     if isinstance(error, CloudEditorialCheckError):
         return translate("ErrorDialog", "Gemini could not complete the editorial check.")
     if isinstance(error, GeminiDailyLimitError):
-        return translate("ErrorDialog", "The Gemini key has no requests left for today.")
+        if error.resets_at is None:
+            return translate("ErrorDialog", "The Gemini key has no requests left for today.")
+        return translate(
+            "ErrorDialog",
+            "The free Gemini key has no requests left for today. It works again at {time}.",
+        ).format(time=clock_time(error.resets_at))
+    if isinstance(error, OwnSpendLimitError):
+        return translate(
+            "ErrorDialog",
+            "The next request could pass your spend limit for the paid Gemini key. "
+            "You can change it in Settings.",
+        )
+    if isinstance(error, GeminiUsageError):
+        return translate(
+            "ErrorDialog",
+            "The use of the Gemini key could not be recorded, so nothing was sent.",
+        )
     if isinstance(error, GeminiSpendingLimitError):
         return translate(
             "ErrorDialog", "The Google project has reached its spend cap or has no credit left."
@@ -98,6 +124,14 @@ def reason_for(error: TranslationError) -> str:
         return translate(
             "ErrorDialog",
             "Gemini did not answer. The request may have been billed, so it was not repeated.",
+        )
+    if isinstance(error, CloudAuthError) and error.free is not None:
+        return (
+            translate("ErrorDialog", "Google rejected the free Gemini key. Check it in Settings.")
+            if error.free
+            else translate(
+                "ErrorDialog", "Google rejected the paid Gemini key. Check it in Settings."
+            )
         )
     if isinstance(error, AuthError):
         return translate("ErrorDialog", "The translation provider rejected its credentials.")

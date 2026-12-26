@@ -126,7 +126,9 @@ class TermExtractionWorker(QObject):
                 cancel=self._cancel,
                 thinking_level=self._thinking_level,
             )
-            response = self._cloud.extract_terms(request, cancel=self._cancel)
+            response = self._cloud.extract_terms(
+                request, cancel=self._cancel, in_file=isinstance(self._content, SourceFile)
+            )
         except TranslationCancelledError:
             self.finished.emit(None)
         except Exception as exc:

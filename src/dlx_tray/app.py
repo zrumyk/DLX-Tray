@@ -36,6 +36,7 @@ from dlx_tray.providers.deepl_official import DeepLOfficialTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.providers.fallback import FallbackTranslator
 from dlx_tray.providers.gemini import GeminiTranslator, check_gemini_key
+from dlx_tray.providers.gemini_usage import GeminiLimits, GeminiUsage
 from dlx_tray.secrets import (
     GEMINI_PLANS,
     GeminiPlan,
@@ -170,11 +171,22 @@ def _run_window(
         plan: get_gemini_key(plan, gemini_overrides[plan]) for plan in GEMINI_PLANS
     }
 
+    gemini_usage = GeminiUsage(data_dir / "gemini-usage.sqlite3")
+
     def make_gemini() -> GeminiTranslator | None:
-        key = gemini_keys["free"] or gemini_keys["paid"]
-        if config.AI_AVAILABLE and key is not None:
-            return GeminiTranslator(key, diagnostics=diagnostics)
-        return None
+        if not config.AI_AVAILABLE or not any(gemini_keys.values()):
+            return None
+        limits = GeminiLimits(
+            settings.gemini_daily_limit,
+            settings.gemini_monthly_limit,
+            settings.gemini_text_pause,
+            settings.gemini_file_pause,
+        )
+        keys = dict(gemini_keys)
+        if keys["free"] == keys["paid"]:
+            # The same key twice, for example from the environment. It must not count as free.
+            keys["free"] = None
+        return GeminiTranslator(keys, gemini_usage, limits, diagnostics=diagnostics)
 
     gemini = make_gemini()
     dlx: DeeplxTranslator | None = None
@@ -534,7 +546,7 @@ def _run_window(
         settings = updated
         if changed_keys:
             gemini_keys = new_keys
-            gemini = make_gemini()
+        gemini = make_gemini()
         if shortcut_changed:
             configure_hotkey()
         if capture_changed:
@@ -601,6 +613,9 @@ def _run_window(
             save=save_preferences,
             check_key=_check_deepl_api_key,
             check_gemini_key=check_gemini_key if config.AI_AVAILABLE else None,
+            gemini_usage=(lambda: gemini_usage.summary(gemini_keys))
+            if config.AI_AVAILABLE
+            else None,
             clear_cache=cache.clear,
             autostart_registered=read_autostart(),
             set_autostart=autostart.set_registered if autostart.is_supported() else None,
