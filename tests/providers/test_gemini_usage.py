@@ -275,6 +275,60 @@ def test_original_failure_is_shown_when_the_paid_key_may_not_help(
     assert _keys(route) == ["free"]
 
 
+NO_MONEY = [_refusal(402, "prepayment credits are depleted"), _refusal(429, "monthly spending cap")]
+
+
+@pytest.mark.parametrize("no_money", NO_MONEY)
+def test_overloaded_free_key_is_tried_again_if_the_paid_one_has_no_money(
+    respx_mock: respx.MockRouter, send: Send, no_money: httpx.Response
+) -> None:
+    route = respx_mock.post(URL)
+    route.side_effect = [_refusal(503), no_money, gemini_answer(_one("Ok"))]
+    # The failure of the free key goes to the retry policy, which starts over.
+    with pytest.raises(ProviderUnavailableError):
+        send()
+    assert send() == "Ok"
+    assert _keys(route) == ["free", "paid", "free"]
+
+
+@pytest.mark.parametrize("no_money", NO_MONEY)
+def test_resting_free_key_is_waited_for_if_the_paid_one_has_no_money(
+    respx_mock: respx.MockRouter,
+    send: Send,
+    usage: GeminiUsage,
+    clock: Clock,
+    no_money: httpx.Response,
+) -> None:
+    usage.hold(
+        usage.reserve(ONLY_FREE, GeminiLimits(), SMALL, pause=0), 40, daily=False, allowed=None
+    )
+    route = respx_mock.post(URL)
+    route.side_effect = [no_money, gemini_answer(_one("Ok"))]
+    with pytest.raises(FreeLimitPause) as caught:
+        send()
+    assert caught.value.retry_after == pytest.approx(40, abs=1)
+    clock.now += 41
+    assert send() == "Ok"
+    assert _keys(route) == ["paid", "free"]
+    assert usage.summary(BOTH)["paid"].usd_month == 0
+
+
+@pytest.mark.parametrize("no_money", NO_MONEY)
+def test_missing_money_is_shown_if_the_free_key_cannot_help_today(
+    respx_mock: respx.MockRouter, send: Send, clock: Clock, no_money: httpx.Response
+) -> None:
+    route = respx_mock.post(URL)
+    route.side_effect = [_refusal(429, DAY), no_money]
+    with pytest.raises(GeminiSpendingLimitError):
+        send()
+    # Nor can a free project that has a spend cap of its own.
+    clock.now += 9 * 3600
+    route.side_effect = [_refusal(429, "monthly spending cap"), no_money]
+    with pytest.raises(GeminiSpendingLimitError):
+        send()
+    assert _keys(route) == ["free", "paid", "free", "paid"]
+
+
 def test_offline_request_uses_no_limit_and_no_second_key(
     respx_mock: respx.MockRouter, send: Send, usage: GeminiUsage
 ) -> None:
