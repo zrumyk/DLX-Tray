@@ -144,9 +144,10 @@ Item {
                 required property string source
                 required property string target
                 required property bool saved
+                required property bool by_ai
 
                 owner: list
-                label: [saved ? qsTr("Saved") : "", when, languages, source, target].filter(Boolean).join(". ")
+                label: [saved ? qsTr("Saved") : "", by_ai ? qsTr("AI") : "", when, languages, source, target].filter(Boolean).join(". ")
 
                 Item {
                     width: parent.width
@@ -181,12 +182,28 @@ Item {
                         Accessible.ignored: true
                     }
                 }
-                ThemedText {
+                Item {
                     width: parent.width
-                    text: entry.source
-                    elide: Text.ElideRight
-                    font.weight: Font.DemiBold
-                    Accessible.ignored: true
+                    height: first.height
+
+                    ThemedText {
+                        id: first
+                        width: parent.width - (sign.visible ? sign.width + Theme.gap : 0)
+                        text: entry.source
+                        elide: Text.ElideRight
+                        font.weight: Font.DemiBold
+                        Accessible.ignored: true
+                    }
+                    // Beside the languages it would cut their names in a narrow window.
+                    AiSign {
+                        id: sign
+                        objectName: "entry_ai"
+                        visible: entry.by_ai
+                        small: true
+                        onBar: false
+                        anchors.right: parent.right
+                        anchors.verticalCenter: first.verticalCenter
+                    }
                 }
                 ThemedText {
                     width: parent.width

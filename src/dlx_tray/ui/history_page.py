@@ -27,7 +27,7 @@ from dlx_tray.core.models import Language
 from dlx_tray.services.history import EntryStore, HistoryEntry, HistoryStore, SavedStore
 from dlx_tray.ui.history_controller import EntryController, HistoryController, SavedController
 from dlx_tray.ui.operations import Operations
-from dlx_tray.ui.philology_text import PROVIDER_NAMES
+from dlx_tray.ui.philology_text import AI_NAME, PROVIDER_NAMES
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.saved_controller import SavedTranslations
 from dlx_tray.ui.text_loader import TextLoader
@@ -41,6 +41,7 @@ class _Role(IntEnum):
     SOURCE = Qt.ItemDataRole.UserRole + 2
     TARGET = Qt.ItemDataRole.UserRole + 3
     SAVED = Qt.ItemDataRole.UserRole + 4
+    BY_AI = Qt.ItemDataRole.UserRole + 5
 
 
 class HistoryModel(QAbstractListModel):
@@ -97,6 +98,8 @@ class HistoryModel(QAbstractListModel):
             return f"{self.language(entry.source_lang)} → {self.language(entry.target_lang)}"
         if role == _Role.SAVED:
             return self.is_saved(index.row())
+        if role == _Role.BY_AI:
+            return AI_NAME in entry.provider.split(", ")
         if role == _Role.TARGET:
             return " ".join(entry.target_text[:_PREVIEW_CHARS].split())
         if role == _Role.SOURCE:
@@ -263,7 +266,9 @@ class EntriesPage[S: EntryStore](QObject):
         parts = [
             self._model.time_text(entry.created_at),
             self.tr("Provider: {name}").format(
-                name=PROVIDER_NAMES.get(entry.provider, entry.provider)
+                name=", ".join(
+                    PROVIDER_NAMES.get(name, name) for name in entry.provider.split(", ")
+                )
             ),
         ]
         return " · ".join([entry.file_name, *parts] if entry.file_name else parts)

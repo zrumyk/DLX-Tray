@@ -4,7 +4,9 @@ from PySide6.QtCore import QCoreApplication
 
 from dlx_tray.core.models import NoteKind, StylisticRegister
 
-PROVIDER_NAMES = {"cloud_ai": "Gemini", "dlx": "DLX", "deepl": "DeepL API"}
+# What the history calls the translations of AI.
+AI_NAME = "cloud_ai"
+PROVIDER_NAMES = {AI_NAME: "Gemini", "dlx": "DLX", "deepl": "DeepL API"}
 
 
 def register_label(register: StylisticRegister) -> str:

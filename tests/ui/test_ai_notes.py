@@ -149,7 +149,9 @@ def test_a_line_without_spaces_is_marked_to_its_edge(shell: Shell) -> None:
         moved = text[letters:]
         _annotate(shell, moved, "«口»: x")
         (line,) = _spots(shell)
-        assert line.width() > 5, letters
+        # Only this letter, and not what stands before it.
+        assert 5 < line.width() < 60, letters
+        assert abs(line.x() - _place(result, moved.index("口")).x()) < 2, letters
         assert line.x() + line.width() <= result.width(), letters
 
 

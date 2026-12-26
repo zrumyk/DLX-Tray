@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 from PySide6.QtCore import QPointF, Qt
+from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.fakes.fake_dlx import FakeDLXFactory
@@ -48,6 +49,7 @@ def _add(
     target: str = "Переклад",
     file_name: str | None = None,
     annotations: TranslationAnnotations | None = None,
+    provider: str = "dlx",
 ) -> None:
     store.add(
         source_lang=Language.EN,
@@ -55,7 +57,7 @@ def _add(
         source_text=source,
         target_text=target,
         file_name=file_name,
-        provider="dlx",
+        provider=provider,
         annotations=annotations,
     )
 
@@ -104,6 +106,24 @@ def test_entries_are_searched_browsed_and_opened(
     assert item(shell, "result_text").property("text") == "ALPHA"
     assert shell.selected_languages == (Language.EN, Language.UK)
     assert not item(shell, "notes_list").isVisible()
+
+
+def test_translations_by_ai_have_a_sign(
+    shell: Shell, store: HistoryStore, show: Callable[[], None]
+) -> None:
+    # Some texts had parts from the cache of another service.
+    for source, provider in (("alpha", "dlx"), ("beta", "cloud_ai"), ("gamma", "dlx, cloud_ai")):
+        _add(store, source, provider=provider)
+    show()
+
+    def signs(parent: QQuickItem) -> list[bool]:
+        found = [parent.isVisible()] if parent.objectName() == "entry_ai" else []
+        return found + [each for child in parent.childItems() for each in signs(child)]
+
+    QTest.qWait(50)
+    assert sorted(signs(item(shell, "history_list_view"))) == [False, True, True]
+    # The newest entry is chosen first.
+    assert "Provider: DLX, Gemini" in item(shell, "history_heading").property("text")
 
 
 def test_deleting_and_clearing(
