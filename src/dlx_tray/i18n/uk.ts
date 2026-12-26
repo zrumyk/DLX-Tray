@@ -2412,6 +2412,10 @@
         <translation>Текст розпізнано.</translation>
     </message>
     <message>
+        <source>The price is known after the text is read.</source>
+        <translation>Ціну буде видно, коли текст прочитано.</translation>
+    </message>
+    <message>
         <source>Save the translated image</source>
         <translation>Зберегти перекладене зображення</translation>
     </message>
@@ -2494,6 +2498,14 @@
     <message>
         <source>Translation: %1</source>
         <translation>Переклад: %1</translation>
+    </message>
+    <message>
+        <source>Notes: %1</source>
+        <translation>Нотатки: %1</translation>
+    </message>
+    <message>
+        <source>AI gets only the text, not the image.</source>
+        <translation>ШІ отримує лише текст, а не зображення.</translation>
     </message>
     <message>
         <source>If it is in another language, choose it above.</source>

@@ -69,6 +69,11 @@ class AiWork(QObject):
             and translation.job_cost is not None
         )
 
+    @qt_property(str, notify=changed)
+    def page(self) -> str:
+        """The page that the translation belongs to. The user can open another one meanwhile."""
+        return self._translation.running_page if self.running else ""
+
     @qt_property(bool, notify=changed)
     def paid(self) -> bool:
         """Whether the paid key is asked, or has answered a part."""

@@ -7,6 +7,8 @@ RowLayout {
 
     required property var work
     required property var operations
+    // What else the user should know meanwhile.
+    property string remark
 
     // The work has ended while the keyboard was on Cancel.
     signal ended
@@ -54,6 +56,15 @@ RowLayout {
             Layout.fillWidth: true
             visible: text
             text: row.work.note
+            color: Theme.muted
+            font.pixelSize: Theme.smallText
+            Accessible.role: Accessible.StaticText
+            Accessible.name: text
+        }
+        ElidedText {
+            Layout.fillWidth: true
+            visible: text
+            text: row.remark
             color: Theme.muted
             font.pixelSize: Theme.smallText
             Accessible.role: Accessible.StaticText

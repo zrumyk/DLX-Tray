@@ -113,6 +113,11 @@ class AiPrices(QObject):
             plans = plans - {"free"}
         return plans
 
+    @qt_property(bool, notify=changed)
+    def can_cost(self) -> bool:
+        """Whether the paid key can be asked."""
+        return self._tools.ai_mode and "paid" in self._plans
+
     @property
     def has_paid_key(self) -> bool:
         return self._translator is not None and "paid" in self._translator.plans

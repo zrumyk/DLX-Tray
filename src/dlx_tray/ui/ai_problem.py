@@ -87,7 +87,8 @@ def describe_problem(
 ) -> Problem:
     """Name what happened to a part of a text or a file. ``price`` is the one of another try."""
     translate = QCoreApplication.translate
-    done = failure.number - 1
+    # An image is drawn only from a whole translation, so its finished parts go too.
+    done = failure.number - 1 if failure.page != "images" else 0
     partly = (
         translate("AiProblem", "{done} of {total} parts are translated and stay.").format(
             done=done, total=failure.total

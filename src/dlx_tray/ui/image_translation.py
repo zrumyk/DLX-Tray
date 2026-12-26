@@ -29,12 +29,15 @@ from PySide6.QtGui import (
     QTextDocument,
 )
 
+from dlx_tray.core import chunker
 from dlx_tray.core.models import Language, MissingTerm, TermGlossary, TranslationOptions
 from dlx_tray.core.pipeline import JobResult
 from dlx_tray.services import ocr
 from dlx_tray.services.history import Translation
 from dlx_tray.services.picture_text import PARAGRAPH, Paragraph
+from dlx_tray.ui.ai_cost import JobCost
 from dlx_tray.ui.images_page import ImagesPage, PictureProvider
+from dlx_tray.ui.notes_controller import describe_notes
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.term_changes import Shown
 from dlx_tray.ui.term_hint import TermHint
@@ -62,6 +65,8 @@ class _Request:
     preview: QImage
     image: QImage
     glossaries: tuple[TermGlossary, ...]
+    # The choices for AI, or nothing for the standard translation.
+    options: TranslationOptions | None
 
     @property
     def text(self) -> str:
@@ -162,6 +167,9 @@ class ImageTranslation(QObject):
         self._stage: Stage = ""
         self._request: _Request | None = None
         self._worker: TranslationWorker | None = None
+        # Its cost is named even if the user has left it.
+        self._asked: TranslationWorker | None = None
+        self._cost: JobCost | None = None
         self._drawing: _Drawing | None = None
         # Also the ones whose picture nobody waits for.
         self._running: set[_Drawing] = set()
@@ -252,6 +260,34 @@ class ImageTranslation(QObject):
     def term_hint(self) -> QObject:
         return self.hint
 
+    # A translation by AI
+
+    @qt_property("QVariantMap", notify=changed)
+    def cost(self) -> dict[str, object]:
+        """The sign under a translation by AI, or nothing."""
+        cost = self._cost
+        if self._stage != "done" or cost is None:
+            return {}
+        return {"text": cost.text, "brief": cost.brief, "paid": cost.is_paid}
+
+    @qt_property("QVariantList", notify=changed)
+    def notes(self) -> list[dict[str, object]]:
+        return describe_notes(self._answer.annotations) if self._answer is not None else []
+
+    @property
+    def made_with(self) -> tuple[TranslationOptions, tuple[Language, Language]] | None:
+        """The choices for AI behind the shown translation, and its languages."""
+        request = self._request
+        if self._stage != "done" or request is None or request.options is None:
+            return None
+        return request.options, (request.source, request.target)
+
+    @property
+    def lengths(self) -> tuple[int, ...]:
+        """The paragraphs of the text, for the price."""
+        texts = (paragraph.text for paragraph in self._page.paragraphs)
+        return tuple(chunker.utf16_len(text) for text in texts if text.strip())
+
     @qt_property(str, notify=changed)
     def detected_name(self) -> str:
         detected = self.detected_source
@@ -302,7 +338,18 @@ class ImageTranslation(QObject):
     # Interface for the shell
 
     @property
-    def result(self) -> tuple[Translation, JobResult, tuple[TermGlossary, ...]] | None:
+    def result(
+        self,
+    ) -> (
+        tuple[
+            Translation,
+            JobResult,
+            tuple[TermGlossary, ...],
+            JobCost | None,
+            TranslationOptions | None,
+        ]
+        | None
+    ):
         """What the Text page can take over, with the glossaries of the translation."""
         if self._stage != "done" or self._request is None or self._answer is None:
             return None
@@ -314,9 +361,10 @@ class ImageTranslation(QObject):
             target_text=document_text(self.document),
             provider=", ".join(providers),
         )
-        return shown, self._answer, self._request.glossaries
+        request = self._request
+        return shown, self._answer, request.glossaries, self._cost, request.options
 
-    def start(self, options: TranslationOptions) -> None:
+    def start(self, options: TranslationOptions, *, ai: bool = False) -> None:
         paragraphs = tuple(self._page.paragraphs)
         if self._stage == "translating" or not paragraphs:
             return
@@ -339,15 +387,17 @@ class ImageTranslation(QObject):
             self._page.preview,
             self._page.image,
             options.term_glossaries,
+            options if ai else None,
         )
         worker = self._translation.translate_apart(
-            request.text, request.source, request.target, options, self._finished
+            request.text, request.source, request.target, options, self._finished, ai=ai
         )
         if worker is None:
             self._set_stage("")
             return
         self._request = request
-        self._worker = worker
+        self._worker = self._asked = worker
+        self._cost = worker.cost
         self._set_stage("translating")
 
     @Slot()
@@ -361,7 +411,7 @@ class ImageTranslation(QObject):
             self._set_stage("")
 
     def _forget(self) -> None:
-        self._worker = self._request = self._drawing = self._answer = None
+        self._worker = self._request = self._drawing = self._answer = self._cost = None
         self._provider.images.pop(_PICTURE, None)
         self._provider.large.pop(_LARGE, None)
         self._note = ""
@@ -374,6 +424,9 @@ class ImageTranslation(QObject):
         """The translation, for the comparison with the glossaries of now."""
         request, answer = self._request, self._answer
         if self._stage != "done" or request is None or answer is None or self.outdated:
+            return None
+        if request.options is not None:
+            # The terms of AI are among its choices.
             return None
         return Shown(
             answer,
@@ -444,6 +497,11 @@ class ImageTranslation(QObject):
 
     @Slot(object)
     def _stopped(self, worker: object) -> None:
+        asked, self._asked = self._asked, None
+        if worker is asked and asked is not None and asked.cost is not None:
+            unfinished = self._answer is None or worker is not self._worker
+            if unfinished and asked.cost.amount:
+                self._translation.message_changed.emit(self._translation.cancelled_text(asked.cost))
         # A translation that failed or was cancelled leaves the text to the user.
         if worker is self._worker and self._stage == "translating" and self._drawing is None:
             self.leave()

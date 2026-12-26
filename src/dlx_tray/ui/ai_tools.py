@@ -185,7 +185,13 @@ class AiTools(QObject):
 
     @qt_property(bool, notify=changed)
     def can_extract(self) -> bool:
-        return self.can_change and not self._translation.is_loading and self._translation.has_source
+        translation = self._translation
+        return (
+            self.can_change
+            and translation.page != "images"
+            and not translation.is_loading
+            and translation.has_source
+        )
 
     @Slot()
     def extract_terms(self) -> None:

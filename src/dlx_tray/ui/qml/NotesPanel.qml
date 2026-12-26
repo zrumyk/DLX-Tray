@@ -12,6 +12,8 @@ Rectangle {
     property int chosen: -1
     property bool ofFile: false
     property bool closes: true
+    // A part of another panel has no frame and no button of its own.
+    property bool inner: false
     property string closeHint: qsTr("Close the notes")
     // What stands here before there are notes.
     property string placeholder
@@ -33,7 +35,7 @@ Rectangle {
 
     radius: Theme.panelRadius
     color: Theme.surface
-    border.width: list.activeFocus && Theme.showsFocus ? Theme.focusWidth : 1
+    border.width: list.activeFocus && Theme.showsFocus ? Theme.focusWidth : inner ? 0 : 1
     border.color: list.activeFocus && Theme.showsFocus ? Theme.ink : Theme.line
     Accessible.role: Accessible.Pane
     Accessible.name: title.text
@@ -60,6 +62,7 @@ Rectangle {
     ActionButton {
         id: close
         objectName: panel.prefix + "notes_close"
+        visible: !panel.inner
         anchors.right: parent.right
         anchors.rightMargin: 8
         y: 6
