@@ -207,7 +207,7 @@ Clear the checkbox and save to remove the startup entry. Windows can also disabl
 
 ## Gemini AI
 
-> Released versions from 3.1.1 to 4.8.0 show AI as "Coming soon". This section describes the development branch.
+> AI needs version 4.9.0 or later. Versions from 3.1.1 to 4.8.0 show it as "Coming soon".
 
 AI uses Google Gemini with your own keys. Enter them in **Settings → Gemini AI** and select
 **Check the keys**. They are kept in Windows Credential Manager, and the app asks Google directly.
@@ -226,14 +226,15 @@ The picture shows an invented example.
 - **Standard or AI.** Choose **AI** above a text or above your files. **Text** and **Files** have their own switch,
   style, and notes, and a sign beside the name of the page shows where AI is on. Every start begins with **Standard**.
   With AI on, a switch, a style, or a language sends nothing. Only **Translate** and **Find terms…** do. The **Text** page
-  keeps the last translation of both services, so you can compare them. Images, the screen view, the popup, and translation
-  while typing use DLX. **Open in AI** in the popup puts the selected text on the **Text** page and waits for **Translate**.
+  keeps the last translation of both services, so you can compare them. The **Images** page, the screen view, the popup, and
+  translation while typing work without AI. **Open in AI** in the popup puts the selected text on the **Text** page and waits for **Translate**.
 - **What Google gets**: the text, the terms of your glossaries that fit it, what you wrote about the text, and the reviewed
-  terms and brief of a document. It gets no file, no image, and no file name.
+  terms and brief of a document. With **Translate images** it also gets the text of the images in a file.
+  It gets no file, no image, and no file name.
 - **To stop**, choose **Standard**. To remove a key, clear its field in Settings and save.
 - **The price.** Beside **Translate** stands what the text usually costs with the paid key and what it rarely reaches, or
   **Free** if you have only a free one.
-  It is an estimate from the length and your choices. The translation then says which key has answered and what it cost.
+  It is an estimate from the length and your choices. The text of images in a file comes on top, so a scan shows no price. The translation then says which key has answered and what it cost.
   "Up to" means that Google may have charged for a request that brought no answer.
 - **While you wait**, fine waves move on the sheet and the app names the key that works. A gold thread in the waves stands for
   the paid key. If something stops AI, the sheet says why and offers what helps. The finished part stays, and nothing is
@@ -248,8 +249,8 @@ The picture shows an invented example.
 - **Files for half the price.** With this option in Settings, files on the paid key use the Flex requests of Google. An
   answer can take 1 to 15 minutes, and Google can refuse it when it is busy.
 - **Context blocks.** A request holds up to 12,000 UTF-16 units, and up to three run at once. **More
-  careful** in **More** lets the model think longer and is off again after a restart. It uses up to 8,000 units and two requests at once, and costs two
-  to four times as much. Results appear in the order of the source.
+  careful** in **More** lets the model think longer and is off again after a restart. It uses up to 8,000 units and two requests at once, and usually costs
+  about twice as much, sometimes more for a neutral text. Results appear in the order of the source.
 - **Six styles.** Choose Neutral, Literary, Academic, Journalistic, Official, or Literal. Under **More**, say what the
   text is about: the period, the field, or the readers.
 
@@ -376,7 +377,8 @@ and maximum are 45,000.
 | `4.5.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.5.0) | Glossaries with DLX, language choice and repeat over the screen, and translation in opened images |
 | `4.6.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.6.0) | New interface with the pages at the top, glossaries beside the text, files as drawings with a choice of format, and translated images that can be saved |
 | `4.7.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.7.0) | Unsaved translations survive a shutdown, all text of Word files, the language of text in images, a backup, and a new look of Setup |
-| `4.8.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Several files at once, and translated text in the images of Word, PowerPoint, Excel, and PDF files |
+| `4.8.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.8.0) | Several files at once, and translated text in the images of Word, PowerPoint, Excel, and PDF files |
+| `4.9.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | AI with your own Gemini keys: six styles, notes beside the translation, the price before the click, and limits for the money |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 
