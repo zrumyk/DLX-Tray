@@ -14,6 +14,7 @@ from typing import Any, Literal
 from PySide6.QtCore import (
     QAbstractListModel,
     QByteArray,
+    QCoreApplication,
     QLocale,
     QModelIndex,
     QObject,
@@ -324,6 +325,9 @@ class FileQueue(QObject):
     def _cost_words(entry: _Entry, cost: JobCost) -> str:
         if entry.state in ("done", "saved"):
             return cost.text
+        if entry.state == "working" and cost.working == "paid":
+            translate = QCoreApplication.translate
+            return " · ".join(filter(None, (translate("AiWork", "paid key"), cost.settled)))
         # A free file says nothing before its end. Money is named as soon as it is spent.
         return cost.amount
 

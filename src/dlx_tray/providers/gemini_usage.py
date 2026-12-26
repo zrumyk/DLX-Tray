@@ -191,13 +191,12 @@ class GeminiUsage:
             now = self._now()
             self._release(connection, release)
             wait = resets_at = None
-            affordable = False
+            affordable = monthly = False
             if paid is not None:
                 today, month = self._spent(connection, now)
                 needed = expected.usd + (later.usd if later is not None else 0.0)
-                affordable = (
-                    today + needed <= limits.daily_usd and month + needed <= limits.monthly_usd
-                )
+                monthly = month + needed > limits.monthly_usd
+                affordable = today + needed <= limits.daily_usd and not monthly
             if free is not None:
                 key = _fingerprint(free)
                 until, daily, per_minute = self._hold(connection, key, now)
@@ -218,7 +217,9 @@ class GeminiUsage:
                     held = self._insert(connection, key, "paid", now, later.usd, state="held")
                     return replace(ticket, held=held.id)
                 if not affordable and wait is None:
-                    raise OwnSpendLimitError("The spend limit of the user is reached")
+                    raise OwnSpendLimitError(
+                        "The spend limit of the user is reached", monthly=monthly
+                    )
         if wait is not None:
             raise FreeLimitPause("The free Gemini key has to rest", wait)
         raise GeminiDailyLimitError("The free Gemini key has no requests left today", resets_at)

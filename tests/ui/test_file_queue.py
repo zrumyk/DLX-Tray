@@ -333,7 +333,7 @@ def test_planned_pauses_of_the_free_gemini_key_never_stop_the_queue(
         sleep=sleep,
         retry_policy=RetryPolicy(max_attempts=1),
     )
-    shell.set_dlx_connection("Using Gemini", job)
+    shell.set_dlx_connection("AI is ready", job)
     open_page(shell, "files")
     # Every part fills a request, so the file needs more than four minutes of the free plan.
     text = "\n\n".join(f"{number} " + "word " * 2_300 for number in range(22))
@@ -351,7 +351,7 @@ def test_a_used_up_gemini_key_keeps_the_other_files(
     )
     usage = GeminiUsage(tmp_path / "usage.sqlite3")
     translator = GeminiTranslator({"free": "fixture", "paid": None}, usage)
-    shell.set_dlx_connection("Using Gemini", TranslationJob(translator=translator, request_delay=0))
+    shell.set_dlx_connection("AI is ready", TranslationJob(translator=translator, request_delay=0))
     open_page(shell, "files")
     queue = _add(shell, qtbot, _three(tmp_path))
     _translate(shell, qtbot)

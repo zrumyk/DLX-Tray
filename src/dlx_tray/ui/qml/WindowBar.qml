@@ -56,6 +56,7 @@ Rectangle {
         collapsed: bar.narrow
         checked: target === bar.page
         ai: bar.tools.ai_pages.includes(page)
+        asks: page !== "" && bar.shell.ai_problem.waits === true && bar.shell.ai_problem.page === page
         focusPolicy: bar.stop === entry ? Qt.StrongFocus : Qt.ClickFocus
         onClicked: if (target >= 0) bar.opened(target)
         Keys.onPressed: event => bar.move(event)

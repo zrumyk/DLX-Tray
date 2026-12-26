@@ -250,6 +250,8 @@ class RequestReport:
     usd: float = 0.0
     # Whether the cost comes from the counts of the service and not from an estimate.
     exact: bool = True
+    # After how many silent seconds the paid key is asked instead of a free one.
+    gives_way_after: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -327,6 +329,11 @@ class GeminiDailyLimitError(CloudQuotaExceededError):
 
 class OwnSpendLimitError(CloudQuotaExceededError):
     """The next request could cost more than the user allows."""
+
+    def __init__(self, message: str = "", *, monthly: bool = False) -> None:
+        super().__init__(message)
+        # The limit of the month, or else the one of the day.
+        self.monthly = monthly
 
 
 class GeminiUsageError(TranslationError):

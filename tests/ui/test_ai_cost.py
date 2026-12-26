@@ -135,7 +135,7 @@ def connect(shell: Shell, tmp_path: Path) -> Connect:
         job = TranslationJob(
             translator=client, request_delay=0, retry_policy=RetryPolicy(max_attempts=1)
         )
-        shell.set_dlx_connection("Using Gemini", job, select_job=lambda _options, _ai: job)
+        shell.set_dlx_connection("AI is ready", job, select_job=lambda _options, _ai: job)
         shell.set_ai_prices(client, GeminiLimits())
 
     return connect
@@ -272,8 +272,8 @@ def test_a_skipped_part_does_not_hide_the_money(
     connect(paid="b")
     shell.translation.source_document.setPlainText(f"{first}\n\n{second}")
     click(shell, "translate")
-    qtbot.waitUntil(lambda: bool(shell.failure))
-    shell.answer_failure("skip")
+    qtbot.waitUntil(lambda: bool(shell.ai_problem))
+    shell.answer_problem("skip")
     qtbot.waitUntil(lambda: not shell.is_busy)
     assert shell.text_cost["text"] == "paid, 0.3 cents"
     shell.translation.source_document.setPlainText("Other")
@@ -307,7 +307,7 @@ def test_a_repeated_file_keeps_its_first_cost_and_a_cached_one_is_free(
         paths.append(QUrl.fromLocalFile(str(path)))
     open_page(shell, "files")
     use_ai(shell)
-    shell.set_dlx_connection("Using Gemini", job, select_job=lambda _options, _ai: job)
+    shell.set_dlx_connection("AI is ready", job, select_job=lambda _options, _ai: job)
     shell.set_ai_prices(client, GeminiLimits())
     shell.open_files(paths)
     queue = shell.files.queue
@@ -368,8 +368,8 @@ def test_a_cancelled_text_without_a_request_names_no_cost(
     connect(paid="b")
     shell.translation.source_document.setPlainText("Text")
     click(shell, "translate")
-    qtbot.waitUntil(lambda: bool(shell.failure))
-    shell.answer_failure("cancel")
+    qtbot.waitUntil(lambda: bool(shell.ai_problem))
+    shell.answer_problem("cancel")
     qtbot.waitUntil(lambda: not shell.is_busy)
     assert not shell.text_cost and shell.status.text == "Translation cancelled."
 

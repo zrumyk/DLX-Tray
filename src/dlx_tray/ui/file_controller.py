@@ -12,7 +12,13 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtGui import QTextDocument
 
-from dlx_tray.core.models import Language, MissingTerm, PhilologicalNote, TermGlossary
+from dlx_tray.core.models import (
+    Language,
+    MissingTerm,
+    PhilologicalNote,
+    TermGlossary,
+    TranslationOptions,
+)
 from dlx_tray.fileio.translation import SourceFile, SourceOverwriteError
 from dlx_tray.ui.ai_cost import JobCost
 from dlx_tray.ui.explorer import select_in_explorer
@@ -51,6 +57,7 @@ class _Translated:
     made_with: MadeWith | None
     # For a translation with AI.
     cost: JobCost | None = None
+    options: TranslationOptions | None = None
 
 
 class FileController(QObject):
@@ -188,6 +195,11 @@ class FileController(QObject):
     def details(self) -> str:
         """The length of the text and the size of the file."""
         return self._details
+
+    @property
+    def ai_options(self) -> TranslationOptions | None:
+        """The choices for AI behind the translation of the open file."""
+        return self._translated.options if self._translated is not None else None
 
     @qt_property(str, notify=changed)
     def cost(self) -> str:
@@ -565,6 +577,7 @@ class FileController(QObject):
                 result.preview.detected_source,
                 made_with,
                 translation.job_cost,
+                translation.running_options,
             )
             if self._format not in self._suffixes:
                 self._format = self._suffixes[0]

@@ -62,6 +62,8 @@ class ChunkFailure:
     error: TranslationError
     in_file: bool
     count: int
+    # All requests with AI of the job. Several parts run at once, so none belongs to one part.
+    cost: JobCost | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +86,25 @@ class MadeWith:
         return self.glossaries
 
 
+@dataclass(frozen=True, slots=True)
+class _Sheet:
+    """What one service has shown for a text, while the user looks at the other one."""
+
+    source: str
+    languages: tuple[Language, Language]
+    text: str
+    # Nothing for a part of a translation.
+    translation: Translation | None
+    missing_terms: tuple[MissingTerm, ...]
+    hinted: tuple[TermGlossary, ...]
+    made_with: MadeWith | None
+    cost: JobCost | None
+    options: TranslationOptions | None
+    # Whether a part of the source has no translation.
+    is_partly: bool
+    detected: Language | None
+
+
 class TranslationController(QObject):
     # Whether actions are available: connection, languages, detected source or input changed.
     state_changed = Signal()
@@ -99,6 +120,8 @@ class TranslationController(QObject):
     settings_requested = Signal()
     # A new translation replaces the previous result.
     started = Signal()
+    # The other service shows its own sheet for the text.
+    sheet_changed = Signal()
     file_finished = Signal(object)
     # A request to AI began or ended.
     cost_changed = Signal()
@@ -173,7 +196,12 @@ class TranslationController(QObject):
         self.job_cost: JobCost | None = None
         self._costs: dict[QTextDocument, JobCost | None] = {}
         # Sources whose translation lacks a part, which is no reason to hide what it cost.
-        self._partly: set[QTextDocument] = set()
+        self._partly: dict[QTextDocument, tuple[Language, Language]] = {}
+        # The choices for AI behind each translation.
+        self._chosen: dict[QTextDocument, TranslationOptions | None] = {}
+        self.running_options: TranslationOptions | None = None
+        # The sheets of the Text page for AI and for the standard translation.
+        self._sheets: dict[bool, _Sheet] = {}
         self._count_timer = QTimer(self)
         self._count_timer.setSingleShot(True)
         self._count_timer.setInterval(_COUNT_DELAY_MS)
@@ -217,7 +245,7 @@ class TranslationController(QObject):
     def _source_edited(self) -> None:
         # The language can be detected before the loader has put in the rest of a long text.
         if not self.is_loading:
-            self._partly.discard(self.source_document)
+            self._partly.pop(self.source_document, None)
             self.detected_source = None
             self._translated.pop(self.source_document, None)
         # Count a short text at once and a long one after a pause in editing.
@@ -270,8 +298,16 @@ class TranslationController(QObject):
 
     def cost_of(self, document: QTextDocument) -> JobCost | None:
         """What the present translation of a source has cost, if this session knows it."""
-        shown = document in self._partly or self._current(document) is not None
+        shown = self._is_partly(document) or self._current(document) is not None
         return self._costs.get(document) if shown else None
+
+    def _is_partly(self, document: QTextDocument) -> bool:
+        """Whether a part of the present source is translated into the chosen language."""
+        return self._partly.get(document) == self.languages
+
+    def options_of(self, document: QTextDocument) -> TranslationOptions | None:
+        """The choices for AI behind the present translation of a source."""
+        return self._chosen.get(document) if self._current(document) is not None else None
 
     def detected_for(self, document: QTextDocument) -> Language | None:
         if document is self.source_document:
@@ -460,13 +496,15 @@ class TranslationController(QObject):
         missing_terms: tuple[MissingTerm, ...] = (),
         made_with: MadeWith | None = None,
         cost: JobCost | None = None,
+        options: TranslationOptions | None = None,
     ) -> None:
         source, target = self.languages
         document = self.source_document if document is None else document
         self._missing_terms[document] = missing_terms
         self._made_with[document] = made_with
-        self._partly.discard(document)
+        self._partly.pop(document, None)
         self._costs[document] = cost
+        self._chosen[document] = options
         self._hinted[document] = made_with.glossaries if made_with is not None else ()
         self._translated[document] = Translation(
             source_lang=source,
@@ -539,7 +577,51 @@ class TranslationController(QObject):
         """Whether the page of now translates with AI."""
         return self.page in self.ai_pages
 
+    def _show_sheet(self, *, of_ai: bool) -> None:
+        """Keep the shown translation of the text, and bring back the one of the other service."""
+        source, result = self.source_document, self.result_document
+        text = document_text(source)
+        self._sheets.pop(not of_ai, None)
+        # The translation of an earlier text or language would come back as one of this text.
+        if self._current(source) is not None or self._is_partly(source):
+            self._sheets[not of_ai] = _Sheet(
+                text,
+                self.languages,
+                document_text(result),
+                self._current(source),
+                self._missing_terms.get(source, ()),
+                self._hinted.get(source, ()),
+                self._made_with.get(source),
+                self._costs.get(source),
+                self._chosen.get(source),
+                self._is_partly(source),
+                self.detected_source,
+            )
+        self.sheet_changed.emit()
+        kept = self._sheets.pop(of_ai, None)
+        self._translated.pop(source, None)
+        self._partly.pop(source, None)
+        if kept is None or (kept.source, kept.languages) != (text, self.languages):
+            self.replace_text(result, "")
+            self._clear_detected()
+            return
+        self.replace_text(result, kept.text)
+        if kept.translation is not None:
+            self._translated[source] = kept.translation
+        self._missing_terms[source], self._hinted[source] = kept.missing_terms, kept.hinted
+        self._made_with[source], self._costs[source] = kept.made_with, kept.cost
+        self._chosen[source] = kept.options
+        if kept.is_partly:
+            self._partly[source] = self.languages
+        self.detected_source = kept.detected
+        self.state_changed.emit()
+        shown = kept.translation
+        if shown is not None and shown.annotations is not None:
+            self.annotated.emit(shown.annotations, shown.source_text, shown.target_text, False)
+
     def set_ai(self, page: WorkPage, enabled: bool) -> None:
+        if page == "text" and self.shows_text and enabled != (page in self.ai_pages):
+            self._show_sheet(of_ai=enabled)
         others = self.ai_pages - {page}
         self.ai_pages = others | frozenset[WorkPage]((page,)) if enabled else others
         self.clear_status()
@@ -635,6 +717,16 @@ class TranslationController(QObject):
     def waits_to_retry(self) -> bool:
         return bool(self._retry_waits)
 
+    @property
+    def asks(self) -> bool:
+        """Whether the running translation waits for an answer of the user."""
+        return self._failure_pending
+
+    @property
+    def retry_wait(self) -> tuple[float, type[TranslationError]] | None:
+        """When the next request that waits goes on, and why it waits."""
+        return min(self._retry_waits.values(), key=lambda wait: wait[0], default=None)
+
     @Slot()
     def _update_retry(self) -> None:
         now = monotonic()
@@ -687,9 +779,10 @@ class TranslationController(QObject):
         worker.pictures_read.connect(self._show_reading)
         worker.finished.connect(self._show_finished)
         self._running_glossaries = None if self.ai_mode else options.term_glossaries
+        self.running_options = options if self.ai_mode else None
         self.started.emit()
         self._translated.pop(self.source_document, None)
-        self._partly.discard(self.source_document)
+        self._partly.pop(self.source_document, None)
         self._rendered_chars = 0
         self._clear_detected()
         self.result_document.clear()
@@ -908,8 +1001,8 @@ class TranslationController(QObject):
         self._append_result(result.text)
         cost, partly = self.job_cost, result.cancelled or None in result.chunk_providers
         # A cancelled text without any request has cost nothing, and nothing came from the cache.
-        if cost is not None and partly and (cost.is_used or not result.cancelled):
-            self._partly.add(self.source_document)
+        if partly and (cost is None or cost.is_used or not result.cancelled):
+            self._partly[self.source_document] = self.languages
             self._costs[self.source_document] = cost
             self.state_changed.emit()
         if result.cancelled:
@@ -926,6 +1019,7 @@ class TranslationController(QObject):
                 missing_terms=result.missing_terms,
                 made_with=self.glossaries_of(result),
                 cost=self.job_cost,
+                options=self.running_options,
             )
 
     def glossaries_of(self, result: JobResult) -> MadeWith | None:
@@ -961,6 +1055,7 @@ class TranslationController(QObject):
         if not isinstance(operations.worker, TranslationWorker) or not operations.can_cancel:
             return
         self._failure_pending = True
+        self.cost_changed.emit()
         self.failure_raised.emit(
             ChunkFailure(
                 operations.value + 1,
@@ -968,6 +1063,7 @@ class TranslationController(QObject):
                 error,
                 self.source_file is not None,
                 count,
+                self.job_cost,
             )
         )
 
@@ -976,6 +1072,7 @@ class TranslationController(QObject):
         if self._failure_pending and isinstance(worker, TranslationWorker):
             self._failure_pending = False
             worker.answer_failure(action)
+            self.cost_changed.emit()
 
     @Slot()
     def _cancelled(self) -> None:

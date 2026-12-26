@@ -102,7 +102,7 @@ class AiTools(QObject):
     def set_ai_mode(self, enabled: bool) -> None:
         """Switch the open page. This sends nothing."""
         before = self.ai_mode
-        if not self.available or not self.can_change or enabled == before:
+        if not self.available or not self.can_switch or enabled == before:
             # A refused change must also return the switch to the kept value.
             self.changed.emit()
             return
@@ -113,6 +113,11 @@ class AiTools(QObject):
     @qt_property(bool, notify=changed)
     def can_change(self) -> bool:
         return not self._operations.is_busy
+
+    @qt_property(bool, notify=changed)
+    def can_switch(self) -> bool:
+        """Whether the page can change its service. Half of a long text must not be kept."""
+        return self.can_change and not self._translation.is_loading
 
     # Options
 

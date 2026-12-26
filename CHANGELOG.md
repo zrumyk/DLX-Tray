@@ -11,6 +11,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Your own Gemini keys**, a free and a paid one, in **Settings → Gemini AI**. The free key goes first. The paid one takes over when the free one has reached its limit, is overloaded or does not answer, for a text after about 20 seconds, or 30 with **More careful**.
   Google may use what you send with a free key, so keep confidential texts away from it.
 - **The price before the click**: beside **Translate** stands what the text usually costs with the paid key and what it rarely reaches, or that it is free. After it the translation says which key answered and what it cost, for files too.
+- **AI says what it waits for** and which key works. If something stops it, the reason stands on the sheet with the button that helps, such as the standard translation or another try, and the finished part stays.
+- **Two translations of one text**: the switch between **Standard** and **AI** brings back the other one without a new request, so you can compare them.
 - **Limits for the money**: $2 a day and $10 a month for the paid key at first. Settings shows the requests, tokens and dollars of each key, and can send files at half the price if you accept a longer wait.
 
 ### Changed

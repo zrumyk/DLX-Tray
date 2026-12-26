@@ -123,6 +123,20 @@ class JobCost:
         return "paid" if "paid" in plans else "free" if plans else None
 
     @property
+    def open(self) -> list[RequestReport]:
+        """The requests that wait for an answer."""
+        return [report for report in self.reports.values() if report.state == "sent"]
+
+    @property
+    def settled(self) -> str:
+        """What the answers so far have cost, without the estimates of the open requests."""
+        done = JobCost({key: item for key, item in self.reports.items() if item.state != "sent"})
+        if not done.is_paid:
+            return ""
+        translate = QCoreApplication.translate
+        return translate("AiCost", "{cost} so far").format(cost=done.amount)
+
+    @property
     def usd(self) -> float:
         return sum(report.usd for report in self.reports.values())
 

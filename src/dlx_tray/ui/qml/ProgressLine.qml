@@ -6,6 +6,7 @@ ProgressBar {
     id: bar
 
     required property var operations
+    property bool ai: false
     property string label: qsTr("Translation progress")
 
     objectName: "progress"
@@ -31,7 +32,7 @@ ProgressBar {
             width: bar.indeterminate ? parent.width / 4 : parent.width * bar.position
             height: parent.height
             radius: 2
-            color: Theme.accent
+            color: bar.ai ? Theme.ai : Theme.accent
 
             // Without animations the part stands in the middle, and the text beside it tells the rest.
             SequentialAnimation {

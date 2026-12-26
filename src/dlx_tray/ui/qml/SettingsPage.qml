@@ -80,6 +80,8 @@ Item {
                 api_key: key,
                 gemini_free_key: freeKey,
                 gemini_paid_key: paidKey,
+                gemini_daily_limit: dailyLimit,
+                gemini_monthly_limit: monthlyLimit,
                 selection_hotkey: hotkey,
                 capture_hotkey: captureHotkey
             };
@@ -475,6 +477,7 @@ Item {
                     note: page.overrides.gemini_daily_limit ?? ""
 
                     Count {
+                        id: dailyLimit
                         field: "gemini_daily_limit"
                         label: qsTr("Spend limit for a day ($)")
                         decimals: 2
@@ -486,6 +489,7 @@ Item {
                     note: page.overrides.gemini_monthly_limit ?? qsTr("The app counts with the prices of 26 December 2026. A limit in the Google project protects you as well.")
 
                     Count {
+                        id: monthlyLimit
                         field: "gemini_monthly_limit"
                         label: qsTr("Spend limit for a month ($)")
                         decimals: 2

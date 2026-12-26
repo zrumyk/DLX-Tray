@@ -10,6 +10,8 @@ AbstractButton {
     property bool collapsed: false
     // Whether this page translates with AI.
     property bool ai: false
+    // Whether a translation on this page waits for an answer.
+    property bool asks: false
     readonly property bool framed: activeFocus && Theme.showsFocus
     readonly property real fullWidth: widest.advanceWidth + 2 * Theme.gapMedium + (ai ? Theme.aiSignWidth : 0)
     readonly property color ink: Theme.barText(entry.Window.active, checked)
@@ -18,7 +20,7 @@ AbstractButton {
     implicitHeight: Theme.barHeight
     opacity: enabled ? 1 : Theme.disabledOpacity
     Accessible.role: Accessible.PageTab
-    Accessible.name: ai ? qsTr("%1, with AI").arg(text) : text
+    Accessible.name: asks ? qsTr("%1, waits for an answer").arg(text) : ai ? qsTr("%1, with AI").arg(text) : text
     Accessible.selected: checked
     Keys.onReturnPressed: event => press(event)
     Keys.onEnterPressed: event => press(event)
@@ -62,6 +64,7 @@ AbstractButton {
         AiSign {
             objectName: "ai_sign"
             visible: entry.ai
+            asks: entry.asks
             small: entry.collapsed
             x: entry.collapsed ? parent.width / 2 : parent.width - width - 9
             y: entry.collapsed ? 8 : (parent.height - height) / 2

@@ -62,7 +62,7 @@ from dlx_tray.ui.workers import FileJobResult
 def cloud(shell: Shell, tmp_path: Path) -> GeminiTranslator:
     """Turn AI on and connect the shell to the mocked service."""
     cloud = gemini_client(tmp_path, paid="fixture")
-    shell.set_dlx_connection("Using Gemini", TranslationJob(translator=cloud, request_delay=0))
+    shell.set_dlx_connection("AI is ready", TranslationJob(translator=cloud, request_delay=0))
     shell.set_glossary_provider(cloud, 45_000)
     shell.translation.choose_source("EN")
     # Text and Files have a switch of their own.
