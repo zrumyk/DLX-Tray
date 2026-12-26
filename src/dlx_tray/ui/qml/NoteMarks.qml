@@ -38,6 +38,9 @@ Item {
             // Before the space at the end of a line, or the end of the phrase.
             at = lineEnd(at, end);
             const last = words.positionToRectangle(at);
+            // Without a space the last letter reaches the edge, and no place stands behind it.
+            if (at < end && words.getText(at, at + 1).trim())
+                last.x = first.x > words.width / 2 && last.x <= first.x ? words.leftPadding : words.width - words.rightPadding;
             if (Math.abs(last.x - first.x) > 1)
                 found.push({
                     note,

@@ -134,6 +134,21 @@ def test_a_note_finds_its_words_only_if_they_are_clear(note: str, place: tuple[i
 def test_words_of_a_language_without_spaces_are_found() -> None:
     (mark,) = _show("x", "港が目を覚ます", "«目を覚ます»: 比喩").marks(0, 100)
     assert (mark["start"], mark["end"]) == (2, 7)
+    (mark,) = _show("x", "항구가 깨어난다", "«항구»: x").marks(0, 100)
+    assert (mark["start"], mark["end"]) == (0, 2)
+
+
+def test_a_line_without_spaces_is_marked_to_its_edge(shell: Shell) -> None:
+    shell.window.resize(640, 600)
+    text = "港" * 30 + "口" + "海" * 30
+    result = item(shell, "result_text")
+    for letters in range(24):
+        # The only different letter comes to every place of the line.
+        moved = text[letters:]
+        _annotate(shell, moved, "«口»: x")
+        (line,) = _spots(shell)
+        assert line.width() > 5, letters
+        assert line.x() + line.width() <= result.width(), letters
 
 
 def _spots(shell: Shell) -> list[QQuickItem]:
@@ -337,9 +352,11 @@ def test_a_file_and_a_list_show_their_notes(
     # The notes of the next translation do not open by themselves over its file.
     click(shell, "file_notes")
     shell.files.unsaved = False
+    item(shell, "file_notes_list").forceActiveFocus()
     shell.translate()
     qtbot.waitUntil(lambda: shell.files.can_save and not shell.is_busy)
     assert shell.files.notes and item(shell, "save_file").isVisible()
+    qtbot.waitUntil(lambda: item(shell, "file_translate").hasActiveFocus())
     shell.window.resize(1100, 700)
 
     shell.files.unsaved = False

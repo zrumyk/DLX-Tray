@@ -16,9 +16,10 @@ from dlx_tray.ui.qt_property import qt_property
 
 # AI is asked to quote the explained words of the translation in these marks.
 _QUOTED = re.compile("«([^«»]+)»")
-# Thai, Lao, Burmese, Khmer, Chinese and Japanese put no spaces between words.
+# Thai, Lao, Burmese, Khmer, Chinese and Japanese put no spaces between words, and Korean joins
+# particles to them.
 _UNSPACED = re.compile(
-    "[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]"
+    "[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]"
 )
 
 

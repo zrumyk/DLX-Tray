@@ -21,6 +21,9 @@ Rectangle {
     property real chosenWidth: 260
     property real largestWidth: 260
 
+    // Whether the keyboard is in it.
+    readonly property bool held: list.activeFocus || close.activeFocus
+
     signal picked(index: int)
     signal closed
 

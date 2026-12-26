@@ -58,8 +58,17 @@ Item {
             Qt.callLater(notesPanel.takeFocus);
     }
     function forgetNotes(): void {
-        if (!showsNotes)
-            notesOf = 0;
+        if (showsNotes)
+            return;
+        notesOf = 0;
+        if (!notesPanel.held)
+            return;
+        if (lists)
+            (files.item as FileList)?.takeFocus();
+        else if (asksAi)
+            aiProgress.takeFocus();
+        else
+            translate.forceActiveFocus(Qt.OtherFocusReason);
     }
     function closeNotes(): void {
         notesOf = 0;
