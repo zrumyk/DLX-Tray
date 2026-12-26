@@ -39,8 +39,12 @@ Item {
             (doubt.item as LanguageDoubt).takeFocus();
         else if (empty)
             capture.forceActiveFocus(Qt.OtherFocusReason);
+        else if (problem.shown)
+            problem.takeFocus();
         else if (textShown)
             pane.takeFocus();
+        else if (asksAi)
+            aiProgress.takeFocus();
         else if (working)
             cancel.forceActiveFocus(Qt.OtherFocusReason);
         else if (finished && save.enabled)
@@ -507,7 +511,7 @@ Item {
                 Rectangle {
                     id: textPanel
                     objectName: "image_text_panel"
-                    readonly property var notes: page.finished ? page.translation.notes : []
+                    readonly property var notes: page.finished && (!page.ai || page.shell.ai_tools.include_notes) ? page.translation.notes : []
                     // A low panel has no room for both texts and the notes, so a button brings them.
                     readonly property bool low: height < 440
                     property bool notesWanted: false

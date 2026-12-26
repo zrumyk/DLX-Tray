@@ -358,6 +358,12 @@ class TranslationController(QObject):
             and not self.is_loading
         )
 
+    def can_start_with(self, *, ai: bool) -> bool:
+        """The same for a page that is not open. The connection belongs to the open one."""
+        if ai == self.ai_mode:
+            return self.can_start
+        return not self.operations.is_busy and not self.is_loading
+
     @qt_property(bool, notify=state_changed)
     def can_translate(self) -> bool:
         return self.can_start and self.has_source
@@ -883,12 +889,14 @@ class TranslationController(QObject):
         finished: Callable[[JobResult], None],
         *,
         ai: bool = False,
+        status: str = "",
     ) -> TranslationWorker | None:
         """Translate the text of an image. The documents of the Text page stay.
 
-        ``finished`` is a slot of a QObject in the thread of the interface.
+        ``finished`` is a slot of a QObject in the thread of the interface. ``status`` names the
+        service, because another page can be open by then.
         """
-        if not self.can_start:
+        if not self.can_start_with(ai=ai):
             return None
         worker = self._make_worker(text, source, target, options, ai=ai)
         if worker is None:
@@ -904,7 +912,7 @@ class TranslationController(QObject):
         self.message_changed.emit("")
         self.clear_status()
         self.provider = provider
-        self._running_status = self.connection_status
+        self._running_status = status or self.connection_status
         self.status_changed.emit()
         self.operations.start(worker, self.tr("Starting translation…"), cancellable=True)
         return worker

@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from threading import Event
 
 import httpx
 import pytest
@@ -23,7 +24,13 @@ from tests.ui.qml_view import click, click_item, item, list_item, open_page, use
 from tests.ui.test_image_translation import picture, recognition
 
 from dlx_tray import config
-from dlx_tray.core.models import AnalysisTier, GlossaryEntry, Language, StylisticRegister
+from dlx_tray.core.models import (
+    AnalysisTier,
+    GlossaryEntry,
+    Language,
+    StylisticRegister,
+    TranslationOptions,
+)
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RetryPolicy
 from dlx_tray.providers.gemini_usage import GeminiLimits
@@ -248,6 +255,97 @@ def test_another_page_does_not_change_what_was_chosen(
     open_page(shell, "text")
     qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
     assert route.call_count == 1 and not standard.calls
+
+
+@respx.mock
+def test_what_is_chosen_during_the_reading_counts(
+    shell: Shell, qtbot: QtBot, show: Show, standard: FakeTranslator
+) -> None:
+    route = gemini_route(respx, "translate").mock(side_effect=_translate)
+    show(paid="b")
+    click(shell, "image_translate")
+    assert shell.images.stage == "reading"
+    shell.tools.choose_register("literary")
+    qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
+    assert gemini_input(route)["register"] == "literary"
+    # Nothing goes to AI after the user has switched it off.
+    shell.images.open_image(picture())
+    qtbot.waitUntil(lambda: shell.images.stage == "ready")
+    QTest.qWait(60)
+    click(shell, "image_translate")
+    use_ai(shell, False)
+    qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
+    assert route.call_count == 1 and standard.calls
+
+
+def test_a_glossary_chosen_during_the_reading_goes_to_dlx(
+    shell: Shell, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The page as it is now, without AI."""
+    monkeypatch.setattr(ocr, "recognize", lambda *_args, **_options: recognition())
+    seen: list[TranslationOptions] = []
+
+    def select(options: TranslationOptions, ai: bool) -> TranslationJob:
+        assert not ai
+        seen.append(options)
+        return job
+
+    job = TranslationJob(translator=FakeTranslator(), request_delay=0)
+    shell.set_dlx_connection("DLX ready", job, select_job=select)
+    open_page(shell, "images")
+    shell.images.open_image(picture())
+    qtbot.waitUntil(lambda: shell.images.stage == "ready")
+    QTest.qWait(60)
+    click(shell, "image_translate")
+    entries = (GlossaryEntry("Hafen", "порт"),)
+    shell.glossary.use((Glossary("Sea", Language.AUTO, Language.UK, id=1), entries))
+    qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
+    assert [glossary.entries for glossary in seen[-1].term_glossaries] == [entries]
+
+
+@respx.mock
+def test_a_text_without_places_is_a_finished_translation(
+    shell: Shell, qtbot: QtBot, show: Show
+) -> None:
+    gemini_route(respx, "translate").mock(side_effect=_translate)
+    show(paid="b")
+    messages: list[str] = []
+    shell.translation.message_changed.connect(messages.append)
+    shell.images.read_text()
+    qtbot.waitUntil(lambda: shell.images.stage == "text")
+    shell.images.document.setPlainText("Another text")
+    QTest.qWait(50)
+    _ask(shell, qtbot)
+    assert _text(shell, "image_result_text") == "ANOTHER TEXT"
+    assert not any("cancelled" in message for message in messages)
+
+
+@respx.mock
+def test_the_keyboard_and_the_notes_of_images(shell: Shell, qtbot: QtBot, show: Show) -> None:
+    release = Event()
+
+    def wait(request: httpx.Request) -> httpx.Response:
+        release.wait(5)
+        return _translate(request)
+
+    gemini_route(respx, "translate").mock(side_effect=wait)
+    show(paid="b")
+    click(shell, "ai_notes")
+    click(shell, "image_translate")
+    qtbot.waitUntil(lambda: shell.work.page == "images")
+    qtbot.waitUntil(lambda: item(shell, "image_waves").isVisible())
+    focused = shell.window.activeFocusItem
+    qtbot.waitUntil(lambda: focused() is not None and focused().objectName() == "cancel")
+    assert focused().isVisible()
+    release.set()
+    qtbot.waitUntil(lambda: shell.image_result.stage == "done" and not shell.is_busy)
+    QTest.qWait(50)
+    click(shell, "image_text_button")
+    shell.window.resize(1100, 760)
+    notes = item(shell, "image_notes_list")
+    qtbot.waitUntil(notes.isVisible)
+    click(shell, "ai_notes")
+    assert not notes.isVisible()
 
 
 def test_without_a_key_images_say_what_to_do(shell: Shell, show: Show) -> None:

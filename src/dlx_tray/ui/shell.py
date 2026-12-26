@@ -620,11 +620,13 @@ class Shell(QObject):
         document_terms: tuple[GlossaryEntry, ...] = (),
         document_brief: str = "",
         languages: tuple[Language, Language] | None = None,
+        page: WorkPage | None = None,
     ) -> TranslationOptions:
-        if not self.ai_mode:
+        page = page or self.translation.page
+        if not self.uses_ai(page):
             return self.term_options
         return replace(
-            self.tools.options,
+            self.tools.page_options[page],
             glossary=self.glossary.terms(*(languages or self.translation.languages)),
             document_glossary=document_terms,
             document_brief=document_brief,
@@ -1087,10 +1089,16 @@ class Shell(QObject):
         if self.translation.requires_settings:
             self.settings_requested.emit()
             return
-        # The user can open another page while the image is read.
-        ai = self.ai_mode
-        options = self._options(languages=self._image_languages)
-        self.images.read(lambda: self.image_result.start(options, ai=ai))
+        ai, status = self.ai_mode, self.translation.connection_status
+
+        def start() -> None:
+            # Until the text is read the user can choose something else for it, or open another
+            # page. The choices of that page are not for this image.
+            chosen = self.uses_ai("images")
+            options = self._options(languages=self._image_languages, page="images")
+            self.image_result.start(options, ai=chosen, status=status if chosen is ai else "")
+
+        self.images.read(start)
 
     @property
     def _image_languages(self) -> tuple[Language, Language]:

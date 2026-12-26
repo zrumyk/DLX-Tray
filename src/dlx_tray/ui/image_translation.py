@@ -364,11 +364,11 @@ class ImageTranslation(QObject):
         request = self._request
         return shown, self._answer, request.glossaries, self._cost, request.options
 
-    def start(self, options: TranslationOptions, *, ai: bool = False) -> None:
+    def start(self, options: TranslationOptions, *, ai: bool = False, status: str = "") -> None:
         paragraphs = tuple(self._page.paragraphs)
         if self._stage == "translating" or not paragraphs:
             return
-        if not self._translation.can_start:
+        if not self._translation.can_start_with(ai=ai):
             # Another page began something while the image was read. Nothing is sent later by
             # itself, because the user can have left by then.
             self._page.show_notice(
@@ -390,7 +390,13 @@ class ImageTranslation(QObject):
             options if ai else None,
         )
         worker = self._translation.translate_apart(
-            request.text, request.source, request.target, options, self._finished, ai=ai
+            request.text,
+            request.source,
+            request.target,
+            options,
+            self._finished,
+            ai=ai,
+            status=status,
         )
         if worker is None:
             self._set_stage("")
@@ -498,10 +504,8 @@ class ImageTranslation(QObject):
     @Slot(object)
     def _stopped(self, worker: object) -> None:
         asked, self._asked = self._asked, None
-        if worker is asked and asked is not None and asked.cost is not None:
-            unfinished = self._answer is None or worker is not self._worker
-            if unfinished and asked.cost.amount:
-                self._translation.message_changed.emit(self._translation.cancelled_text(asked.cost))
+        if asked is not None and worker is asked and asked.cost is not None and asked.cost.amount:
+            self._translation.message_changed.emit(self._translation.cancelled_text(asked.cost))
         # A translation that failed or was cancelled leaves the text to the user.
         if worker is self._worker and self._stage == "translating" and self._drawing is None:
             self.leave()
@@ -510,6 +514,9 @@ class ImageTranslation(QObject):
 
     @Slot(object)
     def _finished(self, result: JobResult) -> None:
+        if not result.cancelled and result.error is None:
+            # It is paid for its result, and only a lost one needs a word about money.
+            self._asked = None
         request = self._request
         # The next translation starts only after the end of the last one, so this answer belongs to
         # the present one unless the user has left it. The worker itself can be gone already.
