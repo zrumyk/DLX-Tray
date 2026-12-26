@@ -9,15 +9,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [4.9.0] - 2026-12-27
 
 ### Added
-- **AI is back.** Choose **AI** above a text or above your files to translate with Gemini in six styles, with notes, document terms and an editorial check. **Text** and **Files** have their own switch and their own style, and the sign **AI** beside the name of a page shows where it is on. DLX stays the default at every start, and nothing goes to Google without your key. Images are translated without AI for now.
-- **Your own Gemini keys**, a free and a paid one, in **Settings → Gemini AI**. The free key goes first. The paid one takes over when the free one has reached its limit, is overloaded or does not answer, for a text after about 20 seconds, or 30 with **More careful**.
-  Google may use what you send with a free key, so keep confidential texts away from it.
+- **AI is back.** Choose **AI** above a text or above your files to translate with Gemini in six styles, with notes, document terms and an editorial check. **Text** and **Files** have their own switch and their own style, and the sign **AI** beside the name of a page shows where it is on. DLX stays the default at every start, and nothing goes to Google without your key. The **Images** page works without AI for now. In a file with **Translate images**, AI also gets the text of the images, but not the images.
+- **Your own Gemini keys**, a free and a paid one, in **Settings → Gemini AI**. The free key goes first. The paid one takes over when the free one has reached its limit, is overloaded or does not answer, for a text after about 20 seconds, or 30 with **More careful**, and later for a long one.
+  Google may use what you send with a free key, so keep confidential texts away from it. In the EEA, Switzerland and the United Kingdom use only a paid key.
 - **The price before the click**: beside **Translate** stands what the text usually costs with the paid key and what it rarely reaches, or that it is free. After it the translation says which key answered and what it cost, for files too.
+  The text of images in a file is not in the price before the click, and a scan shows none.
 - **AI says what it waits for** and which key works. If something stops it, the reason stands on the sheet with the button that helps, such as the standard translation or another try, and the finished part stays.
 - **AI looks like itself**: a plum sheet with a pattern of fine waves, as on a banknote. The waves move only while AI works, and a gold thread joins them when the paid key does. They stand still if Windows shows no animations.
 - **Two translations of one text**: the switch between **Standard** and **AI** brings back the other one without a new request, so you can compare them.
 - **Notes beside the translation**: with **Notes** on, a wavy line marks the words that a note explains, and a click there or in the list shows the other one. A translated file has its notes behind **Notes: 3**.
 - The sign **AI** marks its translations in **History** and **Saved**.
+- **Open in AI** is back in the popup of a selected text once a key is saved. It puts the text on the **Text** page and sends nothing.
 - **Limits for the money**: $2 a day and $10 a month for the paid key at first. Settings shows the requests, tokens and dollars of each key, and can send files at half the price if you accept a longer wait.
 
 ### Changed
