@@ -13,7 +13,7 @@ Rectangle {
     property real chosenWidth: 260
     property real largestWidth: 260
 
-    visible: controller.text && (tools.ai_mode ? tools.inspector : controller.is_saved)
+    visible: controller.text && (controller.is_saved || (tools.ai_mode && tools.include_notes))
 
     radius: Theme.panelRadius
     color: Theme.surface

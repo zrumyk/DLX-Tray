@@ -1,0 +1,156 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+// The choices for AI that are needed less often. Nothing here sends a request, apart from the search for terms.
+Popup {
+    id: panel
+
+    required property var tools
+    // Where the panel begins in the window, which limits its height.
+    property real upperEdge: 0
+    readonly property real room: (Overlay.overlay?.height ?? Infinity) - upperEdge - Theme.gap
+
+    width: 372
+    height: Math.min(implicitHeight, room)
+    padding: Theme.gapLarge
+    topPadding: 14
+    bottomPadding: 14
+    transformOrigin: Popup.TopRight
+    enter: PopupIn {}
+    focus: true
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+    onAboutToShow: {
+        upperEdge = parent.mapToItem(null, 0, y).y;
+        // Every page has its own words.
+        context.text = tools.style_context;
+    }
+    onVisibleChanged: if (visible)
+        deep.takeFocus()
+
+    background: Rectangle {
+        radius: Theme.panelRadius
+        color: Theme.surface
+        border.color: Theme.control
+    }
+
+    component Choice: RowLayout {
+        id: choice
+
+        property alias name: toggle.objectName
+        property string title
+        property string details
+        property bool chosen: false
+
+        signal changed(bool chosen)
+
+        function takeFocus(): void {
+            toggle.forceActiveFocus(Qt.PopupFocusReason);
+        }
+
+        Layout.fillWidth: true
+        spacing: Theme.gap
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 2
+
+            ThemedText {
+                Layout.fillWidth: true
+                text: choice.title
+                font.weight: Font.DemiBold
+                Accessible.ignored: true
+            }
+            ThemedText {
+                Layout.fillWidth: true
+                text: choice.details
+                color: Theme.muted
+                font.pixelSize: Theme.noteText
+                wrapMode: Text.Wrap
+                Accessible.ignored: true
+            }
+        }
+        ToggleSwitch {
+            id: toggle
+            Layout.alignment: Qt.AlignTop
+            Layout.preferredWidth: 40
+            Layout.topMargin: -6
+            enabled: panel.tools.can_change
+            accent: Theme.ai
+            accentInk: Theme.aiInk
+            checked: choice.chosen
+            Accessible.name: choice.title
+            Accessible.description: choice.details
+            onToggled: {
+                choice.changed(checked);
+                checked = Qt.binding(() => choice.chosen);
+            }
+        }
+    }
+
+    contentItem: Flickable {
+        objectName: "ai_more_panel_content"
+        implicitHeight: content.implicitHeight
+        contentHeight: content.implicitHeight
+        clip: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
+        Accessible.role: Accessible.Dialog
+        Accessible.name: qsTr("More choices for AI")
+        ScrollBar.vertical: ScrollBar {}
+
+        ColumnLayout {
+            id: content
+            width: parent.width
+            spacing: 14
+
+            Choice {
+                id: deep
+                name: "ai_deep"
+                title: qsTr("More careful")
+                details: qsTr("For difficult texts. AI thinks longer, which costs more. Off again after a restart.")
+                chosen: panel.tools.deep
+                onChanged: chosen => panel.tools.set_deep(chosen)
+            }
+            Choice {
+                name: "ai_editorial"
+                title: qsTr("Editorial check")
+                details: qsTr("A second request looks for mistakes in the translation.")
+                chosen: panel.tools.editorial_check
+                onChanged: chosen => panel.tools.set_editorial_check(chosen)
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                ThemedText {
+                    text: qsTr("What the text is about")
+                    font.weight: Font.DemiBold
+                    Accessible.ignored: true
+                }
+                InputField {
+                    id: context
+                    objectName: "ai_context"
+                    Layout.fillWidth: true
+                    enabled: panel.tools.can_change
+                    placeholderText: qsTr("For example: a formal letter to an editor")
+                    Accessible.name: qsTr("What the text is about")
+                    validator: RegularExpressionValidator {
+                        regularExpression: /.{0,200}/
+                    }
+                    onTextEdited: panel.tools.set_style_context(text)
+                }
+            }
+            ActionButton {
+                objectName: "ai_extract"
+                enabled: panel.tools.can_extract
+                text: qsTr("Find terms…")
+                hint: qsTr("Finds the terms of this text with an own request, so you can check them before the translation.")
+                onClicked: {
+                    panel.close();
+                    panel.tools.extract_terms();
+                }
+            }
+        }
+    }
+}

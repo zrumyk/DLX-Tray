@@ -13,6 +13,8 @@ Rectangle {
     readonly property var translation: shell.translation_controller
     readonly property bool busy: shell.operations_controller.is_busy
     readonly property bool running: queue.running
+    // Whether this page translates with AI.
+    readonly property bool ai: shell.ai_tools.ai_pages.includes("files")
     readonly property bool narrow: width < 720
     readonly property real neededHeight: Theme.sheetHead + 200 + foot.implicitHeight
 
@@ -64,8 +66,8 @@ Rectangle {
     }
 
     radius: Theme.panelRadius
-    color: queue.finished ? Theme.result : Theme.surface
-    border.width: queue.finished && !Theme.contrast ? 0 : 1
+    color: ai ? Theme.aiResult : queue.finished ? Theme.result : Theme.surface
+    border.width: (ai || queue.finished) && !Theme.contrast ? 0 : 1
     border.color: Theme.line
 
     FolderDialog {
@@ -181,7 +183,7 @@ Rectangle {
             width: ListView.view.width
             height: Math.max(54, texts.implicitHeight + 14)
             radius: 10
-            color: works ? Theme.accentSoft : sheet.queue.finished ? Theme.surface : Theme.sunken
+            color: works ? (sheet.ai ? Theme.aiSoft : Theme.accentSoft) : sheet.ai || sheet.queue.finished ? Theme.surface : Theme.sunken
             border.width: Theme.contrast ? 1 : 0
             border.color: Theme.line
             Accessible.role: Accessible.ListItem
@@ -235,7 +237,7 @@ Rectangle {
                         width: parent.width * row.share
                         height: parent.height
                         radius: 2
-                        color: row.state_name === "paused" ? Theme.warn : Theme.accent
+                        color: row.state_name === "paused" ? Theme.warn : sheet.ai ? Theme.ai : Theme.accent
                     }
                 }
             }
@@ -251,7 +253,7 @@ Rectangle {
                     height: Theme.controlHeight
                     size: 14
                     text: "\uE73E"
-                    color: Theme.accent
+                    color: sheet.ai ? Theme.ai : Theme.accent
                 }
                 ActionButton {
                     objectName: "row_kept"
@@ -327,7 +329,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: text
             warns: sheet.queue.note_warns
-            color: warns ? Theme.warnSoft : sheet.queue.finished ? Theme.surface : Theme.sunken
+            color: warns ? Theme.warnSoft : sheet.ai || sheet.queue.finished ? Theme.surface : Theme.sunken
             glyph: warns ? "\uE7BA" : "\uE73E"
             text: sheet.queue.note
             actionName: "list_note_action"
@@ -354,7 +356,7 @@ Rectangle {
                 visible: !sheet.queue.running
                 enabled: !sheet.busy
                 quiet: true
-                raised: sheet.queue.finished
+                raised: sheet.ai || sheet.queue.finished
                 glyph: "\uE894"
                 text: sheet.narrow ? "" : qsTr("Clear the list")
                 hint: text ? "" : qsTr("Clear the list")
@@ -369,7 +371,7 @@ Rectangle {
                 visible: !sheet.queue.running
                 enabled: !sheet.busy
                 quiet: true
-                raised: sheet.queue.finished
+                raised: sheet.ai || sheet.queue.finished
                 glyph: "\uE710"
                 text: sheet.narrow ? "" : qsTr("Add files…")
                 hint: text ? "" : qsTr("Add files…")
@@ -388,6 +390,7 @@ Rectangle {
                 visible: !sheet.queue.running && sheet.queue.has_results
                 enabled: sheet.queue.can_save
                 primary: sheet.queue.finished && sheet.shell.file_controller.has_unsaved
+                ai: sheet.ai
                 quiet: !primary
                 raised: true
                 glyph: "\uE74E"
@@ -403,6 +406,7 @@ Rectangle {
                     id: start
                     objectName: "list_translate"
                     primary: true
+                    ai: sheet.ai
                     enabled: sheet.translation.can_start
                     text: sheet.queue.stopped ? qsTr("Go on") : qsTr("Translate (%1)").arg(sheet.queue.waiting)
                     hint: sheet.translation.unavailable_text || qsTr("Translate the waiting files (Ctrl+Enter)")

@@ -14,6 +14,7 @@ from typing import Literal, Self
 
 from pydantic import (
     AnyHttpUrl,
+    BaseModel,
     Field,
     PrivateAttr,
     SecretStr,
@@ -38,7 +39,6 @@ from dlx_tray.contracts.cloud_v1 import (
 )
 from dlx_tray.core.chunker import DEFAULT_MAX_UNITS, DLX_MAX_UNITS, MIN_MAX_UNITS
 from dlx_tray.core.models import (
-    AnalysisTier,
     Formality,
     Language,
     StylisticRegister,
@@ -55,6 +55,8 @@ type DlxMode = Literal["dlx_with_deepl_fallback", "dlx_only", "official_only"]
 # The owner accepted its cost and quality on 26 December 2026 (ADR-095). While it is off, the UI
 # shows AI as "Coming soon" and no request goes to Gemini. Saved keys, glossaries and notes stay.
 AI_AVAILABLE: bool = True
+# AI for images is complete but not released (ADR-096). Until then DLX translates them.
+IMAGES_AI_AVAILABLE: bool = False
 
 DEFAULT_SELECTION_HOTKEY = "Ctrl+C,C"
 DEFAULT_CAPTURE_HOTKEY = "Ctrl+Shift+Y"
@@ -62,6 +64,35 @@ _SETTINGS_VERSION = 3
 _LEGACY_REQUEST_DELAY = 2.5
 # This belongs to one computer.
 LOCAL_PREFERENCES = frozenset({"window_geometry"})
+
+
+class PageStyle(BaseModel):
+    """What AI has to know on one page. The careful mode and the check are not kept."""
+
+    style: StylisticRegister = StylisticRegister.NEUTRAL
+    style_context: str = ""
+    include_notes: bool = False
+
+    @field_validator("style_context")
+    @classmethod
+    def _normalize_style_context(cls, value: str) -> str:
+        return TranslationOptions(style_context=value).style_context
+
+    @classmethod
+    def of(cls, options: TranslationOptions) -> Self:
+        return cls(
+            style=options.register,
+            style_context=options.style_context,
+            include_notes=options.include_notes,
+        )
+
+    @property
+    def options(self) -> TranslationOptions:
+        return TranslationOptions(
+            register=self.style,
+            style_context=self.style_context,
+            include_notes=self.include_notes,
+        )
 
 
 def is_loopback_host(host: str | None) -> bool:
@@ -187,10 +218,13 @@ class Settings(BaseSettings):
     dlx_concurrency: int = Field(default=2, ge=1, le=2)
     retries: int = Field(default=3, ge=0)
     formality: Formality = Formality.DEFAULT
+    # The choices for AI on the Text page.
     stylistic_register: StylisticRegister = StylisticRegister.NEUTRAL
-    analysis_tier: AnalysisTier = AnalysisTier.STANDARD
     style_context: str = ""
     include_notes: bool = False
+    # Those of the other pages. Until the first choice there they are the ones of the Text page.
+    file_style: PageStyle | None = None
+    image_style: PageStyle | None = None
     translate_while_typing: bool = False
     history_enabled: bool = True
     history_limit: int = Field(default=500, ge=1)

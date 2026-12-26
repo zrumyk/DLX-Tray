@@ -14,6 +14,8 @@ Item {
     // Whether the controller works on these texts and not on those of the other page.
     property bool active: true
     readonly property var automatic: shell.automatic_translation
+    // Whether this page translates with AI, also while another page is open.
+    readonly property bool ai: shell.ai_tools.ai_pages.includes("text")
     // Glossary terms that the result does not have.
     readonly property var termHint: shell.text_hint
     // Whether other glossaries than those of the translation are in use now.
@@ -141,7 +143,8 @@ Item {
                 // The controller counts only the text that it currently works on.
                 count: panes.active && source.length > 0 ? panes.translation.counter_text : ""
                 hint: qsTr("Characters are counted in UTF-16 code units.")
-                automatic: panes.automatic
+                // Translation while typing belongs to DLX.
+                automatic: panes.ai ? null : panes.automatic
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -150,7 +153,12 @@ Item {
                 Layout.topMargin: Theme.gapSmall
                 spacing: Theme.gap
 
+                Item {
+                    visible: panes.ai
+                    Layout.fillWidth: true
+                }
                 HintArea {
+                    visible: !panes.ai
                     Layout.fillWidth: true
                     hint: panes.automatic.locked || panes.automatic.note || (panes.working ? qsTr("Wait until the current operation ends.") : "")
 
@@ -180,6 +188,7 @@ Item {
                         id: translate
                         objectName: "translate"
                         primary: true
+                        ai: panes.ai
                         enabled: panes.active && panes.translation.can_translate
                         text: qsTr("Translate")
                         hint: panes.translation.unavailable_text || qsTr("Translate (Ctrl+Enter)")
@@ -210,7 +219,7 @@ Item {
         width: panes.width - Theme.sheetGap - panes.sourceWidth
         height: parent.height
         radius: Theme.panelRadius
-        color: Theme.result
+        color: panes.ai ? Theme.aiResult : Theme.result
         border.width: Theme.contrast ? 1 : 0
         border.color: Theme.line
 
@@ -227,7 +236,7 @@ Item {
             TextPane {
                 id: result
                 objectName: "result_pane"
-                ground: Theme.result
+                ground: resultSheet.color
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 upperMargin: Theme.gapSmall

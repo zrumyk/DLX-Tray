@@ -10,6 +10,8 @@ Item {
     required property var shell
     readonly property var translation: shell.translation_controller
     readonly property var file: shell.file_controller
+    // Whether this page translates with AI.
+    readonly property bool ai: shell.ai_tools.ai_pages.includes("files")
 
     readonly property bool lists: file.file_queue.active
     readonly property bool empty: !file.file_name && !file.opening_name && !lists
@@ -303,6 +305,7 @@ Item {
                     ActionButton {
                         objectName: "file_translate"
                         primary: page.file.progress === "new"
+                        ai: page.ai
                         enabled: page.translation.in_file && page.translation.can_translate && !page.file.needs_pictures
                         text: page.finished ? qsTr("Translate again") : qsTr("Translate")
                         hint: page.translation.unavailable_text || qsTr("Translate (Ctrl+Enter)")
@@ -329,7 +332,7 @@ Item {
         width: parent.width - Theme.sheetGap - sourceSheet.width
         height: parent.height
         radius: Theme.panelRadius
-        color: Theme.result
+        color: page.ai ? Theme.aiResult : Theme.result
         border.width: Theme.contrast ? 1 : 0
         border.color: Theme.line
 
@@ -530,6 +533,7 @@ Item {
                     objectName: "save_file"
                     visible: page.finished
                     primary: page.file.progress === "unsaved" && !page.outdated
+                    ai: page.ai
                     raised: true
                     enabled: page.file.can_save
                     glyph: "\uE74E"

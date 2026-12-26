@@ -1,10 +1,11 @@
-"""Choices for AI translation that the QML tools panel shows."""
+"""The switch between the standard translation and AI, and the choices for AI of every page."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QCoreApplication, QObject, Signal, Slot
 
 from dlx_tray import config
 from dlx_tray.core.models import AnalysisTier, StylisticRegister, TranslationOptions
@@ -12,11 +13,28 @@ from dlx_tray.ui.glossary_controller import GlossaryController
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.philology_text import register_label
 from dlx_tray.ui.qt_property import qt_property
-from dlx_tray.ui.translation_controller import TranslationController, document_text
+from dlx_tray.ui.translation_controller import TranslationController, WorkPage, document_text
+
+
+def _register_uses() -> dict[StylisticRegister, str]:
+    translate = QCoreApplication.translate
+    return {
+        StylisticRegister.NEUTRAL: translate("Philology", "Everyday texts. The cheapest style."),
+        StylisticRegister.LITERARY: translate("Philology", "Stories and dialogues"),
+        StylisticRegister.ACADEMIC: translate("Philology", "Papers and terms"),
+        StylisticRegister.JOURNALISTIC: translate("Philology", "News and blogs"),
+        StylisticRegister.OFFICIAL: translate("Philology", "Letters and documents"),
+        StylisticRegister.LITERAL: translate(
+            "Philology", "Close to the original. The most expensive style."
+        ),
+    }
 
 
 class AiTools(QObject):
+    """Everything here belongs to the open page: Text, Files or Images."""
+
     changed = Signal()
+    # The open page uses another service now, by its switch or because another page has opened.
     mode_changed = Signal()
 
     def __init__(
@@ -24,17 +42,17 @@ class AiTools(QObject):
         operations: Operations,
         translation: TranslationController,
         glossary: GlossaryController,
-        options: TranslationOptions,
+        options: Mapping[WorkPage, TranslationOptions],
         parent: QObject,
     ) -> None:
         super().__init__(parent)
         self._operations = operations
         self._translation = translation
         self._glossary = glossary
-        self.options = options
-        self._inspector = False
+        self.page_options = dict(options)
+        uses = _register_uses()
         self._registers = [
-            {"code": register.value, "name": register_label(register)}
+            {"code": register.value, "name": register_label(register), "details": uses[register]}
             for register in StylisticRegister
         ]
         operations.busy_changed.connect(self.changed)
@@ -45,21 +63,46 @@ class AiTools(QObject):
 
     # Mode
 
-    @qt_property(bool)
+    def page_opened(self, before: bool) -> None:
+        """Tell the choices of another page. ``before`` is whether the last one used AI."""
+        if self.ai_mode != before:
+            self.mode_changed.emit()
+        self.changed.emit()
+
+    @qt_property(bool, notify=changed)
     def available(self) -> bool:
+        """Whether this page can use AI at all."""
+        return self._offers_ai(self._translation.page)
+
+    @staticmethod
+    def _offers_ai(page: WorkPage) -> bool:
+        return config.AI_AVAILABLE and (page != "images" or config.IMAGES_AI_AVAILABLE)
+
+    @qt_property(bool)
+    def offered(self) -> bool:
+        """Whether any page can use AI."""
         return config.AI_AVAILABLE
 
-    @qt_property(bool, notify=mode_changed)
+    @qt_property(bool, notify=changed)
     def ai_mode(self) -> bool:
-        """Whether the Text and the Files page translate with AI."""
-        return bool(self._translation.ai_pages)
+        """Whether this page translates with AI."""
+        return self._translation.ai_mode
+
+    @qt_property("QStringList", notify=changed)
+    def ai_pages(self) -> list[str]:
+        """The pages that translate with AI."""
+        return sorted(self._translation.ai_pages)
 
     @Slot(bool)
     def set_ai_mode(self, enabled: bool) -> None:
-        if not self.available or not self.can_change or enabled == self.ai_mode:
+        """Switch the open page. This sends nothing."""
+        before = self.ai_mode
+        if not self.available or not self.can_change or enabled == before:
+            # A refused change must also return the switch to the kept value.
+            self.changed.emit()
             return
-        self._translation.set_ai_pages(*(("text", "files") if enabled else ()))
-        self.mode_changed.emit()
+        self._translation.set_ai(self._translation.page, enabled)
+        self.page_opened(before)
         self._translation.update_counter()
 
     @qt_property(bool, notify=changed)
@@ -68,9 +111,13 @@ class AiTools(QObject):
 
     # Options
 
+    @property
+    def options(self) -> TranslationOptions:
+        return self.page_options[self._translation.page]
+
     def _set(self, options: TranslationOptions) -> None:
         if self.can_change:
-            self.options = options
+            self.page_options[self._translation.page] = options
         # A refused change must also return the control to the kept value.
         self.changed.emit()
 
@@ -111,7 +158,12 @@ class AiTools(QObject):
     def set_editorial_check(self, enabled: bool) -> None:
         self._set(replace(self.options, editorial_check=enabled))
 
-    @qt_property(str)
+    @qt_property(int, notify=changed)
+    def extras(self) -> int:
+        """How many of the choices behind the last button are not the usual ones."""
+        return sum((self.deep, self.editorial_check, bool(self.style_context)))
+
+    @qt_property(str, notify=changed)
     def style_context(self) -> str:
         return self.options.style_context
 
@@ -119,25 +171,7 @@ class AiTools(QObject):
     def set_style_context(self, text: str) -> None:
         self._set(replace(self.options, style_context=text))
 
-    # Notes
-
-    @qt_property(bool, notify=changed)
-    def inspector(self) -> bool:
-        """Whether the notes panel is open in AI mode."""
-        return self._inspector
-
-    @Slot(bool)
-    def show_inspector(self, shown: bool) -> None:
-        self._inspector = shown
-        self.changed.emit()
-
-    # Glossary
-
-    @qt_property(str, notify=changed)
-    def glossary_name(self) -> str:
-        """The glossary that applies to the chosen languages."""
-        chosen = self._glossary.chosen_for(*self._translation.languages)
-        return chosen[0].name if chosen is not None else ""
+    # Terms of the document
 
     @qt_property(bool, notify=changed)
     def can_extract(self) -> bool:

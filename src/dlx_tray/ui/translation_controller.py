@@ -144,7 +144,7 @@ class TranslationController(QObject):
         self._running_glossaries: tuple[TermGlossary, ...] | None = None
         self.source_file: SourceFile | None = None
         self.page: WorkPage = "text"
-        # The pages whose translations go to Gemini. Images are never one of them.
+        # The pages whose translations go to Gemini.
         self.ai_pages: frozenset[WorkPage] = frozenset()
         self.job = job
         self._select_job: JobSelector | None = None
@@ -516,8 +516,9 @@ class TranslationController(QObject):
         """Whether the page of now translates with AI."""
         return self.page in self.ai_pages
 
-    def set_ai_pages(self, *pages: WorkPage) -> None:
-        self.ai_pages = frozenset(pages)
+    def set_ai(self, page: WorkPage, enabled: bool) -> None:
+        others = self.ai_pages - {page}
+        self.ai_pages = others | frozenset[WorkPage]((page,)) if enabled else others
         self.clear_status()
 
     def set_history(self, path: Path, *, enabled: bool, limit: int) -> None:

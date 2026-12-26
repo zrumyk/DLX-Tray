@@ -53,50 +53,99 @@
     </message>
 </context>
 <context>
-    <name>AiToolsPanel</name>
+    <name>AiMorePanel</name>
     <message>
-        <source>Register</source>
-        <translation>Регістр</translation>
+        <source>More choices for AI</source>
+        <translation>Інші параметри ШІ</translation>
     </message>
     <message>
-        <source>Choose glossary…</source>
-        <translation>Вибрати глосарій…</translation>
+        <source>More careful</source>
+        <translation>Ретельніше</translation>
     </message>
     <message>
-        <source>Extract terms…</source>
-        <translation>Виділити терміни…</translation>
-    </message>
-    <message>
-        <source>Inspector</source>
-        <translation>Інспектор</translation>
-    </message>
-    <message>
-        <source>Philological notes</source>
-        <translation>Філологічні нотатки</translation>
-    </message>
-    <message>
-        <source>Deep analysis</source>
-        <translation>Поглиблений аналіз</translation>
+        <source>For difficult texts. AI thinks longer, which costs more. Off again after a restart.</source>
+        <translation>Для складних текстів. ШІ думає довше, і це дорожче. Вимкнеться після перезапуску.</translation>
     </message>
     <message>
         <source>Editorial check</source>
         <translation>Редакторська перевірка</translation>
     </message>
     <message>
-        <source>Check for translation defects using extra AI quota.</source>
-        <translation>Перевірити переклад на помилки з додатковою витратою квоти ШІ.</translation>
+        <source>A second request looks for mistakes in the translation.</source>
+        <translation>Другий запит шукає помилки в перекладі.</translation>
     </message>
     <message>
-        <source>Context hint</source>
-        <translation>Контекстна підказка</translation>
+        <source>What the text is about</source>
+        <translation>Про що текст</translation>
     </message>
     <message>
-        <source>AI translation</source>
-        <translation>Переклад через AI</translation>
+        <source>For example: a formal letter to an editor</source>
+        <translation>Наприклад: лист редакторові, на «ви»</translation>
     </message>
     <message>
-        <source>Glossary: %1</source>
-        <translation>Глосарій: %1</translation>
+        <source>Find terms…</source>
+        <translation>Знайти терміни…</translation>
+    </message>
+    <message>
+        <source>Finds the terms of this text with an own request, so you can check them before the translation.</source>
+        <translation>Окремий запит знаходить терміни тексту, щоб ви перевірили їх перед перекладом.</translation>
+    </message>
+</context>
+<context>
+    <name>AiRow</name>
+    <message>
+        <source>Style</source>
+        <translation>Стиль</translation>
+    </message>
+    <message>
+        <source>Notes</source>
+        <translation>Нотатки</translation>
+    </message>
+    <message>
+        <source>Explains idioms, alternatives and grammar beside the translation.</source>
+        <translation>Пояснює ідіоми, варіанти й граматику поруч із перекладом.</translation>
+    </message>
+    <message>
+        <source>More: %1</source>
+        <translation>Ще: %1</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>Ще</translation>
+    </message>
+    <message>
+        <source>Careful mode, editorial check, what the text is about, and terms</source>
+        <translation>Ретельніший режим, редакторська перевірка, про що текст і терміни</translation>
+    </message>
+</context>
+<context>
+    <name>AiSign</name>
+    <message>
+        <source>AI</source>
+        <translation>ШІ</translation>
+    </message>
+</context>
+<context>
+    <name>AiSwitch</name>
+    <message>
+        <source>Translation</source>
+        <translation>Переклад</translation>
+    </message>
+    <message>
+        <source>Standard</source>
+        <translation>Звичайний</translation>
+    </message>
+    <message>
+        <source>AI</source>
+        <translation>ШІ</translation>
+    </message>
+    <message>
+        <source>AI · soon</source>
+        <translation>ШІ · незабаром</translation>
+    </message>
+    <message>
+        <source>AI is not ready for this page yet. It translates without AI for now.</source>
+        <translation>ШІ для цієї сторінки ще готується. Поки що вона перекладає без нього.</translation>
     </message>
 </context>
 <context>
@@ -1589,6 +1638,14 @@
         <translation>Вимкнено всюди. Вибір збережено.</translation>
     </message>
     <message>
+        <source>AI uses these terms in the right form.</source>
+        <translation>ШІ вживає ці терміни в потрібній формі.</translation>
+    </message>
+    <message>
+        <source>To give AI these terms, choose the language of the text.</source>
+        <translation>Щоб ШІ отримав ці терміни, виберіть мову тексту.</translation>
+    </message>
+    <message>
         <source>Only a hint: the official DeepL API gets no terms.</source>
         <translation>Лише підказка: офіційний DeepL API не отримує термінів.</translation>
     </message>
@@ -2428,6 +2485,13 @@
     </message>
 </context>
 <context>
+    <name>PageEntry</name>
+    <message>
+        <source>%1, with AI</source>
+        <translation>%1, через ШІ</translation>
+    </message>
+</context>
+<context>
     <name>Philology</name>
     <message>
         <source>Neutral</source>
@@ -2464,6 +2528,30 @@
     <message>
         <source>Grammar and syntax</source>
         <translation>Граматика й синтаксис</translation>
+    </message>
+    <message>
+        <source>Everyday texts. The cheapest style.</source>
+        <translation>Повсякденні тексти. Найдешевший стиль.</translation>
+    </message>
+    <message>
+        <source>Stories and dialogues</source>
+        <translation>Оповідання й діалоги</translation>
+    </message>
+    <message>
+        <source>Papers and terms</source>
+        <translation>Статті й терміни</translation>
+    </message>
+    <message>
+        <source>News and blogs</source>
+        <translation>Новини й блоги</translation>
+    </message>
+    <message>
+        <source>Letters and documents</source>
+        <translation>Листи й документи</translation>
+    </message>
+    <message>
+        <source>Close to the original. The most expensive style.</source>
+        <translation>Близько до оригіналу. Найдорожчий стиль.</translation>
     </message>
 </context>
 <context>
@@ -2813,7 +2901,7 @@
     </message>
     <message>
         <source>Open in AI</source>
-        <translation>Відкрити в AI</translation>
+        <translation>Відкрити в ШІ</translation>
     </message>
     <message>
         <source>Close</source>
@@ -3535,7 +3623,7 @@
     </message>
     <message>
         <source>Not available in AI mode.</source>
-        <translation>Недоступно в режимі AI.</translation>
+        <translation>Недоступно, коли ввімкнено ШІ.</translation>
     </message>
     <message>
         <source>Works only through DLX. The official DeepL API is selected now.</source>
@@ -4118,14 +4206,6 @@
     <message>
         <source>Glossaries</source>
         <translation>Глосарії</translation>
-    </message>
-    <message>
-        <source>AI: on</source>
-        <translation>AI: увімкнено</translation>
-    </message>
-    <message>
-        <source>AI: off</source>
-        <translation>AI: вимкнено</translation>
     </message>
     <message>
         <source>Settings</source>

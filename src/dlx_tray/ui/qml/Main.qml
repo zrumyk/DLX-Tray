@@ -251,24 +251,23 @@ ApplicationWindow {
                 id: sheet
                 width: view.width
                 height: Math.max(view.height, needed)
-                spacing: Theme.gapMedium
+                spacing: Theme.sheetGap
 
+                readonly property real choices: aiRow.visible ? aiRow.implicitHeight + spacing : 0
                 readonly property real needed: {
                     if (root.page === Main.Images)
-                        return images.content?.neededHeight ?? 0;
+                        return choices + (images.content?.neededHeight ?? 0);
                     if (root.page !== Main.Text && root.page !== Main.Files)
                         return 0;
-                    const tools = aiTools.visible ? aiTools.implicitHeight + spacing : 0;
                     const page = root.page === Main.Text ? text.neededHeight : files.neededHeight;
-                    return tools + page;
+                    return choices + page;
                 }
 
-                AiToolsPanel {
-                    id: aiTools
+                AiRow {
+                    id: aiRow
                     Layout.fillWidth: true
-                    visible: tools.ai_mode && (root.page === Main.Text || root.page === Main.Files)
+                    visible: tools.offered && [Main.Text, Main.Files, Main.Images].includes(root.page)
                     tools: root.shell.ai_tools
-                    onGlossaryRequested: root.open(Main.Glossaries)
                 }
                 StackLayout {
                     id: pages

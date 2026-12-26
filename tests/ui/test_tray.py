@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from pytestqt.qtbot import QtBot
-from tests.ui.qml_view import click, item, write
+from tests.ui.qml_view import item, use_ai, write
 
 from dlx_tray import app, config
 from dlx_tray.config import Settings
@@ -176,7 +176,7 @@ def test_tooltip_reuses_provider_state_until_cooldown_expires(
     tray_shell: Shell, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     shell = tray_shell
-    click(shell, "nav_ai")
+    use_ai(shell)
     shell.set_dlx_connection("Using Gemini")
     shell.set_selection_status("Using external DLX server")
     shell.translation._show_provider("deepl")

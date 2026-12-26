@@ -50,15 +50,30 @@ ComboBox {
         required property int index
 
         width: ListView.view.width
-        height: 32
+        height: modelData.details ? 46 : 32
         highlighted: picker.highlightedIndex === index
         Accessible.name: modelData.name
+        Accessible.description: modelData.details ?? ""
 
-        contentItem: ThemedText {
-            text: item.modelData.name
-            elide: Text.ElideRight
-            font.weight: picker.currentIndex === item.index ? Font.DemiBold : Font.Normal
-            Accessible.ignored: true
+        contentItem: Column {
+            ThemedText {
+                width: parent.width
+                height: item.modelData.details ? 18 : parent.height
+                verticalAlignment: Text.AlignVCenter
+                text: item.modelData.name
+                elide: Text.ElideRight
+                font.weight: picker.currentIndex === item.index ? Font.DemiBold : Font.Normal
+                Accessible.ignored: true
+            }
+            ThemedText {
+                visible: text
+                width: parent.width
+                text: item.modelData.details ?? ""
+                elide: Text.ElideRight
+                color: Theme.muted
+                font.pixelSize: Theme.smallText
+                Accessible.ignored: true
+            }
         }
         background: Rectangle {
             radius: Theme.gapSmall

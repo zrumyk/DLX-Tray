@@ -17,7 +17,7 @@ from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication
 
 from dlx_tray import APP_NAME, __version__, config
-from dlx_tray.config import Settings
+from dlx_tray.config import PageStyle, Settings
 from dlx_tray.core.diagnostics import DiagnosticTimeline, DLXConnection
 from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
@@ -63,6 +63,7 @@ from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.single_instance import single_instance
 from dlx_tray.ui.system_message import show_error, show_warning
 from dlx_tray.ui.theme import apply_theme
+from dlx_tray.ui.translation_controller import WorkPage
 from dlx_tray.ui.workers import TranslationWorker
 
 log = logging.getLogger(__name__)
@@ -123,6 +124,16 @@ def _run_window(
 ) -> int:
     apply_theme(app, settings.theme)
     data_dir = config.app_data_dir()
+    text_style = PageStyle(
+        style=settings.stylistic_register,
+        style_context=settings.style_context,
+        include_notes=settings.include_notes,
+    )
+    page_options: dict[WorkPage, TranslationOptions] = {
+        "text": text_style.options,
+        "files": (settings.file_style or text_style).options,
+        "images": (settings.image_style or text_style).options,
+    }
     window = Shell(
         source=settings.source_lang,
         target=settings.target_lang,
@@ -130,12 +141,7 @@ def _run_window(
         formality=settings.formality,
         ui_language=settings.ui_language,
         glossary_path=data_dir / "glossaries.sqlite3",
-        philology_options=TranslationOptions(
-            register=settings.stylistic_register,
-            analysis_tier=settings.analysis_tier,
-            style_context=settings.style_context,
-            include_notes=settings.include_notes,
-        ),
+        page_options=page_options,
         translate_while_typing=settings.translate_while_typing,
         image_language=settings.image_lang,
         screen_language=settings.screen_lang,
@@ -392,7 +398,7 @@ def _run_window(
             else TranslationOptions(term_glossaries=options.term_glossaries),
         )
 
-    def refresh_job() -> None:
+    def refresh_job(*, by_switch: bool = False) -> None:
         nonlocal job
         requires_settings = False
         if not window.ai_mode and settings.dlx_mode == "official_only":
@@ -448,11 +454,12 @@ def _run_window(
             unavailable=unavailable,
             cooldown_deadline=cooldown_deadline,
             formality=settings.formality,
+            by_switch=by_switch,
         )
         window.set_glossary_provider(gemini, settings.term_extraction_budget)
         window.set_selection_status(dlx_status if settings.selection_hotkey else "")
 
-    window.mode_changed.connect(refresh_job)
+    window.mode_changed.connect(partial(refresh_job, by_switch=True))
 
     def save_typing_option(enabled: bool) -> None:
         # Turning it off must last even if Windows ends the app.
@@ -707,11 +714,15 @@ def _run_window(
     updated = settings.model_copy()
     updated.source_lang, updated.target_lang = window.selected_languages
     updated.image_lang = window.images.language
-    philology = window.philology_options
-    updated.stylistic_register = philology.register
-    updated.analysis_tier = philology.analysis_tier
-    updated.style_context = philology.style_context
-    updated.include_notes = philology.include_notes
+    styles = {page: PageStyle.of(options) for page, options in window.page_options.items()}
+    updated.stylistic_register = styles["text"].style
+    updated.style_context = styles["text"].style_context
+    updated.include_notes = styles["text"].include_notes
+    # An untouched page goes on with the choices of the Text page.
+    if styles["files"].options != page_options["files"]:
+        updated.file_style = styles["files"]
+    if styles["images"].options != page_options["images"]:
+        updated.image_style = styles["images"]
     if not geometry_restored or _window_placement(window) != initial_placement:
         updated.window_geometry = window.saveGeometry().data().hex()
     if updated != settings:

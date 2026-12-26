@@ -23,6 +23,18 @@ QtObject {
     readonly property color warnSoft: contrast ? system.window : dark ? "#372E1E" : "#FBEFD9"
     // The sheet under a translation.
     readonly property color result: contrast ? system.window : dark ? "#16302B" : "#E4F2ED"
+    // AI has a tint of its own. The word "AI" always stands beside it.
+    readonly property color ai: contrast ? system.highlight : dark ? "#CFA8EA" : "#6A3D87"
+    readonly property color aiInk: contrast ? system.highlightedText : dark ? "#23102F" : "#FFFFFF"
+    readonly property color aiSoft: contrast ? system.window : dark ? "#40304F" : "#E3D5EC"
+    // The sheet under a translation by AI.
+    readonly property color aiResult: contrast ? system.window : dark ? "#2A2135" : "#F0E9F4"
+    // The sign of AI on the bar.
+    readonly property color aiSign: contrast ? system.window : "#E3D5EC"
+    readonly property color aiSignInk: contrast ? system.windowText : "#3A1D4D"
+    // The ground of a switch with two names, and its chosen part.
+    readonly property color groove: contrast ? system.window : dark ? "#171F1E" : "#E3E9E7"
+    readonly property color raised: contrast ? system.window : dark ? "#22302D" : "#FFFFFF"
     // The bar with the pages. It is dimmed while another window is in front.
     readonly property color bar: contrast ? system.window : dark ? "#0B2A26" : "#0E3B35"
     readonly property color barInk: contrast ? system.windowText : dark ? "#E7F3EF" : "#FFFFFF"
@@ -108,6 +120,8 @@ QtObject {
     readonly property int barHeight: 48
     readonly property int entryWidth: 39
     readonly property int sideEntryWidth: 38
+    // What the sign of AI adds to an entry.
+    readonly property int aiSignWidth: 28
     readonly property int windowButtonWidth: 46
     // What stays free in the bar to move the window.
     readonly property int leastFreeWidth: 96

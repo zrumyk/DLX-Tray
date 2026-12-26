@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, replace
 from functools import partial
@@ -185,7 +185,7 @@ class Shell(QObject):
         formality: Formality = Formality.DEFAULT,
         ui_language: config.UiLanguage = "en",
         glossary_path: Path,
-        philology_options: TranslationOptions = DEFAULT_TRANSLATION_OPTIONS,
+        page_options: Mapping[WorkPage, TranslationOptions] | None = None,
         translate_while_typing: bool = False,
         image_language: Language = Language.AUTO,
         screen_language: Language | None = None,
@@ -324,7 +324,12 @@ class Shell(QObject):
         self.settings.stopped.connect(self._page_stopped)
         self.settings_requested.connect(self._open_settings)
         self.tools = AiTools(
-            self.operations, self.translation, self.glossary, philology_options, self
+            self.operations,
+            self.translation,
+            self.glossary,
+            dict.fromkeys(("text", "files", "images"), DEFAULT_TRANSLATION_OPTIONS)
+            | dict(page_options or {}),
+            self,
         )
         self.tools.mode_changed.connect(self.mode_changed)
         self.glossary.settings_requested.connect(self.settings_requested)
@@ -644,8 +649,7 @@ class Shell(QObject):
         before = self.ai_mode
         self.translation.page = page
         yield
-        if self.ai_mode != before:
-            self.mode_changed.emit()
+        self.tools.page_opened(before)
         self.panel.changed.emit()
 
     @Slot("QVariantList", result=bool)
@@ -1481,8 +1485,6 @@ class Shell(QObject):
         self, annotations: TranslationAnnotations, source: str, target: str, from_history: bool
     ) -> None:
         self.notes.show(annotations, source, target, from_history)
-        if self.notes.has_notes:
-            self.tools.show_inspector(True)
 
     @Slot()
     def _source_changed(self) -> None:
@@ -1896,8 +1898,9 @@ class Shell(QObject):
         return self.translation.languages
 
     @property
-    def philology_options(self) -> TranslationOptions:
-        return self.tools.options
+    def page_options(self) -> Mapping[WorkPage, TranslationOptions]:
+        """The choices for AI on every page."""
+        return self.tools.page_options
 
     @property
     def chosen_glossaries(self) -> tuple[int, ...]:
@@ -1992,8 +1995,9 @@ class Shell(QObject):
         if self.settings.dirty:
             self._ask_to_discard_settings(partial(self.open_selection_in_ai, text))
             return
+        # The page has its own switch, so it has to be open first.
+        self.page_requested.emit("text")
         self.tools.set_ai_mode(True)
-        self.tools.set_include_notes(True)
         self.translation.replace_text(self._source_text, text)
         self._result_text.clear()
         self.page_requested.emit("translate")

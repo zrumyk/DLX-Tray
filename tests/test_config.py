@@ -2,14 +2,15 @@
 
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 from dlx_tray import APP_NAME, config
-from dlx_tray.config import Settings
-from dlx_tray.core.models import Formality, Language
+from dlx_tray.config import PageStyle, Settings
+from dlx_tray.core.models import AnalysisTier, Formality, Language, StylisticRegister
 from dlx_tray.core.retry import RetryPolicy
 
 
@@ -135,7 +136,6 @@ def test_v1_settings_migrate_without_changing_explicit_delay_or_persisting_token
     assert settings.request_delay == 2.5
     assert settings.dlx_mode == "official_only"
     assert settings.stylistic_register == "neutral"
-    assert settings.analysis_tier == "standard"
     assert settings.gemini_paid_key is not None
     assert settings.gemini_paid_key.get_secret_value() == "environment-override"
     assert "cloud_api_token" not in json.loads(path.read_text(encoding="utf-8"))
@@ -159,7 +159,6 @@ def test_v2_migration_retires_hybrid_routing_and_keeps_preferences(
     preserved = {
         "request_delay": 2.5,
         "stylistic_register": "academic",
-        "analysis_tier": "deep",
         "style_context": "historical sources",
         "include_notes": True,
         "history_limit": 17,
@@ -408,3 +407,21 @@ def test_paused_glossaries_survive_damage(tmp_path: Path, saved: object, expecte
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"settings_version": 3, "glossaries_paused": saved}), "utf-8")
     assert Settings.load(path, env_file=None).glossaries_paused is expected
+
+
+def test_styles_of_the_other_pages_are_kept(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    # Written by 4.8.0, which kept the careful mode and had one style for every page.
+    old = {"settings_version": 3, "stylistic_register": "literary", "analysis_tier": "deep"}
+    path.write_text(json.dumps(old), encoding="utf-8")
+    settings = Settings.load(path, env_file=None)
+    assert settings.stylistic_register == "literary"
+    assert settings.file_style is None and settings.image_style is None
+
+    chosen = PageStyle(style=StylisticRegister.OFFICIAL, style_context="  A   contract ")
+    updated = settings.model_copy(update={"file_style": chosen})
+    updated.save(path, changes_from=settings)
+    restarted = Settings.load(path, env_file=None)
+    assert restarted.file_style == chosen and restarted.image_style is None
+    assert chosen.options.style_context == "A contract"
+    assert PageStyle.of(replace(chosen.options, analysis_tier=AnalysisTier.DEEP)) == chosen

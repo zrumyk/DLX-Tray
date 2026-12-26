@@ -5,6 +5,9 @@ import QtQuick.Controls.Basic
 Switch {
     id: toggle
 
+    property color accent: Theme.accent
+    property color accentInk: Theme.accentInk
+
     implicitHeight: Theme.controlHeight
     padding: 0
     spacing: 10
@@ -16,7 +19,7 @@ Switch {
         width: 40
         height: 22
         radius: height / 2
-        color: toggle.checked ? Theme.accent : "transparent"
+        color: toggle.checked ? toggle.accent : "transparent"
         border.width: toggle.checked ? 0 : 1.5
         border.color: Theme.control
 
@@ -34,14 +37,14 @@ Switch {
             width: toggle.checked ? 16 : 13
             height: width
             radius: width / 2
-            color: toggle.checked ? Theme.accentInk : Theme.control
+            color: toggle.checked ? toggle.accentInk : Theme.control
 
             Icon {
                 anchors.centerIn: parent
                 visible: toggle.checked
                 text: "\uE73E"
                 size: 10
-                color: Theme.accent
+                color: toggle.accent
             }
         }
         Rectangle {

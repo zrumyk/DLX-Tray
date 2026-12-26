@@ -71,10 +71,15 @@ class GlossaryPanel(QObject):
     def _in_use(self) -> list[Glossary]:
         """The glossaries that count for the languages of the text."""
         source, target = self._languages()
-        if source is Language.AUTO:
+        if source is Language.AUTO and not self._translation.ai_mode:
             return self._glossary.chosen_into(target)
         chosen = self._glossary.chosen_for(source, target)
         return [chosen[0]] if chosen is not None else []
+
+    @property
+    def _reaches_ai(self) -> bool:
+        """Whether AI gets terms. It takes one glossary for the chosen pair of languages."""
+        return bool(self._glossary.terms(*self._languages()))
 
     @qt_property(bool, notify=changed)
     def paused(self) -> bool:
@@ -85,6 +90,8 @@ class GlossaryPanel(QObject):
         """What the sign on the button says: off, none, hint or on."""
         if self._glossary.paused:
             return "off"
+        if self._translation.ai_mode:
+            return "on" if self._reaches_ai else "none"
         if self._use in (Use.UNUSED, Use.EMPTY):
             return "none"
         if not self._translation.gives_terms:
@@ -94,6 +101,8 @@ class GlossaryPanel(QObject):
     @qt_property(bool, notify=changed)
     def inserts(self) -> bool:
         """Whether terms go into the text, also under automatic detection."""
+        if self._translation.ai_mode:
+            return self.state == "on"
         return self.state == "on" and self._use is Use.INSERTED
 
     @qt_property(str, notify=changed)
@@ -125,6 +134,11 @@ class GlossaryPanel(QObject):
         if self._glossary.paused:
             return self.tr("Off everywhere. The choice is kept.")
         use = self._use
+        if self._translation.ai_mode:
+            if self._reaches_ai:
+                return self.tr("AI uses these terms in the right form.")
+            if self._languages()[0] is Language.AUTO and use not in (Use.UNUSED, Use.EMPTY):
+                return self.tr("To give AI these terms, choose the language of the text.")
         if use not in (Use.UNUSED, Use.EMPTY) and not self._translation.gives_terms:
             return self.tr("Only a hint: the official DeepL API gets no terms.")
         return {
