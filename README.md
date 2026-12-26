@@ -207,7 +207,7 @@ Clear the checkbox and save to remove the startup entry. Windows can also disabl
 
 ## Gemini AI
 
-> Released versions from 3.1.1 to 4.8.0 show AI as "Coming soon". This section describes the development branch.
+> AI needs version 4.9.0 or later. Versions from 3.1.1 to 4.8.0 show it as "Coming soon".
 
 AI uses Google Gemini with your own keys. Enter them in **Settings → Gemini AI** and select
 **Check the keys**. They are kept in Windows Credential Manager, and the app asks Google directly.
@@ -376,7 +376,8 @@ and maximum are 45,000.
 | `4.5.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.5.0) | Glossaries with DLX, language choice and repeat over the screen, and translation in opened images |
 | `4.6.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.6.0) | New interface with the pages at the top, glossaries beside the text, files as drawings with a choice of format, and translated images that can be saved |
 | `4.7.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.7.0) | Unsaved translations survive a shutdown, all text of Word files, the language of text in images, a backup, and a new look of Setup |
-| `4.8.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | Several files at once, and translated text in the images of Word, PowerPoint, Excel, and PDF files |
+| `4.8.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.8.0) | Several files at once, and translated text in the images of Word, PowerPoint, Excel, and PDF files |
+| `4.9.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | AI with your own Gemini keys: six styles, notes beside the translation, the price before the click, and limits for the money |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 

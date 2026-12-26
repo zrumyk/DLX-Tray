@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.9.0] - 2026-12-27
+
 ### Added
 - **AI is back.** Choose **AI** above a text or above your files to translate with Gemini in six styles, with notes, document terms and an editorial check. **Text** and **Files** have their own switch and their own style, and the sign **AI** beside the name of a page shows where it is on. DLX stays the default at every start, and nothing goes to Google without your key. Images are translated without AI for now.
 - **Your own Gemini keys**, a free and a paid one, in **Settings → Gemini AI**. The free key goes first. The paid one takes over when the free one has reached its limit, is overloaded or does not answer, for a text after about 20 seconds, or 30 with **More careful**.
@@ -534,7 +536,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.8.0...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.9.0...HEAD
+[4.9.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.8.0...v4.9.0
 [4.8.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.7.0...v4.8.0
 [4.7.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.6.0...v4.7.0
 [4.6.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.5.0...v4.6.0
