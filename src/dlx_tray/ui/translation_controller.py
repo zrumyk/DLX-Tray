@@ -62,7 +62,7 @@ class ChunkFailure:
     error: TranslationError
     in_file: bool
     count: int
-    # The requests with AI since the last finished part or the last answer of the user.
+    # All requests with AI of the job. Several parts run at once, so none belongs to one part.
     cost: JobCost | None = None
 
 
@@ -197,8 +197,6 @@ class TranslationController(QObject):
         self._costs: dict[QTextDocument, JobCost | None] = {}
         # Sources whose translation lacks a part, which is no reason to hide what it cost.
         self._partly: dict[QTextDocument, tuple[Language, Language]] = {}
-        # The requests that belong to finished parts, or whose failure the user has answered.
-        self._told: set[int] = set()
         # The choices for AI behind each translation.
         self._chosen: dict[QTextDocument, TranslationOptions | None] = {}
         self.running_options: TranslationOptions | None = None
@@ -849,7 +847,6 @@ class TranslationController(QObject):
         if job is None:
             return None
         self.job_cost = cost = JobCost() if ai else None
-        self._told.clear()
         worker = TranslationWorker(
             job,
             content,
@@ -957,7 +954,6 @@ class TranslationController(QObject):
             else self._progress_text(processed, total)
         )
         self.operations.report(processed, total, label)
-        self._tell_requests()
         if self.source_file is None:
             self._append_result(text)
 
@@ -1066,7 +1062,7 @@ class TranslationController(QObject):
                 error,
                 self.source_file is not None,
                 count,
-                self.job_cost.without(self._told) if self.job_cost is not None else None,
+                self.job_cost,
             )
         )
 
@@ -1074,13 +1070,8 @@ class TranslationController(QObject):
         worker = self.operations.worker
         if self._failure_pending and isinstance(worker, TranslationWorker):
             self._failure_pending = False
-            self._tell_requests()
             worker.answer_failure(action)
             self.cost_changed.emit()
-
-    def _tell_requests(self) -> None:
-        if self.job_cost is not None:
-            self._told.update(self.job_cost.reports)
 
     @Slot()
     def _cancelled(self) -> None:

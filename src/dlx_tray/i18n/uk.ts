@@ -391,8 +391,8 @@
         <translation>Gemini не відповів</translation>
     </message>
     <message>
-        <source>This part has already cost {cost}.</source>
-        <translation>Ця частина вже коштувала {cost}.</translation>
+        <source>This translation has already cost {cost}.</source>
+        <translation>Цей переклад уже коштував {cost}.</translation>
     </message>
     <message>
         <source>The translation has stopped</source>

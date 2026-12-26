@@ -85,8 +85,9 @@ Rectangle {
                     text: modelData.label
                     onClicked: {
                         const code = modelData.code;
-                        card.shell.answer_problem(code);
+                        // An action that opens Settings then moves the focus on to its field.
                         card.answered(code === "continue" || code === "skip");
+                        card.shell.answer_problem(code);
                     }
                 }
             }

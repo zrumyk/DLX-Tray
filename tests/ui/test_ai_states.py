@@ -157,7 +157,7 @@ def _error(status: int, message: str) -> httpx.Response:
             gemini_answer({"segments": []}),
             {"paid": "b"},
             "The translation has stopped",
-            "This part has already cost",
+            "This translation has already cost",
             ["standard", "continue"],
         ),
         (
@@ -184,7 +184,7 @@ def test_every_problem_names_what_helps(
     use_ai(shell)
     connect(**keys)
     _ask(shell, qtbot)
-    if words == "This part has already cost":
+    if words == "This translation has already cost":
         assert "Another try: about\u00a01 cent." in str(shell.ai_problem["text"])
     problem = shell.ai_problem
     assert problem["title"] == title and words in str(problem["text"])
@@ -200,6 +200,26 @@ def test_every_problem_names_what_helps(
     shell.answer_problem("cancel")
     qtbot.waitUntil(lambda: not shell.is_busy)
     assert not shell.ai_problem and not item(shell, "text_problem").isVisible()
+
+
+@respx.mock
+def test_a_useless_answer_after_a_good_one_is_not_free_to_repeat(
+    shell: Shell, qtbot: QtBot, connect: Connect
+) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        good = b"Second" not in request.content
+        return translate_all(request) if good else gemini_answer({"segments": []})
+
+    gemini_route(respx, "translate").mock(side_effect=respond)
+    use_ai(shell)
+    connect(paid="b")
+    # Two blocks, which are sent at the same time.
+    _ask(shell, qtbot, f"{'First. ' * 900}\n\n{'Second. ' * 900}")
+    problem = shell.ai_problem
+    assert _actions(shell)[0] == "cancel" and "has already cost" in str(problem["text"])
+    assert "1 of 2 parts are translated and stay." in str(problem["text"])
+    shell.answer_problem("cancel")
+    qtbot.waitUntil(lambda: not shell.is_busy)
 
 
 @respx.mock
@@ -359,6 +379,11 @@ def test_without_a_key_the_page_says_what_to_do(shell: Shell, connect: Connect) 
     shell.settings.field_requested.connect(requested.append)
     _choose(shell, "free_key")
     assert requested == ["gemini_free_key"]
+    # The keyboard is in the field of the key, not on the hidden page.
+    focused: QQuickItem | None = shell.window.activeFocusItem()
+    while focused is not None and focused.property("plan") is None:
+        focused = focused.parentItem()
+    assert focused is not None and focused.property("plan") == "free"
 
 
 @respx.mock

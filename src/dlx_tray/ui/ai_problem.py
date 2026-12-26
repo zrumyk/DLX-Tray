@@ -193,8 +193,8 @@ def _describe(
             repeats=True,
         )
     if cost is not None and cost.is_paid:
-        # Google charges for a useless answer too.
-        charged = translate("AiProblem", "This part has already cost {cost}.").format(
+        # Google charges for a useless answer too, so nobody should pay twice by a quick click.
+        charged = translate("AiProblem", "This translation has already cost {cost}.").format(
             cost=cost.amount
         )
         return Problem(
