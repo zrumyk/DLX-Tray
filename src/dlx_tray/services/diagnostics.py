@@ -111,6 +111,7 @@ _ERROR_NAMES = frozenset(
         "CloudAuthError",
         "CloudQuotaExceededError",
         "GeminiDailyLimitError",
+        "GeminiOfflineError",
         "GeminiSpendingLimitError",
         "GeminiUsageError",
         "OwnSpendLimitError",

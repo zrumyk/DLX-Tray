@@ -42,6 +42,7 @@ from dlx_tray.core.models import (
     ContextBlock,
     FreeLimitPause,
     GeminiDailyLimitError,
+    GeminiOfflineError,
     GeminiSpendingLimitError,
     GeminiUsageError,
     IndexedResult,
@@ -375,7 +376,7 @@ class GeminiTranslator:
                 UnansweredRequestError,
             ) as error:
                 # The free plan costs nothing, so the paid key can take over without paying twice.
-                if ticket.plan == "paid" or isinstance(error, _OfflineError):
+                if ticket.plan == "paid" or isinstance(error, GeminiOfflineError):
                     raise
                 failed = error
             if failed is not None and self._keys["paid"] is None:
@@ -418,7 +419,7 @@ class GeminiTranslator:
             status = response.status_code
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError):
             self._record(lambda: self._usage.forget(ticket))
-            raise _OfflineError("Could not reach Gemini") from None
+            raise GeminiOfflineError("Could not reach Gemini") from None
         except httpx.HTTPError:
             self._record(lambda: self._usage.finish(ticket, None))
             if cancel.is_set():
@@ -482,10 +483,6 @@ def _expected(call: GeminiCall[Any]) -> Tokens:
         (size + utf16_len(call.instruction)) // 2,
         size // 2 + _EXPECTED_THINKING[call.thinking_level],
     )
-
-
-class _OfflineError(ProviderUnavailableError):
-    """The request never left, so the other key would not get through either."""
 
 
 def check_gemini_key(key: str) -> None:

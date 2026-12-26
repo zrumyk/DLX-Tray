@@ -262,6 +262,10 @@ class ProviderUnavailableError(TranslationError):
     """The provider is unreachable or failed upstream (connection error, HTTP 503)."""
 
 
+class GeminiOfflineError(ProviderUnavailableError):
+    """A request to Gemini never left, so the other key would not get through either."""
+
+
 class BlankTranslationError(ProviderUnavailableError):
     """The provider answered a nonblank text with a blank translation."""
 
