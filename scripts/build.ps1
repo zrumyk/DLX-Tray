@@ -15,7 +15,7 @@ function Remove-UnusedQtQuick([string]$pySide) {
     $used = @(
         'QtQml', 'QtQml/Models', 'QtQml/WorkerScript', 'QtQuick', 'QtQuick/Window', 'QtQuick/Layouts', 'QtQuick/Templates'
         'QtQuick/Controls', 'QtQuick/Controls/impl', 'QtQuick/Controls/Basic', 'QtQuick/Controls/Basic/impl'
-        'QtQuick/Dialogs', 'QtQuick/Dialogs/quickimpl'
+        'QtQuick/Dialogs', 'QtQuick/Dialogs/quickimpl', 'QtQuick/Shapes'
     )
     $qmlRoot = (Get-Item -LiteralPath (Join-Path $pySide 'qml')).FullName
     foreach ($file in Get-ChildItem -LiteralPath $qmlRoot -Recurse -File) {
