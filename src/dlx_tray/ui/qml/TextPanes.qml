@@ -225,14 +225,12 @@ Item {
         width: panes.width - Theme.sheetGap - panes.sourceWidth
         height: parent.height
         radius: Theme.panelRadius
-        color: panes.ai ? Theme.aiResult : Theme.result
+        color: Theme.result
         border.width: Theme.contrast ? 1 : 0
         border.color: Theme.line
 
-        Behavior on color {
-            ColorAnimation {
-                duration: Theme.medium
-            }
+        AiTint {
+            shown: panes.ai
         }
 
         // While the sheet is empty the waves stand in its middle. No line ever crosses a text.
@@ -241,32 +239,43 @@ Item {
             objectName: "ai_waves"
 
             readonly property bool waits: panes.asksAi && result.length === 0
-            // They begin above the words that name the key.
-            readonly property real rest: Math.max(middle, parent.height - height - 64)
-            readonly property real middle: parent.height * 0.46 - height / 2
+            // Between the hint of the empty sheet and the words that name the key.
+            readonly property real upper: Theme.sheetHead + 40
+            readonly property real lower: Math.max(upper + 20, parent.height - 64)
+            // They rise from above those words. A new size of the window moves them at once.
+            property real lift: 0
+
+            onWaitsChanged: if (waits)
+                rise.restart()
 
             x: 1
-            // They fade where they are.
-            y: waits || opacity > 0 ? middle : rest
+            y: Math.max(upper, Math.min(lower - height, parent.height * 0.46 - height / 2)) + lift
             width: parent.width - 2
-            height: Math.max(20, Math.min(84, parent.height - 170))
+            height: Math.min(84, lower - upper)
             // After a problem they become flat and go.
             opacity: waits && !problem.shown ? 1 : 0
             moving: waits && !problem.shown
             flat: problem.shown
             paid: panes.shell.ai_work.paid
 
-            Behavior on y {
-                enabled: waves.waits
-                NumberAnimation {
-                    duration: 2 * Theme.slow
-                    easing.type: Easing.OutCubic
-                }
+            NumberAnimation {
+                id: rise
+                target: waves
+                property: "lift"
+                from: Math.max(0, waves.lower - waves.height - waves.parent.height * 0.46 + waves.height / 2)
+                to: 0
+                duration: 2 * Theme.slow
+                easing.type: Easing.OutCubic
             }
             Behavior on opacity {
-                NumberAnimation {
-                    duration: Theme.medium
-                    easing.type: Easing.OutCubic
+                SequentialAnimation {
+                    PauseAnimation {
+                        duration: waves.flat ? Theme.slow : 0
+                    }
+                    NumberAnimation {
+                        duration: Theme.medium
+                        easing.type: Easing.OutCubic
+                    }
                 }
             }
         }
@@ -307,7 +316,7 @@ Item {
             TextPane {
                 id: result
                 objectName: "result_pane"
-                ground: resultSheet.color
+                ground: panes.ai ? Theme.aiResult : Theme.result
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 upperMargin: Theme.gapSmall
@@ -411,8 +420,8 @@ Item {
                 AiCost {
                     id: costSign
                     objectName: "ai_cost"
-                    // It gives way to the buttons.
-                    Layout.maximumWidth: Math.max(0, footer.width - copy.width - star.width - 3 * footer.spacing)
+                    // It gives way to the buttons. The width of the row itself would follow the sign.
+                    Layout.maximumWidth: Math.max(0, resultSheet.width - 28 - copy.width - star.width - 3 * footer.spacing)
                     cost: panes.shell.text_cost
                     brief: footer.tight
                 }

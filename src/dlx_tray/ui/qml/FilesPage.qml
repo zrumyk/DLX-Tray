@@ -345,14 +345,12 @@ Item {
         width: parent.width - Theme.sheetGap - sourceSheet.width
         height: parent.height
         radius: Theme.panelRadius
-        color: page.ai ? Theme.aiResult : Theme.result
+        color: Theme.result
         border.width: Theme.contrast ? 1 : 0
         border.color: Theme.line
 
-        Behavior on color {
-            ColorAnimation {
-                duration: Theme.medium
-            }
+        AiTint {
+            shown: page.ai
         }
 
         AiHem {

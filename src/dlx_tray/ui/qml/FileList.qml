@@ -66,10 +66,13 @@ Rectangle {
     }
 
     radius: Theme.panelRadius
-    color: ai ? Theme.aiResult : queue.finished ? Theme.result : Theme.surface
+    color: queue.finished ? Theme.result : Theme.surface
     border.width: (ai || queue.finished) && !Theme.contrast ? 0 : 1
     border.color: Theme.line
 
+    AiTint {
+        shown: sheet.ai
+    }
     AiHem {
         shown: sheet.ai && !sheet.running
         paid: sheet.queue.cost !== ""

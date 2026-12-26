@@ -191,7 +191,7 @@ def test_every_problem_names_what_helps(
     assert _actions(shell) == actions and problem["page"] == "text"
     # It is no dialog: the page stays in sight and other pages can be opened.
     assert not shell.failure and not shell.dialog_open
-    assert shell.work.title == "The translation waits for your answer" and not shell.work.note
+    assert shell.work.title == "Waiting for your answer" and not shell.work.note
     assert _text(shell, "ai_problem_title") == title
     assert _text(shell, "ai_work_title") == shell.work.title
     qtbot.waitUntil(lambda: _button(shell, actions[0]).hasActiveFocus())

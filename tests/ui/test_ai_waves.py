@@ -7,7 +7,8 @@ from pathlib import Path
 from threading import Event
 
 import pytest
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QPointF, QUrl
+from PySide6.QtGui import QImage
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
@@ -24,6 +25,7 @@ from dlx_tray.core.models import (
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RequestDispatch
 from dlx_tray.ui import motion
+from dlx_tray.ui.ai_cost import JobCost
 from dlx_tray.ui.shell import Shell
 
 
@@ -79,8 +81,22 @@ def waiting(shell: Shell, slow: _Slow, qtbot: QtBot) -> Iterator[Shell]:
     qtbot.waitUntil(lambda: not shell.is_busy)
 
 
-def _places(waves: QQuickItem) -> list[float]:
-    return [round(child.x(), 2) for child in waves.childItems()]
+def _ribbons(waves: QQuickItem) -> list[QQuickItem]:
+    found = [waves] if waves.property("back") is not None else []
+    return found + [each for child in waves.childItems() for each in _ribbons(child)]
+
+
+def _picture(shell: Shell, name: str) -> QImage:
+    waves = item(shell, name)
+    place = waves.mapToScene(QPointF(0, 0))
+    picture = shell.window.grabWindow()
+    scale = picture.devicePixelRatio()
+    return picture.copy(
+        round(place.x() * scale),
+        round(place.y() * scale),
+        round(waves.width() * scale),
+        round(waves.height() * scale),
+    )
 
 
 def test_waves_stand_in_the_empty_sheet_and_then_below_the_text(
@@ -92,27 +108,44 @@ def test_waves_stand_in_the_empty_sheet_and_then_below_the_text(
     slow.reports.append(RequestReport(1, "paid", "sent", 0.01, exact=False))
     qtbot.waitUntil(lambda: bool(waves.property("paid")))
     words = item(waiting, "ai_work_title")
-    assert waves.y() + waves.height() <= words.mapToItem(waves.parentItem(), 0, 0).y()
-    assert waves.property("rest") + waves.height() <= words.mapToItem(waves.parentItem(), 0, 0).y()
+    assert waves.property("lower") <= words.mapToItem(waves.parentItem(), 0, 0).y()
+    hint = item(waiting, "result_text_hint")
+    for height in (480, 700):
+        waiting.window.resize(640, height)
+        QTest.qWait(30)
+        assert waves.y() >= hint.mapToItem(waves.parentItem(), 0, hint.height()).y()
+        assert waves.y() + waves.height() <= waves.property("lower")
     # A part of the translation is there. No line may cross it.
     waiting.translation.result_document.setPlainText("Гавань")
     QTest.qWait(30)
     assert waves.opacity() == 0 and hem.opacity() == 1 and hem.property("moving")
-    buttons = item(waiting, "copy_result").mapToItem(hem.parentItem(), 0, 0).y()
-    assert hem.y() >= buttons
+    assert not _ribbons(waves) and _ribbons(hem)
+    slow.release.set()
+    qtbot.waitUntil(lambda: not waiting.is_busy)
+    copy = item(waiting, "copy_result")
+    qtbot.waitUntil(copy.isVisible)
+    QTest.qWait(30)
+    assert hem.y() >= copy.mapToItem(hem.parentItem(), 0, copy.height()).y()
 
 
 def test_nothing_moves_without_animations_in_windows(waiting: Shell) -> None:
     waves = item(waiting, "ai_waves")
     assert waves.property("moving") and not waves.property("runs")
-    before = _places(waves)
+    before = _picture(waiting, "ai_waves")
+    # The picture has the waves and not only the ground.
+    assert len({before.pixel(before.width() // 2, y) for y in range(before.height())}) > 5
     QTest.qWait(120)
-    assert _places(waves) == before
+    assert _picture(waiting, "ai_waves") == before
 
 
 def test_waves_run_only_in_sight(moving: None, waiting: Shell, qtbot: QtBot) -> None:
     waves = item(waiting, "ai_waves")
     qtbot.waitUntil(lambda: bool(waves.property("runs")))
+    # They have risen, so only their own motion is left.
+    QTest.qWait(500)
+    before = _picture(waiting, "ai_waves")
+    QTest.qWait(200)
+    assert _picture(waiting, "ai_waves") != before
     open_page(waiting, "history")
     assert not waves.property("runs")
     open_page(waiting, "text")
@@ -121,9 +154,14 @@ def test_waves_run_only_in_sight(moving: None, waiting: Shell, qtbot: QtBot) -> 
     qtbot.waitUntil(lambda: not waves.property("runs"))
     waiting.window.showNormal()
     qtbot.waitUntil(lambda: bool(waves.property("runs")))
+    waiting.window.hide()
+    qtbot.waitUntil(lambda: not waves.property("runs"))
+    waiting.window.show()
+    qtbot.waitUntil(lambda: bool(waves.property("runs")))
 
 
 def test_a_page_at_rest_moves_nothing(moving: None, shell: Shell) -> None:
+    assert not _ribbons(item(shell, "ai_hem"))
     use_ai(shell)
     QTest.qWait(500)
     for name in ("ai_waves", "ai_hem"):
@@ -171,3 +209,19 @@ def test_only_the_file_that_works_has_waves(
     qtbot.waitUntil(lambda: not shell.is_busy)
     assert not waves(shell.window.contentItem())
     shell.files.queue.clear()
+
+
+def test_a_long_cost_gives_way_to_the_buttons(shell: Shell, qtbot: QtBot) -> None:
+    use_ai(shell)
+    source = shell.translation.source_document
+    source.setPlainText("Harbour")
+    cost = JobCost({1: RequestReport(1, "free", "answered")})
+    cost.add(RequestReport(2, "paid", "lost", 1.234, exact=False))
+    shell.translation._mark_current("Harbour", "Гавань", "cloud_ai", cost=cost)
+    sheet = item(shell, "result_pane").parentItem()
+    for width in (1100, 640, 900, 640):
+        shell.window.resize(width, 600)
+        QTest.qWait(50)
+        copy = item(shell, "copy_result")
+        assert item(shell, "ai_cost").isVisible()
+        assert copy.mapToItem(sheet, copy.width(), 0).x() <= sheet.width() - 13, width

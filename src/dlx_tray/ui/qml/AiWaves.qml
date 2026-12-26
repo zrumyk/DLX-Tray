@@ -28,7 +28,8 @@ Item {
         property bool back: false
         property bool gold: false
 
-        width: waves.width + waves.period
+        // Whole waves only, so most steps of a new width draw nothing again.
+        width: (Math.ceil(waves.width / waves.period) + 1) * waves.period
         height: waves.height
         layer.enabled: visible && width > waves.period && height > 0
         layer.samples: 4
@@ -87,26 +88,38 @@ Item {
 
     component Thread: Ribbon {
         gold: true
-        visible: opacity > 0
-        opacity: waves.paid ? 0.9 : 0
+        opacity: waves.gilding * 0.9
+    }
 
-        Behavior on opacity {
-            NumberAnimation {
-                duration: 2 * Theme.slow
-                easing.type: Easing.OutCubic
-            }
+    // The gold comes slowly and goes with the waves.
+    property real gilding: paid ? 1 : 0
+    Behavior on gilding {
+        NumberAnimation {
+            duration: 2 * Theme.slow
+            easing.type: Easing.OutCubic
         }
     }
 
-    Ribbon {
-        opacity: waves.strength
-    }
-    Ribbon {
-        back: true
-        opacity: waves.strength
-    }
-    Thread {}
-    Thread {
-        back: true
+    // Lines that nobody sees would be drawn again with every new size of the window.
+    Loader {
+        active: waves.visible && waves.opacity > 0
+        sourceComponent: Item {
+            Ribbon {
+                opacity: waves.strength
+            }
+            Ribbon {
+                back: true
+                opacity: waves.strength
+            }
+            Loader {
+                active: waves.gilding > 0
+                sourceComponent: Item {
+                    Thread {}
+                    Thread {
+                        back: true
+                    }
+                }
+            }
+        }
     }
 }
