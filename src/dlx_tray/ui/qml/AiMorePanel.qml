@@ -8,6 +8,7 @@ Popup {
     id: panel
 
     required property var tools
+    required property var prices
     // Another page can open under it, for example with a dropped file.
     readonly property string page: tools.page
     // Where the panel begins in the window, which limits its height.
@@ -111,14 +112,14 @@ Popup {
                 id: deep
                 name: "ai_deep"
                 title: qsTr("More careful")
-                details: qsTr("For difficult texts. AI thinks longer, which costs more. Off again after a restart.")
+                details: panel.prices.deep_note
                 chosen: panel.tools.deep
                 onChanged: chosen => panel.tools.set_deep(chosen)
             }
             Choice {
                 name: "ai_editorial"
                 title: qsTr("Editorial check")
-                details: qsTr("A second request looks for mistakes in the translation.")
+                details: panel.prices.check_note
                 chosen: panel.tools.editorial_check
                 onChanged: chosen => panel.tools.set_editorial_check(chosen)
             }
@@ -144,14 +145,52 @@ Popup {
                     onTextEdited: panel.tools.set_style_context(text)
                 }
             }
-            ActionButton {
-                objectName: "ai_extract"
-                enabled: panel.tools.can_extract
-                text: qsTr("Find terms…")
-                hint: qsTr("Finds the terms of this text with an own request, so you can check them before the translation.")
-                onClicked: {
-                    panel.close();
-                    panel.tools.extract_terms();
+            RowLayout {
+                spacing: Theme.gap
+
+                ActionButton {
+                    objectName: "ai_extract"
+                    enabled: panel.tools.can_extract
+                    text: qsTr("Find terms…")
+                    hint: qsTr("Finds the terms of this text with an own request, so you can check them before the translation.")
+                    onClicked: {
+                        panel.close();
+                        panel.tools.extract_terms();
+                    }
+                }
+                ThemedText {
+                    objectName: "ai_extract_price"
+                    Layout.fillWidth: true
+                    text: panel.prices.search_note
+                    color: Theme.muted
+                    font.pixelSize: Theme.noteText
+                    wrapMode: Text.Wrap
+                }
+            }
+            Rectangle {
+                visible: today.count > 0
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: Theme.line
+            }
+            ColumnLayout {
+                visible: today.count > 0
+                spacing: 4
+
+                Repeater {
+                    id: today
+                    model: panel.prices.today
+
+                    ThemedText {
+                        required property string modelData
+
+                        objectName: "ai_today"
+                        text: modelData
+                        color: Theme.muted
+                        font.pixelSize: Theme.noteText
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                    }
                 }
             }
         }

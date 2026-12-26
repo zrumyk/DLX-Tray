@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from threading import Event, Lock
 from time import monotonic
@@ -48,8 +48,10 @@ from dlx_tray.core.models import (
     IndexedResult,
     Language,
     PhilologicalNote,
+    PriceRange,
     ProviderUnavailableError,
     RateLimitedError,
+    RequestReport,
     TextTooLongError,
     TranslationCancelledError,
     TranslationError,
@@ -57,7 +59,7 @@ from dlx_tray.core.models import (
     TranslationResult,
     UnansweredRequestError,
 )
-from dlx_tray.core.profiles import ThinkingLevel
+from dlx_tray.core.profiles import ProviderProfile, ThinkingLevel, cloud_profile
 from dlx_tray.core.retry import (
     RETRYABLE_ERRORS,
     RequestDispatch,
@@ -66,7 +68,7 @@ from dlx_tray.core.retry import (
 )
 from dlx_tray.providers._http import send_cancellable
 from dlx_tray.providers.base import parse_retry_after
-from dlx_tray.providers.gemini_usage import GeminiLimits, GeminiUsage, Ticket, Tokens
+from dlx_tray.providers.gemini_usage import GeminiLimits, GeminiUsage, PlanUsage, Ticket, Tokens
 from dlx_tray.secrets import GeminiPlan
 
 log = logging.getLogger(__name__)
@@ -95,6 +97,15 @@ _MAX_REFUSALS = 3
 # How often an editorial check is asked for again after a refusal, which costs nothing.
 _CHECK_PAUSES = (2.0, 8.0, 30.0)
 _EXPECTED_THINKING: dict[ThinkingLevel, int] = {"minimal": 500, "low": 5_000, "medium": 9_000}
+# What the answers of the acceptance on 26 December 2026 had, for the price before a request.
+_USUAL_THINKING: dict[ThinkingLevel, int] = {"minimal": 0, "low": 700, "medium": 2_800}
+_USUAL_INPUT = 1_000
+# The names and numbers around each paragraph.
+_SEGMENT_UNITS = 40
+_CHECK_INSTRUCTION = 2_600
+_SEARCH_INSTRUCTION = 950
+# How long the text is whose translation would be as long as a usual list of terms.
+_TERMS_ANSWER = 900
 
 
 class _Content(BaseModel):
@@ -157,6 +168,65 @@ class _Check:
     held: int | None = None
 
 
+def expected_price(lengths: Sequence[int], options: TranslationOptions) -> PriceRange:
+    """What a translation of paragraphs with these lengths costs with the paid key.
+
+    Terms and the text around a block are not known yet. They add a few tenths of a cent at most.
+    """
+    lengths = [length for length in lengths if length]
+    if not lengths:
+        return PriceRange(0.0, 0.0)
+    profile = cloud_profile(options.analysis_tier)
+    request = TranslateRequest(
+        source_lang=Language.EN,
+        target_lang=Language.UK,
+        segments=[SourceSegment(index=0, text="x")],
+        register=options.register,
+        style_context=options.style_context,
+        include_notes=options.include_notes,
+        analysis_tier=options.analysis_tier,
+    )
+    call = translation_call(request, request.segments, {0: []})
+    fixed, instruction = utf16_len(call.payload), utf16_len(call.instruction)
+    total = PriceRange(0.0, 0.0)
+    for units, segments in _blocks(lengths, profile):
+        payload = fixed + units + segments * _SEGMENT_UNITS
+        total += _price(units, payload, instruction, call.thinking_level)
+        if options.editorial_check:
+            # It gets the drafts too, and answers only with repairs.
+            check = payload + units
+            total += _price(units, check, _CHECK_INSTRUCTION, "low")
+    return total
+
+
+def search_price(length: int, *, deep: bool) -> PriceRange:
+    """What the search for terms costs with the paid key."""
+    level: ThinkingLevel = "medium" if deep else "low"
+    return _price(_TERMS_ANSWER, length, _SEARCH_INSTRUCTION, level)
+
+
+def _blocks(lengths: Sequence[int], profile: ProviderProfile) -> Iterator[tuple[int, int]]:
+    units = segments = 0
+    for length in lengths:
+        whole, rest = divmod(length, profile.max_units)
+        for _ in range(whole):
+            yield profile.max_units, 1
+        if not rest:
+            continue
+        if segments and (units + rest > profile.max_units or segments == profile.max_segments):
+            yield units, segments
+            units = segments = 0
+        units, segments = units + rest, segments + 1
+    if segments:
+        yield units, segments
+
+
+def _price(units: int, payload: int, instruction: int, level: ThinkingLevel) -> PriceRange:
+    usual = Tokens(_USUAL_INPUT + payload // 4, 60 + units * 2 // 5 + _USUAL_THINKING[level])
+    guarded = Tokens((payload + instruction) // 2, payload // 2 + _EXPECTED_THINKING[level])
+    return PriceRange(min(usual.usd, guarded.usd), guarded.usd)
+
+
 class GeminiTranslator:
     name = PROVIDER_NAME
 
@@ -174,6 +244,15 @@ class GeminiTranslator:
         self._diagnostics = diagnostics
         self._refusals = 0
         self._lock = Lock()
+
+    def summary(self) -> dict[GeminiPlan, PlanUsage]:
+        """What the keys have done."""
+        return self._usage.summary(self._keys)
+
+    @property
+    def plans(self) -> frozenset[GeminiPlan]:
+        """The keys that the user has."""
+        return frozenset(plan for plan, key in self._keys.items() if key is not None)
 
     @property
     def cache_epoch(self) -> str:
@@ -454,6 +533,27 @@ class GeminiTranslator:
             # The free key had little time, because the paid one was to take over. Now it gets all.
             failed = None
 
+    def _finish(
+        self,
+        ticket: Ticket,
+        dispatch: RequestDispatch,
+        tokens: Tokens | None = None,
+        *,
+        flex: bool = False,
+        at_least: Tokens | None = None,
+    ) -> None:
+        """Write down and tell what a request has cost, or may have cost without counts."""
+        usd, exact = ticket.usd, False
+
+        def step() -> None:
+            nonlocal usd, exact
+            usd = self._usage.finish(ticket, tokens, flex=flex, at_least=at_least)
+            exact = tokens is not None
+
+        self._record(step)
+        state = "answered" if at_least is not None else "lost"
+        dispatch.on_request(RequestReport(ticket.id, ticket.plan, state, usd, exact=exact))
+
     def _record(self, step: Callable[[], None]) -> None:
         """Write down how a request ended. A failure must not hide an answer that is paid for.
 
@@ -487,6 +587,8 @@ class GeminiTranslator:
             body = body | {"service_tier": "flex"}
         key = self._keys[ticket.plan]
         assert key is not None
+        dispatch.on_request(RequestReport(ticket.id, ticket.plan, "sent", ticket.usd, exact=False))
+        refused = RequestReport(ticket.id, ticket.plan, "refused")
         try:
             response = send_cancellable(
                 "POST",
@@ -499,19 +601,21 @@ class GeminiTranslator:
             status = response.status_code
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError):
             self._record(lambda: self._usage.forget(ticket))
+            dispatch.on_request(refused)
             raise GeminiOfflineError("Could not reach Gemini") from None
         except httpx.HTTPError:
-            self._record(lambda: self._usage.finish(ticket, None))
+            self._finish(ticket, dispatch)
             if cancel.is_set():
                 raise TranslationCancelledError("Cancelled during the Gemini request") from None
             free = ticket.plan == "free"
             raise UnansweredRequestError("Gemini did not answer", free=free) from None
         except TranslationCancelledError:
-            self._record(lambda: self._usage.finish(ticket, None))
+            self._finish(ticket, dispatch)
             raise
         except TranslationError:
             # The key or the proxy cannot be used, so nothing was sent.
             self._record(lambda: self._usage.forget(ticket))
+            dispatch.on_request(refused)
             raise
         finally:
             if self._diagnostics is not None:
@@ -527,6 +631,7 @@ class GeminiTranslator:
         if not response.is_success:
             error = _response_error(response)
             self._record(lambda: self._usage.refuse(ticket, limited=response.status_code == 429))
+            dispatch.on_request(refused)
             if isinstance(error, CloudAuthError):
                 error.free = ticket.plan == "free"
             daily = isinstance(error, GeminiDailyLimitError)
@@ -545,16 +650,14 @@ class GeminiTranslator:
         try:
             answer = _Interaction.model_validate_json(response.content)
         except ValidationError:
-            self._record(lambda: self._usage.finish(ticket, None))
+            self._finish(ticket, dispatch)
             return None
         if ticket.plan == "free":
             with self._lock:
                 self._refusals = 0
         usage = answer.usage or _Usage()
         flex = isinstance(answer.service_tier, str) and answer.service_tier.casefold() == "flex"
-        self._record(
-            lambda: self._usage.finish(ticket, usage.tokens, flex=flex, at_least=usage.known)
-        )
+        self._finish(ticket, dispatch, usage.tokens, flex=flex, at_least=usage.known)
         return answer
 
 

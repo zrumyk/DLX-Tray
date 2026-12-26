@@ -19,6 +19,8 @@ class StatusController(QObject):
         self._queue = ""
         self._queue_waits = False
         self._outcome = ""
+        # What the keys for AI have done today, on a page with AI.
+        self._today = ""
         translation.status_changed.connect(self.changed)
         translation.state_changed.connect(self.changed)
         translation.message_changed.connect(self._show_outcome)
@@ -44,6 +46,11 @@ class StatusController(QObject):
         """Show a cooldown that no running translation reports."""
         if pause != self._pause:
             self._pause = pause
+            self.changed.emit()
+
+    def show_today(self, text: str) -> None:
+        if text != self._today:
+            self._today = text
             self.changed.emit()
 
     def show_queue(self, text: str, *, waits: bool) -> None:
@@ -75,6 +82,9 @@ class StatusController(QObject):
         status = translation.shown_status
         outcome = self._message if self._queue or translation.retry_text or self._pause else ""
         connection = status if status != self.text else ""
+        if self._today:
+            # The sheet itself says that AI has translated.
+            return " · ".join(filter(None, (outcome, self._today)))
         parts = outcome, connection, translation.provider_text
         return " · ".join(filter(None, parts))
 

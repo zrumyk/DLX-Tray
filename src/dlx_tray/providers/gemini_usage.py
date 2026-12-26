@@ -88,6 +88,8 @@ class Ticket:
     held: int | None = None
     # Whether the paid key may take over from this free request.
     replaceable: bool = False
+    # What is reserved for it.
+    usd: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,7 +275,7 @@ class GeminiUsage:
             (key, plan, now, state, usd),
         )
         assert cursor.lastrowid is not None
-        return Ticket(cursor.lastrowid, plan, key, flex)
+        return Ticket(cursor.lastrowid, plan, key, flex, usd=usd)
 
     @staticmethod
     def _release(connection: sqlite3.Connection, held: int | None) -> None:
@@ -291,8 +293,8 @@ class GeminiUsage:
         *,
         flex: bool = False,
         at_least: Tokens | None = None,
-    ) -> None:
-        """Replace the expected cost by the real one.
+    ) -> float:
+        """Replace the expected cost by the real one, and return what counts now.
 
         Without tokens the expected one stays, unless what is known already costs more.
         """
@@ -304,18 +306,22 @@ class GeminiUsage:
                         "UPDATE requests SET usd = MAX(usd, ?) WHERE id = ?",
                         (at_least.usd, ticket.id),
                     )
-                return
-            usd = tokens.usd * (FLEX_SHARE if flex else 1.0)
+                row = connection.execute(
+                    "SELECT usd FROM requests WHERE id = ?", (ticket.id,)
+                ).fetchone()
+                return row[0] if row is not None else ticket.usd
+            usd = tokens.usd * (FLEX_SHARE if flex else 1.0) if ticket.plan == "paid" else 0.0
             connection.execute(
                 "UPDATE requests SET state = 'done', input = ?, output = ?, usd = ? "
                 "WHERE id = ? AND state = 'sent'",
                 (
                     tokens.input,
                     tokens.output,
-                    usd if ticket.plan == "paid" else 0.0,
+                    usd,
                     ticket.id,
                 ),
             )
+            return usd
 
     def refuse(self, ticket: Ticket, *, limited: bool) -> None:
         """Google does not bill a refused request."""
@@ -370,13 +376,13 @@ class GeminiUsage:
             for plan in ("free", "paid"):
                 since = google_day(now)[0] if plan == "free" else day
                 requests, tokens, usd = connection.execute(
-                    "SELECT COUNT(*), COALESCE(SUM(input + output), 0), COALESCE(SUM(usd), 0) "
+                    "SELECT COUNT(*), COALESCE(SUM(input + output), 0), COALESCE(SUM(usd), 0.0) "
                     "FROM requests WHERE plan = ? AND sent_at >= ? "
                     "AND state NOT IN ('limited', 'held')",
                     (plan, month),
                 ).fetchone()
                 today, usd_today = connection.execute(
-                    "SELECT COUNT(*), COALESCE(SUM(usd), 0) "
+                    "SELECT COUNT(*), COALESCE(SUM(usd), 0.0) "
                     "FROM requests WHERE plan = ? AND sent_at >= ? "
                     "AND state NOT IN ('limited', 'held')",
                     (plan, since),

@@ -56,10 +56,13 @@ from dlx_tray.core.models import (
 from dlx_tray.core.pipeline import FailureAction, TranslationJob
 from dlx_tray.fileio.translation import FILE_SUFFIXES, SourceFile
 from dlx_tray.providers.base import AiTranslator
+from dlx_tray.providers.gemini import GeminiTranslator
+from dlx_tray.providers.gemini_usage import GeminiLimits
 from dlx_tray.services.history import HistoryEntry, Translation
 from dlx_tray.services.ocr import Recognition
 from dlx_tray.services.restore import Mode
 from dlx_tray.ui import motion
+from dlx_tray.ui.ai_prices import AiPrices, Content
 from dlx_tray.ui.ai_tools import AiTools
 from dlx_tray.ui.automatic_translation import AutomaticTranslation
 from dlx_tray.ui.backup_controller import Backups
@@ -156,6 +159,7 @@ class Shell(QObject):
     """The main window with its state for QML and its interface for `app.py`."""
 
     mode_changed = Signal()
+    text_cost_changed = Signal()
     busy_changed = Signal(bool)
     settings_requested = Signal()
     diagnostics_requested = Signal()
@@ -277,6 +281,7 @@ class Shell(QObject):
         self.saved.changed.connect(self.star_changed)
         self.saved.stopped.connect(self._background_stopped)
         self.translation.state_changed.connect(self._shown_translation_changed)
+        self.translation.state_changed.connect(self.text_cost_changed)
         self._savable: Translation | None = None
         self._savable_key = b""
         self.history = HistoryPage(dict(names), self.operations, self.saved, self)
@@ -332,6 +337,9 @@ class Shell(QObject):
             self,
         )
         self.tools.mode_changed.connect(self.mode_changed)
+        self.prices = AiPrices(self.translation, self.tools, self._priced_content, self)
+        self.prices.changed.connect(self._show_today)
+        self.files.changed.connect(self.prices.changed)
         self.glossary.settings_requested.connect(self.settings_requested)
         self.glossary.terms_extracted.connect(self._review_terms)
         self._review: TermReview | None = None
@@ -1256,6 +1264,22 @@ class Shell(QObject):
     def text_hint(self) -> QObject:
         return self._text_hint
 
+    @qt_property(QObject)
+    def ai_prices(self) -> QObject:
+        return self.prices
+
+    @qt_property("QVariantMap", notify=text_cost_changed)
+    def text_cost(self) -> dict[str, object]:
+        """The sign under a translation by AI: which key answered and what it cost."""
+        shown = self.translation.present(self._source_text)
+        if shown is None or "cloud_ai" not in shown.provider:
+            return {}
+        cost = self.translation.cost_of(self._source_text)
+        if cost is None:
+            # From the history, which keeps no money.
+            return {"text": "", "brief": "", "paid": False}
+        return {"text": cost.text, "brief": cost.amount or cost.text, "paid": cost.is_paid}
+
     @Slot()
     def _update_text_hint(self) -> None:
         self._text_hint.show(self.translation.missing_terms(self._source_text))
@@ -1952,6 +1976,28 @@ class Shell(QObject):
             can_add_api_key=can_add_api_key,
             select_job=select_job,
         )
+
+    def set_ai_prices(self, translator: GeminiTranslator | None, limits: GeminiLimits) -> None:
+        self.prices.set_source(translator, limits)
+
+    def _priced_content(self) -> Content:
+        """What the open page would send to AI."""
+        page = self.translation.page
+        if page == "text":
+            return Content((self.translation.lengths,))
+        if page == "images":
+            return Content()
+        files = self.files
+        reads = files.translates_pictures
+        if files.queue.active:
+            return Content(files.queue.lengths, reads and files.queue.has_pictures)
+        if files.file is None:
+            return Content()
+        return Content((files.lengths,), reads and files.pictures > 0)
+
+    @Slot()
+    def _show_today(self) -> None:
+        self.status.show_today(self.prices.status)
 
     def set_glossary_provider(self, cloud: AiTranslator | None, budget: int) -> None:
         self.glossary.set_provider(cloud, budget)

@@ -14,6 +14,7 @@ from PySide6.QtGui import QTextDocument
 
 from dlx_tray.core.models import Language, MissingTerm, PhilologicalNote, TermGlossary
 from dlx_tray.fileio.translation import SourceFile, SourceOverwriteError
+from dlx_tray.ui.ai_cost import JobCost
 from dlx_tray.ui.explorer import select_in_explorer
 from dlx_tray.ui.file_queue import FileQueue
 from dlx_tray.ui.opened_file import (
@@ -48,6 +49,8 @@ class _Translated:
     target: Language
     detected: Language | None
     made_with: MadeWith | None
+    # For a translation with AI.
+    cost: JobCost | None = None
 
 
 class FileController(QObject):
@@ -92,6 +95,7 @@ class FileController(QObject):
         self.queue.changed.connect(self.changed)
         self.queue.save_ended.connect(self._end_save_all)
         self._details = ""
+        self.lengths: tuple[int, ...] = ()
         # How far the reading of the images is, while it runs.
         self._reading = ""
         self._translated: _Translated | None = None
@@ -184,6 +188,12 @@ class FileController(QObject):
     def details(self) -> str:
         """The length of the text and the size of the file."""
         return self._details
+
+    @qt_property(str, notify=changed)
+    def cost(self) -> str:
+        """What AI has cost for this file."""
+        done = self._translated
+        return done.cost.text if done is not None and done.cost is not None else ""
 
     @qt_property(str, notify=changed)
     def kind(self) -> str:
@@ -460,6 +470,7 @@ class FileController(QObject):
         translation = self._translation
         self.file = opened.source
         self._format = opened.source.output_suffixes[0]
+        self.lengths = opened.lengths
         self._details = self.tr("Characters: {chars} · {size}").format(
             chars=opened.characters, size=describe_size(opened.size)
         )
@@ -553,6 +564,7 @@ class FileController(QObject):
                 *translation.languages,
                 result.preview.detected_source,
                 made_with,
+                translation.job_cost,
             )
             if self._format not in self._suffixes:
                 self._format = self._suffixes[0]

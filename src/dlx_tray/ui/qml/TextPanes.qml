@@ -153,9 +153,13 @@ Item {
                 Layout.topMargin: Theme.gapSmall
                 spacing: Theme.gap
 
-                Item {
+                // Before the click, not after it.
+                AiPrice {
+                    objectName: "ai_price"
                     visible: panes.ai
                     Layout.fillWidth: true
+                    prices: panes.shell.ai_prices
+                    brief: sourceSheet.width < 470
                 }
                 HintArea {
                     visible: !panes.ai
@@ -303,7 +307,7 @@ Item {
                 }
                 StarButton {
                     objectName: "star"
-                    bare: footer.tight
+                    bare: footer.tight || (costSign.visible && resultSheet.width < 520)
                     quiet: true
                     saved: panes.shell.is_starred
                     enabled: panes.shell.can_star
@@ -311,6 +315,16 @@ Item {
                 }
                 Item {
                     Layout.fillWidth: true
+                }
+                AiCost {
+                    id: costSign
+                    objectName: "ai_cost"
+                    // It gives way to the buttons.
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.maximumWidth: implicitWidth
+                    cost: panes.shell.text_cost
+                    brief: footer.tight
                 }
             }
         }

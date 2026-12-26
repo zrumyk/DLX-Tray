@@ -10,6 +10,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **AI is back.** Choose **AI** above a text or above your files to translate with Gemini in six styles, with notes, document terms and an editorial check. **Text** and **Files** have their own switch and their own style, and the sign **AI** beside the name of a page shows where it is on. DLX stays the default at every start, and nothing goes to Google without your key. Images are translated without AI for now.
 - **Your own Gemini keys**, a free and a paid one, in **Settings → Gemini AI**. The free key goes first. The paid one takes over when the free one has reached its limit, is overloaded or does not answer, for a text after about 20 seconds, or 30 with **More careful**.
   Google may use what you send with a free key, so keep confidential texts away from it.
+- **The price before the click**: beside **Translate** stands what the text usually costs with the paid key and what it rarely reaches, or that it is free. After it the translation says which key answered and what it cost, for files too.
 - **Limits for the money**: $2 a day and $10 a month for the paid key at first. Settings shows the requests, tokens and dollars of each key, and can send files at half the price if you accept a longer wait.
 
 ### Changed

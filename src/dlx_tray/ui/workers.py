@@ -162,6 +162,8 @@ class TranslationWorker(QObject):
     progress = Signal(int, int, str)
     provider_changed = Signal(str)
     dlx_rate_limited = Signal()
+    # Which key a request to AI uses, and what it costs.
+    request_reported = Signal(object)
     retry_wait_started = Signal(object, float, object)
     retry_wait_finished = Signal(object)
     chunk_failed = Signal(object, int)
@@ -304,6 +306,7 @@ class TranslationWorker(QObject):
             on_retry_finished=self._finish_retry_wait,
             on_provider=self.provider_changed.emit,
             on_rate_limit=self._report_rate_limit,
+            on_request=self.request_reported.emit,
         )
 
     def _translate_file(self, source: SourceFile) -> FileJobResult:
@@ -342,6 +345,7 @@ class TranslationWorker(QObject):
             on_retry_finished=self._finish_retry_wait,
             on_provider=self.provider_changed.emit,
             on_rate_limit=self._report_rate_limit,
+            on_request=self.request_reported.emit,
         )
         partial = preview.text[sum(map(len, translations)) :]
 
