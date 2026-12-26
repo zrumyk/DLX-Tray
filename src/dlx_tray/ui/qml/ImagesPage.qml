@@ -49,8 +49,11 @@ Item {
             cancel.forceActiveFocus(Qt.OtherFocusReason);
         else if (finished && save.enabled)
             save.forceActiveFocus(Qt.OtherFocusReason);
-        else
+        else if (translate.enabled)
             translate.forceActiveFocus(Qt.OtherFocusReason);
+        else
+            // The service can still be starting.
+            readButton.forceActiveFocus(Qt.OtherFocusReason);
     }
     // The next step back: the open list, the text, the running work, the translation, then the image.
     function stepBack(): void {
@@ -672,7 +675,8 @@ Item {
                     if (goesOn)
                         aiProgress.takeFocus();
                     else
-                        page.takeFocus();
+                        // The card is still there, and a translation can begin meanwhile.
+                        Qt.callLater(page.takeFocus);
                 }
             }
             AiProgress {
@@ -749,6 +753,7 @@ Item {
                     onClicked: page.reading ? page.images.stop_reading() : page.translation.back()
                 }
                 ActionButton {
+                    id: readButton
                     objectName: "image_text_button"
                     visible: !page.working && (page.images.needs_reading || page.images.stage === "text")
                     raised: true

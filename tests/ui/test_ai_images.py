@@ -37,6 +37,7 @@ from dlx_tray.providers.gemini_usage import GeminiLimits
 from dlx_tray.services import ocr
 from dlx_tray.services.glossary import Glossary
 from dlx_tray.services.history import HistoryStore
+from dlx_tray.services.ocr import Recognition
 from dlx_tray.ui.shell import Shell
 
 TEXT = "Hafen\n\nSchalter offen\n\nBoote warten"
@@ -348,8 +349,35 @@ def test_the_keyboard_and_the_notes_of_images(shell: Shell, qtbot: QtBot, show: 
     assert not notes.isVisible()
 
 
-def test_without_a_key_images_say_what_to_do(shell: Shell, show: Show) -> None:
+def test_without_a_key_images_say_what_to_do(shell: Shell, qtbot: QtBot, show: Show) -> None:
     show()
     assert shell.ai_problem["page"] == "images"
     assert item(shell, "image_ai_problem").isVisible()
     assert _text(shell, "ai_problem_title")
+    # While DLX is still starting, nothing begins, and the keyboard keeps a visible place.
+    shell.mode_changed.connect(lambda: shell.set_dlx_connection("DLX is starting…"))
+    click_item(shell, list_item(shell, "image_ai_problem", "ai_problem_standard"))
+    QTest.qWait(50)
+    assert not shell.ai_mode and not shell.is_busy and not shell.ai_problem
+    focused = shell.window.activeFocusItem()
+    assert focused is not None and focused.objectName() and focused.isVisible()
+
+
+def test_a_service_that_has_gone_is_named(
+    shell: Shell, qtbot: QtBot, show: Show, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ready = Event()
+
+    def recognize(*_args: object, **_options: object) -> Recognition:
+        ready.wait(5)
+        return recognition()
+
+    show(paid="b")
+    monkeypatch.setattr(ocr, "recognize", recognize)
+    click(shell, "image_translate")
+    open_page(shell, "text")
+    shell.set_dlx_connection("DLX ready", None, select_job=lambda _options, _ai: None)
+    ready.set()
+    qtbot.waitUntil(lambda: bool(shell.images.notice))
+    assert shell.images.notice["title"] == "The text was not translated"
+    assert shell.image_result.stage == "" and not shell.is_busy

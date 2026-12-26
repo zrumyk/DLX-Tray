@@ -2245,6 +2245,10 @@
         <translation>Триває інше завдання. Натисніть «Перекласти», коли воно завершиться.</translation>
     </message>
     <message>
+        <source>The translation service is not ready. Press Translate when it is.</source>
+        <translation>Сервіс перекладу ще не готовий. Натисніть «Перекласти», коли він буде готовий.</translation>
+    </message>
+    <message>
         <source>{name}-translated{extension}</source>
         <translation>{name}-переклад{extension}</translation>
     </message>

@@ -399,6 +399,11 @@ class ImageTranslation(QObject):
             status=status,
         )
         if worker is None:
+            # The service of this page has gone while another one was open.
+            self._page.show_notice(
+                self.tr("The text was not translated"),
+                self.tr("The translation service is not ready. Press Translate when it is."),
+            )
             self._set_stage("")
             return
         self._request = request
