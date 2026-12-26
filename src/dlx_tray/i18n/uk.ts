@@ -553,6 +553,18 @@
         <translation>На сьогодні запити для цього ключа Gemini вичерпано.</translation>
     </message>
     <message>
+        <source>The free Gemini key has no requests left for today. It works again at {time}.</source>
+        <translation>На сьогодні запити безкоштовного ключа Gemini вичерпано. Він знову запрацює о {time}.</translation>
+    </message>
+    <message>
+        <source>The spend limit for the paid Gemini key is reached. You can change it in Settings.</source>
+        <translation>Досягнуто вашої стелі витрат для платного ключа Gemini. Її можна змінити в налаштуваннях.</translation>
+    </message>
+    <message>
+        <source>The use of the Gemini key could not be recorded, so nothing was sent.</source>
+        <translation>Не вдалося записати використання ключа Gemini, тому нічого не надіслано.</translation>
+    </message>
+    <message>
         <source>The Google project has reached its spend cap or has no credit left.</source>
         <translation>Проєкт Google досяг стелі витрат, або на ньому закінчилися кошти.</translation>
     </message>
@@ -2827,6 +2839,22 @@
         <translation>Не вдалося перевірити платний ключ.</translation>
     </message>
     <message>
+        <source>Could not read the use of the keys.</source>
+        <translation>Не вдалося прочитати дані про використання ключів.</translation>
+    </message>
+    <message>
+        <source>Free key: {today} of {limit} requests today, {month} this month, {tokens} tokens this month.</source>
+        <translation>Безкоштовний ключ: {today} із {limit} запитів сьогодні, {month} за місяць, {tokens} токенів за місяць.</translation>
+    </message>
+    <message>
+        <source>It is used up for today and works again at {time}.</source>
+        <translation>На сьогодні його вичерпано, він знову запрацює о {time}.</translation>
+    </message>
+    <message>
+        <source>Paid key: ${usd_today} of ${day} today, ${usd_month} of ${month} this month, {requests} requests and {tokens} tokens this month.</source>
+        <translation>Платний ключ: ${usd_today} із ${day} сьогодні, ${usd_month} із ${month} за місяць, {requests} запитів і {tokens} токенів за місяць.</translation>
+    </message>
+    <message>
         <source>Clearing the translation cache…</source>
         <translation>Очищення кешу перекладів…</translation>
     </message>
@@ -3093,12 +3121,12 @@
         <translation>ШІ Gemini · Незабаром</translation>
     </message>
     <message>
-        <source>The app asks Google directly with your own keys. One key is enough. With both, the free one goes first.</source>
-        <translation>Програма звертається до Google напряму з вашими ключами. Досить одного ключа. Якщо є обидва, спершу працює безкоштовний.</translation>
-    </message>
-    <message>
         <source>AI translation is off for now. The keys that are saved here stay.</source>
         <translation>Переклад через ШІ поки вимкнено. Збережені тут ключі залишаться.</translation>
+    </message>
+    <message>
+        <source>The app asks Google directly with your own keys. One key is enough. With both, the free one goes first, and the paid one takes over when the free one is used up.</source>
+        <translation>Програма звертається до Google напряму з вашими ключами. Досить одного ключа. Якщо є обидва, спершу працює безкоштовний, а коли його ліміт вичерпано, платний.</translation>
     </message>
     <message>
         <source>Free Gemini key</source>
@@ -3131,6 +3159,30 @@
     <message>
         <source>Get a key from Google</source>
         <translation>Отримати ключ у Google</translation>
+    </message>
+    <message>
+        <source>Spend limit for a day ($)</source>
+        <translation>Стеля витрат на день ($)</translation>
+    </message>
+    <message>
+        <source>Spend limit for a month ($)</source>
+        <translation>Стеля витрат на місяць ($)</translation>
+    </message>
+    <message>
+        <source>The app counts with the prices of 26 December 2026. A limit in the Google project protects you as well.</source>
+        <translation>Програма рахує за цінами від 26 грудня 2026 року. Додатково захистить стеля витрат у проєкті Google.</translation>
+    </message>
+    <message>
+        <source>Wait for the free key, text (s)</source>
+        <translation>Чекати безкоштовний ключ, текст (с)</translation>
+    </message>
+    <message>
+        <source>Wait for the free key, file (s)</source>
+        <translation>Чекати безкоштовний ключ, файл (с)</translation>
+    </message>
+    <message>
+        <source>If the free key is free again within this time, the app waits. Otherwise it uses the paid key.</source>
+        <translation>Якщо безкоштовний ключ звільниться за цей час, програма зачекає. Інакше вона візьме платний.</translation>
     </message>
     <message>
         <source>Provided by %1</source>
@@ -3767,6 +3819,10 @@
     <message>
         <source>Tray cooldown. Retrying in {seconds} s.</source>
         <translation>Пауза в DLX Tray. Повторна спроба через {seconds} с.</translation>
+    </message>
+    <message>
+        <source>The free Gemini key goes on in {seconds} s.</source>
+        <translation>Безкоштовний ключ Gemini продовжить через {seconds} с.</translation>
     </message>
     <message>
         <source>DLX rate limit reached.</source>

@@ -13,9 +13,15 @@ from tests.fakes.fake_dlx import FakeDLXFactory
 from tests.ui.qml_view import click, item
 
 from dlx_tray.config import Settings
-from dlx_tray.core.models import AuthError, Formality, ProviderUnavailableError
+from dlx_tray.core.models import (
+    AuthError,
+    Formality,
+    GeminiUsageError,
+    ProviderUnavailableError,
+)
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.providers.deeplx import DeeplxTranslator
+from dlx_tray.providers.gemini_usage import PlanUsage
 from dlx_tray.ui.settings_controller import Credentials, SettingsController
 from dlx_tray.ui.shell import Shell
 
@@ -414,3 +420,39 @@ def test_a_question_during_the_check_ends_the_exit(
     qtbot.waitUntil(lambda: not shell.settings.is_busy)
     shell.answer_question(False, False)
     assert not shell.is_closed and not shell.is_closing
+
+
+@pytest.mark.usefixtures("ai_available")
+def test_limits_and_use_of_the_gemini_keys(shell: Shell, connect: Connect) -> None:
+    usage = {
+        "free": PlanUsage(3, 41, 1_234_567, per_day=20),
+        "paid": PlanUsage(5, 9, 98_000, 0.1234, 1.5),
+    }
+    read = Mock(side_effect=lambda: usage)
+    save = connect(
+        Settings(ui_language="en"),
+        Credentials(gemini_keys={"free": "first", "paid": "second"}),
+        gemini_usage=read,
+    )
+    shown = _text(shell, "gemini_usage").replace("\u00a0", " ").splitlines()
+    assert shown == [
+        "Free key: 3 of 20 requests today, 41 this month, 1 234 567 tokens this month.",
+        "Paid key: $0.12 of $2.00 today, $1.50 of $10.00 this month, "
+        "9 requests and 98 000 tokens this month.",
+    ]
+    _type(shell, "gemini_daily_limit", "0.5")
+    _type(shell, "gemini_monthly_limit", "4")
+    _type(shell, "gemini_text_pause", "0")
+    _type(shell, "gemini_file_pause", "30")
+    usage["free"] = PlanUsage(20, 58, 0, resets_at=1_798_358_400.0)
+    click(shell, "settings_save")
+    settings = save.call_args.args[0]
+    assert (settings.gemini_daily_limit, settings.gemini_monthly_limit) == (0.5, 4)
+    assert (settings.gemini_text_pause, settings.gemini_file_pause) == (0, 30)
+    shown = _text(shell, "gemini_usage").splitlines()
+    assert "It is used up for today and works again at" in shown[1]
+    assert "of $0.50 today" in shown[2] and "of $4.00 this month" in shown[2]
+    read.side_effect = GeminiUsageError
+    click(shell, "nav_text")
+    click(shell, "nav_settings")
+    assert _text(shell, "gemini_usage") == "Could not read the use of the keys."
