@@ -569,6 +569,10 @@
         <translation>Проєкт Google досяг стелі витрат, або на ньому закінчилися кошти.</translation>
     </message>
     <message>
+        <source>Gemini did not answer the free key. Another try costs nothing.</source>
+        <translation>Gemini не відповів на запит із безкоштовним ключем. Повторна спроба нічого не коштує.</translation>
+    </message>
+    <message>
         <source>Gemini did not answer. The request may have been billed, so it was not repeated.</source>
         <translation>Gemini не відповів. Запит міг бути оплачений, тому його не повторено.</translation>
     </message>
@@ -2852,7 +2856,7 @@
     </message>
     <message>
         <source>Free key: {today} of {limit} requests today, {month} this month, {tokens} tokens this month.</source>
-        <translation>Безкоштовний ключ: {today} із {limit} запитів сьогодні, {month} за місяць, {tokens} токенів за місяць.</translation>
+        <translation>Безкоштовний ключ: запитів сьогодні {today} із {limit}, за місяць {month}, токенів за місяць {tokens}.</translation>
     </message>
     <message>
         <source>It is used up for today and works again at {time}.</source>
@@ -2860,7 +2864,7 @@
     </message>
     <message>
         <source>Paid key: ${usd_today} of ${day} today, ${usd_month} of ${month} this month, {requests} requests and {tokens} tokens this month.</source>
-        <translation>Платний ключ: ${usd_today} із ${day} сьогодні, ${usd_month} із ${month} за місяць, {requests} запитів і {tokens} токенів за місяць.</translation>
+        <translation>Платний ключ: ${usd_today} із ${day} сьогодні, ${usd_month} із ${month} за місяць, запитів за місяць {requests}, токенів {tokens}.</translation>
     </message>
     <message>
         <source>Clearing the translation cache…</source>

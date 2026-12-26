@@ -120,6 +120,10 @@ def reason_for(error: TranslationError) -> str:
         return translate(
             "ErrorDialog", "The Google project has reached its spend cap or has no credit left."
         )
+    if isinstance(error, UnansweredRequestError) and error.free:
+        return translate(
+            "ErrorDialog", "Gemini did not answer the free key. Another try costs nothing."
+        )
     if isinstance(error, UnansweredRequestError):
         return translate(
             "ErrorDialog",
