@@ -9,6 +9,7 @@ from functools import partial
 from pathlib import Path
 from threading import Event, Thread, Timer
 from time import monotonic
+from unittest.mock import ANY
 
 import httpx
 import pytest
@@ -141,7 +142,7 @@ def test_request_and_answer(respx_mock: respx.MockRouter, translate: Translate) 
     assert body["model"] == MODEL == "gemini-helium"
     assert body["store"] is False
     assert body["cache_control"] == {"mode": "off"}
-    assert body["generation_config"] == {"thinking_level": "low", "max_output_tokens": 32_768}
+    assert body["generation_config"] == {"thinking_level": "low", "max_output_tokens": ANY}
     assert body["response_format"]["mime_type"] == "application/json"
     assert "detected_source" not in json.dumps(body["response_format"])
     assert not {"temperature", "top_p", "top_k", "tools"} & body.keys()
@@ -183,7 +184,9 @@ def test_deep_mode_allows_a_longer_answer(
     route = respx_mock.post(URL).mock(return_value=_answer(_segments((3, "Два"), (7, "Один"))))
     translate(TranslationOptions(analysis_tier=AnalysisTier.DEEP))
     config = json.loads(route.calls.last.request.content)["generation_config"]
-    assert config == {"thinking_level": "medium", "max_output_tokens": 65_536}
+    assert config["thinking_level"] == "medium"
+    # A runaway answer must not cost much more than the spend limit expects.
+    assert 27_000 < config["max_output_tokens"] < 28_000
 
 
 def test_detected_language_and_notes(respx_mock: respx.MockRouter, usage: GeminiUsage) -> None:
@@ -420,14 +423,36 @@ def test_editorial_check_repairs_and_drops_stale_notes(
     assert [pair["draft"] for pair in pairs] == ["Чернетка", "Чисто"]
 
 
-def test_failed_editorial_check_is_not_repeated(
-    respx_mock: respx.MockRouter, translate: Translate
+def test_only_the_check_is_repeated_after_a_refusal(
+    respx_mock: respx.MockRouter, usage: GeminiUsage
 ) -> None:
+    pauses: list[float] = []
+
+    def sleep(seconds: float, cancel: Event) -> bool:
+        pauses.append(seconds)
+        return not cancel.is_set()
+
     route = respx_mock.post(URL)
-    route.side_effect = [_answer(_segments((7, "Один"), (3, "Два"))), _refusal(503, "")]
+    draft = _answer(_segments((7, "Один"), (3, "Два")))
+    route.side_effect = [draft, _refusal(503, ""), _refusal(429, MINUTE), _answer({"repairs": []})]
+    options = TranslationOptions(editorial_check=True)
+    dispatch = RequestDispatch(Event(), 0, 1, sleep)
+
+    def run() -> None:
+        _client(usage).translate_block(BLOCK, Language.EN, Language.UK, options, dispatch)
+
+    run()
+    assert route.call_count == 4 and pauses == [2, 43]
+    # A lost answer of the check may be billed, so it ends at once.
+    route.side_effect = [draft, httpx.ReadTimeout("x")]
     with pytest.raises(CloudEditorialCheckError):
-        call_with_retry(lambda: translate(TranslationOptions(editorial_check=True)))
-    assert route.call_count == 2
+        run()
+    route.side_effect = [draft] + [_refusal(503, "")] * 4
+    with pytest.raises(CloudEditorialCheckError):
+        run()
+    route.side_effect = [draft, _refusal(429, SPEND_CAP)]
+    with pytest.raises(GeminiSpendingLimitError):
+        run()
 
 
 def test_term_extraction(respx_mock: respx.MockRouter, usage: GeminiUsage) -> None:

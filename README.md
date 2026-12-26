@@ -226,8 +226,8 @@ AI mode uses Google Gemini with your own keys. Enter them in **Settings → Gemi
 - **Both keys.** The free key goes first. Google allows it 5 requests a minute and 20 a day for this model (December
   2026). The app waits for a short pause, and otherwise the paid key takes over until the free one works again. It also
   takes over when the free plan is overloaded.
-- **Spend limit.** The app counts every request of the paid key and stops at $2 a day and $10 a month until
-  you change that in Settings. It counts with the prices of 26 December 2026 and does not see other programs, so set a
+- **Spend limit.** The app counts every request of the paid key and sends none that could pass $2 a day or $10
+  a month. Settings can change both. A single unusual answer can cost up to three times what the app expects. It counts with the prices of 26 December 2026 and does not see other programs, so set a
   limit in the Google project as well. **Settings → Gemini AI** shows requests, tokens and dollars for each key.
 - **Context blocks.** A request holds up to 12,000 UTF-16 units, and up to three run at once. **Deep
   analysis** lets the model think longer. It uses up to 8,000 units and two requests at once, and costs two

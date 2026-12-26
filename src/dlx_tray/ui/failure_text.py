@@ -9,6 +9,7 @@ from PySide6.QtCore import QCoreApplication, QDateTime, QLocale
 
 from dlx_tray.core.models import (
     AuthError,
+    CloudAuthError,
     CloudEditorialCheckError,
     DlxAuthError,
     DlxForbiddenError,
@@ -107,7 +108,8 @@ def reason_for(error: TranslationError) -> str:
     if isinstance(error, OwnSpendLimitError):
         return translate(
             "ErrorDialog",
-            "The spend limit for the paid Gemini key is reached. You can change it in Settings.",
+            "The next request could pass your spend limit for the paid Gemini key. "
+            "You can change it in Settings.",
         )
     if isinstance(error, GeminiUsageError):
         return translate(
@@ -122,6 +124,14 @@ def reason_for(error: TranslationError) -> str:
         return translate(
             "ErrorDialog",
             "Gemini did not answer. The request may have been billed, so it was not repeated.",
+        )
+    if isinstance(error, CloudAuthError) and error.free is not None:
+        return (
+            translate("ErrorDialog", "Google rejected the free Gemini key. Check it in Settings.")
+            if error.free
+            else translate(
+                "ErrorDialog", "Google rejected the paid Gemini key. Check it in Settings."
+            )
         )
     if isinstance(error, AuthError):
         return translate("ErrorDialog", "The translation provider rejected its credentials.")

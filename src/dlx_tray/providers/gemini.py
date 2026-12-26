@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
-from threading import Event
+from threading import Event, Lock
 from time import monotonic
-from typing import Final
+from typing import Any, Final
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -18,12 +18,14 @@ from dlx_tray.contracts.cloud_v1 import (
     ExtractTermsResponse,
     GlossaryTerm,
     PolishRequest,
+    PolishResponse,
     SourceSegment,
     TranslateRequest,
 )
 from dlx_tray.contracts.gemini_requests import (
     MODEL,
     GeminiCall,
+    Glossaries,
     extraction_call,
     polish_call,
     prompt_epoch,
@@ -41,6 +43,7 @@ from dlx_tray.core.models import (
     FreeLimitPause,
     GeminiDailyLimitError,
     GeminiSpendingLimitError,
+    GeminiUsageError,
     IndexedResult,
     Language,
     PhilologicalNote,
@@ -78,6 +81,10 @@ _MAX_OUTPUT_TOKENS = {AnalysisTier.STANDARD: 32_768, AnalysisTier.DEEP: 65_536}
 _WAIT = re.compile(r"retry in (?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?)s)?", re.IGNORECASE)
 
 _ALLOWED = re.compile(r"limit: (\d+) requests per (?:minute|day)", re.IGNORECASE)
+# So often Google may refuse the free key in a row before that is a failure and no pause.
+_MAX_REFUSALS = 3
+# How often an editorial check is asked for again after a refusal, which costs nothing.
+_CHECK_PAUSES = (2.0, 8.0, 30.0)
 _EXPECTED_THINKING: dict[ThinkingLevel, int] = {"minimal": 500, "low": 5_000, "medium": 9_000}
 
 
@@ -97,9 +104,13 @@ class _Usage(BaseModel):
     total_thought_tokens: int | None = None
 
     @property
-    def tokens(self) -> Tokens:
-        output = (self.total_output_tokens or 0) + (self.total_thought_tokens or 0)
-        return Tokens(self.total_input_tokens or 0, output)
+    def tokens(self) -> Tokens | None:
+        """Return nothing if Google did not say, so that the answer never counts as free."""
+        if not self.total_input_tokens or self.total_output_tokens is None:
+            return None
+        return Tokens(
+            self.total_input_tokens, self.total_output_tokens + (self.total_thought_tokens or 0)
+        )
 
 
 class _Interaction(BaseModel):
@@ -137,15 +148,21 @@ class GeminiTranslator:
         self._usage = usage
         self._limits = limits or GeminiLimits()
         self._diagnostics = diagnostics
+        self._refusals = 0
+        self._lock = Lock()
 
     @property
     def cache_epoch(self) -> str:
         return prompt_epoch(MODEL)
 
     def extract_terms(
-        self, request: ExtractTermsRequest, *, cancel: Event | None = None
+        self,
+        request: ExtractTermsRequest,
+        *,
+        cancel: Event | None = None,
+        in_file: bool = False,
     ) -> ExtractTermsResponse:
-        dispatch = RequestDispatch(cancel or Event(), 0, 1, event_sleep)
+        dispatch = RequestDispatch(cancel or Event(), 0, 1, event_sleep, in_file=in_file)
         return self._ask(extraction_call(request), AnalysisTier.STANDARD, dispatch, waits=True)
 
     def translate_block(
@@ -185,6 +202,7 @@ class GeminiTranslator:
             options.analysis_tier,
             dispatch,
             texts=len(request.segments),
+            later=self._expected_check(request, glossaries) if options.editorial_check else None,
         )
         indexed = {item.index: item for item in response.clean_hyperlink_results(request.segments)}
         repairs: dict[int, str] = {}
@@ -212,6 +230,14 @@ class GeminiTranslator:
             results.append(IndexedResult(item.index, result))
         return results
 
+    @staticmethod
+    def _expected_check(request: TranslateRequest, glossaries: Glossaries) -> Tokens:
+        """What the editorial check will need, so that no draft is paid for without its check."""
+        # The drafts are not known yet. A translation is about as long as its source.
+        drafts = [segment.text for segment in request.segments]
+        review = PolishRequest.model_construct(**dict(request), drafts=drafts)
+        return _expected(polish_call(review, glossaries))
+
     def _editorial_repairs(
         self, request: TranslateRequest, drafts: list[str], dispatch: RequestDispatch
     ) -> dict[int, str]:
@@ -223,15 +249,27 @@ class GeminiTranslator:
             }
             if dispatch.clock is not None:
                 wait_for_request_start(replace(dispatch, on_start=lambda: None))
-            response = self._ask(
-                polish_call(review, glossaries), AnalysisTier.STANDARD, dispatch, waits=True
-            )
-        except TranslationCancelledError:
+            response = self._check(polish_call(review, glossaries), dispatch)
+        except (TranslationCancelledError, CloudQuotaExceededError):
+            # The reason for a used-up key must reach the user and the queue.
             raise
         except (TranslationError, ValidationError):
             # Retrying through the normal provider policy could bill a completed draft again.
             raise CloudEditorialCheckError("The editorial check failed") from None
         return {repair.index: repair.text for repair in response.repairs}
+
+    def _check(self, call: GeminiCall[PolishResponse], dispatch: RequestDispatch) -> PolishResponse:
+        """Ask only for the check again after a refusal, because the draft is already paid for."""
+        for pause in (*_CHECK_PAUSES, None):
+            try:
+                return self._ask(call, AnalysisTier.STANDARD, dispatch, waits=True)
+            except RETRYABLE_ERRORS as error:
+                named = error.retry_after if isinstance(error, RateLimitedError) else None
+                if pause is None or (named is not None and named > _CHECK_PAUSES[-1] * 2):
+                    raise
+                if not dispatch.sleep(max(pause, named or 0.0), dispatch.cancel):
+                    raise TranslationCancelledError("Cancelled during a pause") from None
+        raise AssertionError("the last try returns or raises")
 
     def _ask[T: BaseModel](
         self,
@@ -241,12 +279,14 @@ class GeminiTranslator:
         *,
         texts: int | None = None,
         waits: bool = False,
+        later: Tokens | None = None,
     ) -> T:
         """Return a checked answer. With ``waits`` a pause of the free key passes in here.
 
         Otherwise the first pause goes to the retry policy, which shows it to the user.
         """
         payload = call.payload
+        expected = _expected(call)
         body = {
             "model": MODEL,
             "input": payload,
@@ -257,19 +297,14 @@ class GeminiTranslator:
             "response_format": call.response_format,
             "generation_config": {
                 "thinking_level": call.thinking_level,
-                "max_output_tokens": _MAX_OUTPUT_TOKENS[tier],
+                # An answer without an end must not cost much more than the spend limit expects.
+                "max_output_tokens": min(_MAX_OUTPUT_TOKENS[tier], 3 * expected.output),
             },
         }
-        size = utf16_len(payload)
-        # More than nearly every measured answer, because the spend limit counts with it.
-        expected = Tokens(
-            (size + utf16_len(call.instruction)) // 2,
-            size // 2 + _EXPECTED_THINKING[call.thinking_level],
-        )
         for attempt in range(2):
             while True:
                 try:
-                    answer = self._send(body, expected, tier, dispatch, texts)
+                    answer = self._send(body, expected, tier, dispatch, texts, later)
                     break
                 except FreeLimitPause as pause:
                     if not (waits or attempt):
@@ -302,6 +337,7 @@ class GeminiTranslator:
         tier: AnalysisTier,
         dispatch: RequestDispatch,
         texts: int | None,
+        later: Tokens | None,
     ) -> _Interaction | None:
         """Send the request with the free key if it can, and else with the paid one."""
         pause = self._limits.file_pause if dispatch.in_file else self._limits.text_pause
@@ -311,21 +347,44 @@ class GeminiTranslator:
                 raise TranslationCancelledError("Cancelled before the Gemini request")
             try:
                 ticket = self._usage.reserve(
-                    self._keys, self._limits, expected, pause=pause, skip_free=failed is not None
+                    self._keys,
+                    self._limits,
+                    expected,
+                    pause=pause,
+                    skip_free=failed is not None,
+                    later=later,
                 )
             except CloudQuotaExceededError as error:
                 raise failed or error from None
             try:
                 return self._exchange(ticket, body, tier, dispatch.cancel, texts)
-            except (GeminiDailyLimitError, RateLimitedError):
-                # The usage knows now how long the free key has to rest.
+            except (GeminiDailyLimitError, RateLimitedError) as error:
                 if ticket.plan == "paid":
                     raise
-            except (ProviderUnavailableError, UnansweredRequestError) as error:
+                # The usage knows now how long the free key has to rest.
+                if self._refusals >= _MAX_REFUSALS and isinstance(error, RateLimitedError):
+                    failed = error
+            except (
+                GeminiSpendingLimitError,
+                ProviderUnavailableError,
+                UnansweredRequestError,
+            ) as error:
                 # The free plan costs nothing, so the paid key can take over without paying twice.
-                if ticket.plan == "paid" or self._keys["paid"] is None or _is_offline(error):
+                if ticket.plan == "paid" or isinstance(error, _OfflineError):
                     raise
                 failed = error
+            if failed is not None and self._keys["paid"] is None:
+                raise failed
+
+    def _record(self, step: Callable[[], None]) -> None:
+        """Write down how a request ended. A failure must not hide an answer that is paid for.
+
+        The request then keeps its expected cost, so the spend limit stays safe.
+        """
+        try:
+            step()
+        except GeminiUsageError:
+            log.warning("Could not record the end of a Gemini request")
 
     def _exchange(
         self,
@@ -346,19 +405,19 @@ class GeminiTranslator:
             )
             status = response.status_code
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError):
-            self._usage.forget(ticket)
+            self._record(lambda: self._usage.forget(ticket))
             raise _OfflineError("Could not reach Gemini") from None
         except httpx.HTTPError:
-            self._usage.finish(ticket, None)
+            self._record(lambda: self._usage.finish(ticket, None))
             if cancel.is_set():
                 raise TranslationCancelledError("Cancelled during the Gemini request") from None
             raise UnansweredRequestError("Gemini did not answer") from None
         except TranslationCancelledError:
-            self._usage.finish(ticket, None)
+            self._record(lambda: self._usage.finish(ticket, None))
             raise
         except TranslationError:
             # The key or the proxy cannot be used, so nothing was sent.
-            self._usage.forget(ticket)
+            self._record(lambda: self._usage.forget(ticket))
             raise
         finally:
             if self._diagnostics is not None:
@@ -373,32 +432,47 @@ class GeminiTranslator:
                 )
         if not response.is_success:
             error = _response_error(response)
-            self._usage.refuse(ticket, limited=response.status_code == 429)
+            self._record(lambda: self._usage.refuse(ticket, limited=response.status_code == 429))
+            if isinstance(error, CloudAuthError):
+                error.free = ticket.plan == "free"
             daily = isinstance(error, GeminiDailyLimitError)
             if ticket.plan == "free" and (daily or isinstance(error, RateLimitedError)):
                 found = _ALLOWED.search(response.text)
-                self._usage.hold(
-                    ticket,
-                    _named_wait(response),
-                    daily=daily,
-                    allowed=int(found[1]) if found is not None else None,
+                self._record(
+                    lambda: self._usage.hold(
+                        ticket,
+                        _named_wait(response),
+                        daily=daily,
+                        allowed=int(found[1]) if found is not None else None,
+                    )
                 )
+                with self._lock:
+                    self._refusals += not daily
             raise error
         try:
             answer = _Interaction.model_validate_json(response.content)
         except ValidationError:
-            self._usage.finish(ticket, None)
+            self._record(lambda: self._usage.finish(ticket, None))
             return None
-        self._usage.finish(ticket, answer.usage.tokens if answer.usage is not None else None)
+        if ticket.plan == "free":
+            with self._lock:
+                self._refusals = 0
+        tokens = answer.usage.tokens if answer.usage is not None else None
+        self._record(lambda: self._usage.finish(ticket, tokens))
         return answer
+
+
+def _expected(call: GeminiCall[Any]) -> Tokens:
+    """More than nearly every measured answer, because the spend limit counts with it."""
+    size = utf16_len(call.payload)
+    return Tokens(
+        (size + utf16_len(call.instruction)) // 2,
+        size // 2 + _EXPECTED_THINKING[call.thinking_level],
+    )
 
 
 class _OfflineError(ProviderUnavailableError):
     """The request never left, so the other key would not get through either."""
-
-
-def _is_offline(error: TranslationError) -> bool:
-    return isinstance(error, _OfflineError)
 
 
 def check_gemini_key(key: str) -> None:
