@@ -30,6 +30,14 @@ Item {
         }
         return last;
     }
+    // Whether a line runs from the right to the left. A phrase can begin with its last letter, and then the letter
+    // before tells it.
+    function runsLeft(at: int, first: rect, last: rect): bool {
+        if (last.x !== first.x)
+            return last.x < first.x;
+        const before = at > 0 ? words.positionToRectangle(at - 1) : first;
+        return before.y === first.y && before.x !== first.x ? before.x > first.x : first.x > words.width / 2;
+    }
     // The words of a phrase line by line.
     function pieces(note: int, start: int, end: int): list<var> {
         const found = [];
@@ -40,7 +48,7 @@ Item {
             const last = words.positionToRectangle(at);
             // Without a space the last letter reaches the edge, and no place stands behind it.
             if (at < end && words.getText(at, at + 1).trim())
-                last.x = first.x > words.width / 2 && last.x <= first.x ? words.leftPadding : words.width - words.rightPadding;
+                last.x = runsLeft(at, first, last) ? words.leftPadding : words.width - words.rightPadding;
             if (Math.abs(last.x - first.x) > 1)
                 found.push({
                     note,
