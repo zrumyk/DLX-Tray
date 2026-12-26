@@ -121,9 +121,11 @@ Item {
                 marks.placeSoon();
         }
     }
-    OpacityAnimator {
+    // An animator without a duration would leave the marks invisible.
+    NumberAnimation {
         id: appear
         target: marks
+        property: "opacity"
         from: 0
         to: 1
         duration: Theme.slow

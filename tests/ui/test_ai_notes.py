@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
+from statistics import median
+from time import perf_counter
 
 import pytest
 from PySide6.QtCore import QObject, QPointF, Qt, QUrl
@@ -156,7 +158,9 @@ def _spots(shell: Shell) -> list[QQuickItem]:
         found = [parent] if parent.objectName() in ("note_line", "note_sign") else []
         return found + [each for child in parent.childItems() for each in search(child)]
 
-    return search(item(shell, "result_pane"))
+    found = search(item(shell, "result_pane"))
+    # A mark that nobody can see is none.
+    return [spot for spot in found if spot.parentItem().opacity() == 1]
 
 
 def _annotate(shell: Shell, text: str, *notes: str) -> None:
@@ -211,6 +215,50 @@ def test_a_phrase_is_marked_on_all_of_its_lines(shell: Shell, words: str, phrase
         assert sign.property("chosen")
     shell.notes.inspect(0, False)
     assert shell.notes.chosen == 2
+
+
+@pytest.mark.parametrize("animated", [False, True])
+def test_marks_appear_with_and_without_animations(
+    shell: Shell, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, animated: bool
+) -> None:
+    shell.window.property("theme").setProperty("animated", animated)
+    _annotate(shell, "Гавань чекає", "«чекає»: x")
+    qtbot.waitUntil(lambda: len(_spots(shell)) == 1)
+    # New notes for the same text appear again.
+    _annotate(shell, "Гавань чекає", "«Гавань»: x")
+    qtbot.waitUntil(lambda: len(_spots(shell)) == 1)
+
+
+def test_performance_of_notes_in_a_long_text(shell: Shell) -> None:
+    """200 notes in 50,000 characters must not make the scrolling stop."""
+    paragraph = "Гавань прокидається раніше за місто, перші човни вже вертаються до причалу. " * 4
+    paragraphs = [f"{paragraph}Слово{number}." for number in range(200)]
+    text = "\n\n".join(paragraphs)
+    assert len(text) > 50_000
+    use_ai(shell)
+    shell.tools.set_include_notes(True)
+    shell.translation.source_document.setPlainText(text)
+    shell.translation.result_document.setPlainText(text)
+    starts = [number * 2 + sum(map(len, paragraphs[:number])) for number in range(200)]
+    segments = tuple(
+        SegmentAnnotation(
+            start, start, (), (), (PhilologicalNote(NoteKind.IDIOM, f"«Слово{number}»: x"),)
+        )
+        for number, start in enumerate(starts)
+    )
+    shell.notes.show(TranslationAnnotations(StylisticRegister.NEUTRAL, segments), text, text, False)
+    QTest.qWait(200)
+    view = item(shell, "result_text").parentItem().parentItem()
+    times = []
+    for step in range(20):
+        view.setProperty("contentY", step * 1500.0)
+        started = perf_counter()
+        shell.window.grabWindow()
+        QGuiApplication.processEvents()
+        times.append(perf_counter() - started)
+    assert _spots(shell)
+    # A jump of several pages makes all marks anew.
+    assert median(times) < 0.15, times
 
 
 def test_a_long_note_can_be_read_with_the_keys(shell: Shell) -> None:
