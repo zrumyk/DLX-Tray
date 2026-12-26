@@ -118,7 +118,7 @@ def test_every_setting_is_saved(shell: Shell, connect: Connect) -> None:
     assert (settings.chunk_size, settings.dlx_concurrency) == (900, 1)
     assert (settings.request_delay, settings.retries, settings.history_limit) == (1.25, 0, 70)
     assert settings.history_enabled and not settings.cache_enabled
-    # The disabled Gemini fields keep what they show.
+    # The Gemini fields keep what they show.
     assert item(shell, "gemini_free_key").isEnabled()
     assert settings.gemini_free_key.get_secret_value() == "token"
     assert settings.gemini_paid_key is None
