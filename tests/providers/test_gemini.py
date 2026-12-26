@@ -138,6 +138,9 @@ def test_the_model_names_the_speakers_first(respx_mock: respx.MockRouter) -> Non
     body = json.loads(route.calls.last.request.content)
     schema = body["response_format"]["schema"]
     assert list(schema["properties"]) == schema["required"] == ["voices", "segments"]
+    # A default or an internal text would tell the model that the field may stay empty.
+    assert schema["properties"]["voices"] == {"type": "string"}
+    assert "description" not in schema and schema["title"] == "TranslateResponse"
     assert "fill voices" in body["system_instruction"]
     # A translation without the field is good and already paid for.
     assert _translate() == [(7, "Один"), (3, "Два")]
