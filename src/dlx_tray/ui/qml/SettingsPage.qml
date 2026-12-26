@@ -424,7 +424,7 @@ Item {
                 }
                 Line {
                     label: qsTr("Free Gemini key")
-                    note: qsTr("From a Google project without billing. Google may use your texts to improve its products, and people may read them, so do not translate anything personal or confidential with this key. In the EEA, Switzerland and the United Kingdom, use only a paid key.")
+                    note: qsTr("From a Google project without billing. Google may use your texts to improve its products, and people may read them, so do not translate anything personal or confidential with this key. In the EEA, Switzerland and the United Kingdom, use only a paid key. If the project has billing, Google charges this key too, and the app does not notice.")
 
                     SecretField {
                         id: freeKey

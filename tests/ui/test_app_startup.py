@@ -1229,8 +1229,8 @@ def test_gemini_keys_are_checked_and_stored_outside_settings_json(
 
 
 @pytest.mark.usefixtures("ai_available")
-@pytest.mark.parametrize("failure", ["vault", "preferences"])
-def test_failed_change_of_a_gemini_key_keeps_the_previous_one(
+@pytest.mark.parametrize("failure", ["vault", "preferences", "restore"])
+def test_failed_change_of_gemini_keys_keeps_the_previous_one(
     failure: str,
     run_shell: RunShell,
     qtbot: QtBot,
@@ -1238,27 +1238,33 @@ def test_failed_change_of_a_gemini_key_keeps_the_previous_one(
     monkeypatch: pytest.MonkeyPatch,
     vault: Mock,
 ) -> None:
-    vault.get_password.side_effect = lambda _service, name: (
-        "old-key" if name == "gemini_paid_key" else None
-    )
-    vault._read_credential.return_value = {"UserName": "gemini_paid_key"}
+    vault.get_password.side_effect = lambda _service, name: {
+        "gemini_free_key": "old-free",
+        "gemini_paid_key": "old-paid",
+    }.get(name)
+    vault._read_credential.side_effect = lambda service: {
+        "UserName": f"gemini_{service.split()[-1]}_key"
+    }
 
     def fail_save(*_args: object, **_kwargs: object) -> None:
         raise OSError("scripted preferences failure")
 
     def store(_service: str, _name: str, key: str) -> None:
-        if failure == "vault" and key == "new-key":
+        if key == {"vault": "new-paid", "restore": "old-free"}.get(failure):
             raise KeyringError("scripted vault failure")
 
     vault._set_password.side_effect = store
     expected = "Could not update the stored Gemini keys."
-    if failure == "preferences":
+    if failure != "vault":
         monkeypatch.setattr(Settings, "save", fail_save)
         expected = "Could not save settings."
+    if failure == "restore":
+        expected = "Could not save settings or restore the previous Gemini keys."
     route = gemini_route(respx_mock, "translate").mock(side_effect=translate_all)
 
     def edit(page: SettingsPage) -> None:
-        page.edit("gemini_paid_key", "new-key")
+        page.edit("gemini_free_key", "new-free")
+        page.edit("gemini_paid_key", "new-paid")
         page.save()
         assert page.dirty and page.message == expected
 
@@ -1270,12 +1276,10 @@ def test_failed_change_of_a_gemini_key_keeps_the_previous_one(
         assert result(shell) == "Translated Source"
 
     run_shell(Settings(dlx_mode="official_only", selection_hotkey=""), check)
-    assert route.calls.last.request.headers["x-goog-api-key"] == "old-key"
-    target = "DLX Tray Gemini paid", "gemini_paid_key"
-    assert vault._set_password.call_args_list == [
-        call(*target, "new-key"),
-        call(*target, "old-key"),
-    ]
+    assert route.calls.last.request.headers["x-goog-api-key"] == "old-free"
+    stored = [item.args[2] for item in vault._set_password.call_args_list]
+    # Every key that was replaced goes back, also after one of them fails.
+    assert stored == ["new-free", "new-paid", "old-free"] + ["old-paid"] * (failure != "vault")
 
 
 def test_dlx_only_uses_bundled_connection_without_official_fallback(

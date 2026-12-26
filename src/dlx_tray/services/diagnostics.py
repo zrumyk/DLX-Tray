@@ -308,9 +308,8 @@ def markdown_report(
             continue
         retry_after = "unknown" if event.retry_after is None else f"{event.retry_after:g} s"
         status = "unknown" if event.status is None else str(event.status)
-        cache_header = {"dlx": "DLX", "cloud_ai": "Gemini"}.get(event.provider)
         server_cache = (
-            f", {cache_header} cache header: {event.cache or 'unknown'}" if cache_header else ""
+            f", DLX cache header: {event.cache or 'unknown'}" if event.provider == "dlx" else ""
         )
         texts = f", texts: {event.texts}" if event.texts is not None else ""
         tier = f", analysis tier: {event.analysis_tier.value}" if event.analysis_tier else ""

@@ -80,7 +80,8 @@ def _check_all(
             check(key)
         except AuthError:
             results[plan] = 1
-        except TranslationError as exc:
+        except Exception as exc:
+            # A missing certificate file, for example, is no error of the provider.
             log.info("Settings operation failed (%s)", type(exc).__name__)
             results[plan] = 2
         else:

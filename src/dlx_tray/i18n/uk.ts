@@ -3105,8 +3105,8 @@
         <translation>Безкоштовний ключ Gemini</translation>
     </message>
     <message>
-        <source>From a Google project without billing. Google may use your texts to improve its products, and people may read them, so do not translate anything personal or confidential with this key. In the EEA, Switzerland and the United Kingdom, use only a paid key.</source>
-        <translation>З проєкту Google без білінгу. Google може використовувати ваші тексти для покращення своїх продуктів, і їх можуть читати люди, тому не перекладайте з цим ключем нічого особистого чи конфіденційного. У ЄЕЗ, Швейцарії та Великій Британії користуйтеся лише платним ключем.</translation>
+        <source>From a Google project without billing. Google may use your texts to improve its products, and people may read them, so do not translate anything personal or confidential with this key. In the EEA, Switzerland and the United Kingdom, use only a paid key. If the project has billing, Google charges this key too, and the app does not notice.</source>
+        <translation>З проєкту Google без білінгу. Google може використовувати ваші тексти для покращення своїх продуктів, і їх можуть читати люди, тому не перекладайте з цим ключем нічого особистого чи конфіденційного. У ЄЕЗ, Швейцарії та Великій Британії користуйтеся лише платним ключем. Якщо в проєкті ввімкнено білінг, Google братиме гроші й за цей ключ, а програма цього не помітить.</translation>
     </message>
     <message>
         <source>Paid Gemini key</source>

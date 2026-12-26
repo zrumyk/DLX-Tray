@@ -178,9 +178,9 @@ class _SpokenTranslation(TranslateResponse):
 
 
 def _translation_schema(request: TranslateRequest, count: int) -> dict[str, object]:
-    schema = _SpokenTranslation.model_json_schema()
-    # The model writes the fields in this order.
-    schema["properties"] = {name: schema["properties"][name] for name in ("voices", "segments")}
+    schema = TranslateResponse.model_json_schema()
+    # The model writes the fields in this order. The trials measured exactly this schema.
+    schema["properties"] = {"voices": {"type": "string"}, **schema["properties"]}
     schema["required"] = list(schema["properties"])
     segments = schema["properties"]["segments"]
     segments["maxItems"] = count
