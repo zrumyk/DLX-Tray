@@ -14,7 +14,7 @@ from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QWidget
 from pytestqt.qtbot import QtBot
-from tests.ui.qml_view import click, item
+from tests.ui.qml_view import click, item, open_page
 
 from dlx_tray import __version__, app, config
 from dlx_tray.config import Settings, UiLanguage
@@ -220,6 +220,23 @@ def test_status_line_shows_outcomes_and_connection(shell: Shell, qtbot: QtBot) -
     with qtbot.waitSignal(shell.settings_requested):
         click(shell, "add_api_key")
     assert not item(shell, "add_api_key").isVisible()
+
+
+def test_status_line_names_the_service_only_on_its_own_page(shell: Shell) -> None:
+    """Each page chooses its service, so Gemini of a file says nothing about an image."""
+    details = item(shell, "status_details")
+    shell.set_dlx_connection("DLX ready")
+    open_page(shell, "files")
+    shell.translation.running_page = "files"
+    shell.translation._show_provider("cloud_ai")
+    assert details.property("text") == "Provider: Gemini"
+    for page in ("images", "text"):
+        open_page(shell, page)
+        assert details.property("text") == ""
+    # Other pages have no service, so the line stays as it was.
+    open_page(shell, "files")
+    open_page(shell, "history")
+    assert details.property("text") == "Provider: Gemini"
 
 
 def test_about_page_copies_diagnostics_and_exits(shell: Shell, qtbot: QtBot) -> None:

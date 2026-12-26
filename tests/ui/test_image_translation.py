@@ -452,6 +452,8 @@ def test_the_text_page_gets_everything_about_the_translation(
     controller = shell.translation
     assert controller.is_current and controller.detected_source is Language.EN
     assert controller.can_swap and shell._text_hint.text
+    # Images names no service, the text does.
+    assert controller.provider_text
     controller.source_document.undo()
     assert controller.source_document.toPlainText() == "older"
 

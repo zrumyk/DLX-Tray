@@ -213,6 +213,8 @@ class TranslationController(QObject):
         self._count_timer.setInterval(_COUNT_DELAY_MS)
         self._count_timer.timeout.connect(self.update_counter)
         self.provider: str | None = None
+        # The page with the translation of this provider, because each page chooses its own.
+        self._provider_page: WorkPage = "text"
         self.rate_limited = False
         self.retry_text = ""
         self._retry_waits: dict[int, tuple[float, type[TranslationError]]] = {}
@@ -556,7 +558,7 @@ class TranslationController(QObject):
         if source_document is self.source_document:
             self.detected_source = detected
             self.clear_status()
-            self._show_provider(result.provider)
+            self._name_provider(result.provider, "text")
             self.state_changed.emit()
         else:
             self._detected[source_document] = self.languages, detected
@@ -682,7 +684,7 @@ class TranslationController(QObject):
 
     @property
     def provider_text(self) -> str:
-        if self.provider is None:
+        if self.provider is None or self._provider_page != self.page:
             return ""
         names = {DLX_NAME: "DLX", DEEPL_NAME: self.tr("DeepL API"), "cloud_ai": "Gemini"}
         return self.tr("Provider: {name}").format(name=names.get(self.provider, self.provider))
@@ -703,7 +705,10 @@ class TranslationController(QObject):
 
     @Slot(str)
     def _show_provider(self, provider: str) -> None:
-        self.provider = provider
+        self._name_provider(provider, self.running_page)
+
+    def _name_provider(self, provider: str, page: WorkPage) -> None:
+        self.provider, self._provider_page = provider, page
         self.status_changed.emit()
 
     @Slot()
@@ -906,7 +911,7 @@ class TranslationController(QObject):
         worker.progress.connect(self._show_progress_apart)
         # An answer from the cache can come before the start returns.
         worker.finished.connect(finished)
-        # The label names the provider of the translation on the Text page, which stays.
+        # The label names the provider of a text or a file, whose translation stays.
         worker.provider_changed.disconnect(self._show_provider)
         provider = self.provider
         self.message_changed.emit("")
@@ -939,7 +944,7 @@ class TranslationController(QObject):
         self.replace_text(self.result_document, shown.target_text)
         self.clear_status()
         if shown.provider:
-            self._show_provider(shown.provider)
+            self._name_provider(shown.provider, "text")
         detected = result.detected_source
         if shown.source_lang == Language.AUTO and detected is not None and detected.can_be_target:
             self.detected_source = detected
