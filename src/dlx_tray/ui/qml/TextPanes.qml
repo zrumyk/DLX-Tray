@@ -242,6 +242,7 @@ Item {
             // Between the hint of the empty sheet and the words that name the key.
             readonly property real upper: Theme.sheetHead + 40
             readonly property real lower: Math.max(upper + 20, parent.height - 64)
+            readonly property real place: Math.max(upper, Math.min(lower - height, parent.height * 0.46 - height / 2))
             // They rise from above those words. A new size of the window moves them at once.
             property real lift: 0
 
@@ -249,7 +250,7 @@ Item {
                 rise.restart()
 
             x: 1
-            y: Math.max(upper, Math.min(lower - height, parent.height * 0.46 - height / 2)) + lift
+            y: place + lift
             width: parent.width - 2
             height: Math.min(84, lower - upper)
             // After a problem they become flat and go.
@@ -262,7 +263,7 @@ Item {
                 id: rise
                 target: waves
                 property: "lift"
-                from: Math.max(0, waves.lower - waves.height - waves.parent.height * 0.46 + waves.height / 2)
+                from: Math.max(0, waves.lower - waves.height - waves.place)
                 to: 0
                 duration: 2 * Theme.slow
                 easing.type: Easing.OutCubic
