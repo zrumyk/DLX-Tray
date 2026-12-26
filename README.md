@@ -2,8 +2,7 @@
 
 A desktop translator for Windows built with Python 3.12 and PySide6. DLX Tray translates
 text and documents with bundled [DLX](https://github.com/OwO-Network/DLX) or the official DeepL API.
-Translation through a self-hosted [Cloud AI proxy](#cloud-ai-and-philological-translation) is
-temporarily unavailable.
+Translation with [Gemini AI](#gemini-ai-and-philological-translation) is temporarily unavailable.
 
 > Download the latest Windows installer from the [Releases](https://github.com/zrumyk/DLX-Tray/releases) page.
 
@@ -206,7 +205,7 @@ Clear the checkbox and save to remove the startup entry. Windows can also disabl
 
 ---
 
-## Cloud AI and philological translation
+## Gemini AI and philological translation
 
 > **Coming soon.** AI is unavailable from version 3.1.1 until its cost and quality are accepted. The
 > app names it only in **Settings → Gemini AI** and sends nothing to Google. Your glossaries and annotated
