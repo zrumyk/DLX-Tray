@@ -60,6 +60,7 @@ from dlx_tray.core.models import (
 from dlx_tray.core.retry import RequestDispatch
 from dlx_tray.providers import deeplx, fallback
 from dlx_tray.providers.gemini import MODEL_URL
+from dlx_tray.providers.gemini_usage import GeminiUsage
 from dlx_tray.services.cache import TranslationCache, translation_key
 from dlx_tray.services.deeplx_process import DLXProcess
 from dlx_tray.services.glossary import Glossary, GlossaryStore
@@ -1226,6 +1227,23 @@ def test_gemini_keys_are_checked_and_stored_outside_settings_json(
         call("DLX Tray Gemini paid", "gemini_paid_key", "paid-fixture"),
     ]
     assert "fixture" not in (tmp_path / "settings.json").read_text(encoding="utf-8")
+
+
+@pytest.mark.usefixtures("ai_available")
+def test_the_same_key_twice_counts_as_paid(
+    run_shell: RunShell, qtbot: QtBot, respx_mock: respx.MockRouter, tmp_path: Path
+) -> None:
+    gemini_route(respx_mock, "translate").mock(side_effect=translate_all)
+
+    def check(shell: Shell) -> None:
+        click(shell, "nav_ai")
+        write(shell, "Source")
+        translate(shell, qtbot)
+
+    same = {"gemini_free_key": "same", "gemini_paid_key": "same"}
+    run_shell(Settings.model_validate(same | {"dlx_mode": "official_only"}), check)
+    found = GeminiUsage(tmp_path / "gemini-usage.sqlite3").summary({"free": "same", "paid": "same"})
+    assert (found["free"].requests_month, found["paid"].requests_month) == (0, 1)
 
 
 @pytest.mark.usefixtures("ai_available")

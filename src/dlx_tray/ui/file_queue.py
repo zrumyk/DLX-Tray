@@ -25,6 +25,7 @@ from PySide6.QtCore import (
 )
 
 from dlx_tray.core.models import (
+    CloudEditorialCheckError,
     CloudQuotaExceededError,
     FreeLimitPause,
     Language,
@@ -704,10 +705,11 @@ class FileQueue(QObject):
             self._outcome = "waiting"
         else:
             self._outcome, entry.problem = "failed", reason_for(error)
-            self._silent = self._silent + 1 if isinstance(error, ProviderUnavailableError) else 0
+            silent = isinstance(error, ProviderUnavailableError | CloudEditorialCheckError)
+            self._silent = self._silent + 1 if silent else 0
             if isinstance(error, CloudQuotaExceededError):
                 # The next file would meet the same limit.
-                self._give_up(waits=True, why=entry.problem)
+                self._give_up(why=entry.problem)
             elif self._silent >= _MAX_SILENT_FILES:
                 self._give_up()
         worker.answer_failure(FailureAction.CANCEL)

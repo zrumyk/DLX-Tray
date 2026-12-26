@@ -34,6 +34,10 @@ OUTPUT_PRICE = 7.5
 FLEX_SHARE = 0.5
 _MINUTE = 60.5
 _KEEP_DAYS = 400
+# A longer pause than this is no pause of the minute any more.
+_LONGEST_PAUSE = 300.0
+# A day of Google can have 25 hours. A longer hold comes from a wrong clock.
+_LONGEST_HOLD = 25 * 3600.0
 _SCHEMA_VERSION = 1
 _CREATE = (
     "CREATE TABLE requests (id INTEGER PRIMARY KEY, key TEXT NOT NULL, plan TEXT NOT NULL, "
@@ -162,20 +166,23 @@ class GeminiUsage:
         pause: float,
         skip_free: bool = False,
         flex: bool = False,
+        later: Tokens | None = None,
     ) -> Ticket:
         """Choose the key for one request and write the request down, or say why none can go.
+
+        A Flex request reserves the full price, because Google can serve it as a normal one.
+        ``later`` is a second request that the first one is useless without. It must fit too.
 
         A short wait for the free key is better than money, so it ends in ``FreeLimitPause``.
         """
         free = None if skip_free else keys["free"]
         paid = keys["paid"]
-        cost = expected.usd * (FLEX_SHARE if flex else 1.0)
         with self._connection() as connection:
             now = self._now()
             wait = resets_at = None
             if free is not None:
                 key = _fingerprint(free)
-                until, daily, per_minute = self._hold(connection, key)
+                until, daily, per_minute = self._hold(connection, key, now)
                 if daily and until > now:
                     resets_at = until
                 else:
@@ -185,10 +192,13 @@ class GeminiUsage:
                     wait = ready - now
             if paid is not None:
                 today, month = self._spent(connection, now)
-                affordable = today + cost <= limits.daily_usd and month + cost <= limits.monthly_usd
+                needed = expected.usd + (later.usd if later is not None else 0.0)
+                affordable = (
+                    today + needed <= limits.daily_usd and month + needed <= limits.monthly_usd
+                )
                 if affordable and (wait is None or wait > pause):
                     return self._insert(
-                        connection, _fingerprint(paid), "paid", now, cost, flex=flex
+                        connection, _fingerprint(paid), "paid", now, expected.usd, flex=flex
                     )
                 if not affordable and wait is None:
                     raise OwnSpendLimitError("The spend limit of the user is reached")
@@ -197,13 +207,17 @@ class GeminiUsage:
         raise GeminiDailyLimitError("The free Gemini key has no requests left today", resets_at)
 
     @staticmethod
-    def _hold(connection: sqlite3.Connection, key: str) -> tuple[float, bool, int]:
+    def _hold(connection: sqlite3.Connection, key: str, now: float) -> tuple[float, bool, int]:
         row = connection.execute(
             "SELECT until, daily, per_minute FROM holds WHERE key = ?", (key,)
         ).fetchone()
         if row is None:
             return 0.0, False, FREE_PER_MINUTE
-        return row[0], bool(row[1]), row[2] or FREE_PER_MINUTE
+        until, daily, per_minute = row
+        if until > now + (_LONGEST_HOLD if daily else _LONGEST_PAUSE):
+            # The clock was wrong when this was written.
+            until = 0.0
+        return until, bool(daily), per_minute or FREE_PER_MINUTE
 
     @staticmethod
     def _minute_ends(
@@ -244,13 +258,13 @@ class GeminiUsage:
         assert cursor.lastrowid is not None
         return Ticket(cursor.lastrowid, plan, key, flex)
 
-    def finish(self, ticket: Ticket, tokens: Tokens | None) -> None:
+    def finish(self, ticket: Ticket, tokens: Tokens | None, *, flex: bool = False) -> None:
         """Replace the expected cost by the real one. Without tokens the expected one stays."""
         with self._connection() as connection:
             if tokens is None:
                 self._set_state(connection, ticket, "lost")
                 return
-            usd = tokens.usd * (FLEX_SHARE if ticket.flex else 1.0)
+            usd = tokens.usd * (FLEX_SHARE if flex else 1.0)
             connection.execute(
                 "UPDATE requests SET state = 'done', input = ?, output = ?, usd = ? "
                 "WHERE id = ? AND state = 'sent'",
@@ -285,18 +299,25 @@ class GeminiUsage:
     def hold(self, ticket: Ticket, wait: float | None, *, daily: bool, allowed: int | None) -> None:
         """Keep the free key back as long as Google said, and remember the limit it named."""
         now = self._now()
-        if wait is None:
+        column = "per_day" if daily else "per_minute"
+        if allowed == 0 or (wait is not None and wait > _LONGEST_PAUSE):
+            # Nothing is allowed at all, or not for long. That is no pause to wait for.
+            daily = True
+        if wait is None or allowed == 0:
             wait = google_day(now)[1] - now if daily else _MINUTE
         # "Retry in 0s" must not become a loop.
         wait = max(wait, 1.0)
+        until = now + min(wait, _LONGEST_HOLD)
         with self._connection() as connection:
+            before, was_daily, _ = self._hold(connection, ticket.key, now)
+            if was_daily and before > now:
+                # Another request has found the end of the day in the meantime.
+                until, daily = max(until, before), True
             connection.execute("INSERT OR IGNORE INTO holds (key) VALUES (?)", (ticket.key,))
-            column = "per_day" if daily else "per_minute"
             connection.execute(
-                # Another request can have found the end of the day in the meantime.
-                "UPDATE holds SET until = MAX(until, ?), daily = CASE WHEN until > ? THEN "
-                f"MAX(daily, ?) ELSE ? END, {column} = COALESCE(?, {column}) WHERE key = ?",
-                (now + wait, now, daily, daily, allowed or None, ticket.key),
+                f"UPDATE holds SET until = ?, daily = ?, {column} = COALESCE(?, {column}) "
+                "WHERE key = ?",
+                (until, daily, allowed or None, ticket.key),
             )
 
     def summary(self, keys: Mapping[GeminiPlan, str | None]) -> dict[GeminiPlan, PlanUsage]:
@@ -330,6 +351,8 @@ class GeminiUsage:
                     usd_today,
                     usd,
                     (hold[2] if hold is not None else None) or FREE_PER_DAY,
-                    hold[0] if hold is not None and hold[1] and hold[0] > now else None,
+                    hold[0]
+                    if hold is not None and hold[1] and now < hold[0] <= now + _LONGEST_HOLD
+                    else None,
                 )
             return result

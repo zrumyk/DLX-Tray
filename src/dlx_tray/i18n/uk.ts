@@ -557,8 +557,8 @@
         <translation>На сьогодні запити безкоштовного ключа Gemini вичерпано. Він знову запрацює о {time}.</translation>
     </message>
     <message>
-        <source>The spend limit for the paid Gemini key is reached. You can change it in Settings.</source>
-        <translation>Досягнуто вашої стелі витрат для платного ключа Gemini. Її можна змінити в налаштуваннях.</translation>
+        <source>The next request could pass your spend limit for the paid Gemini key. You can change it in Settings.</source>
+        <translation>Наступний запит може перевищити вашу стелю витрат для платного ключа Gemini. Її можна змінити в налаштуваннях.</translation>
     </message>
     <message>
         <source>The use of the Gemini key could not be recorded, so nothing was sent.</source>
@@ -571,6 +571,14 @@
     <message>
         <source>Gemini did not answer. The request may have been billed, so it was not repeated.</source>
         <translation>Gemini не відповів. Запит міг бути оплачений, тому його не повторено.</translation>
+    </message>
+    <message>
+        <source>Google rejected the free Gemini key. Check it in Settings.</source>
+        <translation>Google відхилив безкоштовний ключ Gemini. Перевірте його в налаштуваннях.</translation>
+    </message>
+    <message>
+        <source>Google rejected the paid Gemini key. Check it in Settings.</source>
+        <translation>Google відхилив платний ключ Gemini. Перевірте його в налаштуваннях.</translation>
     </message>
     <message>
         <source>The translation provider rejected its credentials.</source>

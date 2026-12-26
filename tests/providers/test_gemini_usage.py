@@ -453,10 +453,16 @@ def test_usage_of_an_answer_includes_thinking(
 
 
 @pytest.mark.parametrize("in_file", [False, True])
-def test_flex_halves_the_price_of_files_on_the_paid_key(
-    respx_mock: respx.MockRouter, send: Send, usage: GeminiUsage, in_file: bool
+@pytest.mark.parametrize("served", ["flex", "standard", None])
+def test_flex_is_asked_for_files_and_counted_as_google_served_it(
+    respx_mock: respx.MockRouter,
+    send: Send,
+    usage: GeminiUsage,
+    in_file: bool,
+    served: str | None,
 ) -> None:
-    route = respx_mock.post(URL).mock(side_effect=translate_all)
+    body = json.loads(gemini_answer(_one("Ok")).content) | {"service_tier": served}
+    route = respx_mock.post(URL).mock(return_value=httpx.Response(200, json=body))
     limits = GeminiLimits(flex_files=True)
     send(ONLY_PAID, limits, in_file=in_file)
     request = route.calls.last.request
@@ -464,15 +470,126 @@ def test_flex_halves_the_price_of_files_on_the_paid_key(
     assert request.extensions["timeout"]["read"] == (900 if in_file else 300)
     full = (1_000 * 1.5 + 250 * 7.5) / 1e6
     cost = usage.summary(ONLY_PAID)["paid"].usd_month
-    assert cost == pytest.approx(full / 2 if in_file else full)
+    assert cost == pytest.approx(full / 2 if served == "flex" else full)
     # The free plan has no Flex.
     send(ONLY_FREE, limits, in_file=in_file)
     assert "service_tier" not in json.loads(route.calls.last.request.content)
 
 
-def test_flex_request_needs_half_the_room_in_the_limit(usage: GeminiUsage) -> None:
-    limits = GeminiLimits(daily_usd=0.01)
-    expected = Tokens(0, 2_000)  # $0.015
+def test_paid_answer_survives_a_failed_record(
+    respx_mock: respx.MockRouter,
+    send: Send,
+    usage: GeminiUsage,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    respx_mock.post(URL).mock(side_effect=translate_all)
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise GeminiUsageError("scripted")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(GeminiUsage, "finish", fail)
+        assert send(ONLY_PAID) == "Translated Text"
+    assert "Could not record" in caplog.text
+    # The request keeps its estimate, which is higher than the real cost.
+    assert usage.summary(ONLY_PAID)["paid"].usd_month > 0.0075
+
+
+@pytest.mark.parametrize("counts", [{}, {"total_input_tokens": None}, {"tokens": 9}, None])
+def test_answer_without_counts_never_counts_as_free(
+    respx_mock: respx.MockRouter, send: Send, counts: object
+) -> None:
+    body = json.loads(gemini_answer(_one("Ok")).content) | {"usage": counts}
+    route = respx_mock.post(URL).mock(return_value=httpx.Response(200, json=body))
     with pytest.raises(OwnSpendLimitError):
-        usage.reserve(ONLY_PAID, limits, expected, pause=0)
-    assert usage.reserve(ONLY_PAID, limits, expected, pause=0, flex=True).flex
+        for _ in range(20):
+            send(ONLY_PAID, GeminiLimits(daily_usd=0.05))
+    assert route.call_count == 6
+
+
+def _run(usage: GeminiUsage, clock: Clock, keys: dict[GeminiPlan, str | None]) -> object:
+    job = TranslationJob(
+        translator=GeminiTranslator(keys, usage),
+        request_delay=0,
+        sleep=clock.sleep,
+        retry_policy=RetryPolicy(max_attempts=2),
+    )
+    return job.run("Text", Language.EN, Language.UK, file_segments=["Text"]).error
+
+
+def test_refusals_without_an_end_become_a_failure(
+    respx_mock: respx.MockRouter, usage: GeminiUsage, clock: Clock
+) -> None:
+    route = respx_mock.post(URL).mock(return_value=_refusal(429, MINUTE.format(5, 43)))
+    assert type(_run(usage, clock, ONLY_FREE)) is RateLimitedError
+    assert route.call_count <= 6
+
+
+def test_refusals_without_an_end_lead_to_the_paid_key(
+    respx_mock: respx.MockRouter, usage: GeminiUsage, clock: Clock
+) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.headers["x-goog-api-key"] == FREE:
+            return _refusal(429, MINUTE.format(5, 43))
+        return translate_all(request)
+
+    route = respx_mock.post(URL).mock(side_effect=answer)
+    assert _run(usage, clock, BOTH) is None
+    assert _keys(route) == ["free", "free", "free", "paid"]
+
+
+@pytest.mark.parametrize("message", [MINUTE.format(0, 43), "Please retry in 3h."])
+def test_key_without_any_free_requests_is_left_alone(
+    respx_mock: respx.MockRouter, usage: GeminiUsage, clock: Clock, message: str
+) -> None:
+    route = respx_mock.post(URL).mock(return_value=_refusal(429, message))
+    assert isinstance(_run(usage, clock, ONLY_FREE), GeminiDailyLimitError)
+    assert route.call_count == 1 and not clock.pauses
+
+
+@pytest.mark.parametrize("daily", [True, False])
+def test_hold_of_a_wrong_clock_is_ignored(usage: GeminiUsage, clock: Clock, daily: bool) -> None:
+    clock.now += 200 * 86_400
+    ticket = usage.reserve(ONLY_FREE, GeminiLimits(), SMALL, pause=0)
+    usage.hold(ticket, 60, daily=daily, allowed=None)
+    clock.now = START
+    assert usage.reserve(ONLY_FREE, GeminiLimits(), SMALL, pause=0).plan == "free"
+    assert usage.summary(ONLY_FREE)["free"].resets_at is None
+    # A new hold replaces it.
+    usage.hold(ticket, 30, daily=False, allowed=None)
+    with pytest.raises(FreeLimitPause) as caught:
+        usage.reserve(ONLY_FREE, GeminiLimits(), SMALL, pause=0)
+    assert caught.value.retry_after == pytest.approx(30)
+
+
+def test_draft_is_not_paid_for_when_its_check_cannot_follow(
+    respx_mock: respx.MockRouter, usage: GeminiUsage, clock: Clock
+) -> None:
+    route = respx_mock.post(URL).mock(side_effect=translate_all)
+    client = GeminiTranslator(ONLY_PAID, usage, GeminiLimits(daily_usd=0.06))
+    dispatch = RequestDispatch(Event(), 0, 1, clock.sleep)
+    block = ContextBlock((IndexedSegment(0, "Text"),))
+    options = TranslationOptions(editorial_check=True)
+    with pytest.raises(OwnSpendLimitError):
+        client.translate_block(block, Language.EN, Language.UK, options, dispatch)
+    assert not route.called
+    client.translate_block(block, Language.EN, Language.UK, TranslationOptions(), dispatch)
+    assert route.call_count == 1
+
+
+def test_rejected_key_is_named(respx_mock: respx.MockRouter, send: Send) -> None:
+    respx_mock.post(URL).mock(return_value=_refusal(400, "API key not valid"))
+    for keys, free in ((BOTH, True), (ONLY_PAID, False)):
+        with pytest.raises(CloudAuthError) as caught:
+            send(keys)
+        assert caught.value.free is free
+
+
+def test_spend_cap_on_the_free_key_leads_to_the_paid_one(
+    respx_mock: respx.MockRouter, send: Send
+) -> None:
+    route = respx_mock.post(URL)
+    route.side_effect = [_refusal(429, "its monthly spending cap"), gemini_answer(_one("Ok"))]
+    assert send() == "Ok"
+    assert _keys(route) == ["free", "paid"]

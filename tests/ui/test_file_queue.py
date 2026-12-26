@@ -360,6 +360,7 @@ def test_a_used_up_gemini_key_keeps_the_other_files(
         "text"
     )
     assert route.call_count == 1
+    assert "The other files still wait." in item(shell, "list_note").property("text")
 
 
 def test_two_silent_files_stop_the_queue(

@@ -183,7 +183,11 @@ def _run_window(
             settings.gemini_file_pause,
             settings.gemini_flex_files,
         )
-        return GeminiTranslator(gemini_keys, gemini_usage, limits, diagnostics=diagnostics)
+        keys = dict(gemini_keys)
+        if keys["free"] == keys["paid"]:
+            # The same key twice, for example from the environment. It must not count as free.
+            keys["free"] = None
+        return GeminiTranslator(keys, gemini_usage, limits, diagnostics=diagnostics)
 
     gemini = make_gemini()
     dlx: DeeplxTranslator | None = None

@@ -277,6 +277,11 @@ class AuthError(TranslationError):
 class CloudAuthError(AuthError):
     """Google rejected the Gemini key."""
 
+    def __init__(self, message: str = "", *, free: bool | None = None) -> None:
+        super().__init__(message)
+        # Which of the two keys it was, if that is known.
+        self.free = free
+
 
 class CloudQuotaExceededError(TranslationError):
     """The Gemini key cannot be used for now."""

@@ -66,7 +66,11 @@ class AiTranslator(BlockTranslator, Protocol):
     def cache_epoch(self) -> str: ...
 
     def extract_terms(
-        self, request: ExtractTermsRequest, *, cancel: Event | None = None
+        self,
+        request: ExtractTermsRequest,
+        *,
+        cancel: Event | None = None,
+        in_file: bool = False,
     ) -> ExtractTermsResponse: ...
 
 
