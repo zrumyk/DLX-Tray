@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from functools import partial
 
-from pydantic import AnyHttpUrl, SecretStr
+from pydantic import SecretStr
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 
 from dlx_tray.config import Settings
-from dlx_tray.contracts.cloud_v1 import DEFAULT_CLOUD_CACHE_EPOCH, MeResponse
-from dlx_tray.core.models import AuthError, CloudAuthError
+from dlx_tray.core.models import AuthError
+from dlx_tray.secrets import GEMINI_PLANS, GeminiPlan
 
 log = logging.getLogger(__name__)
 
@@ -36,15 +36,17 @@ class Credentials:
 
     api_key: str | None = field(default=None, repr=False)
     api_key_overridden: bool = False
-    cloud_token: str | None = field(default=None, repr=False)
-    cloud_token_overridden: bool = False
+    gemini_keys: Mapping[GeminiPlan, str | None] = field(
+        default_factory=lambda: dict.fromkeys(GEMINI_PLANS), repr=False
+    )
+    gemini_overridden: frozenset[GeminiPlan] = frozenset()
 
 
 class _SettingsOperation(QThread):
-    def __init__(self, operation: Callable[[], MeResponse | None], parent: QObject) -> None:
+    def __init__(self, operation: Callable[[], object], parent: QObject) -> None:
         super().__init__(parent)
-        self._operation: Callable[[], MeResponse | None] | None = operation
-        self.result: MeResponse | None = None
+        self._operation: Callable[[], object] | None = operation
+        self.result: object = None
         self.error: type[Exception] | None = None
 
     def run(self) -> None:
@@ -56,6 +58,25 @@ class _SettingsOperation(QThread):
             self.error = type(exc)
         finally:
             self._operation = None
+
+
+def _check_all(
+    check: Callable[[str], None], keys: Mapping[GeminiPlan, str]
+) -> dict[GeminiPlan, int]:
+    """Return 0 for an accepted key, 1 for a rejected one and 2 if nobody knows."""
+    results: dict[GeminiPlan, int] = {}
+    for plan, key in keys.items():
+        try:
+            check(key)
+        except AuthError:
+            results[plan] = 1
+        except Exception as exc:
+            # A missing certificate file, for example, is no error of the provider.
+            log.info("Settings operation failed (%s)", type(exc).__name__)
+            results[plan] = 2
+        else:
+            results[plan] = 0
+    return results
 
 
 class SettingsController(QObject):
@@ -77,7 +98,7 @@ class SettingsController(QObject):
         *,
         save: Callable[[Settings, str | None], str | None],
         check_key: Callable[[str], None],
-        check_cloud_token: Callable[[str, str], MeResponse] | None = None,
+        check_gemini_key: Callable[[str], None] | None = None,
         clear_cache: Callable[[], None] | None = None,
         autostart_registered: bool | None = None,
         set_autostart: Callable[[bool], None] | None = None,
@@ -88,14 +109,13 @@ class SettingsController(QObject):
         self.credentials = credentials
         self._save = save
         self._check_key = check_key
-        self._check_cloud_token = check_cloud_token
-        self._checked_cloud: tuple[str, str | None] | None = None
+        self._check_gemini_key = check_gemini_key
         self._clear_cache = clear_cache
         self._autostart_registered = autostart_registered
         self._set_autostart = set_autostart
         self._operation: _SettingsOperation | None = None
         self.key_message = ""
-        self.cloud_message = ""
+        self.gemini_message = ""
         self.message = ""
         # The form shows three decimals. Keep a more precise saved delay unless it is edited.
         # Round ties up, as Qt does.
@@ -108,11 +128,13 @@ class SettingsController(QObject):
             "history_limit": str(settings.history_limit),
             "selection_hotkey": settings.selection_hotkey,
             "capture_hotkey": settings.capture_hotkey,
-            "cloud_url": str(settings.cloud_url) if settings.cloud_url else "",
             "api_key": "" if credentials.api_key_overridden else credentials.api_key or "",
-            "cloud_token": (
-                "" if credentials.cloud_token_overridden else credentials.cloud_token or ""
-            ),
+            **{
+                f"gemini_{plan}_key": ""
+                if plan in credentials.gemini_overridden
+                else credentials.gemini_keys[plan] or ""
+                for plan in GEMINI_PLANS
+            },
             "autostart": bool(autostart_registered),
         }
 
@@ -151,11 +173,11 @@ class SettingsController(QObject):
         return not self.is_busy and self._api_key is not None
 
     @property
-    def can_check_cloud(self) -> bool:
+    def can_check_gemini(self) -> bool:
         return (
             not self.is_busy
-            and self._check_cloud_token is not None
-            and bool(self.text("cloud_url").strip() and self._cloud_token)
+            and self._check_gemini_key is not None
+            and any(self._gemini_keys.values())
         )
 
     @property
@@ -169,10 +191,13 @@ class SettingsController(QObject):
         return self.text("api_key").strip() or None
 
     @property
-    def _cloud_token(self) -> str | None:
-        if self.credentials.cloud_token_overridden:
-            return self.credentials.cloud_token
-        return self.text("cloud_token").strip() or None
+    def _gemini_keys(self) -> dict[GeminiPlan, str | None]:
+        return {
+            plan: self.credentials.gemini_keys[plan]
+            if plan in self.credentials.gemini_overridden
+            else self.text(f"gemini_{plan}_key").strip() or None
+            for plan in GEMINI_PLANS
+        }
 
     def edit(self, name: str, value: object) -> None:
         if self.values[name] == value:
@@ -180,8 +205,8 @@ class SettingsController(QObject):
         self.values[name] = value
         if name in {"api_key", "dlx_mode"}:
             self.key_message = ""
-        elif name in {"cloud_url", "cloud_token"}:
-            self.cloud_message = ""
+        elif name in {"gemini_free_key", "gemini_paid_key"}:
+            self.gemini_message = ""
         elif name == "history_enabled" and not value and (self._number("history_limit") or 0) < 1:
             self.values["history_limit"] = str(self._settings.history_limit)
         self.changed.emit()
@@ -210,31 +235,33 @@ class SettingsController(QObject):
             self.key_message = self.tr("Could not verify the key. Check the connection and retry.")
         self.changed.emit()
 
-    def check_cloud(self) -> None:
-        token, check = self._cloud_token, self._check_cloud_token
-        if self.is_busy or token is None or check is None:
+    def check_gemini(self) -> None:
+        check = self._check_gemini_key
+        keys: dict[GeminiPlan, str] = {
+            plan: key for plan, key in self._gemini_keys.items() if key is not None
+        }
+        if self.is_busy or check is None or not keys:
             return
-        settings = self._settings.model_copy()
-        if self._set_cloud_url(settings) and settings.cloud_url is not None:
-            url = str(settings.cloud_url)
-            self._checked_cloud = (url, None)
-            self.cloud_message = self.tr("Checking the Cloud AI token…")
-            self._start(partial(check, url, token), self._cloud_checked)
+        self.gemini_message = self.tr("Checking the Gemini keys…")
+        self._start(partial(_check_all, check, keys), self._gemini_checked)
 
     @Slot()
-    def _cloud_checked(self) -> None:
-        operation = self._finish()
-        if account := operation.result:
-            if self._checked_cloud is not None:
-                self._checked_cloud = (self._checked_cloud[0], account.cache_epoch)
-            self.cloud_message = self.tr(
-                "Cloud AI accepted the token. {daily} characters left today "
-                "and {monthly} this month."
-            ).format(daily=account.daily_chars_remaining, monthly=account.monthly_chars_remaining)
-        elif operation.error is not None and issubclass(operation.error, CloudAuthError):
-            self.cloud_message = self.tr("Cloud AI rejected the token.")
-        else:
-            self.cloud_message = self.tr("Could not verify the Cloud AI token.")
+    def _gemini_checked(self) -> None:
+        results = self._finish().result
+        assert isinstance(results, dict)
+        texts = {
+            "free": (
+                self.tr("Google accepted the free key."),
+                self.tr("Google rejected the free key."),
+                self.tr("Could not verify the free key."),
+            ),
+            "paid": (
+                self.tr("Google accepted the paid key."),
+                self.tr("Google rejected the paid key."),
+                self.tr("Could not verify the paid key."),
+            ),
+        }
+        self.gemini_message = "\n".join(texts[plan][result] for plan, result in results.items())
         self.changed.emit()
 
     def clear_cache(self) -> None:
@@ -253,7 +280,7 @@ class SettingsController(QObject):
         )
         self.changed.emit()
 
-    def _start(self, work: Callable[[], MeResponse | None], finished: Callable[[], None]) -> None:
+    def _start(self, work: Callable[[], object], finished: Callable[[], None]) -> None:
         self._operation = _SettingsOperation(work, self)
         self._operation.finished.connect(finished)
         self.changed.emit()
@@ -265,22 +292,12 @@ class SettingsController(QObject):
         operation.wait()
         self._operation = None
         operation.deleteLater()
-        self.cloud_message = ""
+        self.gemini_message = ""
         return operation
 
     def wait(self) -> None:
         if self._operation is not None:
             self._operation.wait()
-
-    def _set_cloud_url(self, settings: Settings) -> bool:
-        try:
-            value = self.text("cloud_url").strip()
-            settings.cloud_url = AnyHttpUrl(value) if value else None
-        except ValueError:
-            self.cloud_message = self.tr("Enter a valid Cloud AI server URL.")
-            self._reject("cloud_url")
-            return False
-        return True
 
     def _reject(self, field: str) -> None:
         self.changed.emit()
@@ -300,18 +317,17 @@ class SettingsController(QObject):
             )
             return
         settings = self._settings.model_copy()
-        if not self._set_cloud_url(settings):
+        keys = self._gemini_keys
+        # Keys that were equal before must not keep the user from saving something else.
+        edited = keys != dict(self.credentials.gemini_keys)
+        if edited and keys["free"] is not None and keys["free"] == keys["paid"]:
+            self.gemini_message = self.tr(
+                "The free and the paid key must come from two different Google projects."
+            )
+            self._reject("gemini_paid_key")
             return
-        if (
-            self._checked_cloud is not None
-            and self._checked_cloud[0] == str(settings.cloud_url)
-            and self._checked_cloud[1] is not None
-        ):
-            settings.cloud_cache_epoch = self._checked_cloud[1]
-        elif settings.cloud_url != self._settings.cloud_url:
-            settings.cloud_cache_epoch = DEFAULT_CLOUD_CACHE_EPOCH
-        token = self._cloud_token
-        settings.cloud_api_token = SecretStr(token) if token is not None else None
+        for plan, key in keys.items():
+            setattr(settings, f"gemini_{plan}_key", SecretStr(key) if key is not None else None)
         try:
             settings.selection_hotkey = self.text("selection_hotkey")
         except ValueError:

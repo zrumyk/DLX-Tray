@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- AI is still off. Its settings are prepared for your own **Gemini keys**, a free and a paid one, instead of the address and the token of a server. The address leaves the settings with the next save.
+  An old token stays in Windows Credential Manager as `DLX Tray Cloud`, is not read any more and can be deleted there.
+
 ## [4.8.0] - 2026-12-26
 
 ### Added

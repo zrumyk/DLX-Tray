@@ -1,6 +1,5 @@
 """Translate selected text through the QML popup, with the app around it and alone."""
 
-import json
 import re
 import sys
 from collections.abc import Callable, Sequence
@@ -19,6 +18,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 from tests.conftest import FakeDLXFactory
+from tests.fakes.fake_gemini import gemini_answer, gemini_input, gemini_route
 from tests.ui.conftest import RunShell
 from tests.ui.qml_view import click, item
 
@@ -178,7 +178,7 @@ def test_popup_in_ai_mode_uses_only_dlx(
     respx_mock: respx.MockRouter,
     vault: Mock,
 ) -> None:
-    cloud = respx_mock.post("https://cloud.example/v1/translate")
+    cloud = gemini_route(respx_mock, "translate")
     official_send = Mock()
     monkeypatch.setattr(requests.Session, "send", official_send)
     vault.get_password.return_value = "fixture:fx"
@@ -223,8 +223,7 @@ def test_popup_in_ai_mode_uses_only_dlx(
             Settings.model_validate(
                 {
                     "dlx_mode": "official_only",
-                    "cloud_url": "https://cloud.example",
-                    "cloud_api_token": "token",
+                    "gemini_paid_key": "token",
                     "dlx_concurrency": 1,
                     "retries": 0,
                 }
@@ -243,8 +242,8 @@ def test_open_in_ai_waits_for_translate(
     fake_dlx: FakeDLXFactory,
     respx_mock: respx.MockRouter,
 ) -> None:
-    cloud = respx_mock.post("https://cloud.example/v1/translate").respond(
-        json={"segments": [{"index": 0, "text": "AI result"}]}
+    cloud = gemini_route(respx_mock, "translate").mock(
+        return_value=gemini_answer({"segments": [{"index": 0, "text": "AI result"}]})
     )
     with fake_dlx(["503", "ok"]) as server:
         respx_mock.post(f"{server.url}/translate").pass_through()
@@ -266,15 +265,14 @@ def test_open_in_ai_waits_for_translate(
                 {
                     "deeplx_url": server.url,
                     "deeplx_token": server.token,
-                    "cloud_url": "https://cloud.example",
-                    "cloud_api_token": "token",
+                    "gemini_paid_key": "token",
                     "retries": 0,
                 }
             ),
             check,
         )
     assert cloud.call_count == 1
-    assert json.loads(cloud.calls.last.request.content)["include_notes"] is True
+    assert gemini_input(cloud)["include_notes"] is True
 
 
 def test_popup_without_dlx_shows_why(

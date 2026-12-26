@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
-// The terms and the brief that Cloud AI found, before the translation uses them.
+// The terms and the brief that Gemini found, before the translation uses them.
 ModalDialog {
     id: dialog
 

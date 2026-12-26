@@ -132,9 +132,10 @@ class SettingsPage(QObject):
     def key_overridden(self) -> bool:
         return self.controller.credentials.api_key_overridden
 
-    @qt_property(bool, notify=changed)
-    def token_overridden(self) -> bool:
-        return self.controller.credentials.cloud_token_overridden
+    @qt_property("QStringList", notify=changed)
+    def gemini_overridden(self) -> list[str]:
+        """The plans whose key an environment variable sets."""
+        return sorted(self.controller.credentials.gemini_overridden)
 
     # State
 
@@ -159,8 +160,8 @@ class SettingsPage(QObject):
         return self.controller.can_check_key and not self._locked
 
     @qt_property(bool, notify=changed)
-    def can_check_cloud(self) -> bool:
-        return self.controller.can_check_cloud and not self._locked
+    def can_check_gemini(self) -> bool:
+        return self.controller.can_check_gemini and not self._locked
 
     @qt_property(bool, notify=changed)
     def can_clear_cache(self) -> bool:
@@ -191,8 +192,8 @@ class SettingsPage(QObject):
         return self.controller.key_message
 
     @qt_property(str, notify=changed)
-    def cloud_message(self) -> str:
-        return self.controller.cloud_message
+    def gemini_message(self) -> str:
+        return self.controller.gemini_message
 
     # Actions
 
@@ -216,9 +217,9 @@ class SettingsPage(QObject):
             self.controller.check_key()
 
     @Slot()
-    def check_cloud(self) -> None:
-        if self.can_check_cloud:
-            self.controller.check_cloud()
+    def check_gemini(self) -> None:
+        if self.can_check_gemini:
+            self.controller.check_gemini()
 
     @Slot()
     def ask_to_clear_cache(self) -> None:

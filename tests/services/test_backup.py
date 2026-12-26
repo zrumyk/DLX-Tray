@@ -120,8 +120,8 @@ def test_an_empty_profile_can_be_copied(tmp_path: Path) -> None:
 def test_keys_and_tokens_are_never_in_the_file(
     profile: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    secrets = "deepl-secret", "cloud-secret", "dlx-secret"
-    names = "deepl_api_key", "cloud_api_token", "deeplx_token"
+    secrets = "deepl-secret", "free-secret", "paid-secret", "dlx-secret"
+    names = "deepl_api_key", "gemini_free_key", "gemini_paid_key", "deeplx_token"
     for name, secret in zip(names, secrets, strict=True):
         monkeypatch.setenv(f"DLX_{name.upper()}", secret)
     monkeypatch.setenv("DLX_THEME", "light")

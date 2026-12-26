@@ -43,9 +43,9 @@ _SAFE_MESSAGES = re.compile(
     r"QuotaExceededException|ConnectionException|DeepLException) \(HTTP (?:\d{3}|None)\)"
     r"|DeepL returned a malformed translation response"
     r"|DeepL returned invalid results for \d+ texts"
-    r"|Could not read (?:deepl_api_key|cloud_api_token) from Windows Credential Manager"
-    r"|Could not update the stored (?:DeepL API key|Cloud AI token)"
-    r"|Could not restore the previous Cloud AI token"
+    r"|Could not read (?:deepl_api_key|gemini_(?:free|paid)_key) from Windows Credential Manager"
+    r"|Could not update the stored (?:DeepL API key|Gemini keys)"
+    r"|Could not restore the previous Gemini keys"
     r"|Could not load the Ukrainian (?:UI|Qt) catalog"
     r"|Could not install (?:the )?(?:selection|capture) hotkey \(Windows error \d+\)"
     r"|Could not stop the (?:selection|capture) hotkey thread"
@@ -56,6 +56,8 @@ _SAFE_MESSAGES = re.compile(
     r"|The restore at this start failed \((?:space|stopped|other)\)"
     r"|Invalid saved window geometry encoding"
     r"|Qt could not restore the saved window geometry"
+    r"|Gemini request failed \(HTTP \d{3}\)"
+    r"|Invalid Gemini answer \(attempt \d\)"
     r"|Update (?:check|download) failed \((?:offline|rate_limited|unexpected|not_installable"
     r"|mismatch|disk)\)"
     r"|Could not read the downloaded installer"
@@ -75,7 +77,7 @@ _ERROR_MESSAGES = re.compile(
     r"|DeepL key check|Update) failed"
     r"|Could not (?:read|write) translation cache"
     r"|Could not (?:access|save) translation history"
-    r"|Could not save (?:settings|window preferences|Cloud AI cache epoch"
+    r"|Could not save (?:settings|window preferences"
     r"|the (?:typing option|chosen glossaries|language of the screen))"
     r"|Could not (?:read|keep) an unsaved translation"
     r"|Could not (?:finish the work on a backup|restore the data|start again"
@@ -106,7 +108,6 @@ _ERROR_NAMES = frozenset(
         "TextTooLongError",
         "AuthError",
         "CloudAuthError",
-        "CloudDeepTierForbiddenError",
         "CloudQuotaExceededError",
         "GeminiDailyLimitError",
         "GeminiSpendingLimitError",
@@ -175,7 +176,7 @@ _ERROR_NAMES = frozenset(
 _PROVIDER_LABELS: dict[DiagnosticProvider, str] = {
     "dlx": "DLX",
     "deepl": "DeepL API",
-    "cloud_ai": "Cloud AI",
+    "cloud_ai": "Gemini",
 }
 
 
@@ -304,9 +305,8 @@ def markdown_report(
             continue
         retry_after = "unknown" if event.retry_after is None else f"{event.retry_after:g} s"
         status = "unknown" if event.status is None else str(event.status)
-        cache_header = {"dlx": "DLX", "cloud_ai": "Cloud AI"}.get(event.provider)
         server_cache = (
-            f", {cache_header} cache header: {event.cache or 'unknown'}" if cache_header else ""
+            f", DLX cache header: {event.cache or 'unknown'}" if event.provider == "dlx" else ""
         )
         texts = f", texts: {event.texts}" if event.texts is not None else ""
         tier = f", analysis tier: {event.analysis_tier.value}" if event.analysis_tier else ""

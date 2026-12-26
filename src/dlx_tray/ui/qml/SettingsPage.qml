@@ -11,7 +11,7 @@ Item {
     readonly property var values: settings.values
     readonly property var overrides: settings.overrides
     readonly property bool narrow: width < 700
-    readonly property list<Item> sections: [general, service, requests, storage, backup, cloud]
+    readonly property list<Item> sections: [general, service, requests, storage, backup, gemini]
     // The last section that starts above the first third of the view.
     readonly property int currentSection: {
         if (view.contentY > 0 && view.atYEnd)
@@ -78,8 +78,8 @@ Item {
         function onField_requested(name: string): void {
             const fields = {
                 api_key: key,
-                cloud_url: cloudUrl,
-                cloud_token: token,
+                gemini_free_key: freeKey,
+                gemini_paid_key: paidKey,
                 selection_hotkey: hotkey,
                 capture_hotkey: captureHotkey
             };
@@ -413,52 +413,61 @@ Item {
                     page.reveal(this)
             }
             SettingsSection {
-                id: cloud
-                name: qsTr("Cloud AI")
-                title: page.shell.ai_tools.available ? name : qsTr("Cloud AI · Coming soon")
-                // Saving keeps the address and the token shown in the disabled fields.
+                id: gemini
+                name: qsTr("Gemini AI")
+                title: page.shell.ai_tools.available ? name : qsTr("Gemini AI · Coming soon")
+                // Saving keeps the keys shown in the disabled fields.
                 enabled: page.shell.ai_tools.available
 
                 Note {
-                    text: page.shell.ai_tools.available ? "" : qsTr("AI translation is off for now. The address and the token that are saved here stay.")
+                    text: page.shell.ai_tools.available ? qsTr("The app asks Google directly with your own keys. One key is enough. With both, the free one goes first.") : qsTr("AI translation is off for now. The keys that are saved here stay.")
                 }
                 Line {
-                    label: qsTr("Cloud AI server URL")
-                    note: page.overrides.cloud_url ?? ""
+                    label: qsTr("Free Gemini key")
+                    note: qsTr("From a Google project without billing. Google may use your texts to improve its products, and people may read them, so do not translate anything personal or confidential with this key. In the EEA, Switzerland and the United Kingdom, use only a paid key. If the project has billing, Google charges this key too, and the app does not notice.")
 
-                    Field {
-                        id: cloudUrl
-                        field: "cloud_url"
-                        enabled: !page.settings.is_busy && page.editable(field)
-                        label: qsTr("Cloud AI server URL")
+                    SecretField {
+                        id: freeKey
+                        plan: "free"
+                        label: qsTr("Free Gemini key")
                     }
                 }
                 Line {
-                    label: qsTr("Cloud AI token")
+                    label: qsTr("Paid Gemini key")
+                    note: qsTr("From another Google project with billing. You pay Google for these translations, and Google does not use your texts to improve its products.")
 
-                    Field {
-                        id: token
-                        field: "cloud_token"
-                        enabled: !page.settings.is_busy
-                        readOnly: page.settings.token_overridden
-                        echoMode: TextInput.Password
-                        placeholderText: readOnly ? qsTr("Provided by DLX_CLOUD_API_TOKEN") : ""
-                        label: qsTr("Cloud AI token")
+                    SecretField {
+                        id: paidKey
+                        plan: "paid"
+                        label: qsTr("Paid Gemini key")
                     }
+                }
+                Line {
+                    label: qsTr("Both keys")
+
                     ActionButton {
-                        objectName: "check_cloud"
-                        enabled: page.settings.can_check_cloud
-                        text: qsTr("Test Cloud AI token")
-                        onClicked: page.settings.check_cloud()
+                        objectName: "check_gemini"
+                        enabled: page.settings.can_check_gemini
+                        text: qsTr("Check the keys")
+                        onClicked: page.settings.check_gemini()
                     }
                 }
                 Line {
-                    visible: cloudMessage.text
+                    label: qsTr("No key yet?")
+
+                    ActionButton {
+                        objectName: "get_gemini_key"
+                        text: qsTr("Get a key from Google")
+                        onClicked: Qt.openUrlExternally("https://aistudio.google.com/api-keys")
+                    }
+                }
+                Line {
+                    visible: geminiMessage.text
 
                     Outcome {
-                        id: cloudMessage
-                        objectName: "cloud_message"
-                        text: page.settings.cloud_message
+                        id: geminiMessage
+                        objectName: "gemini_message"
+                        text: page.settings.gemini_message
                     }
                 }
             }
@@ -516,6 +525,14 @@ Item {
     component Outcome: Note {
         Accessible.role: Accessible.AlertMessage
         onTextChanged: page.announce(this)
+    }
+    component SecretField: Field {
+        required property string plan
+        field: "gemini_" + plan + "_key"
+        enabled: !page.settings.is_busy
+        readOnly: page.settings.gemini_overridden.includes(plan)
+        echoMode: TextInput.Password
+        placeholderText: readOnly ? qsTr("Provided by %1").arg("DLX_GEMINI_" + plan.toUpperCase() + "_KEY") : ""
     }
     component Field: InputField {
         required property string field

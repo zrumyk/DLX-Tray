@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import replace
 from functools import partial
@@ -11,14 +11,13 @@ from pathlib import Path
 
 from keyring.errors import KeyringError
 from pydantic_settings import SettingsError
-from PySide6.QtCore import QByteArray, QCoreApplication, QObject, QRect, Qt, QThread, Signal
+from PySide6.QtCore import QByteArray, QCoreApplication, QObject, QRect, Qt, QThread
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication
 
 from dlx_tray import APP_NAME, __version__, config
 from dlx_tray.config import Settings
-from dlx_tray.contracts.cloud_v1 import MeResponse
 from dlx_tray.core.diagnostics import DiagnosticTimeline, DLXConnection
 from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
@@ -33,17 +32,18 @@ from dlx_tray.core.single_flight import SingleFlight
 from dlx_tray.core.single_request import SingleRequest
 from dlx_tray.logging_setup import file_logging
 from dlx_tray.providers.base import BlockTranslator, Translator
-from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.providers.deepl_official import DeepLOfficialTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.providers.fallback import FallbackTranslator
+from dlx_tray.providers.gemini import GeminiTranslator, check_gemini_key
 from dlx_tray.secrets import (
-    delete_cloud_api_token,
+    GEMINI_PLANS,
+    GeminiPlan,
     delete_deepl_api_key,
-    get_cloud_api_token,
     get_deepl_api_key,
-    set_cloud_api_token,
+    get_gemini_key,
     set_deepl_api_key,
+    set_gemini_key,
 )
 from dlx_tray.services import autostart
 from dlx_tray.services.cache import TranslationCache
@@ -112,10 +112,6 @@ def _check_deepl_api_key(key: str) -> None:
         official.close()
 
 
-class _CloudCacheEpochChanges(QObject):
-    observed = Signal(object, str)
-
-
 def _run_window(
     app: QApplication,
     settings: Settings,
@@ -166,36 +162,21 @@ def _run_window(
     override_key = (override.get_secret_value().strip() or None) if override else None
     api_key = get_deepl_api_key(override_key)
     official = DeepLOfficialTranslator(api_key, diagnostics=diagnostics) if api_key else None
-    cloud_override = settings.cloud_api_token
-    override_token = cloud_override.get_secret_value().strip() or None if cloud_override else None
-    cloud_token = get_cloud_api_token(override_token)
-    epoch_changes = _CloudCacheEpochChanges(window)
+    gemini_overrides: dict[GeminiPlan, str | None] = {
+        plan: (value.get_secret_value().strip() or None) if value else None
+        for plan, value in settings.gemini_keys.items()
+    }
+    gemini_keys: dict[GeminiPlan, str | None] = {
+        plan: get_gemini_key(plan, gemini_overrides[plan]) for plan in GEMINI_PLANS
+    }
 
-    def make_cloud() -> CloudAiTranslator | None:
-        if config.AI_AVAILABLE and settings.cloud_url is not None and cloud_token is not None:
-            return CloudAiTranslator(
-                str(settings.cloud_url),
-                cloud_token,
-                diagnostics=diagnostics,
-                cache_epoch=settings.cloud_cache_epoch,
-                on_cache_epoch=epoch_changes.observed.emit,
-            )
+    def make_gemini() -> GeminiTranslator | None:
+        key = gemini_keys["free"] or gemini_keys["paid"]
+        if config.AI_AVAILABLE and key is not None:
+            return GeminiTranslator(key, diagnostics=diagnostics)
         return None
 
-    cloud = make_cloud()
-
-    def save_cloud_epoch(sender: CloudAiTranslator, epoch: str) -> None:
-        if sender is not cloud or sender.cache_epoch != epoch:
-            return
-        updated = settings.model_copy(update={"cloud_cache_epoch": epoch})
-        try:
-            updated.save(changes_from=settings)
-        except (OSError, ValueError) as exc:
-            log.warning("Could not save Cloud AI cache epoch (%s)", type(exc).__name__)
-            return
-        settings.cloud_cache_epoch = epoch
-
-    epoch_changes.observed.connect(save_cloud_epoch, Qt.ConnectionType.QueuedConnection)
+    gemini = make_gemini()
     dlx: DeeplxTranslator | None = None
     job: TranslationJob | None = None
     dlx_status = QCoreApplication.translate("Startup", "Starting DLX…")
@@ -297,7 +278,7 @@ def _run_window(
             window,
             cooldown_deadline=cooldown_deadline,
             target_name=window.target_name,
-            can_open_in_ai=cloud is not None,
+            can_open_in_ai=gemini is not None,
         )
         window.show_selection(popup)
         # The shell closes its window first.
@@ -367,7 +348,7 @@ def _run_window(
     ) -> TranslationJob | None:
         translator: Translator | BlockTranslator | None
         if window.ai_mode:
-            translator = cloud
+            translator = gemini
         elif settings.dlx_mode == "official_only":
             translator = official
         elif settings.dlx_mode == "dlx_only":
@@ -411,13 +392,11 @@ def _run_window(
                 else QCoreApplication.translate("Startup", "Using the official DeepL API")
             )
         elif window.ai_mode:
-            requires_settings = cloud is None
+            requires_settings = gemini is None
             status = (
-                QCoreApplication.translate(
-                    "Startup", "Add a Cloud AI server URL and token in Settings"
-                )
+                QCoreApplication.translate("Startup", "Add a Gemini key in Settings")
                 if requires_settings
-                else QCoreApplication.translate("Startup", "Using Cloud AI")
+                else QCoreApplication.translate("Startup", "Using Gemini")
             )
         else:
             status = dlx_status
@@ -458,7 +437,7 @@ def _run_window(
             cooldown_deadline=cooldown_deadline,
             formality=settings.formality,
         )
-        window.set_glossary_provider(cloud, settings.term_extraction_budget)
+        window.set_glossary_provider(gemini, settings.term_extraction_budget)
         window.set_selection_status(dlx_status if settings.selection_hotkey else "")
 
     window.mode_changed.connect(refresh_job)
@@ -514,45 +493,48 @@ def _run_window(
         )
 
     def save_preferences(updated: Settings, key: str | None) -> str | None:
-        nonlocal settings, official, api_key, cloud, cloud_token
-        new_token = updated.cloud_api_token
-        token = new_token.get_secret_value() if new_token is not None else None
-        token_changed = override_token is None and token != cloud_token
-        if cloud is not None and updated.cloud_url == settings.cloud_url:
-            updated.cloud_cache_epoch = cloud.cache_epoch
-        if token_changed:
+        nonlocal settings, official, api_key, gemini, gemini_keys
+        new_keys: dict[GeminiPlan, str | None] = {
+            plan: gemini_keys[plan]
+            if gemini_overrides[plan]
+            else (value.get_secret_value() if value else None)
+            for plan, value in updated.gemini_keys.items()
+        }
+        changed_keys: list[GeminiPlan] = [
+            plan for plan in GEMINI_PLANS if new_keys[plan] != gemini_keys[plan]
+        ]
+        for index, plan in enumerate(changed_keys):
             try:
-                write_cloud_token(token)
+                set_gemini_key(plan, new_keys[plan])
             except KeyringError:
-                log.warning("Could not update the stored Cloud AI token")
+                log.warning("Could not update the stored Gemini keys")
+                if not restore_gemini_keys(changed_keys[:index]):
+                    return QCoreApplication.translate(
+                        "SettingsDialog",
+                        "Could not save settings or restore the previous Gemini keys.",
+                    )
                 return QCoreApplication.translate(
-                    "SettingsDialog", "Could not update the stored Cloud AI token."
+                    "SettingsDialog", "Could not update the stored Gemini keys."
                 )
         try:
             updated.save(changes_from=settings)
         except (OSError, ValueError) as exc:
             log.warning("Could not save settings (%s)", type(exc).__name__)
-            if token_changed:
-                try:
-                    write_cloud_token(cloud_token)
-                except KeyringError:
-                    log.warning("Could not restore the previous Cloud AI token")
-                    return QCoreApplication.translate(
-                        "SettingsDialog",
-                        "Could not save settings or restore the previous Cloud AI token.",
-                    )
+            if not restore_gemini_keys(changed_keys):
+                return QCoreApplication.translate(
+                    "SettingsDialog",
+                    "Could not save settings or restore the previous Gemini keys.",
+                )
             return QCoreApplication.translate("SettingsDialog", "Could not save settings.")
 
         if updated.theme != settings.theme:
             apply_theme(app, updated.theme)
         shortcut_changed = updated.selection_hotkey != settings.selection_hotkey
         capture_changed = updated.usable_capture_hotkey != settings.usable_capture_hotkey
-        cloud_changed = token_changed or updated.cloud_url != settings.cloud_url
         settings = updated
-        if token_changed:
-            cloud_token = token
-        if cloud_changed:
-            cloud = make_cloud()
+        if changed_keys:
+            gemini_keys = new_keys
+            gemini = make_gemini()
         if shortcut_changed:
             configure_hotkey()
         if capture_changed:
@@ -586,17 +568,16 @@ def _run_window(
         refresh_job()
         return error
 
-    def write_cloud_token(token: str | None) -> None:
-        if token is None:
-            delete_cloud_api_token()
-        else:
-            set_cloud_api_token(token)
-
-    def check_cloud_token(url: str, token: str) -> MeResponse:
-        current = cloud
-        if current is not None and url == str(settings.cloud_url):
-            return current.check_token(candidate=token)
-        return CloudAiTranslator(url, token, timeout=5.0).check_token()
+    def restore_gemini_keys(plans: Sequence[GeminiPlan]) -> bool:
+        """Put back every earlier key that the vault takes, and return whether all are back."""
+        restored = True
+        for plan in plans:
+            try:
+                set_gemini_key(plan, gemini_keys[plan])
+            except KeyringError:
+                log.warning("Could not restore the previous Gemini keys")
+                restored = False
+        return restored
 
     def read_autostart() -> bool | None:
         if autostart.is_supported():
@@ -612,12 +593,14 @@ def _run_window(
             Credentials(
                 api_key=api_key,
                 api_key_overridden=override_key is not None,
-                cloud_token=cloud_token,
-                cloud_token_overridden=override_token is not None,
+                gemini_keys=gemini_keys,
+                gemini_overridden=frozenset(
+                    plan for plan in GEMINI_PLANS if gemini_overrides[plan] is not None
+                ),
             ),
             save=save_preferences,
             check_key=_check_deepl_api_key,
-            check_cloud_token=check_cloud_token if config.AI_AVAILABLE else None,
+            check_gemini_key=check_gemini_key if config.AI_AVAILABLE else None,
             clear_cache=cache.clear,
             autostart_registered=read_autostart(),
             set_autostart=autostart.set_registered if autostart.is_supported() else None,
@@ -707,8 +690,6 @@ def _run_window(
             export.wait()
 
     updated = settings.model_copy()
-    if cloud is not None:
-        updated.cloud_cache_epoch = cloud.cache_epoch
     updated.source_lang, updated.target_lang = window.selected_languages
     updated.image_lang = window.images.language
     philology = window.philology_options

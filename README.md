@@ -2,8 +2,7 @@
 
 A desktop translator for Windows built with Python 3.12 and PySide6. DLX Tray translates
 text and documents with bundled [DLX](https://github.com/OwO-Network/DLX) or the official DeepL API.
-Translation through a self-hosted [Cloud AI proxy](#cloud-ai-and-philological-translation) is
-temporarily unavailable.
+Translation with [Gemini AI](#gemini-ai-and-philological-translation) is temporarily unavailable.
 
 > Download the latest Windows installer from the [Releases](https://github.com/zrumyk/DLX-Tray/releases) page.
 
@@ -206,39 +205,41 @@ Clear the checkbox and save to remove the startup entry. Windows can also disabl
 
 ---
 
-## Cloud AI and philological translation
+## Gemini AI and philological translation
 
-> **Coming soon.** AI is unavailable from version 3.1.1 until its running cost is reduced. The app
-> names it only in **Settings → Cloud AI** and sends no Cloud AI requests. Your saved server URL, token,
-> glossaries, and annotated history are kept. The rest of this section describes AI mode as it
-> works in version 3.1.0.
+> **Coming soon.** AI is unavailable from version 3.1.1 until its cost and quality are accepted. The
+> app names it only in **Settings → Gemini AI** and sends nothing to Google. Your glossaries and annotated
+> history are kept. The rest of this section describes what is prepared.
 
-Cloud AI requires a server URL and a team token. Enter both in **Settings → Cloud AI**, then
-check your remaining quota with **Test Cloud AI token**. Teams can deploy their own proxy using
-the [Cloud AI service guide](cloud/README.md). Update your proxy to v3.1.0 before using document
-briefs, AI Word hyperlink handling, or **Editorial check**.
+AI mode uses Google Gemini with your own keys. Enter them in **Settings → Gemini AI** and select
+**Check the keys**. They are kept in Windows Credential Manager, and the app asks Google directly.
 
-- **AI mode.** Select **AI** at the top to use Cloud AI for text or documents and show
+- **A free key** comes from a Google project without billing. Google may use your texts to improve its
+  products, and people may read them, so keep personal and confidential texts away from it. In the
+  EEA, Switzerland and the United Kingdom use only a paid key. A key from a project with billing does
+  not belong here: Google would charge it, and the app would count it as free.
+- **A paid key** comes from another project with billing. You pay Google, and Google does not use your texts
+  to improve its products.
+
+- **AI mode.** Select **AI** at the top to use Gemini for text or documents and show
   the register, glossary, notes, and analysis controls.
-- **Context blocks.** The standard tier uses blocks of up to 12,000 UTF-16 units across up to
-  three workers. Deep analysis uses up to 10,000 units across two workers, with an 8,000-unit
-  cap at medium thinking. Both tiers stream results in source order.
+- **Context blocks.** A request holds up to 12,000 UTF-16 units, and up to three run at once. **Deep
+  analysis** lets the model think longer. It uses up to 8,000 units and two requests at once, and costs two
+  to four times as much. Results appear in the order of the source.
 - **Stylistic registers.** Choose Neutral, Literary, Academic, Journalistic, Official,
   or Philological crib (Підрядник). Add a context hint for the period, domain, or audience.
-- **Quota.** Hydrogen uses one quota unit per metered UTF-16 unit. Neon uses 2.5, rounded up per
-  dispatch. New team tokens default to 900,000 units per day and 1,800,000 per month.
 
 ### Terms and notes
 
 - **Document terminology.** AI mode applies the same [glossaries](#glossaries). A glossary with automatic source detection
   can be used with any source language.
 - **Two-pass translation.** Select **AI**, open a file or enter text, then choose **Extract terms**.
-  Pass 1 uses Hydrogen with a standard Cloud AI token. Edit the document brief and suggested
+  Edit the document brief and suggested
   terms, including their parts of speech and sense notes. Save reviewed terms to a glossary if
   you want to reuse them, then choose **Translate** to apply the brief and match glossary terms
   across supported inflections in Pass 2.
 - **Editorial check.** Enable this option in AI mode to review the translated draft and repair
-  segments with identified defects. The review uses additional Hydrogen quota.
+  segments with identified defects. The check is a second request and costs extra.
 - **Philological notes.** Inspect alternative phrasings, idiom explanations, and grammar notes
   in the notes beside the translation. Reopen an annotated translation from **History** to
   inspect it again or attach notes as **Word comments** when exporting a document.

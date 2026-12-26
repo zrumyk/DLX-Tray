@@ -13,7 +13,7 @@ import pytest
 import respx
 
 from dlx_tray.contracts.cloud_v1 import ExtractTermsRequest
-from dlx_tray.contracts.gemini_requests import prompt_epoch
+from dlx_tray.contracts.gemini_requests import MODEL, prompt_epoch
 from dlx_tray.core.diagnostics import DiagnosticTimeline, ProviderAttempt
 from dlx_tray.core.models import (
     AnalysisTier,
@@ -40,7 +40,7 @@ from dlx_tray.core.models import (
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RequestDispatch, RetryPolicy, call_with_retry, event_sleep
 from dlx_tray.providers.base import AiTranslator
-from dlx_tray.providers.gemini import MODEL, URL, GeminiTranslator
+from dlx_tray.providers.gemini import MODEL_URL, URL, GeminiTranslator, check_gemini_key
 
 KEY = "private-fixture-key"
 BLOCK = ContextBlock(
@@ -470,3 +470,23 @@ def test_a_whole_text_goes_through_the_pipeline(respx_mock: respx.MockRouter) ->
     thread.start()
     thread.join(20)
     assert result == ["ONE\n\nTWO"]
+
+
+def test_key_check_reads_only_the_description_of_the_model(respx_mock: respx.MockRouter) -> None:
+    route = respx_mock.get(MODEL_URL)
+    route.side_effect = [
+        httpx.Response(200, json={}),
+        httpx.Response(400, json=[{"error": {"message": "API key not valid."}}]),
+        httpx.ConnectError("x"),
+        _refusal(503, ""),
+    ]
+    check_gemini_key(KEY)
+    assert route.calls.last.request.headers["x-goog-api-key"] == KEY
+    with pytest.raises(CloudAuthError):
+        check_gemini_key(KEY)
+    for _ in range(2):
+        with pytest.raises(ProviderUnavailableError):
+            check_gemini_key(KEY)
+    with pytest.raises(CloudAuthError):
+        check_gemini_key("ключ")
+    assert route.call_count == 4

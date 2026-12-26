@@ -9,9 +9,7 @@ from PySide6.QtCore import QCoreApplication
 
 from dlx_tray.core.models import (
     AuthError,
-    CloudDeepTierForbiddenError,
     CloudEditorialCheckError,
-    CloudQuotaExceededError,
     DlxAuthError,
     DlxForbiddenError,
     GeminiDailyLimitError,
@@ -88,10 +86,8 @@ def reason_for(error: TranslationError) -> str:
         return translate(
             "ErrorDialog", "DLX returned HTTP 403. The server or an upstream service denied access."
         )
-    if isinstance(error, CloudDeepTierForbiddenError):
-        return translate("ErrorDialog", "The Cloud AI token does not allow deep analysis.")
     if isinstance(error, CloudEditorialCheckError):
-        return translate("ErrorDialog", "Cloud AI could not complete the editorial check.")
+        return translate("ErrorDialog", "Gemini could not complete the editorial check.")
     if isinstance(error, GeminiDailyLimitError):
         return translate("ErrorDialog", "The Gemini key has no requests left for today.")
     if isinstance(error, GeminiSpendingLimitError):
@@ -103,8 +99,6 @@ def reason_for(error: TranslationError) -> str:
             "ErrorDialog",
             "Gemini did not answer. The request may have been billed, so it was not repeated.",
         )
-    if isinstance(error, CloudQuotaExceededError):
-        return translate("ErrorDialog", "The Cloud AI character quota is exhausted.")
     if isinstance(error, AuthError):
         return translate("ErrorDialog", "The translation provider rejected its credentials.")
     if isinstance(error, LocalCooldownError):

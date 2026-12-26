@@ -271,15 +271,11 @@ class AuthError(TranslationError):
 
 
 class CloudAuthError(AuthError):
-    """Cloud AI denied access to the service or requested tier."""
-
-
-class CloudDeepTierForbiddenError(CloudAuthError):
-    """The Cloud AI token cannot use deep analysis."""
+    """Google rejected the Gemini key."""
 
 
 class CloudQuotaExceededError(TranslationError):
-    """The Cloud AI character quota is exhausted."""
+    """The Gemini key cannot be used for now."""
 
 
 class GeminiDailyLimitError(CloudQuotaExceededError):
@@ -295,7 +291,7 @@ class UnansweredRequestError(TranslationError):
 
 
 class CloudEditorialCheckError(TranslationError):
-    """The optional Cloud AI editorial check failed after translation."""
+    """The optional editorial check failed after the translation."""
 
 
 class DlxAuthError(AuthError):

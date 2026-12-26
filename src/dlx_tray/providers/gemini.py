@@ -56,7 +56,9 @@ from dlx_tray.providers.base import parse_retry_after
 log = logging.getLogger(__name__)
 # The history and the cache of earlier versions know the AI mode by this name.
 PROVIDER_NAME: Final = "cloud_ai"
-URL = "https://generativelanguage.googleapis.com/v1/interactions"
+_HOST = "https://generativelanguage.googleapis.com/v1"
+URL = f"{_HOST}/interactions"
+MODEL_URL = f"{_HOST}/models/{MODEL}"
 # The longest answer that is allowed takes about 270 s at the measured speed.
 _TIMEOUT = httpx.Timeout(300.0, connect=10.0)
 _MAX_OUTPUT_TOKENS = {AnalysisTier.STANDARD: 32_768, AnalysisTier.DEEP: 65_536}
@@ -237,16 +239,14 @@ class GeminiTranslator:
     ) -> _Interaction | None:
         if cancel.is_set():
             raise TranslationCancelledError("Cancelled before the Gemini request")
-        key = self._api_key
-        if not key or not key.isascii() or not key.isprintable() or " " in key:
-            raise CloudAuthError("The Gemini key must be printable ASCII without spaces")
+        headers = _headers(self._api_key)
         started = monotonic()
         status = None
         try:
             response = send_cancellable(
                 "POST",
                 URL,
-                headers={"x-goog-api-key": key},
+                headers=headers,
                 json=body,
                 timeout=_TIMEOUT,
                 cancel=cancel,
@@ -275,6 +275,29 @@ class GeminiTranslator:
             return _Interaction.model_validate_json(response.content)
         except ValidationError:
             return None
+
+
+def check_gemini_key(key: str) -> None:
+    """Ask for the description of the model, which is free and uses no limit."""
+    try:
+        response = send_cancellable(
+            "GET",
+            MODEL_URL,
+            headers=_headers(key),
+            json=None,
+            timeout=httpx.Timeout(5.0),
+            cancel=Event(),
+        )
+    except httpx.HTTPError:
+        raise ProviderUnavailableError("Could not reach Gemini") from None
+    if not response.is_success:
+        raise _response_error(response)
+
+
+def _headers(key: str) -> dict[str, str]:
+    if not key or not key.isascii() or not key.isprintable() or " " in key:
+        raise CloudAuthError("The Gemini key must be printable ASCII without spaces")
+    return {"x-goog-api-key": key}
 
 
 def _response_error(response: httpx.Response) -> TranslationError:

@@ -6,7 +6,7 @@ from PySide6.QtCore import QCoreApplication
 
 from dlx_tray.core.models import NoteKind, PhilologicalNote, SegmentAnnotation, StylisticRegister
 
-PROVIDER_NAMES = {"cloud_ai": "Cloud AI", "dlx": "DLX", "deepl": "DeepL API"}
+PROVIDER_NAMES = {"cloud_ai": "Gemini", "dlx": "DLX", "deepl": "DeepL API"}
 
 
 def register_label(register: StylisticRegister) -> str:

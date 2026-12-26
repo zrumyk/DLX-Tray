@@ -20,7 +20,7 @@ from dlx_tray.core.models import (
     StylisticRegister,
     TranslationAnnotations,
 )
-from dlx_tray.providers.cloud_ai import CloudAiTranslator
+from dlx_tray.providers.gemini import GeminiTranslator
 from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.ui.glossary_controller import (
     GlossaryController,
@@ -245,8 +245,8 @@ def test_library_can_be_destroyed_right_after_an_operation(qtbot: QtBot, tmp_pat
     ("error", "message"),
     [
         (None, ""),
-        (CloudAuthError, "Cloud AI rejected the token. Check it in Settings."),
-        (CloudQuotaExceededError, "The Cloud AI quota has been reached."),
+        (CloudAuthError, "Google rejected the Gemini key. Check it in Settings."),
+        (CloudQuotaExceededError, "The Gemini key cannot be used now. Its limit is reached."),
         (ProviderUnavailableError, "Could not extract document terms."),
     ],
 )
@@ -265,7 +265,7 @@ def test_term_extraction(
     glossary.extract("Tide", *languages, deep=False)
     assert settings == [True]
     response = ExtractTermsResponse(document_brief="Brief", terms=[])
-    cloud = Mock(spec=CloudAiTranslator)
+    cloud = Mock(spec=GeminiTranslator)
     cloud.extract_terms.side_effect = [error or response]
     glossary.set_provider(cloud, 45_000)
     glossary.extract(" \n", *languages, deep=False)

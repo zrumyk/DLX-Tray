@@ -298,7 +298,7 @@ class TranslationJob:
         uses_cloud = "cloud_ai" in provider_names
 
         def cloud_epoch() -> str:
-            if uses_cloud and isinstance(translator, AiTranslator | FallbackTranslator):
+            if uses_cloud and isinstance(translator, AiTranslator):
                 return translator.cache_epoch
             return DEFAULT_CLOUD_CACHE_EPOCH
 
@@ -308,7 +308,7 @@ class TranslationJob:
             epoch: str,
             inserted: Sequence[tuple[str, str]] = (),
         ) -> bytes:
-            key = translation_key(
+            return translation_key(
                 route,
                 source,
                 target,
@@ -318,11 +318,6 @@ class TranslationJob:
                 cloud_cache_epoch=epoch,
                 inserted_terms=inserted,
             )
-            if uses_cloud and route != "cloud_ai":
-                key += translation_key(
-                    "cloud_ai", source, target, formality, text, options, cloud_cache_epoch=epoch
-                )
-            return key
 
         parts: list[str] = []
         providers: list[str | None] = []
