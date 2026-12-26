@@ -903,6 +903,10 @@
         <translation>Збережено</translation>
     </message>
     <message>
+        <source>AI</source>
+        <translation>ШІ</translation>
+    </message>
+    <message>
         <source>Matches: %1</source>
         <translation>Збігів: %1</translation>
     </message>

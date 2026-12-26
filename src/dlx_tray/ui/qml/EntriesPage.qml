@@ -144,9 +144,10 @@ Item {
                 required property string source
                 required property string target
                 required property bool saved
+                required property bool by_ai
 
                 owner: list
-                label: [saved ? qsTr("Saved") : "", when, languages, source, target].filter(Boolean).join(". ")
+                label: [saved ? qsTr("Saved") : "", by_ai ? qsTr("AI") : "", when, languages, source, target].filter(Boolean).join(". ")
 
                 Item {
                     width: parent.width
@@ -170,8 +171,19 @@ Item {
                         text: "\uE735"
                         color: Theme.accent
                     }
-                    ElidedText {
+                    AiSign {
+                        id: sign
+                        objectName: "entry_ai"
+                        visible: entry.by_ai
+                        small: true
+                        onBar: false
                         anchors.left: star.right
+                        anchors.leftMargin: visible ? Theme.gap : 0
+                        anchors.verticalCenter: time.verticalCenter
+                        width: visible ? implicitWidth : 0
+                    }
+                    ElidedText {
+                        anchors.left: sign.right
                         anchors.leftMargin: Theme.gap
                         anchors.right: parent.right
                         text: entry.languages

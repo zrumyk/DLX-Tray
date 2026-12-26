@@ -127,6 +127,7 @@ Window {
                 objectName: "selection_ai"
                 visible: root.controller.offers_ai
                 enabled: root.controller.can_open_in_ai
+                leadsToAi: true
                 text: qsTr("Open in AI")
                 onClicked: root.controller.open_in_ai()
             }

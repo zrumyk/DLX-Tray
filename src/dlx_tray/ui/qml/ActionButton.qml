@@ -10,6 +10,8 @@ Button {
     property bool primary: false
     // Asks AI, or belongs to its translation.
     property bool ai: false
+    // Only opens AI, and sends nothing.
+    property bool leadsToAi: false
     property bool quiet: false
     // On a coloured sheet a button without a border brings its own ground.
     property bool raised: false
@@ -20,7 +22,7 @@ Button {
     // A window that is cut to its content has no room for a tooltip.
     property bool showsHint: true
     property color glyphColor: textColor
-    readonly property color textColor: primary ? (ai ? Theme.aiInk : Theme.accentInk) : dangerous ? Theme.danger : Theme.ink
+    readonly property color textColor: primary ? (ai ? Theme.aiInk : Theme.accentInk) : dangerous ? Theme.danger : leadsToAi ? Theme.ai : Theme.ink
 
     implicitHeight: Theme.controlHeight
     horizontalPadding: text ? 14 : 12

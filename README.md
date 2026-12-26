@@ -2,7 +2,7 @@
 
 A desktop translator for Windows built with Python 3.12 and PySide6. DLX Tray translates
 text and documents with bundled [DLX](https://github.com/OwO-Network/DLX) or the official DeepL API.
-With your own key it can also translate with [Gemini AI](#gemini-ai-and-philological-translation).
+With your own key it can also translate with [Gemini AI](#gemini-ai).
 
 > Download the latest Windows installer from the [Releases](https://github.com/zrumyk/DLX-Tray/releases) page.
 
@@ -205,12 +205,16 @@ Clear the checkbox and save to remove the startup entry. Windows can also disabl
 
 ---
 
-## Gemini AI and philological translation
+## Gemini AI
 
 > Released versions from 3.1.1 to 4.8.0 show AI as "Coming soon". It returns with the next version.
 
-AI mode uses Google Gemini with your own keys. Enter them in **Settings → Gemini AI** and select
+AI uses Google Gemini with your own keys. Enter them in **Settings → Gemini AI** and select
 **Check the keys**. They are kept in Windows Credential Manager, and the app asks Google directly.
+
+![DLX Tray with AI: a literary translation, the words that have notes, and the notes beside them](.github/screenshots/ai.png)
+
+The picture shows an invented example.
 
 - **A free key** comes from a Google project without billing. Google may use your texts to improve its
   products, and people may read them, so keep personal and confidential texts away from it. In the
@@ -219,37 +223,45 @@ AI mode uses Google Gemini with your own keys. Enter them in **Settings → Gemi
 - **A paid key** comes from another project with billing. You pay Google, and Google does not use your texts
   to improve its products.
 
-- **AI mode.** Select **AI** at the top to use Gemini for text or documents and show
-  the register, glossary, notes, and analysis controls.
+- **Standard or AI.** Choose **AI** above a text or above your files. **Text** and **Files** have their own switch,
+  style, and notes, and a sign beside the name of the page shows where AI is on. Every start begins with **Standard**.
+  A switch, a style, or a language sends nothing: only **Translate** does. The page keeps the last translation of both
+  services, so you can compare them. Images, the screen view, the popup, and translation while typing use DLX.
+- **The price.** Beside **Translate** stands what the text usually costs with the paid key and what it rarely reaches.
+  It is an estimate from the length and your choices. The translation then says which key has answered and what it cost.
+  "Up to" means that Google may have charged for a request that brought no answer.
+- **While you wait**, fine waves move on the sheet and the app names the key that works. A gold thread in the waves stands for
+  the paid key. If something stops AI, the sheet says why and offers what helps. The finished part stays, and nothing is
+  sent again without your click.
 - **Both keys.** The free key goes first. Google allows it 5 requests a minute and 20 a day for this model (December
   2026). The app waits for a short pause, and otherwise the paid key takes over until the free one works again. It also
-  takes over when the free plan is overloaded or does not answer: after 20 seconds for a text, 30 with **Deep analysis**, up to 90 for a long one,
+  takes over when the free plan is overloaded or does not answer: after 20 seconds for a text, 30 with **More careful**, up to 90 for a long one,
   and after 90 seconds for a file. If the paid key has no money, the app stays with the free one.
 - **Spend limit.** The app counts every request of the paid key and sends none that is expected to pass $2 a day or $10
   a month. Settings can change both. A single unusual answer can cost up to three times what the app expects. It counts with the prices of 26 December 2026 and does not see other programs, so set a
   limit in the Google project as well. **Settings → Gemini AI** shows requests, tokens and dollars for each key.
 - **Files for half the price.** With this option in Settings, files on the paid key use the Flex requests of Google. An
   answer can take 1 to 15 minutes, and Google can refuse it when it is busy.
-- **Context blocks.** A request holds up to 12,000 UTF-16 units, and up to three run at once. **Deep
-  analysis** lets the model think longer. It uses up to 8,000 units and two requests at once, and costs two
+- **Context blocks.** A request holds up to 12,000 UTF-16 units, and up to three run at once. **More
+  careful** in **More** lets the model think longer and is off again after a restart. It uses up to 8,000 units and two requests at once, and costs two
   to four times as much. Results appear in the order of the source.
-- **Stylistic registers.** Choose Neutral, Literary, Academic, Journalistic, Official,
-  or Philological crib (Підрядник). Add a context hint for the period, domain, or audience.
+- **Six styles.** Choose Neutral, Literary, Academic, Journalistic, Official, or Literal. Under **More**, say what the
+  text is about: the period, the field, or the readers.
 
 ### Terms and notes
 
-- **Document terminology.** AI mode applies the same [glossaries](#glossaries). A glossary with automatic source detection
+- **Document terminology.** AI applies the same [glossaries](#glossaries). A glossary with automatic source detection
   can be used with any source language.
-- **Two-pass translation.** Select **AI**, open a file or enter text, then choose **Extract terms**.
+- **Terms of the document.** Open a file or enter a text, then choose **More → Find terms…**. This is a request of its own.
   Edit the document brief and suggested
   terms, including their parts of speech and sense notes. Save reviewed terms to a glossary if
   you want to reuse them, then choose **Translate** to apply the brief and match glossary terms
-  across supported inflections in Pass 2.
-- **Editorial check.** Enable this option in AI mode to review the translated draft and repair
-  segments with identified defects. The check is a second request and costs extra.
-- **Philological notes.** Inspect alternative phrasings, idiom explanations, and grammar notes
-  in the notes beside the translation. Reopen an annotated translation from **History** to
-  inspect it again or attach notes as **Word comments** when exporting a document.
+  in their inflected forms.
+- **Editorial check.** Under **More**, let a second request look for mistakes in the translation and repair them. It costs extra.
+- **Notes.** Turn on **Notes** before you translate to get explanations of idioms, alternatives, and grammar. A wavy line marks
+  the words that a note explains, and a sign stands beside a paragraph if the note is about all of it. A click there or in the
+  list shows the other one. A translated file has its notes behind **Notes: 3**, and a Word file can be saved with them as
+  comments. A translation that you open from **History** still has its notes.
 
 ## FAQ
 
