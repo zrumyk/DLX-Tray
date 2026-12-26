@@ -1,5 +1,6 @@
 """Translate a text on the QML page with a scripted DLX server."""
 
+import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
 from threading import Event
@@ -434,6 +435,8 @@ def test_question_is_never_hidden_in_the_tray(
     assert not shell.window.isVisible() and not shell.is_closed
 
 
+# Tracing for the coverage costs a third more time. The CI runs this again without it.
+@pytest.mark.skipif("coverage" in sys.modules, reason="timing is meaningless under coverage")
 def test_typing_performance_in_a_long_text(shell: Shell, qtbot: QtBot) -> None:
     text = ("word " * 200 + "\n\n") * 500
     started = perf_counter()
