@@ -12,7 +12,7 @@ from pydantic import SecretStr
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 
 from dlx_tray.config import Settings
-from dlx_tray.core.models import AuthError, TranslationError
+from dlx_tray.core.models import AuthError
 from dlx_tray.secrets import GEMINI_PLANS, GeminiPlan
 
 log = logging.getLogger(__name__)
@@ -70,7 +70,8 @@ def _check_all(
             check(key)
         except AuthError:
             results[plan] = 1
-        except TranslationError as exc:
+        except Exception as exc:
+            # A missing certificate file, for example, is no error of the provider.
             log.info("Settings operation failed (%s)", type(exc).__name__)
             results[plan] = 2
         else:

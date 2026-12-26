@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import replace
 from functools import partial
@@ -503,14 +503,19 @@ def _run_window(
         changed_keys: list[GeminiPlan] = [
             plan for plan in GEMINI_PLANS if new_keys[plan] != gemini_keys[plan]
         ]
-        try:
-            write_gemini_keys(changed_keys, new_keys)
-        except KeyringError:
-            log.warning("Could not update the stored Gemini keys")
-            restore_gemini_keys(changed_keys)
-            return QCoreApplication.translate(
-                "SettingsDialog", "Could not update the stored Gemini keys."
-            )
+        for index, plan in enumerate(changed_keys):
+            try:
+                set_gemini_key(plan, new_keys[plan])
+            except KeyringError:
+                log.warning("Could not update the stored Gemini keys")
+                if not restore_gemini_keys(changed_keys[:index]):
+                    return QCoreApplication.translate(
+                        "SettingsDialog",
+                        "Could not save settings or restore the previous Gemini keys.",
+                    )
+                return QCoreApplication.translate(
+                    "SettingsDialog", "Could not update the stored Gemini keys."
+                )
         try:
             updated.save(changes_from=settings)
         except (OSError, ValueError) as exc:
@@ -563,19 +568,16 @@ def _run_window(
         refresh_job()
         return error
 
-    def write_gemini_keys(
-        plans: Sequence[GeminiPlan], keys: Mapping[GeminiPlan, str | None]
-    ) -> None:
-        for plan in plans:
-            set_gemini_key(plan, keys[plan])
-
     def restore_gemini_keys(plans: Sequence[GeminiPlan]) -> bool:
-        try:
-            write_gemini_keys(plans, gemini_keys)
-        except KeyringError:
-            log.warning("Could not restore the previous Gemini keys")
-            return False
-        return True
+        """Put back every earlier key that the vault takes, and return whether all are back."""
+        restored = True
+        for plan in plans:
+            try:
+                set_gemini_key(plan, gemini_keys[plan])
+            except KeyringError:
+                log.warning("Could not restore the previous Gemini keys")
+                restored = False
+        return restored
 
     def read_autostart() -> bool | None:
         if autostart.is_supported():

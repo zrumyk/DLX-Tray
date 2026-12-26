@@ -11,7 +11,6 @@ from time import monotonic
 from dlx_tray.core import chunker
 from dlx_tray.core.glossary_terms import InsertedTerms
 from dlx_tray.core.models import (
-    DEFAULT_TRANSLATION_OPTIONS,
     ContextBlock,
     Formality,
     IndexedResult,
@@ -32,24 +31,19 @@ from dlx_tray.core.retry import (
     event_sleep,
     wait_for_request_start,
 )
-from dlx_tray.providers.base import BlockTranslator, Translator
+from dlx_tray.providers.base import Translator
 from dlx_tray.providers.deepl_official import DeepLOfficialTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
 
 log = logging.getLogger(__name__)
 _MIN_COOLDOWN = 5.0
-type Provider = Translator | BlockTranslator
 
 
 class FallbackTranslator:
     name = "fallback"
 
-    def __init__(
-        self, primary: Provider, secondary: Provider, tertiary: Provider | None = None
-    ) -> None:
-        self._providers = (
-            (primary, secondary) if tertiary is None else (primary, secondary, tertiary)
-        )
+    def __init__(self, primary: Translator, secondary: Translator) -> None:
+        self._providers = (primary, secondary)
         self._lock = Lock()
         self._blocked_until: dict[str, float] = {}
         self._clock = (
@@ -120,15 +114,9 @@ class FallbackTranslator:
             try:
                 if cooldown > 0:
                     raise RateLimitedError("provider cooldown is active", cooldown)
-                if isinstance(provider, BlockTranslator):
-                    wait_for_request_start(control)
-                    output = provider.translate_block(
-                        block, source, target, DEFAULT_TRANSLATION_OPTIONS, control
-                    )
-                else:
-                    output = _translate_segments(
-                        provider, block, source, target, formality, control, inserted
-                    )
+                output = _translate_segments(
+                    provider, block, source, target, formality, control, inserted
+                )
                 translated.update((item.index, item.result) for item in output)
                 return [translated[position] for position in range(len(texts))]
             except (TranslationError, TranslationCancelledError) as exc:

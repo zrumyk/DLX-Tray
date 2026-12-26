@@ -216,15 +216,16 @@ AI mode uses Google Gemini with your own keys. Enter them in **Settings → Gemi
 
 - **A free key** comes from a Google project without billing. Google may use your texts to improve its
   products, and people may read them, so keep personal and confidential texts away from it. In the
-  EEA, Switzerland and the United Kingdom use only a paid key.
+  EEA, Switzerland and the United Kingdom use only a paid key. A key from a project with billing does
+  not belong here: Google would charge it, and the app would count it as free.
 - **A paid key** comes from another project with billing. You pay Google, and Google does not use your texts
   to improve its products.
 
 - **AI mode.** Select **AI** at the top to use Gemini for text or documents and show
   the register, glossary, notes, and analysis controls.
 - **Context blocks.** A request holds up to 12,000 UTF-16 units, and up to three run at once. **Deep
-  analysis** lets the model think longer. It uses up to 8,000 units and two requests at once, and costs about
-  twice as much. Results appear in the order of the source.
+  analysis** lets the model think longer. It uses up to 8,000 units and two requests at once, and costs two
+  to four times as much. Results appear in the order of the source.
 - **Stylistic registers.** Choose Neutral, Literary, Academic, Journalistic, Official,
   or Philological crib (Підрядник). Add a context hint for the period, domain, or audience.
 

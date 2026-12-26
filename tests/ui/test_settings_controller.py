@@ -148,6 +148,11 @@ def test_both_gemini_keys_are_checked_and_must_differ(qtbot: QtBot) -> None:
     settings.check_gemini()
     _wait(qtbot, settings)
     assert settings.gemini_message == "Could not verify the paid key."
+    # An error of the computer itself must not leave the page waiting.
+    check.side_effect = OSError
+    settings.check_gemini()
+    _wait(qtbot, settings)
+    assert settings.gemini_message == "Could not verify the paid key."
     settings.edit("gemini_free_key", "second")
     settings.save()
     assert rejected == ["gemini_paid_key"] and "two different" in settings.gemini_message
