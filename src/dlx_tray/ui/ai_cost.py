@@ -137,6 +137,11 @@ class JobCost:
         return cls(dict(enumerate(report for cost in costs for report in cost.reports.values())))
 
     @property
+    def is_used(self) -> bool:
+        """Whether a request reached Google and was not refused."""
+        return any(report.state != "refused" for report in self.reports.values())
+
+    @property
     def is_paid(self) -> bool:
         return any(
             report.plan == "paid" and report.state != "refused" for report in self.reports.values()
@@ -161,6 +166,7 @@ class JobCost:
                 else translate("AiCost", "paid, {cost}")
             )
             return text.format(cost=self.amount)
-        if free - {"refused"}:
+        if self.is_used:
             return translate("AiCost", "free")
-        return translate("AiCost", "free, from the cache")
+        # Refused requests brought no text, so nobody can say where it came from.
+        return "" if self.reports else translate("AiCost", "free, from the cache")

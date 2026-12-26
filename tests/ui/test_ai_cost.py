@@ -115,6 +115,7 @@ def test_a_job_adds_up_its_requests() -> None:
     for state in ("lost", "refused"):
         assert _cost(RequestReport(1, "free", state), paid).text == "paid, 0.6 cents"
     assert _cost(RequestReport(1, "free", "lost")).text == "free"
+    assert _cost(RequestReport(1, "paid", "refused")).text == ""
     # A number of a deleted record can come back in another job.
     refused = _cost(RequestReport(2, "paid", "refused"))
     assert JobCost.total([_cost(paid), refused, _cost(paid)]).amount == "1.2 cents"
@@ -344,6 +345,33 @@ def test_many_files_do_not_slow_every_signal(
         shell.prices.changed.emit()
         assert shell.prices.price and shell.prices.deep_note and shell.prices.check_note
     assert len(calls) == 3 * len(parts)
+
+
+def test_flex_changes_the_price_of_the_same_files(shell: Shell, tmp_path: Path) -> None:
+    client = gemini_client(tmp_path, paid="b")
+    shell.prices._content = lambda: Content(((12_000,), (12_000,)))
+    open_page(shell, "files")
+    use_ai(shell)
+    prices = []
+    for flex in (False, True):
+        shell.set_ai_prices(client, GeminiLimits(flex_files=flex))
+        prices.append(_price(shell))
+    assert prices == ["Paid: about 9 cents, rarely 13", "Paid: about 5 cents, rarely 13"]
+
+
+@respx.mock
+def test_a_cancelled_text_without_a_request_names_no_cost(
+    shell: Shell, qtbot: QtBot, connect: Connect
+) -> None:
+    gemini_route(respx, "translate").mock(side_effect=httpx.ConnectError("offline"))
+    use_ai(shell)
+    connect(paid="b")
+    shell.translation.source_document.setPlainText("Text")
+    click(shell, "translate")
+    qtbot.waitUntil(lambda: bool(shell.failure))
+    shell.answer_failure("cancel")
+    qtbot.waitUntil(lambda: not shell.is_busy)
+    assert not shell.text_cost and shell.status.text == "Translation cancelled."
 
 
 def test_the_counts_of_yesterday_are_read_again(

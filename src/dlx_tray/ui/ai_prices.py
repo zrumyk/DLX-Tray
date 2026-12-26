@@ -59,7 +59,7 @@ class AiPrices(QObject):
         self._usage: dict[GeminiPlan, PlanUsage] = {}
         # The prices of the present content, for the choices that were asked for.
         self._priced = Content()
-        self._known: dict[TranslationOptions, PriceRange] = {}
+        self._known: dict[tuple[TranslationOptions, bool], PriceRange] = {}
         self._read_at = 0.0
         # Tomorrow the counts start again, also in an app that nobody touches.
         self._timer = QTimer(self)
@@ -119,14 +119,15 @@ class AiPrices(QObject):
             return None
         if content != self._priced:
             self._priced, self._known = content, {}
-        if options not in self._known:
-            flex = self._translation.page == "files" and self._limits.flex_files
+        flex = self._translation.page == "files" and self._limits.flex_files
+        key = options, flex
+        if key not in self._known:
             # Two files never share a request.
-            self._known[options] = sum(
+            self._known[key] = sum(
                 (expected_price(lengths, options, flex=flex) for lengths in content.parts),
                 PriceRange(0.0, 0.0),
             )
-        return self._known[options]
+        return self._known[key]
 
     @qt_property(str, notify=changed)
     def price(self) -> str:

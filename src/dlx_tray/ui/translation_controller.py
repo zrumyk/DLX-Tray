@@ -906,9 +906,11 @@ class TranslationController(QObject):
     def _show_text_result(self, result: JobResult) -> None:
         source_text = document_text(self.source_document)
         self._append_result(result.text)
-        if self.job_cost is not None and (result.cancelled or None in result.chunk_providers):
+        cost, partly = self.job_cost, result.cancelled or None in result.chunk_providers
+        # A cancelled text without any request has cost nothing, and nothing came from the cache.
+        if cost is not None and partly and (cost.is_used or not result.cancelled):
             self._partly.add(self.source_document)
-            self._costs[self.source_document] = self.job_cost
+            self._costs[self.source_document] = cost
             self.state_changed.emit()
         if result.cancelled:
             return
