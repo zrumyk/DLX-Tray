@@ -225,9 +225,67 @@ Item {
         width: panes.width - Theme.sheetGap - panes.sourceWidth
         height: parent.height
         radius: Theme.panelRadius
-        color: panes.ai ? Theme.aiResult : Theme.result
+        color: Theme.result
         border.width: Theme.contrast ? 1 : 0
         border.color: Theme.line
+
+        AiTint {
+            shown: panes.ai
+        }
+
+        // While the sheet is empty the waves stand in its middle. No line ever crosses a text.
+        AiWaves {
+            id: waves
+            objectName: "ai_waves"
+
+            readonly property bool waits: panes.asksAi && result.length === 0
+            // Between the hint of the empty sheet and the words that name the key.
+            readonly property real upper: Theme.sheetHead + 40
+            readonly property real lower: Math.max(upper + 20, parent.height - 64)
+            readonly property real place: Math.max(upper, Math.min(lower - height, parent.height * 0.46 - height / 2))
+            // They rise from above those words. A new size of the window moves them at once.
+            property real lift: 0
+
+            onWaitsChanged: if (waits)
+                rise.restart()
+
+            x: 1
+            y: place + lift
+            width: parent.width - 2
+            height: Math.min(84, lower - upper)
+            // After a problem they become flat and go.
+            opacity: waits && !problem.shown ? 1 : 0
+            moving: waits && !problem.shown
+            flat: problem.shown
+            paid: panes.shell.ai_work.paid
+
+            NumberAnimation {
+                id: rise
+                target: waves
+                property: "lift"
+                from: Math.max(0, waves.lower - waves.height - waves.place)
+                to: 0
+                duration: 2 * Theme.slow
+                easing.type: Easing.OutCubic
+            }
+            Behavior on opacity {
+                SequentialAnimation {
+                    PauseAnimation {
+                        duration: waves.flat ? Theme.slow : 0
+                    }
+                    NumberAnimation {
+                        duration: Theme.medium
+                        easing.type: Easing.OutCubic
+                    }
+                }
+            }
+        }
+        AiHem {
+            objectName: "ai_hem"
+            shown: panes.ai && !waves.waits && !problem.shown
+            moving: panes.asksAi && result.length > 0
+            paid: panes.asksAi ? panes.shell.ai_work.paid : panes.shell.text_cost.paid === true
+        }
 
         ResultHead {
             width: parent.width
@@ -259,7 +317,7 @@ Item {
             TextPane {
                 id: result
                 objectName: "result_pane"
-                ground: resultSheet.color
+                ground: panes.ai ? Theme.aiResult : Theme.result
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 upperMargin: Theme.gapSmall
@@ -320,14 +378,6 @@ Item {
                 visible: panes.working && !panes.asksAi
                 operations: panes.shell.operations_controller
             }
-            ProgressLine {
-                visible: panes.asksAi && !problem.shown
-                Layout.fillWidth: true
-                Layout.leftMargin: Theme.resultMargin
-                Layout.rightMargin: 14
-                operations: panes.shell.operations_controller
-                ai: true
-            }
             AiProgress {
                 id: progress
                 onEnded: translate.forceActiveFocus(Qt.OtherFocusReason)
@@ -350,12 +400,14 @@ Item {
                 readonly property bool tight: resultSheet.width < 380
 
                 CopyButton {
+                    id: copy
                     objectName: "copy_result"
                     enabled: result.length > 0 && !panes.translation.is_loading
                     raised: true
                     onCopyRequested: panes.copyRequested()
                 }
                 StarButton {
+                    id: star
                     objectName: "star"
                     bare: footer.tight || (costSign.visible && resultSheet.width < 520)
                     quiet: true
@@ -369,10 +421,8 @@ Item {
                 AiCost {
                     id: costSign
                     objectName: "ai_cost"
-                    // It gives way to the buttons.
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.maximumWidth: implicitWidth
+                    // It gives way to the buttons. The width of the row itself would follow the sign.
+                    Layout.maximumWidth: Math.max(0, resultSheet.width - 28 - copy.width - star.width - 3 * footer.spacing)
                     cost: panes.shell.text_cost
                     brief: footer.tight
                 }

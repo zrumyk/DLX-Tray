@@ -110,7 +110,7 @@ class AiWork(QObject):
         if not operations.can_cancel:
             return operations.text
         if translation.asks:
-            return self.tr("The translation waits for your answer")
+            return self.tr("Waiting for your answer")
         if self._pause is not None:
             return self.tr("A short pause")
         if not cost.reports:

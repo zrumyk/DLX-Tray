@@ -466,8 +466,8 @@
 <context>
     <name>AiWork</name>
     <message>
-        <source>The translation waits for your answer</source>
-        <translation>Переклад чекає на вашу відповідь</translation>
+        <source>Waiting for your answer</source>
+        <translation>Чекає на вашу відповідь</translation>
     </message>
     <message>
         <source>A short pause</source>

@@ -66,10 +66,17 @@ Rectangle {
     }
 
     radius: Theme.panelRadius
-    color: ai ? Theme.aiResult : queue.finished ? Theme.result : Theme.surface
+    color: queue.finished ? Theme.result : Theme.surface
     border.width: (ai || queue.finished) && !Theme.contrast ? 0 : 1
     border.color: Theme.line
 
+    AiTint {
+        shown: sheet.ai
+    }
+    AiHem {
+        shown: sheet.ai && !sheet.running
+        paid: sheet.queue.cost !== ""
+    }
     FolderDialog {
         id: folderDialog
         objectName: "list_folder_dialog"
@@ -181,7 +188,10 @@ Rectangle {
             readonly property bool translated: state_name === "done" || state_name === "saved"
 
             width: ListView.view.width
-            height: Math.max(54, texts.implicitHeight + 14)
+            // The waves of a file that AI translates stand below its words.
+            readonly property bool waves: works && sheet.ai && !Theme.contrast
+
+            height: Math.max(54, texts.implicitHeight + 14) + (waves ? 8 : 0)
             radius: 10
             color: works ? (sheet.ai ? Theme.aiSoft : Theme.accentSoft) : sheet.ai || sheet.queue.finished ? Theme.surface : Theme.sunken
             border.width: Theme.contrast ? 1 : 0
@@ -197,6 +207,22 @@ Rectangle {
             // The file that is translated stays in sight.
             onWorksChanged: if (works) rows.positionViewAtIndex(index, ListView.Contain)
 
+            // Only a row that works has them, because a list can be long.
+            Loader {
+                active: row.waves
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                height: 11
+
+                sourceComponent: AiWaves {
+                    objectName: "row_waves"
+                    moving: row.state_name === "working"
+                    paid: sheet.shell.ai_work.paid
+                }
+            }
             KindBadge {
                 x: 10
                 anchors.verticalCenter: parent.verticalCenter
@@ -227,7 +253,7 @@ Rectangle {
                     Accessible.ignored: true
                 }
                 Rectangle {
-                    visible: row.works
+                    visible: row.works && !row.waves
                     width: parent.width
                     height: 4
                     radius: 2
