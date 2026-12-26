@@ -41,6 +41,7 @@ from dlx_tray.providers.gemini_usage import (
     google_day,
 )
 from dlx_tray.secrets import GeminiPlan
+from dlx_tray.ui.failure_text import reason_for
 from tests.fakes.fake_gemini import gemini_answer, translate_all
 
 FREE, PAID = "free-fixture", "paid-fixture"
@@ -273,6 +274,87 @@ def test_original_failure_is_shown_when_the_paid_key_may_not_help(
     with pytest.raises(ProviderUnavailableError):
         send(BOTH, GeminiLimits(monthly_usd=0.0))
     assert _keys(route) == ["free"]
+
+
+NO_MONEY = [_refusal(402, "prepayment credits are depleted"), _refusal(429, "monthly spending cap")]
+
+
+@pytest.mark.parametrize("no_money", NO_MONEY)
+def test_overloaded_free_key_is_tried_again_if_the_paid_one_has_no_money(
+    respx_mock: respx.MockRouter, send: Send, no_money: httpx.Response
+) -> None:
+    route = respx_mock.post(URL)
+    route.side_effect = [_refusal(503), no_money, gemini_answer(_one("Ok"))]
+    # The failure of the free key goes to the retry policy, which starts over.
+    with pytest.raises(ProviderUnavailableError) as caught:
+        send()
+    # The window can say why the paid key did not help.
+    assert isinstance(caught.value.__cause__, GeminiSpendingLimitError)
+    assert send() == "Ok"
+    assert _keys(route) == ["free", "paid", "free"]
+
+
+def test_silent_free_key_gets_all_its_time_if_the_paid_one_has_no_money(
+    respx_mock: respx.MockRouter, send: Send
+) -> None:
+    route = respx_mock.post(URL)
+    route.side_effect = [httpx.ReadTimeout("x"), NO_MONEY[0], gemini_answer(_one("Ok"))]
+    assert send() == "Ok"
+    assert _keys(route) == ["free", "paid", "free"]
+    waits = [call.request.extensions["timeout"]["read"] for call in route.calls]
+    assert waits == [90, 300, 300]
+    # A second silence ends it, and the user learns what is missing.
+    route.side_effect = [httpx.ReadTimeout("x"), NO_MONEY[0], httpx.ReadTimeout("x")]
+    with pytest.raises(GeminiSpendingLimitError):
+        send()
+    assert route.call_count == 6
+
+
+def test_search_for_terms_names_the_missing_money(
+    respx_mock: respx.MockRouter, usage: GeminiUsage
+) -> None:
+    respx_mock.post(URL).side_effect = [_refusal(503), NO_MONEY[0]]
+    request = ExtractTermsRequest(target_lang=Language.UK, segments=["A lease."])
+    with pytest.raises(GeminiSpendingLimitError):
+        GeminiTranslator(BOTH, usage, GeminiLimits()).extract_terms(request)
+
+
+@pytest.mark.parametrize("no_money", NO_MONEY)
+def test_resting_free_key_is_waited_for_if_the_paid_one_has_no_money(
+    respx_mock: respx.MockRouter,
+    send: Send,
+    usage: GeminiUsage,
+    clock: Clock,
+    no_money: httpx.Response,
+) -> None:
+    usage.hold(
+        usage.reserve(ONLY_FREE, GeminiLimits(), SMALL, pause=0), 40, daily=False, allowed=None
+    )
+    route = respx_mock.post(URL)
+    route.side_effect = [no_money, gemini_answer(_one("Ok"))]
+    with pytest.raises(FreeLimitPause) as caught:
+        send()
+    assert caught.value.retry_after == pytest.approx(40, abs=1)
+    clock.now += 41
+    assert send() == "Ok"
+    assert _keys(route) == ["paid", "free"]
+    assert usage.summary(BOTH)["paid"].usd_month == 0
+
+
+@pytest.mark.parametrize("no_money", NO_MONEY)
+def test_missing_money_is_shown_if_the_free_key_cannot_help_today(
+    respx_mock: respx.MockRouter, send: Send, clock: Clock, no_money: httpx.Response
+) -> None:
+    route = respx_mock.post(URL)
+    route.side_effect = [_refusal(429, DAY), no_money]
+    with pytest.raises(GeminiSpendingLimitError):
+        send()
+    # Nor can a free project that has a spend cap of its own.
+    clock.now += 9 * 3600
+    route.side_effect = [_refusal(429, "monthly spending cap"), no_money]
+    with pytest.raises(GeminiSpendingLimitError):
+        send()
+    assert _keys(route) == ["free", "paid", "free", "paid"]
 
 
 def test_offline_request_uses_no_limit_and_no_second_key(
@@ -690,3 +772,12 @@ def test_lost_free_request_is_named(respx_mock: respx.MockRouter, send: Send) ->
         with pytest.raises(UnansweredRequestError) as caught:
             send(keys)
         assert caught.value.free is free
+
+
+def test_window_names_an_overloaded_key_and_the_missing_money(
+    respx_mock: respx.MockRouter, send: Send
+) -> None:
+    respx_mock.post(URL).side_effect = [_refusal(503), NO_MONEY[0]]
+    with pytest.raises(ProviderUnavailableError) as caught:
+        send()
+    assert "no credit left" in reason_for(caught.value)

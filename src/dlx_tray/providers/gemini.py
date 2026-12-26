@@ -182,7 +182,13 @@ class GeminiTranslator:
         in_file: bool = False,
     ) -> ExtractTermsResponse:
         dispatch = RequestDispatch(cancel or Event(), 0, 1, event_sleep, in_file=in_file)
-        return self._ask(extraction_call(request), AnalysisTier.STANDARD, dispatch, waits=True)
+        try:
+            return self._ask(extraction_call(request), AnalysisTier.STANDARD, dispatch, waits=True)
+        except ProviderUnavailableError as error:
+            # Nothing repeats this search, so the user has to know why the paid key did not help.
+            if isinstance(error.__cause__, GeminiSpendingLimitError):
+                raise error.__cause__ from None
+            raise
 
     def translate_block(
         self,
@@ -384,12 +390,14 @@ class GeminiTranslator:
         flex = dispatch.in_file and self._limits.flex_files
         room = before or check
         failed: TranslationError | None = None
+        keys: Mapping[GeminiPlan, str | None] = self._keys
+        no_money: GeminiSpendingLimitError | None = None
         while True:
             if dispatch.cancel.is_set():
                 raise TranslationCancelledError("Cancelled before the Gemini request")
             try:
                 ticket = self._usage.reserve(
-                    self._keys,
+                    keys,
                     self._limits,
                     expected,
                     pause=pause,
@@ -401,7 +409,7 @@ class GeminiTranslator:
                 if room is not None:
                     room.held = ticket.held
             except CloudQuotaExceededError as error:
-                raise failed or error from None
+                raise failed or no_money or error from None
             try:
                 return self._exchange(ticket, body, tier, dispatch.cancel, texts)
             except (GeminiDailyLimitError, RateLimitedError) as error:
@@ -415,12 +423,27 @@ class GeminiTranslator:
                 ProviderUnavailableError,
                 UnansweredRequestError,
             ) as error:
-                # The free plan costs nothing, so the paid key can take over without paying twice.
-                if ticket.plan == "paid" or isinstance(error, GeminiOfflineError):
+                if isinstance(error, GeminiOfflineError):
                     raise
-                failed = error
-            if failed is not None and self._keys["paid"] is None:
-                raise failed
+                if ticket.plan == "free":
+                    # It costs nothing, so the paid key can take over without paying twice.
+                    failed = error
+                elif isinstance(error, GeminiSpendingLimitError) and keys["free"] is not None:
+                    # Google refused for want of money, so only the free key is left.
+                    no_money = error
+                    keys = {"free": keys["free"], "paid": None}
+                    if isinstance(failed, GeminiSpendingLimitError):
+                        raise
+                else:
+                    raise
+            if failed is None or keys["paid"] is not None:
+                continue
+            if no_money is None or not isinstance(failed, UnansweredRequestError):
+                raise failed from no_money
+            if ticket.plan == "free":
+                raise no_money
+            # The free key had little time, because the paid one was to take over. Now it gets all.
+            failed = None
 
     def _record(self, step: Callable[[], None]) -> None:
         """Write down how a request ended. A failure must not hide an answer that is paid for.
