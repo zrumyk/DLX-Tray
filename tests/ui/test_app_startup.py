@@ -1012,16 +1012,63 @@ def test_mode_is_session_scoped_and_preserves_philology_defaults(
         assert not shell.tools.deep
         assert shell.tools.style_context == "fixture"
         click(shell, "nav_files")
-        # Until the first choice there the page goes on with those of the Text page.
-        expected = "official" if seen else "academic"
-        assert shell.tools.register == expected
+        # The first start with a style for every page takes the one of the Text page.
+        assert shell.tools.register == ("official" if seen else "academic")
         shell.tools.choose_register("official")
+        click(shell, "nav_images")
+        assert shell.tools.register == "academic"
+        # The keys are for every page, also after a visit to one without AI.
+        click(shell, "nav_settings")
+        assert item(shell, "gemini_free_key").isEnabled()
+        click(shell, "nav_text")
+        if seen:
+            shell.tools.choose_register("literal")
         seen.append(True)
 
     settings.save(path)
     run_shell(settings, check)
     assert "ai_mode" not in json.loads(path.read_text(encoding="utf-8"))
     run_shell(Settings.load(path, env_file=None), check)
+    # What the Text page chose later stays there.
+    kept = Settings.load(path, env_file=None)
+    assert kept.stylistic_register == "literal"
+    assert kept.image_style is not None and kept.image_style.style == "academic"
+
+
+def test_the_switch_sends_nothing_while_typing_is_on(
+    run_shell: RunShell,
+    fake_dlx: FakeDLXFactory,
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+    respx_mock: respx.MockRouter,
+) -> None:
+    gemini = gemini_route(respx_mock, "translate").mock(side_effect=translate_all)
+    sent: list[list[str]] = []
+
+    def answer(texts: list[str], step: str) -> str:
+        sent.append(texts)
+        return step
+
+    def check(shell: Shell) -> None:
+        qtbot.waitUntil(lambda: shell._selection_status == "DLX ready")
+        use_ai(shell)
+        write(shell, "Draft")
+        use_ai(shell, False)
+        # Longer than the pause in typing that starts a translation.
+        qtbot.wait(1_200)
+        assert not sent and shell.automatic.state == "outdated"
+        write(shell, "Draft two")
+        qtbot.waitUntil(lambda: result(shell) == "[UK] Draft two")
+
+    with fake_dlx([]) as server:
+        server.on_request = answer
+        respx_mock.post(f"{server.url}/translate").pass_through()
+        process = Mock(spec=DLXProcess, base_url=server.url, token=server.token)
+        monkeypatch.setattr(app, "DLXProcess", Mock(return_value=process))
+        run_shell(
+            Settings.model_validate({"gemini_paid_key": "x", "translate_while_typing": True}), check
+        )
+    assert sent == [["Draft two"]] and not gemini.called
 
 
 def test_disabled_ai_sends_nothing_and_keeps_saved_data(

@@ -49,7 +49,7 @@ Rectangle {
             font.family: Theme.textFont
             font.pixelSize: Theme.bodyText
             background: null
-            Accessible.name: qsTr("Philological notes")
+            Accessible.name: qsTr("Notes")
             Keys.onTabPressed: nextItemInFocusChain().forceActiveFocus(Qt.TabFocusReason)
             Keys.onBacktabPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
         }

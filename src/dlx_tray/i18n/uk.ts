@@ -2406,8 +2406,8 @@
 <context>
     <name>NotesPanel</name>
     <message>
-        <source>Philological notes</source>
-        <translation>Філологічні нотатки</translation>
+        <source>Notes</source>
+        <translation>Нотатки</translation>
     </message>
 </context>
 <context>

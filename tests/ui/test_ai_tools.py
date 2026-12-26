@@ -14,6 +14,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 from tests.conftest import FIXTURES_DIR, FakeDLXFactory
 from tests.fakes.fake_gemini import (
@@ -36,6 +37,7 @@ from tests.ui.qml_view import (
     use_ai,
 )
 
+from dlx_tray.config import UiLanguage
 from dlx_tray.contracts.cloud_v1 import ExtractedTerm, ExtractTermsResponse
 from dlx_tray.core.models import (
     GlossaryEntry,
@@ -51,6 +53,7 @@ from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.providers.gemini import GeminiTranslator
 from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.services.history import HistoryStore
+from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.workers import FileJobResult
 
@@ -110,11 +113,13 @@ def test_every_page_has_its_own_switch_and_choices(shell: Shell, qtbot: QtBot) -
     names = ("ai_register", "ai_notes", "ai_more")
     assert item(shell, "ai_off").property("checked") and not shell.ai_mode
     assert not any(item(shell, name).isVisible() for name in names)
+    width = item(shell, "nav_text").property("fullWidth")
     with qtbot.waitSignal(shell.mode_changed):
         use_ai(shell)
     assert shell.ai_mode and all(item(shell, name).isVisible() for name in names)
     assert list_item(shell, "nav_text", "ai_sign").isVisible()
-    assert item(shell, "nav_text").property("fullWidth") > 0
+    QTest.qWait(30)
+    assert item(shell, "nav_text").property("fullWidth") == width + 28
     shell.tools.choose_register("academic")
     shell.tools.set_style_context("Old letters")
     with qtbot.waitSignal(shell.mode_changed):
@@ -139,6 +144,55 @@ def test_every_page_has_its_own_switch_and_choices(shell: Shell, qtbot: QtBot) -
     use_ai(shell, False)
     assert shell.uses_ai("files") and not shell.uses_ai("text")
     assert not list_item(shell, "nav_text", "ai_sign").isVisible()
+
+
+def test_another_page_closes_the_open_choices(shell: Shell) -> None:
+    use_ai(shell)
+    shell.tools.set_style_context("Old letters")
+    click(shell, "ai_more")
+    QTest.qWait(30)
+    panel = item(shell, "ai_more_panel_content")
+    assert panel.isVisible()
+    # A dropped file opens its page under the panel.
+    shell.window.setProperty("page", 1)
+    QTest.qWait(30)
+    assert not panel.isVisible() and shell.tools.style_context == ""
+
+
+@pytest.mark.parametrize("language", ["en", "uk"])
+@respx.mock
+def test_the_smallest_window_shows_the_buttons_that_translate(
+    qapp: QApplication,
+    shell: Shell,
+    cloud: GeminiTranslator,
+    idle: Callable[[], None],
+    tmp_path: Path,
+    language: UiLanguage,
+) -> None:
+    window = shell.window
+    window.resize(window.minimumWidth(), window.minimumHeight())
+    path = tmp_path / "file.docx"
+    document = Document()
+    document.add_paragraph("One")
+    document.save(str(path))
+    with interface_language(qapp, language):
+        shell._engine.retranslate()
+        shell.tools.choose_register("official")
+        shell.translation.replace_text(shell.translation.source_document, "One")
+        for name in ("translate", "file_translate"):
+            if name == "file_translate":
+                _open(shell, idle, path)
+            QTest.qWait(100)
+            view = item(shell, "page_view")
+            assert (
+                view.property("contentY") == 0 and view.property("contentHeight") <= view.height()
+            )
+            button = item(shell, name)
+            bottom = button.mapToItem(view, QPointF(0, button.height())).y()
+            assert button.isEnabled() and bottom <= view.height(), name
+            more = item(shell, "ai_more")
+            assert more.mapToItem(view, QPointF(more.width(), 0)).x() <= view.width() + 1
+    shell.window.setProperty("page", 0)
 
 
 def test_the_switch_follows_the_keyboard(shell: Shell) -> None:

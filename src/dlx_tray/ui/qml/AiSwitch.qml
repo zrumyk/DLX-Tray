@@ -51,8 +51,6 @@ Rectangle {
             target.forceActiveFocus(Qt.TabFocusReason);
             root.tools.set_ai_mode(target.usesAi);
         }
-        // Ctrl+Enter translates.
-        Keys.onReturnPressed: event => event.accepted = false
 
         ToolTip.visible: hint && hover.hovered
         ToolTip.delay: 600

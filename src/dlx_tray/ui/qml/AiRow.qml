@@ -16,13 +16,17 @@ RowLayout {
     }
     Item {
         Layout.fillWidth: true
+        Layout.preferredWidth: 0
     }
     OptionPicker {
         objectName: "ai_register"
         visible: row.tools.ai_mode
         enabled: row.tools.can_change
-        // The longest name fits in both languages.
-        Layout.preferredWidth: row.narrow ? 152 : 168
+        // The longest name fits in both languages. With wider letters the buttons go first.
+        Layout.fillWidth: true
+        Layout.minimumWidth: 90
+        Layout.maximumWidth: 172
+        Layout.preferredWidth: 172
         listWidth: 330
         label: qsTr("Style")
         model: row.tools.registers

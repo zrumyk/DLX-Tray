@@ -222,7 +222,7 @@ class Settings(BaseSettings):
     stylistic_register: StylisticRegister = StylisticRegister.NEUTRAL
     style_context: str = ""
     include_notes: bool = False
-    # Those of the other pages. Until the first choice there they are the ones of the Text page.
+    # Those of the other pages. The first start with them takes the ones of the Text page.
     file_style: PageStyle | None = None
     image_style: PageStyle | None = None
     translate_while_typing: bool = False

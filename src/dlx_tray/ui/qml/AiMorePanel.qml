@@ -8,6 +8,8 @@ Popup {
     id: panel
 
     required property var tools
+    // Another page can open under it, for example with a dropped file.
+    readonly property string page: tools.page
     // Where the panel begins in the window, which limits its height.
     property real upperEdge: 0
     readonly property real room: (Overlay.overlay?.height ?? Infinity) - upperEdge - Theme.gap
@@ -26,6 +28,7 @@ Popup {
         // Every page has its own words.
         context.text = tools.style_context;
     }
+    onPageChanged: close()
     onVisibleChanged: if (visible)
         deep.takeFocus()
 

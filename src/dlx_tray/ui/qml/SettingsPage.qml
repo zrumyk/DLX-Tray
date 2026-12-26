@@ -415,12 +415,12 @@ Item {
             SettingsSection {
                 id: gemini
                 name: qsTr("Gemini AI")
-                title: page.shell.ai_tools.available ? name : qsTr("Gemini AI · Coming soon")
+                title: page.shell.ai_tools.offered ? name : qsTr("Gemini AI · Coming soon")
                 // Saving keeps the keys shown in the disabled fields.
-                enabled: page.shell.ai_tools.available
+                enabled: page.shell.ai_tools.offered
 
                 Note {
-                    text: page.shell.ai_tools.available ? qsTr("The app asks Google directly with your own keys. One key is enough. With both, the free one goes first, and the paid one takes over when the free one is used up, overloaded or slow.") : qsTr("AI translation is off for now. The keys that are saved here stay.")
+                    text: page.shell.ai_tools.offered ? qsTr("The app asks Google directly with your own keys. One key is enough. With both, the free one goes first, and the paid one takes over when the free one is used up, overloaded or slow.") : qsTr("AI translation is off for now. The keys that are saved here stay.")
                 }
                 Line {
                     label: qsTr("Free Gemini key")

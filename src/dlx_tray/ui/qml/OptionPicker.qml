@@ -51,6 +51,8 @@ ComboBox {
 
         width: ListView.view.width
         height: modelData.details ? 46 : 32
+        topPadding: modelData.details ? 5 : 0
+        bottomPadding: topPadding
         highlighted: picker.highlightedIndex === index
         Accessible.name: modelData.name
         Accessible.description: modelData.details ?? ""

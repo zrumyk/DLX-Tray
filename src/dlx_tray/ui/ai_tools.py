@@ -69,6 +69,11 @@ class AiTools(QObject):
             self.mode_changed.emit()
         self.changed.emit()
 
+    @qt_property(str, notify=changed)
+    def page(self) -> str:
+        """The page that all of this belongs to."""
+        return self._translation.page
+
     @qt_property(bool, notify=changed)
     def available(self) -> bool:
         """Whether this page can use AI at all."""

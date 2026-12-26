@@ -718,11 +718,8 @@ def _run_window(
     updated.stylistic_register = styles["text"].style
     updated.style_context = styles["text"].style_context
     updated.include_notes = styles["text"].include_notes
-    # An untouched page goes on with the choices of the Text page.
-    if styles["files"].options != page_options["files"]:
-        updated.file_style = styles["files"]
-    if styles["images"].options != page_options["images"]:
-        updated.image_style = styles["images"]
+    # From now on the pages go their own ways, also if nobody has changed one of them.
+    updated.file_style, updated.image_style = styles["files"], styles["images"]
     if not geometry_restored or _window_placement(window) != initial_placement:
         updated.window_geometry = window.saveGeometry().data().hex()
     if updated != settings:
