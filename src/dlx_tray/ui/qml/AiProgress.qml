@@ -8,7 +8,16 @@ RowLayout {
     required property var work
     required property var operations
 
+    // The work has ended while the keyboard was on Cancel.
+    signal ended
+
+    function takeFocus(): void {
+        cancel.forceActiveFocus(Qt.OtherFocusReason);
+    }
+
     spacing: Theme.gap
+    onVisibleChanged: if (!visible && cancel.focus && !work.running)
+        ended()
 
     // The words change seldom and the seconds often, so only the words are said.
     readonly property string title: work.title
@@ -40,6 +49,7 @@ RowLayout {
         }
     }
     ActionButton {
+        id: cancel
         objectName: "cancel"
         visible: row.operations.cancellable
         enabled: row.operations.can_cancel

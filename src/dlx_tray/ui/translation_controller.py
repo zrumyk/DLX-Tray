@@ -62,6 +62,8 @@ class ChunkFailure:
     error: TranslationError
     in_file: bool
     count: int
+    # The requests with AI since the last finished part or the last answer of the user.
+    cost: JobCost | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,7 +196,9 @@ class TranslationController(QObject):
         self.job_cost: JobCost | None = None
         self._costs: dict[QTextDocument, JobCost | None] = {}
         # Sources whose translation lacks a part, which is no reason to hide what it cost.
-        self._partly: set[QTextDocument] = set()
+        self._partly: dict[QTextDocument, tuple[Language, Language]] = {}
+        # The requests that belong to finished parts, or whose failure the user has answered.
+        self._told: set[int] = set()
         # The choices for AI behind each translation.
         self._chosen: dict[QTextDocument, TranslationOptions | None] = {}
         self.running_options: TranslationOptions | None = None
@@ -243,7 +247,7 @@ class TranslationController(QObject):
     def _source_edited(self) -> None:
         # The language can be detected before the loader has put in the rest of a long text.
         if not self.is_loading:
-            self._partly.discard(self.source_document)
+            self._partly.pop(self.source_document, None)
             self.detected_source = None
             self._translated.pop(self.source_document, None)
         # Count a short text at once and a long one after a pause in editing.
@@ -296,8 +300,12 @@ class TranslationController(QObject):
 
     def cost_of(self, document: QTextDocument) -> JobCost | None:
         """What the present translation of a source has cost, if this session knows it."""
-        shown = document in self._partly or self._current(document) is not None
+        shown = self._is_partly(document) or self._current(document) is not None
         return self._costs.get(document) if shown else None
+
+    def _is_partly(self, document: QTextDocument) -> bool:
+        """Whether a part of the present source is translated into the chosen language."""
+        return self._partly.get(document) == self.languages
 
     def options_of(self, document: QTextDocument) -> TranslationOptions | None:
         """The choices for AI behind the present translation of a source."""
@@ -496,7 +504,7 @@ class TranslationController(QObject):
         document = self.source_document if document is None else document
         self._missing_terms[document] = missing_terms
         self._made_with[document] = made_with
-        self._partly.discard(document)
+        self._partly.pop(document, None)
         self._costs[document] = cost
         self._chosen[document] = options
         self._hinted[document] = made_with.glossaries if made_with is not None else ()
@@ -575,25 +583,28 @@ class TranslationController(QObject):
         """Keep the shown translation of the text, and bring back the one of the other service."""
         source, result = self.source_document, self.result_document
         text = document_text(source)
-        self._sheets[not of_ai] = _Sheet(
-            text,
-            self.languages,
-            document_text(result),
-            self._current(source),
-            self._missing_terms.get(source, ()),
-            self._hinted.get(source, ()),
-            self._made_with.get(source),
-            self._costs.get(source),
-            self._chosen.get(source),
-            source in self._partly,
-            self.detected_source,
-        )
+        self._sheets.pop(not of_ai, None)
+        # The translation of an earlier text or language would come back as one of this text.
+        if self._current(source) is not None or self._is_partly(source):
+            self._sheets[not of_ai] = _Sheet(
+                text,
+                self.languages,
+                document_text(result),
+                self._current(source),
+                self._missing_terms.get(source, ()),
+                self._hinted.get(source, ()),
+                self._made_with.get(source),
+                self._costs.get(source),
+                self._chosen.get(source),
+                self._is_partly(source),
+                self.detected_source,
+            )
         self.sheet_changed.emit()
         kept = self._sheets.pop(of_ai, None)
         self._translated.pop(source, None)
-        self._partly.discard(source)
+        self._partly.pop(source, None)
         if kept is None or (kept.source, kept.languages) != (text, self.languages):
-            result.clear()
+            self.replace_text(result, "")
             self._clear_detected()
             return
         self.replace_text(result, kept.text)
@@ -603,7 +614,7 @@ class TranslationController(QObject):
         self._made_with[source], self._costs[source] = kept.made_with, kept.cost
         self._chosen[source] = kept.options
         if kept.is_partly:
-            self._partly.add(source)
+            self._partly[source] = self.languages
         self.detected_source = kept.detected
         self.state_changed.emit()
         shown = kept.translation
@@ -773,7 +784,7 @@ class TranslationController(QObject):
         self.running_options = options if self.ai_mode else None
         self.started.emit()
         self._translated.pop(self.source_document, None)
-        self._partly.discard(self.source_document)
+        self._partly.pop(self.source_document, None)
         self._rendered_chars = 0
         self._clear_detected()
         self.result_document.clear()
@@ -838,6 +849,7 @@ class TranslationController(QObject):
         if job is None:
             return None
         self.job_cost = cost = JobCost() if ai else None
+        self._told.clear()
         worker = TranslationWorker(
             job,
             content,
@@ -945,6 +957,7 @@ class TranslationController(QObject):
             else self._progress_text(processed, total)
         )
         self.operations.report(processed, total, label)
+        self._tell_requests()
         if self.source_file is None:
             self._append_result(text)
 
@@ -992,8 +1005,8 @@ class TranslationController(QObject):
         self._append_result(result.text)
         cost, partly = self.job_cost, result.cancelled or None in result.chunk_providers
         # A cancelled text without any request has cost nothing, and nothing came from the cache.
-        if cost is not None and partly and (cost.is_used or not result.cancelled):
-            self._partly.add(self.source_document)
+        if partly and (cost is None or cost.is_used or not result.cancelled):
+            self._partly[self.source_document] = self.languages
             self._costs[self.source_document] = cost
             self.state_changed.emit()
         if result.cancelled:
@@ -1053,6 +1066,7 @@ class TranslationController(QObject):
                 error,
                 self.source_file is not None,
                 count,
+                self.job_cost.without(self._told) if self.job_cost is not None else None,
             )
         )
 
@@ -1060,8 +1074,13 @@ class TranslationController(QObject):
         worker = self.operations.worker
         if self._failure_pending and isinstance(worker, TranslationWorker):
             self._failure_pending = False
+            self._tell_requests()
             worker.answer_failure(action)
             self.cost_changed.emit()
+
+    def _tell_requests(self) -> None:
+        if self.job_cost is not None:
+            self._told.update(self.job_cost.reports)
 
     @Slot()
     def _cancelled(self) -> None:

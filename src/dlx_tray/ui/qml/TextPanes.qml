@@ -249,6 +249,12 @@ Item {
                 Layout.rightMargin: 14
                 shell: panes.shell
                 place: "text"
+                onAnswered: goesOn => {
+                    if (goesOn)
+                        progress.takeFocus();
+                    else
+                        translate.forceActiveFocus(Qt.OtherFocusReason);
+                }
             }
             TextPane {
                 id: result
@@ -323,6 +329,8 @@ Item {
                 ai: true
             }
             AiProgress {
+                id: progress
+                onEnded: translate.forceActiveFocus(Qt.OtherFocusReason)
                 Layout.fillWidth: true
                 Layout.margins: 14
                 Layout.leftMargin: Theme.resultMargin

@@ -379,12 +379,20 @@
         <translation>Ще одна спроба безкоштовна.</translation>
     </message>
     <message>
+        <source>Another try: {price}.</source>
+        <translation>Ще одна спроба: {price}.</translation>
+    </message>
+    <message>
+        <source>Google may have charged for this request.</source>
+        <translation>Google міг узяти гроші за цей запит.</translation>
+    </message>
+    <message>
         <source>Gemini did not answer</source>
         <translation>Gemini не відповів</translation>
     </message>
     <message>
-        <source>Google may have charged for this request. Another try: {price}.</source>
-        <translation>Google міг узяти гроші за цей запит. Ще одна спроба: {price}.</translation>
+        <source>This part has already cost {cost}.</source>
+        <translation>Ця частина вже коштувала {cost}.</translation>
     </message>
     <message>
         <source>The translation has stopped</source>
@@ -495,7 +503,7 @@
     </message>
     <message>
         <source>the paid key in {seconds} s</source>
-        <translation>платний ключ за {seconds} с</translation>
+        <translation>платний ключ через {seconds} с</translation>
     </message>
     <message>
         <source>free key</source>

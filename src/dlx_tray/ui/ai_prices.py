@@ -81,17 +81,20 @@ class AiPrices(QObject):
     @Slot()
     def refresh(self) -> None:
         """Read the use of the keys again. Only a page with AI shows it."""
-        self.usage = {}
+        self.usage = self.summary() if self._translation.ai_mode else {}
         self._timer.stop()
-        if self._translator is not None and self._translation.ai_mode:
-            try:
-                self.usage = self._translator.summary()
-                self._read_at = time()
-                self._timer.start(_until_next_count(self.usage.get("free")))
-            except TranslationError:
-                # The next request says the same as an error, and nothing is sent before.
-                self.usage = {}
+        if self.usage:
+            self._read_at = time()
+            self._timer.start(_until_next_count(self.usage.get("free")))
         self.changed.emit()
+
+    def summary(self) -> dict[GeminiPlan, PlanUsage]:
+        """The use of the keys at this moment, whichever page is open."""
+        try:
+            return self._translator.summary() if self._translator is not None else {}
+        except TranslationError:
+            # The next request says the same as an error, and nothing is sent before.
+            return {}
 
     @Slot()
     def refresh_old(self) -> None:
@@ -160,6 +163,10 @@ class AiPrices(QObject):
         """The price alone, whichever key is asked."""
         price = self._price(self._tools.options)
         return expectation(price) if price is not None else ""
+
+    def price_of(self, lengths: tuple[int, ...], options: TranslationOptions, *, flex: bool) -> str:
+        """The price of a part of a running translation, whichever page is open."""
+        return expectation(expected_price(lengths, options, flex=flex)) if lengths else ""
 
     @qt_property(str, notify=changed)
     def brief(self) -> str:

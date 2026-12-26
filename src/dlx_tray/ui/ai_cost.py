@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from math import ceil
 from typing import Literal
@@ -121,6 +121,10 @@ class JobCost:
         """The key that is asked now. A paid request goes before a free one."""
         plans = {report.plan for report in self.reports.values() if report.state == "sent"}
         return "paid" if "paid" in plans else "free" if plans else None
+
+    def without(self, known: Collection[int]) -> JobCost:
+        """The requests that are not among the known ones."""
+        return JobCost({key: item for key, item in self.reports.items() if key not in known})
 
     @property
     def open(self) -> list[RequestReport]:

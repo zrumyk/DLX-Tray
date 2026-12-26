@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from threading import Event
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -31,7 +32,7 @@ from dlx_tray.core.retry import RetryPolicy
 from dlx_tray.providers.gemini_usage import GeminiLimits
 from dlx_tray.services.glossary import Glossary
 from dlx_tray.ui import ai_work
-from dlx_tray.ui.ai_cost import JobCost
+from dlx_tray.ui import shell as shell_module
 from dlx_tray.ui.shell import Shell
 
 DAY = "limit: 20 requests per day. Please retry in 2h."
@@ -153,6 +154,13 @@ def _error(status: int, message: str) -> httpx.Response:
             ["standard", "continue"],
         ),
         (
+            gemini_answer({"segments": []}),
+            {"paid": "b"},
+            "The translation has stopped",
+            "This part has already cost",
+            ["standard", "continue"],
+        ),
+        (
             _error(503, "overloaded"),
             {"paid": "b"},
             "The translation has stopped",
@@ -176,6 +184,8 @@ def test_every_problem_names_what_helps(
     use_ai(shell)
     connect(**keys)
     _ask(shell, qtbot)
+    if words == "This part has already cost":
+        assert "Another try: about\u00a01 cent." in str(shell.ai_problem["text"])
     problem = shell.ai_problem
     assert problem["title"] == title and words in str(problem["text"])
     assert _actions(shell) == actions and problem["page"] == "text"
@@ -190,6 +200,45 @@ def test_every_problem_names_what_helps(
     shell.answer_problem("cancel")
     qtbot.waitUntil(lambda: not shell.is_busy)
     assert not shell.ai_problem and not item(shell, "text_problem").isVisible()
+
+
+@respx.mock
+def test_the_keyboard_has_a_place_after_an_answer(
+    shell: Shell, qtbot: QtBot, connect: Connect
+) -> None:
+    silence = Event()
+
+    def wait(request: httpx.Request) -> httpx.Response:
+        silence.wait(5)
+        return translate_all(request)
+
+    route = gemini_route(respx, "translate").mock(return_value=_error(402, CREDIT))
+    use_ai(shell)
+    connect(paid="b")
+    _ask(shell, qtbot)
+    route.mock(side_effect=wait)
+    _choose(shell, "continue")
+    assert item(shell, "cancel").hasActiveFocus()
+    silence.set()
+    qtbot.waitUntil(lambda: not shell.is_busy)
+    assert _text(shell, "result_text") == "Translated Text"
+    qtbot.waitUntil(lambda: item(shell, "translate").hasActiveFocus())
+
+
+@respx.mock
+def test_a_waiting_problem_stays_in_sight(
+    shell: Shell, qtbot: QtBot, connect: Connect, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gemini_route(respx, "translate").mock(return_value=_error(402, CREDIT))
+    use_ai(shell)
+    connect(paid="b")
+    _ask(shell, qtbot)
+    monkeypatch.setattr(shell, "_tray", Mock())
+    monkeypatch.setattr(shell_module.QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
+    assert not shell.close_requested() and shell.window.isVisible()
+    shell.answer_problem("cancel")
+    qtbot.waitUntil(lambda: not shell.is_busy)
+    assert not shell.close_requested() and not shell.window.isVisible()
 
 
 @respx.mock
@@ -300,6 +349,12 @@ def test_without_a_key_the_page_says_what_to_do(shell: Shell, connect: Connect) 
     _choose(shell, "standard")
     assert not shell.ai_mode and not shell.ai_problem
     use_ai(shell)
+    # The other page says the same.
+    open_page(shell, "files")
+    use_ai(shell)
+    assert shell.ai_problem["page"] == "files"
+    open_page(shell, "text")
+    assert shell.ai_problem["page"] == "text"
     requested: list[str] = []
     shell.settings.field_requested.connect(requested.append)
     _choose(shell, "free_key")
@@ -355,11 +410,40 @@ def test_both_translations_stay_until_the_text_changes(
     shell.translation.source_document.setPlainText("Harbour two")
     use_ai(shell, False)
     assert _text(shell, "result_text") == ""
-    # The same text in another language is another translation too.
-    shell.translation.source_document.setPlainText("Harbour")
-    shell.translation.choose_target("DE")
+    # The old translation does not come back as one of the new text.
     use_ai(shell)
     assert _text(shell, "result_text") == ""
+    # The same text in another language is another translation too.
+    click(shell, "translate")
+    qtbot.waitUntil(lambda: not shell.is_busy)
+    assert _text(shell, "result_text") == "Translated Harbour two"
+    shell.translation.choose_target("DE")
+    use_ai(shell, False)
+    use_ai(shell)
+    assert _text(shell, "result_text") == ""
+
+
+def test_a_long_translation_comes_back_whole(shell: Shell, qtbot: QtBot) -> None:
+    long = "Harbour\n" * 40_000
+    translation = shell.translation
+    shell.set_dlx_connection("ready", TranslationJob(translator=FakeTranslator()))
+    translation.source_document.setPlainText("Harbour")
+    translation.replace_text(translation.result_document, long)
+    qtbot.waitUntil(lambda: not translation.is_loading)
+    translation._mark_current("Harbour", long, "DLX")
+    use_ai(shell)
+    assert _text(shell, "result_text") == ""
+    use_ai(shell, False)
+    assert translation.is_loading
+    # Half of it would be kept as the whole one.
+    shell.tools.set_ai_mode(True)
+    assert not shell.ai_mode
+    qtbot.waitUntil(lambda: not translation.is_loading)
+    shell.tools.set_ai_mode(True)
+    assert shell.ai_mode and _text(shell, "result_text") == ""
+    shell.tools.set_ai_mode(False)
+    qtbot.waitUntil(lambda: not translation.is_loading)
+    assert translation.savable is not None and _text(shell, "result_text") == long
 
 
 @respx.mock
@@ -472,13 +556,18 @@ def test_a_pause_of_the_free_key_is_counted_down(
     from dlx_tray.core.models import FreeLimitPause
 
     monkeypatch.setattr(type(shell.operations), "is_busy", property(lambda _self: True))
-    shell.translation.job_cost = JobCost()
+    job = TranslationJob(translator=FakeTranslator())
+    shell.set_dlx_connection("ready", job)
+    shell.operations._worker = shell.translation._create_worker(
+        "Text", Language.EN, Language.UK, shell.tools.options, ai=True
+    )
     shell.operations._can_cancel = True
     shell.translation._retry_waits = {1: (clock[0] + 6, FreeLimitPause)}
     work = shell.work
     assert work.pausing and work.title == "A short pause"
     assert work.note == "Limit of the free key · 6 s left"
     # A request that is open goes before a pause.
+    assert shell.translation.job_cost is not None
     shell.translation.job_cost.add(RequestReport(1, "paid", "sent", 0.01, exact=False))
     work._request_changed()
     assert not work.pausing and work.title == "The paid key is working"

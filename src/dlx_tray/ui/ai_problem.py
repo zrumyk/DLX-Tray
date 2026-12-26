@@ -19,7 +19,7 @@ from dlx_tray.core.models import (
 )
 from dlx_tray.providers.gemini_usage import GeminiLimits, PlanUsage
 from dlx_tray.secrets import GeminiPlan
-from dlx_tray.ui.ai_cost import dollars
+from dlx_tray.ui.ai_cost import JobCost, dollars
 from dlx_tray.ui.failure_text import clock_time, reason_for
 from dlx_tray.ui.translation_controller import ChunkFailure
 
@@ -99,7 +99,7 @@ def describe_problem(
         ("skip",) if failure.number + failure.count - 1 < failure.total else ()
     )
     end: Action = "cancel" if done else "standard"
-    problem = _describe(failure.error, usage, limits, price, has_paid_key, end, later)
+    problem = _describe(failure.error, usage, limits, price, has_paid_key, failure.cost, end, later)
     return Problem(
         problem.title,
         " ".join(filter(None, (problem.text, partly))),
@@ -114,6 +114,7 @@ def _describe(
     limits: GeminiLimits,
     price: str,
     has_paid_key: bool,
+    cost: JobCost | None,
     end: Action,
     later: tuple[Action, ...],
 ) -> Problem:
@@ -181,13 +182,24 @@ def _describe(
             ("continue", end, *later),
             repeats=True,
         )
+    again = translate("AiProblem", "Another try: {price}.").format(price=price) if price else ""
     if isinstance(error, UnansweredRequestError):
+        charged = translate("AiProblem", "Google may have charged for this request.")
         return Problem(
             translate("AiProblem", "Gemini did not answer"),
-            translate(
-                "AiProblem", "Google may have charged for this request. Another try: {price}."
-            ).format(price=price),
+            f"{charged} {again}".strip(),
             # Nobody should pay twice by a quick click.
+            (end, "continue", *later),
+            repeats=True,
+        )
+    if cost is not None and cost.is_paid:
+        # Google charges for a useless answer too.
+        charged = translate("AiProblem", "This part has already cost {cost}.").format(
+            cost=cost.amount
+        )
+        return Problem(
+            translate("AiProblem", "The translation has stopped"),
+            " ".join(filter(None, (reason_for(error), charged, again))),
             (end, "continue", *later),
             repeats=True,
         )

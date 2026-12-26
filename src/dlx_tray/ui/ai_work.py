@@ -11,6 +11,7 @@ from dlx_tray.core.models import FreeLimitPause
 from dlx_tray.core.retry import whole_seconds
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.translation_controller import TranslationController
+from dlx_tray.ui.workers import TranslationWorker
 
 
 class AiWork(QObject):
@@ -43,7 +44,7 @@ class AiWork(QObject):
     def _work_changed(self, busy: bool) -> None:
         self._asked.clear()
         self._begun = monotonic()
-        if busy and self._translation.job_cost is not None:
+        if busy and self.running:
             self._timer.start()
         else:
             self._timer.stop()
@@ -61,7 +62,12 @@ class AiWork(QObject):
     def running(self) -> bool:
         """Whether AI translates now. Reading a file or saving is no such work."""
         translation = self._translation
-        return translation.operations.is_busy and translation.job_cost is not None
+        operations = translation.operations
+        return (
+            operations.is_busy
+            and isinstance(operations.worker, TranslationWorker)
+            and translation.job_cost is not None
+        )
 
     @qt_property(bool, notify=changed)
     def paid(self) -> bool:
@@ -107,6 +113,9 @@ class AiWork(QObject):
             return self.tr("The translation waits for your answer")
         if self._pause is not None:
             return self.tr("A short pause")
+        if not cost.reports:
+            # Reading the file or its images comes before the first request.
+            return operations.text
         if cost.working == "paid":
             return self.tr("The paid key is working")
         if self._silent is not None:
@@ -123,7 +132,8 @@ class AiWork(QObject):
             return ""
         parts: list[str] = []
         pause = self._pause
-        if operations.value:
+        # Before the first request the title counts the images.
+        if operations.value and cost.reports:
             parts.append(
                 self.tr("{done} of {total}").format(done=operations.value, total=operations.maximum)
             )
@@ -142,7 +152,7 @@ class AiWork(QObject):
         else:
             if cost.working == "paid":
                 parts.append(cost.settled or self._expected())
-            else:
+            elif cost.working == "free":
                 parts.append(self.tr("free key"))
             passed = int(monotonic() - min(self._asked.values(), default=self._begun))
             parts.append(self.tr("{seconds} s").format(seconds=passed))

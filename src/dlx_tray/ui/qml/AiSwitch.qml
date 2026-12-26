@@ -15,7 +15,7 @@ Rectangle {
     color: Theme.groove
     border.width: Theme.contrast ? 1 : 0
     border.color: Theme.control
-    opacity: tools.can_change ? 1 : Theme.disabledOpacity
+    opacity: tools.can_switch ? 1 : Theme.disabledOpacity
     Accessible.role: Accessible.Grouping
     Accessible.name: qsTr("Translation")
 
@@ -110,7 +110,7 @@ Rectangle {
             id: standard
             objectName: "ai_off"
             usesAi: false
-            enabled: root.tools.can_change
+            enabled: root.tools.can_switch
             text: qsTr("Standard")
         }
         Item {
@@ -121,7 +121,7 @@ Rectangle {
                 id: smart
                 objectName: "ai_on"
                 usesAi: true
-                enabled: root.tools.can_change && root.tools.available
+                enabled: root.tools.can_switch && root.tools.available
                 opacity: root.tools.available ? 1 : 0.7
                 text: root.tools.available ? qsTr("AI") : qsTr("AI · soon")
                 hint: root.tools.available ? "" : qsTr("AI is not ready for this page yet. It translates without AI for now.")

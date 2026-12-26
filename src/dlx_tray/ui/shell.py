@@ -361,6 +361,8 @@ class Shell(QObject):
         self._shown_problem: dict[str, object] = {}
         self.mode_changed.connect(self._update_problem)
         self.translation.status_changed.connect(self._update_problem)
+        # Two pages without a key have the same mode and the same status.
+        self.tools.changed.connect(self._update_problem)
         self.tools.changed.connect(self.choices_changed)
         self.glossary.changed.connect(self.choices_changed)
         self.files.changed.connect(self.choices_changed)
@@ -1682,9 +1684,9 @@ class Shell(QObject):
         if self.translation.job_cost is not None:
             self._problem = describe_problem(
                 failure,
-                usage=self.prices.usage,
+                usage=self.prices.summary(),
                 limits=self.prices.limits,
-                price=self.prices.paid_price,
+                price=self._price_again(failure),
                 has_paid_key=self.prices.has_paid_key,
             )
             self._problem_page = "files" if failure.in_file else "text"
@@ -1696,6 +1698,17 @@ class Shell(QObject):
         if not self.window.isVisible():
             self.restore_from_tray()
         self.window.alert(0)
+
+    def _price_again(self, failure: ChunkFailure) -> str:
+        """What another try of the failed part costs. The finished parts are not sent again."""
+        lengths = self.files.lengths if failure.in_file else self.translation.lengths
+        if len(lengths) == failure.total:
+            lengths = lengths[failure.number - 1 :][: failure.count]
+        options = self.translation.running_options
+        if options is None:
+            return ""
+        flex = failure.in_file and self.prices.limits.flex_files
+        return self.prices.price_of(lengths, options, flex=flex)
 
     @Slot(str)
     def answer_failure(self, action: str) -> None:
@@ -1764,6 +1777,9 @@ class Shell(QObject):
         self.tools.set_ai_mode(False)
         if self.translation.can_translate:
             self.translate()
+        else:
+            # DLX can still be starting. The user decides later, because the text can change.
+            self.show_message(self.translation.unavailable_text)
 
     def _made_differently(self, made: TranslationOptions | None, page: WorkPage) -> str:
         """Say that a translation by AI was made with other choices than those of the page."""
@@ -1826,7 +1842,7 @@ class Shell(QObject):
             and QSystemTrayIcon.isSystemTrayAvailable()
         ):
             # A question that waits for an answer must stay in sight.
-            if not self._failure:
+            if not self._failure and self._problem is None:
                 # In the tray nobody could close the list, and it turns the shortcuts off.
                 self.show_left(False)
                 self.window.hide()
@@ -2264,7 +2280,11 @@ class Shell(QObject):
 
     @Slot()
     def _hide_minimized(self) -> None:
-        if self.window.windowState() == Qt.WindowState.WindowMinimized and not self.dialog_open:
+        if (
+            self.window.windowState() == Qt.WindowState.WindowMinimized
+            and not self.dialog_open
+            and self._problem is None
+        ):
             self.window.hide()
 
     # Placement

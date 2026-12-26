@@ -12,6 +12,9 @@ Rectangle {
     readonly property var problem: shell.ai_problem.page === place ? shell.ai_problem : null
     readonly property bool shown: problem !== null
 
+    // The buttons go with the answer, so the keyboard needs another place.
+    signal answered(bool goesOn)
+
     function takeFocus(): void {
         const first = buttons.itemAt(0) as Item;
         if (first)
@@ -80,7 +83,11 @@ Rectangle {
                     // The standard translation has the colour of its sheet.
                     ai: modelData.code !== "standard"
                     text: modelData.label
-                    onClicked: card.shell.answer_problem(modelData.code)
+                    onClicked: {
+                        const code = modelData.code;
+                        card.shell.answer_problem(code);
+                        card.answered(code === "continue" || code === "skip");
+                    }
                 }
             }
         }

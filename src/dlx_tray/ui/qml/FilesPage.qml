@@ -308,6 +308,7 @@ Item {
                     hint: page.translation.unavailable_text
 
                     ActionButton {
+                        id: translate
                         objectName: "file_translate"
                         primary: page.file.progress === "new"
                         ai: page.ai
@@ -400,6 +401,12 @@ Item {
                 visible: shown
                 shell: page.shell
                 place: "files"
+                onAnswered: goesOn => {
+                    if (goesOn)
+                        aiProgress.takeFocus();
+                    else
+                        translate.forceActiveFocus(Qt.OtherFocusReason);
+                }
             }
             PageNote {
                 objectName: "file_problem"
@@ -501,6 +508,8 @@ Item {
                     operations: page.shell.operations_controller
                 }
                 AiProgress {
+                    id: aiProgress
+                    onEnded: translate.forceActiveFocus(Qt.OtherFocusReason)
                     visible: page.asksAi
                     Layout.fillWidth: true
                     work: page.shell.ai_work
