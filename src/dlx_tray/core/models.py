@@ -315,6 +315,11 @@ class GeminiSpendingLimitError(CloudQuotaExceededError):
 class UnansweredRequestError(TranslationError):
     """A sent request got no answer. It may have been billed, so it is not sent again by itself."""
 
+    def __init__(self, message: str = "", *, free: bool = False) -> None:
+        super().__init__(message)
+        # A request with the free key costs nothing.
+        self.free = free
+
 
 class CloudEditorialCheckError(TranslationError):
     """The optional editorial check failed after the translation."""

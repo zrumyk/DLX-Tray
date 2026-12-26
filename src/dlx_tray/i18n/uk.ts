@@ -569,6 +569,10 @@
         <translation>Проєкт Google досяг стелі витрат, або на ньому закінчилися кошти.</translation>
     </message>
     <message>
+        <source>Gemini did not answer the free key. Another try costs nothing.</source>
+        <translation>Gemini не відповів на запит із безкоштовним ключем. Повторна спроба нічого не коштує.</translation>
+    </message>
+    <message>
         <source>Gemini did not answer. The request may have been billed, so it was not repeated.</source>
         <translation>Gemini не відповів. Запит міг бути оплачений, тому його не повторено.</translation>
     </message>

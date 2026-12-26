@@ -86,6 +86,8 @@ class Ticket:
     flex: bool = False
     # The row that keeps the money for the request after this one.
     held: int | None = None
+    # Whether the paid key may take over from this free request.
+    replaceable: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,6 +189,13 @@ class GeminiUsage:
             now = self._now()
             self._release(connection, release)
             wait = resets_at = None
+            affordable = False
+            if paid is not None:
+                today, month = self._spent(connection, now)
+                needed = expected.usd + (later.usd if later is not None else 0.0)
+                affordable = (
+                    today + needed <= limits.daily_usd and month + needed <= limits.monthly_usd
+                )
             if free is not None:
                 key = _fingerprint(free)
                 until, daily, per_minute = self._hold(connection, key, now)
@@ -195,14 +204,10 @@ class GeminiUsage:
                 else:
                     ready = max(until, self._minute_ends(connection, key, per_minute, now))
                     if ready <= now:
-                        return self._insert(connection, key, "free", now, 0.0)
+                        ticket = self._insert(connection, key, "free", now, 0.0)
+                        return replace(ticket, replaceable=affordable)
                     wait = ready - now
             if paid is not None:
-                today, month = self._spent(connection, now)
-                needed = expected.usd + (later.usd if later is not None else 0.0)
-                affordable = (
-                    today + needed <= limits.daily_usd and month + needed <= limits.monthly_usd
-                )
                 if affordable and (wait is None or wait > pause):
                     key = _fingerprint(paid)
                     ticket = self._insert(connection, key, "paid", now, expected.usd, flex=flex)

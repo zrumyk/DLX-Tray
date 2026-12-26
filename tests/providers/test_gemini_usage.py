@@ -663,16 +663,30 @@ def test_refusal_that_cannot_be_recorded_ends_the_request(
 
 
 @pytest.mark.parametrize(
-    ("keys", "in_file", "seconds"),
-    [(BOTH, False, 90), (BOTH, True, 90), (ONLY_FREE, False, 300), (ONLY_PAID, False, 300)],
+    ("keys", "limits", "seconds"),
+    [
+        (BOTH, GeminiLimits(), 90),
+        # Nobody takes over, so the free key gets all the time it needs.
+        (BOTH, GeminiLimits(daily_usd=0.0), 300),
+        (ONLY_FREE, GeminiLimits(), 300),
+        (ONLY_PAID, GeminiLimits(), 300),
+    ],
 )
 def test_silent_free_key_is_left_sooner_if_the_paid_one_can_take_over(
     respx_mock: respx.MockRouter,
     send: Send,
     keys: dict[GeminiPlan, str | None],
-    in_file: bool,
+    limits: GeminiLimits,
     seconds: float,
 ) -> None:
     route = respx_mock.post(URL).mock(side_effect=translate_all)
-    send(keys, in_file=in_file)
+    send(keys, limits)
     assert route.calls.last.request.extensions["timeout"]["read"] == seconds
+
+
+def test_lost_free_request_is_named(respx_mock: respx.MockRouter, send: Send) -> None:
+    respx_mock.post(URL).mock(side_effect=httpx.ReadTimeout("x"))
+    for keys, free in ((ONLY_FREE, True), (ONLY_PAID, False)):
+        with pytest.raises(UnansweredRequestError) as caught:
+            send(keys)
+        assert caught.value.free is free

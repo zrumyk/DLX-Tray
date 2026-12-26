@@ -435,8 +435,7 @@ class GeminiTranslator:
     def _timeout(self, ticket: Ticket) -> httpx.Timeout:
         if ticket.flex:
             return _FLEX_TIMEOUT
-        replaceable = ticket.plan == "free" and self._keys["paid"] is not None
-        return _FREE_TIMEOUT if replaceable else _TIMEOUT
+        return _FREE_TIMEOUT if ticket.replaceable else _TIMEOUT
 
     def _exchange(
         self,
@@ -470,7 +469,8 @@ class GeminiTranslator:
             self._record(lambda: self._usage.finish(ticket, None))
             if cancel.is_set():
                 raise TranslationCancelledError("Cancelled during the Gemini request") from None
-            raise UnansweredRequestError("Gemini did not answer") from None
+            free = ticket.plan == "free"
+            raise UnansweredRequestError("Gemini did not answer", free=free) from None
         except TranslationCancelledError:
             self._record(lambda: self._usage.finish(ticket, None))
             raise
