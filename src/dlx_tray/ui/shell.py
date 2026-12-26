@@ -1268,8 +1268,7 @@ class Shell(QObject):
         credentials = self.settings.controller.credentials
         if self.translation.ai_mode:
             if self.translation.requires_settings:
-                missing = "cloud_token" if credentials.cloud_token is None else "cloud_url"
-                self.settings.field_requested.emit(missing)
+                self.settings.field_requested.emit("gemini_free_key")
         elif credentials.api_key is None:
             self.settings.field_requested.emit("api_key")
 

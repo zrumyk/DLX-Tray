@@ -4,6 +4,7 @@ import logging
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
+from typing import Literal
 
 from keyring.backends import Windows
 from keyring.errors import KeyringError, NoKeyringError, PasswordDeleteError
@@ -13,7 +14,13 @@ from dlx_tray import APP_NAME
 log = logging.getLogger(__name__)
 
 _DEEPL = (APP_NAME, "deepl_api_key")
-_CLOUD = (f"{APP_NAME} Cloud", "cloud_api_token")
+type GeminiPlan = Literal["free", "paid"]
+GEMINI_PLANS: tuple[GeminiPlan, ...] = ("free", "paid")
+# Each key has a target of its own, because the vault keeps one user name for a target.
+_GEMINI: dict[GeminiPlan, tuple[str, str]] = {
+    "free": (f"{APP_NAME} Gemini free", "gemini_free_key"),
+    "paid": (f"{APP_NAME} Gemini paid", "gemini_paid_key"),
+}
 
 
 @contextmanager
@@ -74,14 +81,14 @@ def delete_deepl_api_key() -> None:
     _delete_credential(_DEEPL)
 
 
-def get_cloud_api_token(override: str | None = None) -> str | None:
-    """Resolve a token with the environment/.env override supplied by Settings."""
-    return _get_credential(_CLOUD, override)
+def get_gemini_key(plan: GeminiPlan, override: str | None = None) -> str | None:
+    """Resolve a key with the environment/.env override supplied by Settings."""
+    return _get_credential(_GEMINI[plan], override)
 
 
-def set_cloud_api_token(token: str) -> None:
-    _set_credential(_CLOUD, token)
-
-
-def delete_cloud_api_token() -> None:
-    _delete_credential(_CLOUD)
+def set_gemini_key(plan: GeminiPlan, key: str | None) -> None:
+    """Store the key, or remove it if there is none."""
+    if key is None:
+        _delete_credential(_GEMINI[plan])
+    else:
+        _set_credential(_GEMINI[plan], key)

@@ -23,6 +23,12 @@ from PySide6.QtWidgets import QApplication, QWidget
 from pytestqt.qtbot import QtBot
 from tests.conftest import REAL_APP_DATA_DIR
 from tests.fakes.fake_dlx import FakeDLXFactory, running_fake_dlx
+from tests.fakes.fake_gemini import (
+    gemini_answer,
+    gemini_input,
+    gemini_route,
+    translate_all,
+)
 from tests.ui.conftest import RunShell
 from tests.ui.qml_view import (
     choose_file,
@@ -53,6 +59,7 @@ from dlx_tray.core.models import (
 )
 from dlx_tray.core.retry import RequestDispatch
 from dlx_tray.providers import deeplx, fallback
+from dlx_tray.providers.gemini import MODEL_URL
 from dlx_tray.services.cache import TranslationCache, translation_key
 from dlx_tray.services.deeplx_process import DLXProcess
 from dlx_tray.services.glossary import Glossary, GlossaryStore
@@ -70,15 +77,25 @@ from dlx_tray.ui.window_placement import read_placement
 @pytest.mark.usefixtures("ai_available")
 @respx.mock
 def test_ai_editor_translation_applies_reviewed_terms(run_shell: RunShell, qtbot: QtBot) -> None:
-    extraction = respx.post("https://cloud.example/v1/extract-terms").respond(
-        json={
-            "terms": [
-                {"source_term": "tide", "target_term": "suggestion", "category": "term", "count": 2}
-            ]
-        }
+    extraction = gemini_route(respx, "extract").mock(
+        return_value=gemini_answer(
+            {
+                "document_brief": "",
+                "terms": [
+                    {
+                        "source_term": "tide",
+                        "target_term": "suggestion",
+                        "category": "term",
+                        "count": 2,
+                    }
+                ],
+            }
+        )
     )
-    translation = respx.post("https://cloud.example/v1/translate").respond(
-        json={"segments": [{"index": 0, "text": "translated"}, {"index": 1, "text": "second"}]}
+    translation = gemini_route(respx, "translate").mock(
+        return_value=gemini_answer(
+            {"segments": [{"index": 0, "text": "translated"}, {"index": 1, "text": "second"}]}
+        )
     )
 
     def check(shell: Shell) -> None:
@@ -101,19 +118,19 @@ def test_ai_editor_translation_applies_reviewed_terms(run_shell: RunShell, qtbot
     settings = Settings.model_validate(
         {
             "deeplx_url": "http://127.0.0.1:1",
-            "cloud_url": "https://cloud.example",
-            "cloud_api_token": "fixture",
+            "gemini_paid_key": "fixture",
             "term_extraction_budget": 40,
             "request_delay": 0,
         }
     )
     run_shell(settings, check)
-    passages = json.loads(extraction.calls.last.request.content)["segments"]
+    passages = gemini_input(extraction)["segments"]
     assert 0 < sum(map(len, passages)) <= 40
     assert passages[0].startswith("Tide") and passages[-1] == "tide again"
-    assert json.loads(translation.calls.last.request.content)["glossary"] == [
-        {"source_term": "tide", "target_term": "reviewed", "priority": 0}
-    ]
+    segments = gemini_input(translation)["segments"]
+    assert [segment["glossary"] for segment in segments] == [
+        [{"source": "tide", "target": "reviewed"}]
+    ] * 2
 
 
 def test_startup_loads_the_window_icon(
@@ -724,7 +741,8 @@ def test_uses_official_api_when_dlx_is_unavailable(
     expected_lookups = [call("DLX Tray", "deepl_api_key")] if key_source == "vault" else []
     assert vault.get_password.call_args_list == [
         *expected_lookups,
-        call("DLX Tray Cloud", "cloud_api_token"),
+        call("DLX Tray Gemini free", "gemini_free_key"),
+        call("DLX Tray Gemini paid", "gemini_paid_key"),
     ]
     expected_keys = {
         "environment": "env-key:fx",
@@ -921,19 +939,10 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
     file_path.write_text("Short file segment", encoding="utf-8")
 
     def respond(request: httpx.Request) -> httpx.Response:
-        payload = json.loads(request.content)
-        assert request.headers["Authorization"] == "Bearer mock-cloud-token"
-        return httpx.Response(
-            200,
-            json={
-                "segments": [
-                    {"index": item["index"], "text": "Cloud: " + item["text"]}
-                    for item in payload["segments"]
-                ]
-            },
-        )
+        assert request.headers["x-goog-api-key"] == "mock-gemini-key"
+        return translate_all(request, "AI: ")
 
-    route = respx_mock.post("https://cloud.example/v1/translate").mock(side_effect=respond)
+    route = gemini_route(respx_mock, "translate").mock(side_effect=respond)
 
     def check(shell: Shell) -> None:
         try:
@@ -942,7 +951,7 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
             source = "A" * 1501
             write(shell, source)
             translate(shell, qtbot)
-            assert result(shell) == "Cloud: " + source
+            assert result(shell) == "AI: " + source
             assert shell.diagnostic_provider == "cloud_ai"
 
             open_page(shell, "files")
@@ -950,7 +959,7 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
             qtbot.waitUntil(lambda: shell.translation.can_translate)
             QTest.qWait(50)
             translate(shell, qtbot, "file_translate")
-            assert result(shell) == "Cloud: Short file segment"
+            assert result(shell) == "AI: Short file segment"
 
             hotkey.selection_ready.emit("Selection")
             assert shell._selection is not None
@@ -966,8 +975,7 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
     run_shell(
         Settings.model_validate(
             {
-                "cloud_url": "https://cloud.example",
-                "cloud_api_token": "mock-cloud-token",
+                "gemini_paid_key": "mock-gemini-key",
             }
         ),
         check,
@@ -1026,17 +1034,17 @@ def test_disabled_ai_sends_nothing_and_keeps_saved_data(
     path = tmp_path / "settings.json"
     preferences = {
         "settings_version": 3,
-        "cloud_url": "https://cloud.example/",
-        "cloud_cache_epoch": "0123456789ab",
         "stylistic_register": "literary",
         "analysis_tier": "deep",
         "style_context": "A synthetic hint",
         "include_notes": True,
         "ui_language": "en",
     }
-    path.write_text(json.dumps(preferences), encoding="utf-8")
+    # The address of the server that 3.1.0 used stands in old files.
+    old = {"cloud_url": "https://cloud.example/", "cloud_cache_epoch": "0123456789ab"}
+    path.write_text(json.dumps(preferences | old), encoding="utf-8")
     vault.get_password.side_effect = lambda _service, name: (
-        "saved-cloud-token" if name == "cloud_api_token" else None
+        "saved-key" if name == "gemini_free_key" else None
     )
     annotations = TranslationAnnotations(
         StylisticRegister.LITERARY,
@@ -1059,19 +1067,19 @@ def test_disabled_ai_sends_nothing_and_keeps_saved_data(
     terms = (GlossaryEntry("ledger", "register"),)
     saved = glossary.save(Glossary("Saved", Language.EN, Language.UK), terms)
     assert saved.id is not None
-    cloud = respx_mock.route(host="cloud.example")
+    outside = respx_mock.route(host__regex=r"^(?!127\.0\.0\.1$)")
     shell_of: list[Shell] = []
 
     def edit(page: SettingsPage) -> None:
-        fields = [item(shell_of[0], name) for name in ("cloud_url", "cloud_token", "check_cloud")]
-        assert fields[0].property("text") == "https://cloud.example/"
+        fields = [item(shell_of[0], name) for name in ("gemini_free_key", "check_gemini")]
+        assert fields[0].property("text") == "saved-key"
         assert not any(field.isEnabled() for field in fields)
-        # Checking the DeepL key re-enables the Cloud fields when it finishes.
+        # Checking the DeepL key must not enable the Gemini fields when it finishes.
         controller = page.controller
         controller._start(lambda: None, controller._key_checked)
         qtbot.waitUntil(lambda: not controller.is_busy)
         assert not any(field.isEnabled() for field in fields)
-        controller.check_cloud()
+        controller.check_gemini()
         assert not controller.is_busy
         page.edit("retries", "1")
 
@@ -1107,10 +1115,11 @@ def test_disabled_ai_sends_nothing_and_keeps_saved_data(
         respx_mock.route(host="127.0.0.1").pass_through()
         run_shell(Settings.load(path, env_file=None, migrate=True), check)
 
-    assert not cloud.called
+    assert not outside.called
     after = json.loads(path.read_text(encoding="utf-8"))
     assert after["retries"] == 1
     assert {name: after[name] for name in preferences} == preferences
+    assert not old.keys() & after.keys()
     assert not vault._set_password.called and not vault.set_password.called
     assert not vault.delete_password.called
     assert glossary.list() == (saved,) and glossary.entries(saved.id) == terms
@@ -1134,7 +1143,7 @@ def test_v2_profile_keeps_history_glossary_and_credentials_at_startup(
         '"cloud_url": "https://cloud.example/", "hybrid_dlx_threshold": 300}',
         encoding="utf-8",
     )
-    vault.get_password.side_effect = ["legacy-key:fx", "legacy-cloud-token"]
+    vault.get_password.side_effect = ["legacy-key:fx", "free-key", "paid-key"]
     history = HistoryStore(tmp_path / "history.sqlite3", 500)
     history.add(
         source_lang=Language.EN,
@@ -1147,7 +1156,7 @@ def test_v2_profile_keeps_history_glossary_and_credentials_at_startup(
     terms = (GlossaryEntry("ledger", "register"),)
     saved = glossary.save(Glossary("History", Language.EN, Language.UK), terms)
     assert saved.id is not None
-    cloud = respx_mock.post("https://cloud.example/v1/translate")
+    cloud = gemini_route(respx_mock, "translate")
 
     with fake_dlx(["ok"]) as server:
         monkeypatch.setenv("DLX_DEEPLX_URL", server.url)
@@ -1170,7 +1179,8 @@ def test_v2_profile_keeps_history_glossary_and_credentials_at_startup(
     assert glossary.entries(saved.id) == terms
     assert vault.get_password.call_args_list == [
         call("DLX Tray", "deepl_api_key"),
-        call("DLX Tray Cloud", "cloud_api_token"),
+        call("DLX Tray Gemini free", "gemini_free_key"),
+        call("DLX Tray Gemini paid", "gemini_paid_key"),
     ]
     assert not vault._set_password.called and not vault.delete_password.called
     migrated = json.loads(path.read_text(encoding="utf-8"))
@@ -1179,7 +1189,7 @@ def test_v2_profile_keeps_history_glossary_and_credentials_at_startup(
 
 
 @pytest.mark.usefixtures("ai_available")
-def test_cloud_settings_verify_and_store_token_outside_settings_json(
+def test_gemini_keys_are_checked_and_stored_outside_settings_json(
     run_shell: RunShell,
     qtbot: QtBot,
     respx_mock: respx.MockRouter,
@@ -1187,176 +1197,68 @@ def test_cloud_settings_verify_and_store_token_outside_settings_json(
     vault: Mock,
 ) -> None:
     vault._read_credential.return_value = None
-    route = respx_mock.get("https://cloud.example/v1/me").respond(
-        200,
-        json={
-            "label": "test account",
-            "allow_deep_tier": True,
-            "daily_chars_remaining": 100,
-            "monthly_chars_remaining": 1000,
-            "cache_epoch": "0123456789ab",
-        },
-    )
-    translated = respx_mock.post("https://cloud.example/v1/translate").respond(
-        json={"segments": [{"index": 0, "text": "Translated after save"}]},
-        headers={"X-Cloud-Cache-Epoch": "abcdef987654"},
-    )
+    model = respx_mock.get(MODEL_URL).respond(200, json={"name": "models/gemini-helium"})
+    translated = gemini_route(respx_mock, "translate").mock(side_effect=translate_all)
 
     def edit(page: SettingsPage) -> None:
-        page.edit("cloud_url", "https://cloud.example")
-        page.edit("cloud_token", "cloud-vault-fixture")
-        page.check_cloud()
-        qtbot.waitUntil(
-            lambda: (
-                page.cloud_message
-                == "Cloud AI accepted the token. 100 characters left today and 1000 this month."
-            )
-        )
+        page.edit("gemini_free_key", "free-fixture")
+        page.edit("gemini_paid_key", "paid-fixture")
+        page.check_gemini()
+        qtbot.waitUntil(lambda: "accepted the paid key" in page.gemini_message)
 
     def check(shell: Shell) -> None:
         click(shell, "nav_ai")
+        assert shell.translation.connection_status == "Add a Gemini key in Settings"
         edit_settings(shell, edit)
-        assert shell.translation.connection_status == "Using Cloud AI"
-        assert (
-            Settings.load(tmp_path / "settings.json", env_file=None).cloud_cache_epoch
-            == "0123456789ab"
-        )
+        assert shell.translation.connection_status == "Using Gemini"
         write(shell, "Immediately use new settings")
         translate(shell, qtbot)
-        assert result(shell) == "Translated after save"
-        qtbot.waitUntil(
-            lambda: (
-                Settings.load(tmp_path / "settings.json", env_file=None).cloud_cache_epoch
-                == "abcdef987654"
-            )
-        )
+        assert result(shell) == "Translated Immediately use new settings"
 
     run_shell(Settings(dlx_mode="official_only", selection_hotkey=""), check)
-    assert route.calls.last.request.headers["Authorization"] == "Bearer cloud-vault-fixture"
-    assert not route.calls.last.request.content
-    assert translated.calls.last.request.headers["Authorization"] == "Bearer cloud-vault-fixture"
-    vault._set_password.assert_called_once_with(
-        "DLX Tray Cloud", "cloud_api_token", "cloud-vault-fixture"
-    )
-    saved = (tmp_path / "settings.json").read_text(encoding="utf-8")
-    assert "cloud-vault-fixture" not in saved
-    assert "hybrid_dlx_threshold" not in json.loads(saved)
-    assert json.loads(saved)["cloud_cache_epoch"] == "abcdef987654"
-
-
-@pytest.mark.usefixtures("ai_available")
-def test_same_url_token_verification_refreshes_existing_cache_epoch(
-    run_shell: RunShell,
-    qtbot: QtBot,
-    respx_mock: respx.MockRouter,
-    tmp_path: Path,
-    vault: Mock,
-) -> None:
-    old_epoch, new_epoch = "0123456789ab", "abcdef987654"
-    vault.get_password.side_effect = lambda _service, name: (
-        "before" if name == "cloud_api_token" else None
-    )
-    vault._read_credential.return_value = {"UserName": "cloud_api_token"}
-    settings = Settings.model_validate(
-        {
-            "dlx_mode": "official_only",
-            "selection_hotkey": "",
-            "cloud_url": "https://cloud.example",
-            "cloud_cache_epoch": old_epoch,
-        }
-    )
-    path = tmp_path / "settings.json"
-    settings.save(path)
-    me = respx_mock.get("https://cloud.example/v1/me").respond(
-        json={
-            "label": "Example account",
-            "allow_deep_tier": False,
-            "daily_chars_remaining": 100,
-            "monthly_chars_remaining": 500,
-            "cache_epoch": new_epoch,
-        }
-    )
-    route = respx_mock.post("https://cloud.example/v1/translate").mock(
-        side_effect=[
-            httpx.Response(
-                200,
-                json={"segments": [{"index": 0, "text": "Earlier"}]},
-                headers={"X-Cloud-Cache-Epoch": old_epoch},
-            ),
-            httpx.Response(
-                200,
-                json={"segments": [{"index": 0, "text": "Refreshed"}]},
-                headers={"X-Cloud-Cache-Epoch": new_epoch},
-            ),
-        ]
-    )
-
-    def edit(page: SettingsPage) -> None:
-        page.edit("cloud_token", "after")
-        page.check_cloud()
-        qtbot.waitUntil(lambda: "accepted the token" in page.cloud_message)
-
-    def check(shell: Shell) -> None:
-        click(shell, "nav_ai")
-        write(shell, "Existing cached source")
-        translate(shell, qtbot)
-        assert result(shell) == "Earlier"
-        edit_settings(shell, edit)
-        assert Settings.load(path, env_file=None).cloud_cache_epoch == new_epoch
-        translate(shell, qtbot)
-        assert result(shell) == "Refreshed"
-
-    run_shell(settings, check)
-    assert me.calls.last.request.headers["Authorization"] == "Bearer after"
-    assert [call.request.headers["Authorization"] for call in route.calls] == [
-        "Bearer before",
-        "Bearer after",
+    assert [item.request.headers["x-goog-api-key"] for item in model.calls] == [
+        "free-fixture",
+        "paid-fixture",
     ]
+    assert translated.calls.last.request.headers["x-goog-api-key"] == "free-fixture"
+    assert vault._set_password.call_args_list == [
+        call("DLX Tray Gemini free", "gemini_free_key", "free-fixture"),
+        call("DLX Tray Gemini paid", "gemini_paid_key", "paid-fixture"),
+    ]
+    assert "fixture" not in (tmp_path / "settings.json").read_text(encoding="utf-8")
 
 
 @pytest.mark.usefixtures("ai_available")
 @pytest.mark.parametrize("failure", ["vault", "preferences"])
-def test_failed_cloud_rotation_keeps_previous_endpoint_and_token(
+def test_failed_change_of_a_gemini_key_keeps_the_previous_one(
     failure: str,
     run_shell: RunShell,
     qtbot: QtBot,
     respx_mock: respx.MockRouter,
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
     vault: Mock,
 ) -> None:
-    def get_password(_service: str, username: str) -> str | None:
-        return "old-token" if username == "cloud_api_token" else None
-
-    vault.get_password.side_effect = get_password
-    vault._read_credential.return_value = {"UserName": "cloud_api_token"}
-    settings = Settings.model_validate(
-        {
-            "dlx_mode": "official_only",
-            "selection_hotkey": "",
-            "cloud_url": "https://original.example",
-        }
+    vault.get_password.side_effect = lambda _service, name: (
+        "old-key" if name == "gemini_paid_key" else None
     )
-    path = tmp_path / "settings.json"
-    settings.save(path)
+    vault._read_credential.return_value = {"UserName": "gemini_paid_key"}
 
-    if failure == "vault":
-        vault._set_password.side_effect = KeyringError("scripted vault failure")
-        expected = "Could not update the stored Cloud AI token."
-    else:
+    def fail_save(*_args: object, **_kwargs: object) -> None:
+        raise OSError("scripted preferences failure")
 
-        def fail_save(*_args: object, **_kwargs: object) -> None:
-            raise OSError("scripted preferences failure")
+    def store(_service: str, _name: str, key: str) -> None:
+        if failure == "vault" and key == "new-key":
+            raise KeyringError("scripted vault failure")
 
+    vault._set_password.side_effect = store
+    expected = "Could not update the stored Gemini keys."
+    if failure == "preferences":
         monkeypatch.setattr(Settings, "save", fail_save)
         expected = "Could not save settings."
-    route = respx_mock.post("https://original.example/v1/translate").respond(
-        200, json={"segments": [{"index": 0, "text": "Translated"}]}
-    )
+    route = gemini_route(respx_mock, "translate").mock(side_effect=translate_all)
 
     def edit(page: SettingsPage) -> None:
-        page.edit("cloud_url", "https://replacement.example")
-        page.edit("cloud_token", "replacement-token")
+        page.edit("gemini_paid_key", "new-key")
         page.save()
         assert page.dirty and page.message == expected
 
@@ -1365,15 +1267,15 @@ def test_failed_cloud_rotation_keeps_previous_endpoint_and_token(
         edit_settings(shell, edit, save=False)
         write(shell, "Source")
         translate(shell, qtbot)
-        assert result(shell) == "Translated"
+        assert result(shell) == "Translated Source"
 
-    run_shell(settings, check)
-    assert route.calls.last.request.headers["Authorization"] == "Bearer old-token"
-    assert json.loads(path.read_text(encoding="utf-8"))["cloud_url"] == "https://original.example/"
-    attempted = [call("DLX Tray Cloud", "cloud_api_token", "replacement-token")]
-    if failure == "preferences":
-        attempted.append(call("DLX Tray Cloud", "cloud_api_token", "old-token"))
-    assert vault._set_password.call_args_list == attempted
+    run_shell(Settings(dlx_mode="official_only", selection_hotkey=""), check)
+    assert route.calls.last.request.headers["x-goog-api-key"] == "old-key"
+    target = "DLX Tray Gemini paid", "gemini_paid_key"
+    assert vault._set_password.call_args_list == [
+        call(*target, "new-key"),
+        call(*target, "old-key"),
+    ]
 
 
 def test_dlx_only_uses_bundled_connection_without_official_fallback(

@@ -129,15 +129,15 @@ def test_v1_settings_migrate_without_changing_explicit_delay_or_persisting_token
         '"cloud_api_token": "legacy-stray-value"}',
         encoding="utf-8",
     )
-    monkeypatch.setenv("DLX_CLOUD_API_TOKEN", "environment-override")
+    monkeypatch.setenv("DLX_GEMINI_PAID_KEY", "environment-override")
     settings = Settings.load(path, env_file=None, migrate=True)
     assert settings.settings_version == 3
     assert settings.request_delay == 2.5
     assert settings.dlx_mode == "official_only"
     assert settings.stylistic_register == "neutral"
     assert settings.analysis_tier == "standard"
-    assert settings.cloud_api_token is not None
-    assert settings.cloud_api_token.get_secret_value() == "environment-override"
+    assert settings.gemini_paid_key is not None
+    assert settings.gemini_paid_key.get_secret_value() == "environment-override"
     assert "cloud_api_token" not in json.loads(path.read_text(encoding="utf-8"))
     settings.save(path)
     assert "cloud_api_token" not in json.loads(path.read_text(encoding="utf-8"))
@@ -157,7 +157,6 @@ def test_v2_migration_retires_hybrid_routing_and_keeps_preferences(
 ) -> None:
     path = tmp_path / "settings.json"
     preserved = {
-        "cloud_url": "https://cloud.example/",
         "request_delay": 2.5,
         "stylistic_register": "academic",
         "analysis_tier": "deep",
@@ -296,9 +295,6 @@ def test_round_trip_keeps_preferences_and_excludes_runtime_fields(
         ("TARGET_LANG", "auto"),
         ("SOURCE_LANG", "EN-US"),
         ("DEEPLX_URL", "ftp://localhost"),
-        ("CLOUD_URL", "http://cloud.example"),
-        ("CLOUD_URL", "http://0.0.0.0:8080"),
-        ("CLOUD_URL", "https://user:pass@cloud.example"),
         ("LOG_LEVEL", "verbose"),
     ],
 )
@@ -310,21 +306,17 @@ def test_invalid_override_is_rejected(
         Settings.load()
 
 
-@pytest.mark.parametrize(
-    "url",
-    [
-        "https://cloud.example/v1",
-        "http://127.0.0.1:8080",
-        "http://localhost:8080",
-        "http://[::1]:8080",
-    ],
-)
-def test_allowed_cloud_urls_and_remote_deeplx_https_requirement(
-    monkeypatch: pytest.MonkeyPatch, url: str
-) -> None:
-    monkeypatch.setenv("DLX_CLOUD_URL", url)
-    assert Settings.load().cloud_url is not None
+def test_address_of_the_former_ai_server_is_dropped(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    old = {"settings_version": 3, "cloud_url": "not even an address", "history_limit": 17}
+    path.write_text(json.dumps(old), encoding="utf-8")
+    settings = Settings.load(path, env_file=None, migrate=True)
+    settings.save(path, changes_from=settings)
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["history_limit"] == 17 and "cloud_url" not in saved
 
+
+def test_remote_deeplx_with_a_token_needs_https(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DLX_DEEPLX_URL", "http://remote.example:1188")
     monkeypatch.setenv("DLX_DEEPLX_TOKEN", "secret-token")
     with pytest.raises(ValidationError, match="https://"):

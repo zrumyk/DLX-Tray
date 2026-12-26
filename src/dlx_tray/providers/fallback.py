@@ -8,12 +8,10 @@ from dataclasses import replace
 from threading import Event, Lock
 from time import monotonic
 
-from dlx_tray.contracts.cloud_v1 import DEFAULT_CLOUD_CACHE_EPOCH
 from dlx_tray.core import chunker
 from dlx_tray.core.glossary_terms import InsertedTerms
 from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
-    CloudQuotaExceededError,
     ContextBlock,
     Formality,
     IndexedResult,
@@ -34,13 +32,12 @@ from dlx_tray.core.retry import (
     event_sleep,
     wait_for_request_start,
 )
-from dlx_tray.providers.base import AiTranslator, BlockTranslator, Translator
+from dlx_tray.providers.base import BlockTranslator, Translator
 from dlx_tray.providers.deepl_official import DeepLOfficialTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
 
 log = logging.getLogger(__name__)
 _MIN_COOLDOWN = 5.0
-FALLBACK_ERRORS = (*RETRYABLE_ERRORS, CloudQuotaExceededError)
 type Provider = Translator | BlockTranslator
 
 
@@ -55,7 +52,6 @@ class FallbackTranslator:
         )
         self._lock = Lock()
         self._blocked_until: dict[str, float] = {}
-        self._quota_exhausted = False
         self._clock = (
             primary.start_clock
             if isinstance(primary, DeeplxTranslator)
@@ -64,17 +60,6 @@ class FallbackTranslator:
 
     def provider_names(self) -> tuple[str, ...]:
         return tuple(provider.name for provider in self._providers)
-
-    @property
-    def cache_epoch(self) -> str:
-        return next(
-            (
-                provider.cache_epoch
-                for provider in self._providers
-                if isinstance(provider, AiTranslator)
-            ),
-            DEFAULT_CLOUD_CACHE_EPOCH,
-        )
 
     @property
     def has_dlx(self) -> bool:
@@ -131,11 +116,8 @@ class FallbackTranslator:
 
             control = replace(dispatch, clock=dispatch.clock or self._clock, on_start=started)
             with self._lock:
-                quota_exhausted = name == "cloud_ai" and self._quota_exhausted
                 cooldown = self._blocked_until.get(name, 0.0) - monotonic()
             try:
-                if quota_exhausted:
-                    raise CloudQuotaExceededError("Cloud AI character quota is exhausted")
                 if cooldown > 0:
                     raise RateLimitedError("provider cooldown is active", cooldown)
                 if isinstance(provider, BlockTranslator):
@@ -161,12 +143,9 @@ class FallbackTranslator:
                         tuple(item for item in block.segments if item.index not in translated)
                     )
                     exc = exc.take_error()
-                if not isinstance(exc, FALLBACK_ERRORS):
+                if not isinstance(exc, RETRYABLE_ERRORS):
                     raise _stopped(translated, len(texts), exc) from None
-                if isinstance(exc, CloudQuotaExceededError):
-                    with self._lock:
-                        self._quota_exhausted = True
-                elif isinstance(exc, RateLimitedError) and not last:
+                if isinstance(exc, RateLimitedError) and not last:
                     if not isinstance(provider, DeeplxTranslator) and cooldown <= 0:
                         deadline = monotonic() + max(_MIN_COOLDOWN, exc.retry_after or 0.0)
                         with self._lock:

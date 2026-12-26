@@ -33,10 +33,8 @@ from pydantic_settings import (
 from dlx_tray import APP_NAME
 from dlx_tray._file_lock import file_lock
 from dlx_tray.contracts.cloud_v1 import (
-    DEFAULT_CLOUD_CACHE_EPOCH,
     EXTRACT_TERMS_LEGACY_MAX_UNITS,
     EXTRACT_TERMS_MAX_UNITS,
-    CacheEpoch,
 )
 from dlx_tray.core.chunker import DEFAULT_MAX_UNITS, DLX_MAX_UNITS, MIN_MAX_UNITS
 from dlx_tray.core.models import (
@@ -47,22 +45,23 @@ from dlx_tray.core.models import (
     TranslationOptions,
 )
 from dlx_tray.core.retry import DEFAULT_REQUEST_DELAY
+from dlx_tray.secrets import GeminiPlan
 
 type UiLanguage = Literal["en", "uk"]
 type Theme = Literal["system", "light", "dark"]
 type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 type DlxMode = Literal["dlx_with_deepl_fallback", "dlx_only", "official_only"]
 
-# Off until Cloud AI costs less (ADR-071). While it is off, the UI shows AI as "Coming soon" and no
-# Cloud client is created. Saved Cloud settings, credentials, glossaries and notes stay untouched.
+# Off until the owner accepts its cost and quality (ADR-071). While it is off, the UI shows AI as
+# "Coming soon" and no request goes to Gemini. Saved keys, glossaries and notes stay untouched.
 AI_AVAILABLE: bool = False
 
 DEFAULT_SELECTION_HOTKEY = "Ctrl+C,C"
 DEFAULT_CAPTURE_HOTKEY = "Ctrl+Shift+Y"
 _SETTINGS_VERSION = 3
 _LEGACY_REQUEST_DELAY = 2.5
-# These belong to one computer or one server.
-LOCAL_PREFERENCES = frozenset({"window_geometry", "cloud_cache_epoch"})
+# This belongs to one computer.
+LOCAL_PREFERENCES = frozenset({"window_geometry"})
 
 
 def is_loopback_host(host: str | None) -> bool:
@@ -172,8 +171,6 @@ class Settings(BaseSettings):
     target_lang: Language = Language.UK
     window_geometry: str | None = None
     dlx_mode: DlxMode = "dlx_with_deepl_fallback"
-    cloud_url: AnyHttpUrl | None = None
-    cloud_cache_epoch: CacheEpoch = DEFAULT_CLOUD_CACHE_EPOCH
     term_extraction_budget: int = Field(
         default=EXTRACT_TERMS_MAX_UNITS, ge=MIN_MAX_UNITS, le=EXTRACT_TERMS_LEGACY_MAX_UNITS
     )
@@ -207,7 +204,8 @@ class Settings(BaseSettings):
     glossaries_paused: bool = False
 
     deepl_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
-    cloud_api_token: SecretStr | None = Field(default=None, exclude=True, repr=False)
+    gemini_free_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
+    gemini_paid_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
     deeplx_token: SecretStr | None = Field(default=None, exclude=True, repr=False)
     deeplx_url: AnyHttpUrl | None = Field(default=None, exclude=True, repr=False)
     # Replaces GitHub in tests.
@@ -223,18 +221,6 @@ class Settings(BaseSettings):
     def _cap_term_extraction_budget(cls, value: int) -> int:
         # Profiles and environment overrides from v3.0 could request up to 60,000 units.
         return min(value, EXTRACT_TERMS_MAX_UNITS)
-
-    @field_validator("cloud_url")
-    @classmethod
-    def _validate_cloud_url(cls, value: AnyHttpUrl | None) -> AnyHttpUrl | None:
-        if value is not None and any(
-            part is not None
-            for part in (value.username, value.password, value.query, value.fragment)
-        ):
-            raise ValueError("Cloud AI URL may not contain credentials, a query, or a fragment")
-        if value is not None and value.scheme != "https" and not is_loopback_host(value.host):
-            raise ValueError("Cloud AI URL must use https:// unless targeting localhost")
-        return value
 
     @field_validator("update_url")
     @classmethod
@@ -333,6 +319,10 @@ class Settings(BaseSettings):
         return value
 
     @property
+    def gemini_keys(self) -> dict[GeminiPlan, SecretStr | None]:
+        return {"free": self.gemini_free_key, "paid": self.gemini_paid_key}
+
+    @property
     def max_attempts(self) -> int:
         """Convert retries into the total attempt budget expected by RetryPolicy."""
         return 1 + self.retries
@@ -383,7 +373,6 @@ class Settings(BaseSettings):
         # Match declared DLX_* fields only, just as for the process environment.
         overrides = EnvSettingsSource.__call__(dotenv) | EnvSettingsSource(cls)()
         overrides.pop("settings_version", None)
-        overrides.pop("cloud_cache_epoch", None)
         data = _read_preferences(path)
         if migrate and _needs_migration(data):
             try:

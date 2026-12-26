@@ -1,4 +1,4 @@
-"""Use the AI tools of the QML window with a mocked Cloud AI."""
+"""Use the AI tools of the QML window with a mocked Gemini."""
 
 import asyncio
 import json
@@ -16,6 +16,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.conftest import FIXTURES_DIR, FakeDLXFactory
+from tests.fakes.fake_gemini import gemini_answer, gemini_input, gemini_route, translate_all
 from tests.ui.qml_view import choose_file, click, drag, file_result, item, press_keys, type_text
 
 from dlx_tray.contracts.cloud_v1 import ExtractedTerm, ExtractTermsResponse
@@ -29,22 +30,21 @@ from dlx_tray.core.models import (
     TranslationAnnotations,
 )
 from dlx_tray.core.pipeline import JobResult, TranslationJob
-from dlx_tray.providers.cloud_ai import CloudAiTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
+from dlx_tray.providers.gemini import GeminiTranslator
 from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.workers import FileJobResult
 
 pytestmark = pytest.mark.usefixtures("ai_available")
-_CLOUD_URL = "https://cloud.example"
 
 
 @pytest.fixture
-def cloud(shell: Shell) -> CloudAiTranslator:
+def cloud(shell: Shell) -> GeminiTranslator:
     """Turn AI on and connect the shell to the mocked service."""
-    cloud = CloudAiTranslator(_CLOUD_URL, "fixture")
-    shell.set_dlx_connection("Using Cloud AI", TranslationJob(translator=cloud, request_delay=0))
+    cloud = GeminiTranslator("fixture")
+    shell.set_dlx_connection("Using Gemini", TranslationJob(translator=cloud, request_delay=0))
     shell.set_glossary_provider(cloud, 45_000)
     shell.translation.choose_source("EN")
     click(shell, "nav_ai")
@@ -61,19 +61,6 @@ def idle(shell: Shell, qtbot: QtBot) -> Callable[[], None]:
         qtbot.waitUntil(lambda: shell.glossaries.can_create, timeout=5000)
 
     return wait
-
-
-def _translate(request: httpx.Request) -> httpx.Response:
-    segments = json.loads(request.content)["segments"]
-    return httpx.Response(
-        200,
-        json={
-            "segments": [
-                {"index": segment["index"], "text": "Translated " + segment["text"]}
-                for segment in segments
-            ]
-        },
-    )
 
 
 def _open(shell: Shell, idle: Callable[[], None], path: Path) -> None:
@@ -101,7 +88,7 @@ def _term(source: str, target: str, count: int = 1, **details: str) -> dict[str,
 
 @respx.mock
 def test_ai_entry_switches_the_mode_and_its_tools(
-    shell: Shell, qtbot: QtBot, cloud: CloudAiTranslator
+    shell: Shell, qtbot: QtBot, cloud: GeminiTranslator
 ) -> None:
     entry = item(shell, "nav_ai")
     names = ("ai_register", "ai_glossary", "ai_extract", "ai_notes", "ai_deep", "ai_context")
@@ -120,7 +107,7 @@ def test_ai_entry_switches_the_mode_and_its_tools(
 
 @respx.mock
 def test_options_reach_the_request_and_notes_follow_the_cursor(
-    shell: Shell, qtbot: QtBot, cloud: CloudAiTranslator, tmp_path: Path
+    shell: Shell, qtbot: QtBot, cloud: GeminiTranslator, tmp_path: Path
 ) -> None:
     release = Event()
 
@@ -129,17 +116,16 @@ def test_options_reach_the_request_and_notes_follow_the_cursor(
             await asyncio.sleep(0.01)
         notes = [{"kind": "idiom", "text": "Second idiom"}, {"kind": "grammar", "text": "Case"}]
         first = [{"kind": "alternative", "text": "First alternative"}]
-        return httpx.Response(
-            200,
-            json={
+        return gemini_answer(
+            {
                 "segments": [
                     {"index": 0, "text": "🎓\r\nFirst", "notes": first},
                     {"index": 1, "text": "Другий", "notes": notes},
                 ]
-            },
+            }
         )
 
-    route = respx.post(f"{_CLOUD_URL}/v1/translate").mock(side_effect=respond)
+    route = gemini_route(respx, "translate").mock(side_effect=respond)
     history = tmp_path / "history.db"
     shell.set_history(history, enabled=True, limit=10)
     source, result = item(shell, "source_text"), item(shell, "result_text")
@@ -159,14 +145,16 @@ def test_options_reach_the_request_and_notes_follow_the_cursor(
     finally:
         release.set()
     qtbot.waitUntil(lambda: shell.translation.can_translate)
-    request = json.loads(route.calls.last.request.content)
-    assert request["register"] == "academic" and request["analysis_tier"] == "deep"
+    request = gemini_input(route)
+    assert request["register"] == "academic"
+    config = json.loads(route.calls.last.request.content)["generation_config"]
+    assert config["thinking_level"] == "medium"
     assert request["include_notes"] and request["style_context"] == "1800s narrative"
 
     panel = item(shell, "notes_text")
     assert panel.isVisible() and "First alternative" in panel.property("text")
     assert "Register: Academic" in panel.property("text")
-    assert "Provider: Cloud AI" in panel.property("text")
+    assert "Provider: Gemini" in panel.property("text")
     source.forceActiveFocus()
     source.setProperty("cursorPosition", source.property("length"))
     assert "Second idiom" in panel.property("text") and "Case" in panel.property("text")
@@ -198,10 +186,12 @@ def test_options_reach_the_request_and_notes_follow_the_cursor(
 
 @respx.mock
 def test_reviewed_terms_are_used_for_the_text(
-    shell: Shell, qtbot: QtBot, cloud: CloudAiTranslator
+    shell: Shell, qtbot: QtBot, cloud: GeminiTranslator
 ) -> None:
-    respx.post(f"{_CLOUD_URL}/v1/extract-terms").respond(json={"terms": []})
-    translation = respx.post(f"{_CLOUD_URL}/v1/translate").mock(side_effect=_translate)
+    gemini_route(respx, "extract").mock(
+        return_value=gemini_answer({"document_brief": "", "terms": []})
+    )
+    translation = gemini_route(respx, "translate").mock(side_effect=translate_all)
     shell.translation.replace_text(shell.translation.source_document, "Tide")
     click(shell, "ai_extract")
     # The user can look at another page before the answer arrives.
@@ -231,7 +221,7 @@ def test_reviewed_terms_are_used_for_the_text(
     qtbot.waitUntil(lambda: shell.translation.can_translate)
     assert item(shell, "source_text").isVisible()
     assert item(shell, "result_text").property("text") == "Translated Tide"
-    assert json.loads(translation.calls.last.request.content)["document_brief"] == "A sea story"
+    assert gemini_input(translation)["document_brief"] == "A sea story"
 
 
 @pytest.mark.parametrize("suffix", [".docx", ".txt"])
@@ -239,7 +229,7 @@ def test_reviewed_terms_are_used_for_the_text(
 def test_reviewed_file_snapshot_reaches_pass_two(
     shell: Shell,
     qtbot: QtBot,
-    cloud: CloudAiTranslator,
+    cloud: GeminiTranslator,
     idle: Callable[[], None],
     tmp_path: Path,
     suffix: str,
@@ -263,17 +253,19 @@ def test_reviewed_file_snapshot_reaches_pass_two(
         document.save(str(path))
     else:
         path.write_text("\n\n".join(paragraphs), encoding="utf-8")
-    extraction = respx.post(f"{_CLOUD_URL}/v1/extract-terms").respond(
-        json={
-            "document_brief": "Original model brief.",
-            "terms": [
-                _term("Tide", "suggested", 3, pos="noun", note="Maritime sense"),
-                _term("harbor", "harbour"),
-                _term("tidE", "duplicate"),
-            ],
-        }
+    extraction = gemini_route(respx, "extract").mock(
+        return_value=gemini_answer(
+            {
+                "document_brief": "Original model brief.",
+                "terms": [
+                    _term("Tide", "suggested", 3, pos="noun", note="Maritime sense"),
+                    _term("harbor", "harbour"),
+                    _term("tidE", "duplicate"),
+                ],
+            }
+        )
     )
-    translation = respx.post(f"{_CLOUD_URL}/v1/translate").mock(side_effect=_translate)
+    translation = gemini_route(respx, "translate").mock(side_effect=translate_all)
     click(shell, "ai_glossary")
     idle()
     click(shell, "glossary_use")
@@ -318,10 +310,8 @@ def test_reviewed_file_snapshot_reaches_pass_two(
     click(shell, "review_translate")
     qtbot.waitUntil(lambda: shell.files.can_save, timeout=5000)
     assert "Translated Tide returns." in file_result(shell)
-    assert json.loads(extraction.calls.last.request.content)["segments"] == list(
-        dict.fromkeys(paragraphs)
-    )
-    blocks = [json.loads(call.request.content) for call in translation.calls]
+    assert gemini_input(extraction)["segments"] == list(dict.fromkeys(paragraphs))
+    blocks = [gemini_input(call.request) for call in translation.calls]
     assert len(blocks) == 2
     assert {body["document_brief"] for body in blocks} == {
         "Mara narrates in the first person. Use ти with Finch."
@@ -331,33 +321,31 @@ def test_reviewed_file_snapshot_reaches_pass_two(
         key=lambda segment: segment["index"],
     )
     assert [segment["text"] for segment in segments] == paragraphs
-    glossary = next(body["glossary"] for body in blocks if body["glossary"])
-    assert [(term["source_term"], term["target_term"]) for term in glossary] == [
-        ("tide", "reviewed tide"),
-        ("harbor", "saved harbor"),
-    ]
-    assert (glossary[0]["pos"], glossary[0]["note"]) == (
-        "proper noun",
-        "name given to the current",
-    )
+    # Every segment brings only its own terms.
+    tide = {
+        "source": "tide",
+        "target": "reviewed tide",
+        "pos": "proper noun",
+        "note": "name given to the current",
+    }
+    harbor = {"source": "harbor", "target": "saved harbor"}
+    assert [segment["glossary"] for segment in segments[:4]] == [[harbor, tide], [tide], [tide], []]
     saved_id = store.list()[0].id
     assert saved_id is not None
     assert any(entry.target_term == "saved tide" for entry in store.entries(saved_id))
 
 
 @respx.mock
-def test_cancels_an_in_flight_pass_one(
-    shell: Shell, qtbot: QtBot, cloud: CloudAiTranslator
-) -> None:
+def test_cancels_an_in_flight_pass_one(shell: Shell, qtbot: QtBot, cloud: GeminiTranslator) -> None:
     entered = Event()
 
     async def stalled(_request: httpx.Request) -> httpx.Response:
         entered.set()
         await asyncio.sleep(30)
-        return httpx.Response(200, json={"terms": []})
+        return gemini_answer({"document_brief": "", "terms": []})
 
-    respx.post(f"{_CLOUD_URL}/v1/extract-terms").mock(side_effect=stalled)
-    translation = respx.post(f"{_CLOUD_URL}/v1/translate")
+    gemini_route(respx, "extract").mock(side_effect=stalled)
+    translation = gemini_route(respx, "translate")
     shell.translation.replace_text(shell.translation.source_document, "Text for extraction")
     click(shell, "ai_extract")
     qtbot.waitUntil(entered.is_set)
@@ -371,7 +359,7 @@ def test_cancels_an_in_flight_pass_one(
 def test_reviewed_terms_are_saved_to_glossaries(
     shell: Shell,
     qtbot: QtBot,
-    cloud: CloudAiTranslator,
+    cloud: GeminiTranslator,
     idle: Callable[[], None],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -383,8 +371,8 @@ def test_reviewed_terms_are_saved_to_glossaries(
         [GlossaryEntry("tide", "previous", priority=99), GlossaryEntry("port", "harbor")],
     )
     assert existing.id is not None
-    respx.post(f"{_CLOUD_URL}/v1/extract-terms").respond(
-        json={"terms": [_term("Tide", "reviewed", 2)]}
+    gemini_route(respx, "extract").mock(
+        return_value=gemini_answer({"document_brief": "", "terms": [_term("Tide", "reviewed", 2)]})
     )
     shell.glossary.use((existing, store.entries(existing.id)))
     shell.translation.replace_text(shell.translation.source_document, "Tide")
@@ -432,7 +420,7 @@ def test_reviewed_terms_are_saved_to_glossaries(
     assert not shell.dialog_open
 
 
-def test_glossary_button_follows_the_languages(shell: Shell, cloud: CloudAiTranslator) -> None:
+def test_glossary_button_follows_the_languages(shell: Shell, cloud: GeminiTranslator) -> None:
     button = item(shell, "ai_glossary")
     shell.translation.choose_source("DE")
     shell.translation.choose_target("EN")
@@ -447,7 +435,7 @@ def test_glossary_button_follows_the_languages(shell: Shell, cloud: CloudAiTrans
 def test_docx_links_and_the_editorial_check(
     shell: Shell,
     qtbot: QtBot,
-    cloud: CloudAiTranslator,
+    cloud: GeminiTranslator,
     idle: Callable[[], None],
     tmp_path: Path,
     respx_mock: respx.MockRouter,
@@ -463,15 +451,17 @@ def test_docx_links_and_the_editorial_check(
     paragraph.add_run(" for details.")
     document.add_paragraph("Second paragraph.")
     document.save(str(path))
-    draft = respx_mock.post(f"{_CLOUD_URL}/v1/translate").respond(
-        json={
-            "segments": [
-                {"index": 0, "text": 'Подробиці див. в <hl id="1">додатку</hl>.'},
-                {"index": 1, "text": '<hl id="1">Другий</hl> абзац.'},
-            ]
-        }
+    draft = gemini_route(respx_mock, "translate").mock(
+        return_value=gemini_answer(
+            {
+                "segments": [
+                    {"index": 0, "text": 'Подробиці див. в <hl id="1">додатку</hl>.'},
+                    {"index": 1, "text": '<hl id="1">Другий</hl> абзац.'},
+                ]
+            }
+        )
     )
-    polish = respx_mock.post(f"{_CLOUD_URL}/v1/polish").respond(json={"repairs": []})
+    polish = gemini_route(respx_mock, "polish").mock(return_value=gemini_answer({"repairs": []}))
     history = tmp_path / "history.db"
     shell.set_history(history, enabled=True, limit=20)
     editorial = item(shell, "ai_editorial")
@@ -480,13 +470,14 @@ def test_docx_links_and_the_editorial_check(
     _open(shell, idle, path)
     click(shell, "file_translate")
     qtbot.waitUntil(lambda: shell.files.can_save)
-    assert json.loads(draft.calls.last.request.content)["segments"] == [
+    assert gemini_input(draft)["segments"] == [
         {
             "index": 0,
             "text": 'See <hl id="1">the appendix</hl> for details.',
             "hyperlink_markup": True,
+            "glossary": [],
         },
-        {"index": 1, "text": "Second paragraph."},
+        {"index": 1, "text": "Second paragraph.", "glossary": []},
     ]
     assert polish.call_count == 1
     source = "See the appendix for details.\n\nSecond paragraph."
@@ -531,7 +522,7 @@ def test_docx_links_and_the_editorial_check(
 def test_word_notes_export_is_opt_in(
     shell: Shell,
     qtbot: QtBot,
-    cloud: CloudAiTranslator,
+    cloud: GeminiTranslator,
     idle: Callable[[], None],
     tmp_path: Path,
     source_suffix: str,
@@ -544,7 +535,7 @@ def test_word_notes_export_is_opt_in(
         document.save(str(source))
 
     def respond(request: httpx.Request) -> httpx.Response:
-        payload = json.loads(request.content)
+        payload = gemini_input(request)
         assert payload["include_notes"]
         segments = [
             {
@@ -554,9 +545,9 @@ def test_word_notes_export_is_opt_in(
             }
             for segment in payload["segments"]
         ]
-        return httpx.Response(200, json={"segments": segments})
+        return gemini_answer({"segments": segments})
 
-    respx.post(f"{_CLOUD_URL}/v1/translate").mock(side_effect=respond)
+    gemini_route(respx, "translate").mock(side_effect=respond)
     click(shell, "ai_notes")
     _open(shell, idle, source)
     click(shell, "file_translate")
@@ -596,13 +587,13 @@ def test_selection_opens_on_the_text_page_and_waits(
 
 
 @pytest.mark.parametrize("action", ["translate", "ai_extract"])
-def test_unconfigured_ai_opens_the_cloud_settings(shell: Shell, action: str) -> None:
+def test_unconfigured_ai_opens_the_ai_settings(shell: Shell, action: str) -> None:
     click(shell, "nav_ai")
-    shell.set_dlx_connection("Add a server URL", None, requires_settings=True)
+    shell.set_dlx_connection("Add a key", None, requires_settings=True)
     shell.translation.replace_text(shell.translation.source_document, "Do not send this")
     QTest.qWait(50)
     click(shell, action)
-    assert item(shell, "cloud_token").hasActiveFocus() and shell.ai_mode
+    assert item(shell, "gemini_free_key").hasActiveFocus() and shell.ai_mode
 
 
 def _notes() -> TranslationAnnotations:
@@ -612,7 +603,7 @@ def _notes() -> TranslationAnnotations:
 
 
 def test_texts_stay_usable_in_the_smallest_window(
-    shell: Shell, cloud: CloudAiTranslator, idle: Callable[[], None], tmp_path: Path, qtbot: QtBot
+    shell: Shell, cloud: GeminiTranslator, idle: Callable[[], None], tmp_path: Path, qtbot: QtBot
 ) -> None:
     window = shell.window
     window.resize(window.minimumWidth(), window.minimumHeight())
@@ -658,7 +649,7 @@ def _review(shell: Shell) -> None:
 
 
 def test_reviewed_terms_survive_a_declined_question(
-    shell: Shell, cloud: CloudAiTranslator, idle: Callable[[], None], tmp_path: Path, qtbot: QtBot
+    shell: Shell, cloud: GeminiTranslator, idle: Callable[[], None], tmp_path: Path, qtbot: QtBot
 ) -> None:
     path = tmp_path / "file.txt"
     path.write_text("Tide", encoding="utf-8")
@@ -676,16 +667,16 @@ def test_reviewed_terms_survive_a_declined_question(
     assert item(shell, "review_brief").property("text") == "Edited brief."
     assert item(shell, "edit_terms").property("count") == 1
     with respx.mock:
-        route = respx.post(f"{_CLOUD_URL}/v1/translate").mock(side_effect=_translate)
+        route = gemini_route(respx, "translate").mock(side_effect=translate_all)
         click(shell, "review_translate")
         QTest.qWait(50)
         click(shell, "question_accept")
         assert shell.term_review is None
         qtbot.waitUntil(lambda: shell.files.can_save, timeout=5000)
-    assert json.loads(route.calls.last.request.content)["document_brief"] == "Edited brief."
+    assert gemini_input(route)["document_brief"] == "Edited brief."
 
 
-def test_a_review_waits_for_an_open_question(shell: Shell, cloud: CloudAiTranslator) -> None:
+def test_a_review_waits_for_an_open_question(shell: Shell, cloud: GeminiTranslator) -> None:
     answers: list[bool] = []
     shell._ask("Discard changes?", "Discard them?", "Discard", lambda yes, _: answers.append(yes))
     _review(shell)
@@ -696,15 +687,15 @@ def test_a_review_waits_for_an_open_question(shell: Shell, cloud: CloudAiTransla
 
 @respx.mock
 def test_closing_during_an_extraction_shows_no_review(
-    shell: Shell, qtbot: QtBot, cloud: CloudAiTranslator
+    shell: Shell, qtbot: QtBot, cloud: GeminiTranslator
 ) -> None:
     release = Event()
 
     def respond(_request: httpx.Request) -> httpx.Response:
         release.wait(5)
-        return httpx.Response(200, json={"document_brief": "Brief.", "terms": []})
+        return gemini_answer({"document_brief": "Brief.", "terms": []})
 
-    respx.post(f"{_CLOUD_URL}/v1/extract-terms").mock(side_effect=respond)
+    gemini_route(respx, "extract").mock(side_effect=respond)
     shell.translation.replace_text(shell.translation.source_document, "Tide")
     click(shell, "ai_extract")
     with qtbot.waitSignal(shell.closed):

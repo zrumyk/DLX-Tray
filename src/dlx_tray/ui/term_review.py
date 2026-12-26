@@ -1,4 +1,4 @@
-"""Review the terms that Cloud AI found before a translation uses them."""
+"""Review the terms that Gemini found before a translation uses them."""
 
 from __future__ import annotations
 

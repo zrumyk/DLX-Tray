@@ -6,7 +6,6 @@ from threading import Event
 from unittest.mock import Mock
 
 import pytest
-from pydantic import AnyHttpUrl
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
@@ -82,9 +81,8 @@ def test_every_setting_is_saved(shell: Shell, connect: Connect) -> None:
         Settings(
             ui_language="en",
             dlx_mode="dlx_with_deepl_fallback",
-            cloud_url=AnyHttpUrl("https://a.example"),
         ),
-        Credentials(api_key="old", cloud_token="token"),
+        Credentials(api_key="old", gemini_keys={"free": "token", "paid": None}),
         autostart_registered=False,
         set_autostart=autostart,
     )
@@ -114,10 +112,10 @@ def test_every_setting_is_saved(shell: Shell, connect: Connect) -> None:
     assert (settings.chunk_size, settings.dlx_concurrency) == (900, 1)
     assert (settings.request_delay, settings.retries, settings.history_limit) == (1.25, 0, 70)
     assert settings.history_enabled and not settings.cache_enabled
-    # The disabled Cloud AI fields keep what they show.
-    assert not item(shell, "cloud_url").isEnabled()
-    assert str(settings.cloud_url) == "https://a.example/"
-    assert settings.cloud_api_token.get_secret_value() == "token"
+    # The disabled Gemini fields keep what they show.
+    assert not item(shell, "gemini_free_key").isEnabled()
+    assert settings.gemini_free_key.get_secret_value() == "token"
+    assert settings.gemini_paid_key is None
     autostart.assert_called_once_with(True)
     assert _text(shell, "settings_message") == "Settings saved."
     assert not shell.settings.dirty and not item(shell, "settings_save").isEnabled()

@@ -225,7 +225,7 @@ def test_changes_after_a_restore_are_counted(profiles: Profiles) -> None:
     path = profiles.here / SETTINGS
     settings = json.loads(path.read_text())
     # The end of the app saves these without a word.
-    settings |= {"source_lang": "PL", "window_geometry": "bb", "cloud_cache_epoch": "1"}
+    settings |= {"source_lang": "PL", "window_geometry": "bb"}
     path.write_text(json.dumps(settings))
     assert restore.count_changes(profiles.here) == 0
     path.write_text(json.dumps(settings | {"theme": "light", "retries": 1}))

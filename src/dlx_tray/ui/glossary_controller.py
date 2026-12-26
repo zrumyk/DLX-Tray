@@ -517,9 +517,9 @@ class GlossaryController(QObject):
         if self._snapshot is None:
             return
         if issubclass(error, CloudAuthError):
-            message = self.tr("Cloud AI rejected the token. Check it in Settings.")
+            message = self.tr("Google rejected the Gemini key. Check it in Settings.")
         elif issubclass(error, CloudQuotaExceededError):
-            message = self.tr("The Cloud AI quota has been reached.")
+            message = self.tr("The Gemini key cannot be used now. Its limit is reached.")
         else:
             message = self.tr("Could not extract document terms.")
         self.message_changed.emit(message)

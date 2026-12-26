@@ -543,7 +543,7 @@ class TranslationController(QObject):
     def provider_text(self) -> str:
         if self.provider is None:
             return ""
-        names = {DLX_NAME: "DLX", DEEPL_NAME: self.tr("DeepL API"), "cloud_ai": self.tr("Cloud AI")}
+        names = {DLX_NAME: "DLX", DEEPL_NAME: self.tr("DeepL API"), "cloud_ai": "Gemini"}
         return self.tr("Provider: {name}").format(name=names.get(self.provider, self.provider))
 
     @property

@@ -545,6 +545,10 @@
         <translation>DLX повернув HTTP 403. Доступ заборонив сервер DLX або сервіс, до якого він звертається.</translation>
     </message>
     <message>
+        <source>Gemini could not complete the editorial check.</source>
+        <translation>Gemini не зміг завершити редакторську перевірку.</translation>
+    </message>
+    <message>
         <source>The Gemini key has no requests left for today.</source>
         <translation>На сьогодні запити для цього ключа Gemini вичерпано.</translation>
     </message>
@@ -579,18 +583,6 @@
     <message>
         <source>The translation provider could not complete the request.</source>
         <translation>Сервісу перекладу не вдалося виконати запит.</translation>
-    </message>
-    <message>
-        <source>The Cloud AI token does not allow deep analysis.</source>
-        <translation>Токен Cloud AI не дозволяє глибокий аналіз.</translation>
-    </message>
-    <message>
-        <source>Cloud AI could not complete the editorial check.</source>
-        <translation>Хмарний ШІ не зміг завершити редакторську перевірку.</translation>
-    </message>
-    <message>
-        <source>The Cloud AI character quota is exhausted.</source>
-        <translation>Ліміт символів Cloud AI вичерпано.</translation>
     </message>
 </context>
 <context>
@@ -1458,12 +1450,12 @@
         <translation>Виділення термінів документа…</translation>
     </message>
     <message>
-        <source>Cloud AI rejected the token. Check it in Settings.</source>
-        <translation>Cloud AI відхилив токен. Перевірте його в налаштуваннях.</translation>
+        <source>Google rejected the Gemini key. Check it in Settings.</source>
+        <translation>Google відхилив ключ Gemini. Перевірте його в налаштуваннях.</translation>
     </message>
     <message>
-        <source>The Cloud AI quota has been reached.</source>
-        <translation>Квоту Cloud AI вичерпано.</translation>
+        <source>The Gemini key cannot be used now. Its limit is reached.</source>
+        <translation>Ключ Gemini зараз не можна використати: його ліміт вичерпано.</translation>
     </message>
     <message>
         <source>Could not extract document terms.</source>
@@ -2807,16 +2799,40 @@
         <translation>Перевірка ключа API…</translation>
     </message>
     <message>
+        <source>Checking the Gemini keys…</source>
+        <translation>Перевірка ключів Gemini…</translation>
+    </message>
+    <message>
+        <source>Google accepted the free key.</source>
+        <translation>Google прийняв безкоштовний ключ.</translation>
+    </message>
+    <message>
+        <source>Google rejected the free key.</source>
+        <translation>Google відхилив безкоштовний ключ.</translation>
+    </message>
+    <message>
+        <source>Could not verify the free key.</source>
+        <translation>Не вдалося перевірити безкоштовний ключ.</translation>
+    </message>
+    <message>
+        <source>Google accepted the paid key.</source>
+        <translation>Google прийняв платний ключ.</translation>
+    </message>
+    <message>
+        <source>Google rejected the paid key.</source>
+        <translation>Google відхилив платний ключ.</translation>
+    </message>
+    <message>
+        <source>Could not verify the paid key.</source>
+        <translation>Не вдалося перевірити платний ключ.</translation>
+    </message>
+    <message>
         <source>Clearing the translation cache…</source>
         <translation>Очищення кешу перекладів…</translation>
     </message>
     <message>
         <source>DeepL accepted the API key.</source>
         <translation>DeepL прийняв ключ API.</translation>
-    </message>
-    <message>
-        <source>Checking the Cloud AI token…</source>
-        <translation>Перевірка токена Cloud AI…</translation>
     </message>
     <message>
         <source>Translation cache cleared.</source>
@@ -2835,20 +2851,12 @@
         <translation>Не вдалося перевірити ключ. Перевірте з’єднання й повторіть спробу.</translation>
     </message>
     <message>
-        <source>Cloud AI rejected the token.</source>
-        <translation>Cloud AI відхилив токен.</translation>
-    </message>
-    <message>
-        <source>Could not verify the Cloud AI token.</source>
-        <translation>Не вдалося перевірити токен Cloud AI.</translation>
-    </message>
-    <message>
-        <source>Enter a valid Cloud AI server URL.</source>
-        <translation>Введіть дійсний URL сервера Cloud AI.</translation>
-    </message>
-    <message>
         <source>Enter a retry count of 0 or more and a history limit of 1 or more.</source>
         <translation>Введіть щонайменше 0 повторних спроб і ліміт історії щонайменше 1.</translation>
+    </message>
+    <message>
+        <source>The free and the paid key must come from two different Google projects.</source>
+        <translation>Безкоштовний і платний ключі мають бути з двох різних проєктів Google.</translation>
     </message>
     <message>
         <source>Enter Ctrl+C,C or Ctrl+Shift plus a letter.</source>
@@ -2866,13 +2874,17 @@
         <source>Preferences saved. Could not update Windows startup settings.</source>
         <translation>Налаштування збережено. Не вдалося змінити автозапуск Windows.</translation>
     </message>
-    <message>
-        <source>Cloud AI accepted the token. {daily} characters left today and {monthly} this month.</source>
-        <translation>Cloud AI прийняв токен. Залишилося {daily} симв. на сьогодні та {monthly} на цей місяць.</translation>
-    </message>
 </context>
 <context>
     <name>SettingsDialog</name>
+    <message>
+        <source>Could not update the stored Gemini keys.</source>
+        <translation>Не вдалося оновити збережені ключі Gemini.</translation>
+    </message>
+    <message>
+        <source>Could not save settings or restore the previous Gemini keys.</source>
+        <translation>Не вдалося зберегти налаштування або повернути попередні ключі Gemini.</translation>
+    </message>
     <message>
         <source>Could not save settings.</source>
         <translation>Не вдалося зберегти налаштування.</translation>
@@ -2880,14 +2892,6 @@
     <message>
         <source>Preferences saved. Could not update the stored API key.</source>
         <translation>Налаштування збережено. Не вдалося оновити збережений ключ API.</translation>
-    </message>
-    <message>
-        <source>Could not update the stored Cloud AI token.</source>
-        <translation>Не вдалося оновити збережений токен Cloud AI.</translation>
-    </message>
-    <message>
-        <source>Could not save settings or restore the previous Cloud AI token.</source>
-        <translation>Не вдалося зберегти налаштування або відновити попередній токен Cloud AI.</translation>
     </message>
 </context>
 <context>
@@ -3081,32 +3085,56 @@
         <translation>Очистити кеш перекладів</translation>
     </message>
     <message>
-        <source>Cloud AI</source>
-        <translation>Cloud AI</translation>
+        <source>Gemini AI</source>
+        <translation>ШІ Gemini</translation>
     </message>
     <message>
-        <source>Cloud AI · Coming soon</source>
-        <translation>Cloud AI · Скоро</translation>
+        <source>Gemini AI · Coming soon</source>
+        <translation>ШІ Gemini · Незабаром</translation>
     </message>
     <message>
-        <source>AI translation is off for now. The address and the token that are saved here stay.</source>
-        <translation>Переклад зі штучним інтелектом поки вимкнено. Збережені тут адреса й токен лишаються.</translation>
+        <source>The app asks Google directly with your own keys. One key is enough. With both, the free one goes first.</source>
+        <translation>Програма звертається до Google напряму з вашими ключами. Досить одного ключа. Якщо є обидва, спершу працює безкоштовний.</translation>
     </message>
     <message>
-        <source>Cloud AI server URL</source>
-        <translation>URL сервера Cloud AI</translation>
+        <source>AI translation is off for now. The keys that are saved here stay.</source>
+        <translation>Переклад через ШІ поки вимкнено. Збережені тут ключі залишаться.</translation>
     </message>
     <message>
-        <source>Cloud AI token</source>
-        <translation>Токен Cloud AI</translation>
+        <source>Free Gemini key</source>
+        <translation>Безкоштовний ключ Gemini</translation>
     </message>
     <message>
-        <source>Provided by DLX_CLOUD_API_TOKEN</source>
-        <translation>Задано через DLX_CLOUD_API_TOKEN</translation>
+        <source>From a Google project without billing. Google may use your texts to improve its products, and people may read them, so do not translate anything personal or confidential with this key. In the EEA, Switzerland and the United Kingdom, use only a paid key.</source>
+        <translation>З проєкту Google без білінгу. Google може використовувати ваші тексти для покращення своїх продуктів, і їх можуть читати люди, тому не перекладайте з цим ключем нічого особистого чи конфіденційного. У ЄЕЗ, Швейцарії та Великій Британії користуйтеся лише платним ключем.</translation>
     </message>
     <message>
-        <source>Test Cloud AI token</source>
-        <translation>Перевірити токен Cloud AI</translation>
+        <source>Paid Gemini key</source>
+        <translation>Платний ключ Gemini</translation>
+    </message>
+    <message>
+        <source>From another Google project with billing. You pay Google for these translations, and Google does not use your texts to improve its products.</source>
+        <translation>З іншого проєкту Google, де ввімкнено білінг. За ці переклади ви платите Google, і він не використовує ваші тексти для покращення своїх продуктів.</translation>
+    </message>
+    <message>
+        <source>Both keys</source>
+        <translation>Обидва ключі</translation>
+    </message>
+    <message>
+        <source>Check the keys</source>
+        <translation>Перевірити ключі</translation>
+    </message>
+    <message>
+        <source>No key yet?</source>
+        <translation>Ще немає ключа?</translation>
+    </message>
+    <message>
+        <source>Get a key from Google</source>
+        <translation>Отримати ключ у Google</translation>
+    </message>
+    <message>
+        <source>Provided by %1</source>
+        <translation>Задано через %1</translation>
     </message>
     <message>
         <source>There are unsaved changes</source>
@@ -3422,6 +3450,14 @@
         <translation>Не вдалося ввімкнути комбінацію для знімка екрана.</translation>
     </message>
     <message>
+        <source>Add a Gemini key in Settings</source>
+        <translation>Додайте ключ Gemini в налаштуваннях</translation>
+    </message>
+    <message>
+        <source>Using Gemini</source>
+        <translation>Використовується Gemini</translation>
+    </message>
+    <message>
         <source>Not available in AI mode.</source>
         <translation>Недоступно в режимі AI.</translation>
     </message>
@@ -3460,14 +3496,6 @@
     <message>
         <source>Could not open the application log.</source>
         <translation>Не вдалося відкрити журнал програми.</translation>
-    </message>
-    <message>
-        <source>Add a Cloud AI server URL and token in Settings</source>
-        <translation>Додайте URL сервера і токен Cloud AI в налаштуваннях</translation>
-    </message>
-    <message>
-        <source>Using Cloud AI</source>
-        <translation>Використовується Cloud AI</translation>
     </message>
 </context>
 <context>
@@ -3707,10 +3735,6 @@
     <message>
         <source>DeepL API</source>
         <translation>API DeepL</translation>
-    </message>
-    <message>
-        <source>Cloud AI</source>
-        <translation>Cloud AI</translation>
     </message>
     <message>
         <source>File translation · Segments completed {processed} of {total}</source>

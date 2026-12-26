@@ -5,11 +5,9 @@ from threading import Event
 from unittest.mock import Mock
 
 import pytest
-from pydantic import AnyHttpUrl
 from pytestqt.qtbot import QtBot
 
 from dlx_tray.config import Settings
-from dlx_tray.contracts.cloud_v1 import MeResponse
 from dlx_tray.core.models import AuthError, CloudAuthError, Formality, ProviderUnavailableError
 from dlx_tray.ui.settings_controller import Credentials, SettingsController
 
@@ -68,7 +66,6 @@ def test_invalid_values_are_not_saved() -> None:
         assert settings.message.startswith("Enter a retry count")
         settings.edit(name, good)
     for name, bad, good in (
-        ("cloud_url", "http://cloud.example", ""),
         ("selection_hotkey", "Ctrl+Y", "ctrl+shift+k"),
         ("capture_hotkey", "Ctrl+C,C", "ctrl+shift+k"),
         ("capture_hotkey", "ctrl+shift+k", "ctrl+shift+m"),
@@ -97,12 +94,12 @@ def test_overrides_and_unedited_values_survive_saving(
     check = Mock()
     settings = SettingsController(
         original,
-        Credentials("env-key", True, "env-token", True),
+        Credentials("env-key", True, {"free": "env-token", "paid": None}, frozenset({"free"})),
         save=save,
         check_key=check,
     )
     assert settings.is_overridden("chunk_size")
-    assert not settings.values["api_key"] and not settings.values["cloud_token"]
+    assert not settings.values["api_key"] and not settings.values["gemini_free_key"]
     settings.check_key()
     _wait(qtbot, settings)
     check.assert_called_once_with("env-key")
@@ -120,7 +117,7 @@ def test_overrides_and_unedited_values_survive_saving(
     assert updated.is_overridden("chunk_size") and updated.chunk_size == 1500
     assert updated.request_delay == 0.0625 and updated.formality is Formality.MORE
     assert updated.history_limit == 125 and not updated.history_enabled
-    assert key == "env-key" and updated.cloud_api_token.get_secret_value() == "env-token"
+    assert key == "env-key" and updated.gemini_free_key.get_secret_value() == "env-token"
     assert "env-key" not in repr(settings.credentials)
     assert "env-token" not in repr(settings.credentials)
     settings.edit("request_delay", 0.5)
@@ -128,35 +125,47 @@ def test_overrides_and_unedited_values_survive_saving(
     assert save.call_args.args[0].request_delay == 0.5
 
 
-def test_cloud_check_keeps_the_cache_epoch_for_the_checked_server(qtbot: QtBot) -> None:
-    account = MeResponse(
-        label="Fixture",
-        allow_deep_tier=True,
-        daily_chars_remaining=10,
-        monthly_chars_remaining=20,
-        cache_epoch="b" * 12,
-    )
-    check = Mock(side_effect=[account, CloudAuthError, OSError])
+def test_both_gemini_keys_are_checked_and_must_differ(qtbot: QtBot) -> None:
+    check = Mock(side_effect=[None, CloudAuthError, ProviderUnavailableError])
     save = Mock(return_value=None)
-    original = Settings(cloud_url=AnyHttpUrl("https://old.example"))
     settings = SettingsController(
-        original, Credentials(), save=save, check_key=Mock(), check_cloud_token=check
+        Settings(), Credentials(), save=save, check_key=Mock(), check_gemini_key=check
     )
-    assert not settings.can_check_cloud
-    settings.edit("cloud_token", "token")
-    settings.edit("cloud_url", "https://new.example")
-    settings.check_cloud()
+    rejected: list[str] = []
+    settings.field_rejected.connect(rejected.append)
+    assert not settings.can_check_gemini
+    settings.edit("gemini_free_key", " first ")
+    settings.edit("gemini_paid_key", "second")
+    settings.check_gemini()
     _wait(qtbot, settings)
-    check.assert_called_once_with("https://new.example/", "token")
-    assert "10 characters left today and 20 this month" in settings.cloud_message
+    assert [item.args for item in check.call_args_list] == [("first",), ("second",)]
+    assert settings.gemini_message.splitlines() == [
+        "Google accepted the free key.",
+        "Google rejected the paid key.",
+    ]
+    settings.edit("gemini_free_key", "")
+    assert not settings.gemini_message
+    settings.check_gemini()
+    _wait(qtbot, settings)
+    assert settings.gemini_message == "Could not verify the paid key."
+    settings.edit("gemini_free_key", "second")
     settings.save()
-    assert save.call_args.args[0].cloud_cache_epoch == "b" * 12
-    for message in ("rejected the token", "Could not verify"):
-        settings.check_cloud()
-        _wait(qtbot, settings)
-        assert message in settings.cloud_message
-    settings.edit("cloud_url", "")
-    assert not settings.cloud_message
+    assert rejected == ["gemini_paid_key"] and "two different" in settings.gemini_message
+    save.assert_not_called()
+    settings.edit("gemini_free_key", "")
+    settings.save()
+    updated = save.call_args.args[0]
+    assert updated.gemini_free_key is None
+    assert updated.gemini_paid_key.get_secret_value() == "second"
+
+
+def test_equal_stored_keys_do_not_block_other_settings() -> None:
+    save = Mock(return_value=None)
+    stored = Credentials(gemini_keys={"free": "same", "paid": "same"})
+    settings = SettingsController(Settings(), stored, save=save, check_key=Mock())
+    settings.edit("retries", "1")
+    settings.save()
+    assert save.call_args.args[0].retries == 1
 
 
 def test_autostart_changes_only_after_a_successful_save() -> None:
