@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import gc
 import os
+import socket
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
@@ -29,6 +31,24 @@ def isolated_app_data(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("APPDATA", str(tmp_path_factory.mktemp("appdata")))
         yield
+
+
+@pytest.fixture(autouse=True)
+def no_internet(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A test that forgets its fake must not ask Google, DLX or GitHub for real."""
+    asked: list[str] = []
+    real = socket.getaddrinfo
+
+    def getaddrinfo(host: Any, *args: Any, **options: Any) -> Any:
+        name = host.decode() if isinstance(host, bytes) else host
+        if name in (None, "", "localhost", "127.0.0.1", "::1"):
+            return real(host, *args, **options)
+        asked.append(name)
+        raise socket.gaierror(socket.EAI_NONAME, "No internet in tests")
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    yield
+    assert not asked, f"A test wanted to reach {asked}"
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
