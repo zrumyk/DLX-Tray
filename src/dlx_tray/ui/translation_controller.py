@@ -172,6 +172,8 @@ class TranslationController(QObject):
         # What the running translation with AI, or the last one, has cost.
         self.job_cost: JobCost | None = None
         self._costs: dict[QTextDocument, JobCost | None] = {}
+        # Sources whose translation lacks a part, which is no reason to hide what it cost.
+        self._partly: set[QTextDocument] = set()
         self._count_timer = QTimer(self)
         self._count_timer.setSingleShot(True)
         self._count_timer.setInterval(_COUNT_DELAY_MS)
@@ -215,6 +217,7 @@ class TranslationController(QObject):
     def _source_edited(self) -> None:
         # The language can be detected before the loader has put in the rest of a long text.
         if not self.is_loading:
+            self._partly.discard(self.source_document)
             self.detected_source = None
             self._translated.pop(self.source_document, None)
         # Count a short text at once and a long one after a pause in editing.
@@ -267,7 +270,8 @@ class TranslationController(QObject):
 
     def cost_of(self, document: QTextDocument) -> JobCost | None:
         """What the present translation of a source has cost, if this session knows it."""
-        return self._costs.get(document) if self._current(document) is not None else None
+        shown = document in self._partly or self._current(document) is not None
+        return self._costs.get(document) if shown else None
 
     def detected_for(self, document: QTextDocument) -> Language | None:
         if document is self.source_document:
@@ -461,6 +465,7 @@ class TranslationController(QObject):
         document = self.source_document if document is None else document
         self._missing_terms[document] = missing_terms
         self._made_with[document] = made_with
+        self._partly.discard(document)
         self._costs[document] = cost
         self._hinted[document] = made_with.glossaries if made_with is not None else ()
         self._translated[document] = Translation(
@@ -684,6 +689,7 @@ class TranslationController(QObject):
         self._running_glossaries = None if self.ai_mode else options.term_glossaries
         self.started.emit()
         self._translated.pop(self.source_document, None)
+        self._partly.discard(self.source_document)
         self._rendered_chars = 0
         self._clear_detected()
         self.result_document.clear()
@@ -758,6 +764,7 @@ class TranslationController(QObject):
             reads_pictures=self.translates_pictures,
         )
         if cost is not None:
+            worker.cost = cost
             worker.request_reported.connect(self._count_request)
         worker.dlx_rate_limited.connect(self._show_rate_limit)
         worker.retry_wait_started.connect(self._start_retry_wait)
@@ -899,6 +906,10 @@ class TranslationController(QObject):
     def _show_text_result(self, result: JobResult) -> None:
         source_text = document_text(self.source_document)
         self._append_result(result.text)
+        if self.job_cost is not None and (result.cancelled or None in result.chunk_providers):
+            self._partly.add(self.source_document)
+            self._costs[self.source_document] = self.job_cost
+            self.state_changed.emit()
         if result.cancelled:
             return
         if result.annotations is not None:

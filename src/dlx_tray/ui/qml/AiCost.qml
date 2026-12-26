@@ -17,7 +17,7 @@ Rectangle {
     border.width: cost.paid || Theme.contrast ? 1 : 0
     border.color: Theme.gold
     Accessible.role: Accessible.StaticText
-    Accessible.name: qsTr("AI · %1").arg(cost.text ?? "")
+    Accessible.name: cost.text ? qsTr("AI · %1").arg(cost.text) : qsTr("AI")
 
     ThemedText {
         id: label

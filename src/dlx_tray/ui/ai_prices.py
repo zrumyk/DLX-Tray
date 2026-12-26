@@ -4,17 +4,31 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from time import time
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
 from dlx_tray.core.models import AnalysisTier, PriceRange, TranslationError, TranslationOptions
 from dlx_tray.providers.gemini import GeminiTranslator, expected_price, search_price
-from dlx_tray.providers.gemini_usage import GeminiLimits, PlanUsage
+from dlx_tray.providers.gemini_usage import GeminiLimits, PlanUsage, google_day
 from dlx_tray.secrets import GeminiPlan
 from dlx_tray.ui.ai_cost import dollars, expectation
 from dlx_tray.ui.ai_tools import AiTools
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.translation_controller import TranslationController
+
+_OLD_SECONDS = 60
+
+
+def _until_next_count(free: PlanUsage | None) -> int:
+    """The milliseconds until a count of today begins again: here, at Google or after a hold."""
+    now = time()
+    tomorrow = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0)
+    ends = [(tomorrow + timedelta(days=1)).timestamp(), google_day(now)[1]]
+    if free is not None and free.resets_at is not None:
+        ends.append(free.resets_at)
+    return max(1_000, round(1_000 * (min(ends) - now)) + 1_000)
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +57,14 @@ class AiPrices(QObject):
         self._translator: GeminiTranslator | None = None
         self._limits = GeminiLimits()
         self._usage: dict[GeminiPlan, PlanUsage] = {}
-        self._known: tuple[Content, TranslationOptions, PriceRange] | None = None
+        # The prices of the present content, for the choices that were asked for.
+        self._priced = Content()
+        self._known: dict[TranslationOptions, PriceRange] = {}
+        self._read_at = 0.0
+        # Tomorrow the counts start again, also in an app that nobody touches.
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self.refresh)
         tools.changed.connect(self.changed)
         tools.mode_changed.connect(self.refresh)
         translation.operations.busy_changed.connect(self._work_changed)
@@ -61,13 +82,22 @@ class AiPrices(QObject):
     def refresh(self) -> None:
         """Read the use of the keys again. Only a page with AI shows it."""
         self._usage = {}
+        self._timer.stop()
         if self._translator is not None and self._translation.ai_mode:
             try:
                 self._usage = self._translator.summary()
+                self._read_at = time()
+                self._timer.start(_until_next_count(self._usage.get("free")))
             except TranslationError:
                 # The next request says the same as an error, and nothing is sent before.
                 self._usage = {}
         self.changed.emit()
+
+    @Slot()
+    def refresh_old(self) -> None:
+        """Read the use again when the user comes back. Timers rest in a sleeping computer."""
+        if self._usage and time() - self._read_at > _OLD_SECONDS:
+            self.refresh()
 
     # The keys
 
@@ -87,20 +117,24 @@ class AiPrices(QObject):
         content = self._content()
         if not any(content.parts):
             return None
-        if self._known is None or self._known[:2] != (content, options):
+        if content != self._priced:
+            self._priced, self._known = content, {}
+        if options not in self._known:
+            flex = self._translation.page == "files" and self._limits.flex_files
             # Two files never share a request.
-            price = sum(
-                (expected_price(lengths, options) for lengths in content.parts),
+            self._known[options] = sum(
+                (expected_price(lengths, options, flex=flex) for lengths in content.parts),
                 PriceRange(0.0, 0.0),
             )
-            self._known = content, options, price
-        return self._known[2]
+        return self._known[options]
 
     @qt_property(str, notify=changed)
     def price(self) -> str:
         """What stands beside the button that translates."""
+        if not self._tools.ai_mode:
+            return ""
         plans, price = self._plans, self._price(self._tools.options)
-        if price is None or not self._tools.ai_mode:
+        if price is None:
             return ""
         if not plans:
             has_free = self._translator is not None and "free" in self._translator.plans
@@ -119,6 +153,8 @@ class AiPrices(QObject):
     @qt_property(str, notify=changed)
     def brief(self) -> str:
         """The same for a narrow page."""
+        if not self._tools.ai_mode:
+            return ""
         price = self._price(self._tools.options)
         if price is None or not {"free", "paid"} <= self._plans:
             return self.price

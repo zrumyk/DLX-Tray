@@ -431,6 +431,7 @@ class Shell(QObject):
         if not roots or not isinstance(roots[0], QQuickWindow):
             raise RuntimeError("Could not load the QML interface")
         self.window = roots[0]
+        self.window.activeChanged.connect(self.prices.refresh_old)
         self._frame: WindowFrame | None = None
         if QGuiApplication.platformName() == "windows":
             from dlx_tray.ui.window_frame import WindowFrame
@@ -1272,9 +1273,9 @@ class Shell(QObject):
     def text_cost(self) -> dict[str, object]:
         """The sign under a translation by AI: which key answered and what it cost."""
         shown = self.translation.present(self._source_text)
-        if shown is None or "cloud_ai" not in shown.provider:
-            return {}
         cost = self.translation.cost_of(self._source_text)
+        if cost is None and (shown is None or "cloud_ai" not in shown.provider):
+            return {}
         if cost is None:
             # From the history, which keeps no money.
             return {"text": "", "brief": "", "paid": False}

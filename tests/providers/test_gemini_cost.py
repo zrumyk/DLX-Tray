@@ -234,3 +234,22 @@ def test_the_search_for_terms_has_a_price(deep: bool) -> None:
     )
     price = search_price(len(text), deep=deep)
     assert price.guarded == pytest.approx(_expected(extraction_call(request)).usd, rel=0.06)
+
+
+def test_a_listener_that_fails_loses_no_paid_answer(
+    respx_mock: respx.MockRouter, usage: GeminiUsage, caplog: pytest.LogCaptureFixture
+) -> None:
+    respx_mock.post(URL).mock(side_effect=translate_all)
+
+    def fail(_report: RequestReport) -> None:
+        raise RuntimeError("private")
+
+    job = TranslationJob(translator=GeminiTranslator(PAID, usage), request_delay=0)
+    result = job.run("One", Language.EN, Language.UK, on_request=fail)
+    assert result.text == "Translated One" and "private" not in caplog.text
+
+
+def test_flex_halves_only_the_usual_price() -> None:
+    full = expected_price([5_000], TranslationOptions())
+    half = expected_price([5_000], TranslationOptions(), flex=True)
+    assert half.usual == pytest.approx(full.usual / 2) and half.guarded == full.guarded

@@ -112,14 +112,14 @@ Popup {
                 id: deep
                 name: "ai_deep"
                 title: qsTr("More careful")
-                details: panel.prices.deep_note
+                details: panel.visible ? panel.prices.deep_note : ""
                 chosen: panel.tools.deep
                 onChanged: chosen => panel.tools.set_deep(chosen)
             }
             Choice {
                 name: "ai_editorial"
                 title: qsTr("Editorial check")
-                details: panel.prices.check_note
+                details: panel.visible ? panel.prices.check_note : ""
                 chosen: panel.tools.editorial_check
                 onChanged: chosen => panel.tools.set_editorial_check(chosen)
             }
@@ -161,7 +161,7 @@ Popup {
                 ThemedText {
                     objectName: "ai_extract_price"
                     Layout.fillWidth: true
-                    text: panel.prices.search_note
+                    text: panel.visible ? panel.prices.search_note : ""
                     color: Theme.muted
                     font.pixelSize: Theme.noteText
                     wrapMode: Text.Wrap

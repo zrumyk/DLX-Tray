@@ -19,8 +19,12 @@ from dlx_tray.config import UiLanguage
 from dlx_tray.core.models import PriceRange, RequestReport
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RetryPolicy
+from dlx_tray.providers.gemini import GeminiTranslator
 from dlx_tray.providers.gemini_usage import GeminiLimits
+from dlx_tray.services.cache import TranslationCache
+from dlx_tray.ui import ai_prices
 from dlx_tray.ui.ai_cost import JobCost, cents, expectation
+from dlx_tray.ui.ai_prices import Content
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.shell import Shell
 
@@ -67,6 +71,32 @@ def test_a_price_has_a_usual_and_a_rare_side(
             assert expectation(PriceRange(*price)).replace("\u00a0", " ") == expected
 
 
+@pytest.mark.parametrize(
+    ("usd", "english", "ukrainian"),
+    [
+        (0.006, "up to 0.6 cents", "до 0,6 цента"),
+        (0.01, "up to 1 cent", "до 1 цента"),
+        (0.02, "up to 2 cents", "до 2 центів"),
+        (0.21, "up to 21 cents", "до 21 цента"),
+        (0.22, "up to 22 cents", "до 22 центів"),
+        (1.2, "up to $1.20", "до $1,20"),
+    ],
+)
+def test_the_most_that_something_costs_has_its_own_forms(
+    qapp: QApplication, usd: float, english: str, ukrainian: str
+) -> None:
+    for language, expected in zip(LANGUAGES, (english, ukrainian), strict=True):
+        with interface_language(qapp, language):
+            assert cents(usd, limit=True) == expected
+
+
+def test_twenty_one_is_singular_in_ukrainian(qapp: QApplication) -> None:
+    with interface_language(qapp, "uk"):
+        assert expectation(PriceRange(0.21, 0.5)) == "близько\u00a021 цента, рідко\u00a050"
+        assert expectation(PriceRange(0.21, 0.21)) == "близько\u00a021 цента"
+        assert expectation(PriceRange(0.11, 0.11)) == "близько\u00a011 центів"
+
+
 def _cost(*reports: RequestReport) -> JobCost:
     cost = JobCost()
     for report in reports:
@@ -81,8 +111,13 @@ def test_a_job_adds_up_its_requests() -> None:
     assert _cost(free).text == "free" and _cost(free).amount == ""
     assert _cost(paid).text == "paid, 0.6 cents"
     assert _cost(free, paid).text == "partly paid, 0.6 cents"
-    # A silent free key was no help, but it was not refused either, and it costs nothing.
-    assert _cost(RequestReport(1, "free", "refused"), paid).text == "paid, 0.6 cents"
+    # A silent or refused free key was no help, so the paid one has done it alone.
+    for state in ("lost", "refused"):
+        assert _cost(RequestReport(1, "free", state), paid).text == "paid, 0.6 cents"
+    assert _cost(RequestReport(1, "free", "lost")).text == "free"
+    # A number of a deleted record can come back in another job.
+    refused = _cost(RequestReport(2, "paid", "refused"))
+    assert JobCost.total([_cost(paid), refused, _cost(paid)]).amount == "1.2 cents"
     assert _cost(paid, lost).text == "paid, up to 4.6 cents"
     sent = RequestReport(4, "free", "sent", exact=False)
     assert _cost(sent).working == "free" and _cost(paid).working is None
@@ -218,3 +253,109 @@ def test_files_name_their_price_and_their_cost(
     words = [queue.describe(entry)["words"] for entry in queue.entries]
     assert words == ["Translated, not saved · paid, 0.3 cents"] * 2
     assert queue.cost == "0.7 cents" and _text(shell, "ai_price") == "Together: 0.7 cents"
+
+
+@respx.mock
+def test_a_skipped_part_does_not_hide_the_money(
+    shell: Shell, qtbot: QtBot, connect: Connect
+) -> None:
+    first, second = "One " * 2_900, "Two " * 2_900
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if "Two" in request.content.decode():
+            return httpx.Response(400, json={"error": {"message": "scripted"}})
+        return translate_all(request)
+
+    gemini_route(respx, "translate").mock(side_effect=respond)
+    use_ai(shell)
+    connect(paid="b")
+    shell.translation.source_document.setPlainText(f"{first}\n\n{second}")
+    click(shell, "translate")
+    qtbot.waitUntil(lambda: bool(shell.failure))
+    shell.answer_failure("skip")
+    qtbot.waitUntil(lambda: not shell.is_busy)
+    assert shell.text_cost["text"] == "paid, 0.3 cents"
+    shell.translation.source_document.setPlainText("Other")
+    assert not shell.text_cost
+
+
+@respx.mock
+def test_a_repeated_file_keeps_its_first_cost_and_a_cached_one_is_free(
+    shell: Shell, qtbot: QtBot, connect: Connect, tmp_path: Path
+) -> None:
+    client = gemini_client(tmp_path, paid="b")
+    job = TranslationJob(
+        translator=client,
+        request_delay=0,
+        retry_policy=RetryPolicy(max_attempts=1),
+        cache=TranslationCache(tmp_path / "cache.db"),
+    )
+    fails = [True]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if "Two" in request.content.decode() and fails.pop() if fails else False:
+            return httpx.Response(400, json={"error": {"message": "scripted"}})
+        return translate_all(request)
+
+    gemini_route(respx, "translate").mock(side_effect=respond)
+    texts = {"one": "One " * 2_900 + "\n\n" + "Two " * 2_900, "again": "One " * 2_900}
+    paths = []
+    for name, text in texts.items():
+        path = tmp_path / f"{name}.txt"
+        path.write_text(text, encoding="utf-8")
+        paths.append(QUrl.fromLocalFile(str(path)))
+    open_page(shell, "files")
+    use_ai(shell)
+    shell.set_dlx_connection("Using Gemini", job, select_job=lambda _options, _ai: job)
+    shell.set_ai_prices(client, GeminiLimits())
+    shell.open_files(paths)
+    queue = shell.files.queue
+    qtbot.waitUntil(lambda: queue.waiting == 2 and not shell.is_busy)
+    click(shell, "list_translate")
+    qtbot.waitUntil(lambda: not queue.running and not shell.is_busy)
+    first, cached = queue.entries
+    assert (first.state, cached.state) == ("failed", "done")
+    assert queue.describe(cached)["words"] == "Translated, not saved · free, from the cache"
+    assert queue.cost == "0.3 cents"
+    shell.translate_again(first.key)
+    qtbot.waitUntil(lambda: not queue.running and not shell.is_busy)
+    assert queue.describe(first)["words"] == "Translated, not saved · paid, 0.7 cents"
+    assert queue.cost == "0.7 cents"
+
+
+def test_many_files_do_not_slow_every_signal(
+    shell: Shell, connect: Connect, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[object] = []
+
+    def count(lengths: object, options: object, **_flex: bool) -> PriceRange:
+        calls.append(lengths)
+        return PriceRange(0.01, 0.04)
+
+    monkeypatch.setattr(ai_prices, "expected_price", count)
+    parts = tuple((100 + number,) for number in range(50))
+    monkeypatch.setattr(shell.prices, "_content", lambda: Content(parts))
+    shell.prices.changed.emit()
+    # A page without AI asks for no price at all.
+    assert not calls
+    use_ai(shell)
+    connect(paid="b")
+    for _ in range(20):
+        shell.prices.changed.emit()
+        assert shell.prices.price and shell.prices.deep_note and shell.prices.check_note
+    assert len(calls) == 3 * len(parts)
+
+
+def test_the_counts_of_yesterday_are_read_again(
+    shell: Shell, connect: Connect, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_ai(shell)
+    connect(free="a")
+    read: list[int] = []
+    summary = GeminiTranslator.summary
+    monkeypatch.setattr(GeminiTranslator, "summary", lambda self: read.append(1) or summary(self))
+    shell.prices.refresh_old()
+    assert not read
+    shell.prices._read_at -= 3_600
+    shell.prices.refresh_old()
+    assert len(read) == 1 and 0 < shell.prices._timer.remainingTime() <= 86_402_000

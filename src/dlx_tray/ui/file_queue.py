@@ -31,7 +31,6 @@ from dlx_tray.core.models import (
     Language,
     ProviderUnavailableError,
     RateLimitedError,
-    RequestReport,
     TranslationError,
 )
 from dlx_tray.core.pipeline import FailureAction
@@ -94,8 +93,8 @@ class _Entry:
     characters: int = 0
     # The length of every paragraph.
     lengths: tuple[int, ...] = ()
-    # What AI has cost for it.
-    cost: JobCost | None = None
+    # What AI has cost for it, with every try.
+    costs: list[JobCost] = field(default_factory=list)
     # Why it failed or cannot be read.
     problem: str = ""
     share: float = 0.0
@@ -305,8 +304,9 @@ class FileQueue(QObject):
             "saved": self.tr("Saved"),
             "cancelled": self.tr("Cancelled"),
         }.get(entry.state, entry.problem)
-        if entry.cost is not None:
-            words = " · ".join(filter(None, (words, self._cost_words(entry, entry.cost))))
+        if entry.costs:
+            cost = self._cost_words(entry, JobCost.total(entry.costs))
+            words = " · ".join(filter(None, (words, cost)))
         return {
             "key": entry.key,
             "kind": file_kind(entry.path.suffix),
@@ -330,11 +330,7 @@ class FileQueue(QObject):
     @qt_property(str, notify=changed)
     def cost(self) -> str:
         """What AI has cost for all files of the list together."""
-        total = JobCost()
-        for entry in self.entries:
-            if entry.cost is not None:
-                total.reports |= entry.cost.reports
-        return total.amount
+        return JobCost.total(cost for entry in self.entries for cost in entry.costs).amount
 
     @property
     def lengths(self) -> tuple[tuple[int, ...], ...]:
@@ -631,8 +627,9 @@ class FileQueue(QObject):
         entry.state, entry.share, entry.problem = "working", 0.0, ""
         entry.languages = self._languages
         entry.with_pictures = self._translates_pictures
-        entry.cost = None
-        worker.request_reported.connect(self._count_request)
+        if worker.cost is not None:
+            entry.costs.append(worker.cost)
+            worker.request_reported.connect(self._request_changed)
         worker.pictures_read.connect(self._show_reading)
         worker.progress.connect(self._show_progress)
         worker.retry_wait_started.connect(self._wait_started)
@@ -649,13 +646,10 @@ class FileQueue(QObject):
         number = self.entries.index(entry) + 1 if entry in self.entries else 1
         return self.tr("File {number} of {total}").format(number=number, total=len(self.entries))
 
-    @Slot(object)
-    def _count_request(self, report: RequestReport) -> None:
-        entry = self._current
-        if entry is not None:
-            entry.cost = entry.cost or JobCost()
-            entry.cost.add(report)
-            self._update(entry)
+    @Slot()
+    def _request_changed(self) -> None:
+        if self._current is not None:
+            self._update(self._current)
 
     @Slot(int, int)
     def _show_reading(self, number: int, total: int) -> None:

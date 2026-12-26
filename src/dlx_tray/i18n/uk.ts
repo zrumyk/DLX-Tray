@@ -64,9 +64,28 @@
         <translation>менше ніж 0,1 цента</translation>
     </message>
     <message>
+        <source>up to {count} cents</source>
+        <comment>with a fraction</comment>
+        <translation>до {count} цента</translation>
+    </message>
+    <message>
         <source>{count} cents</source>
         <comment>with a fraction</comment>
         <translation>{count} цента</translation>
+    </message>
+    <message>
+        <source>up to {count} cent</source>
+        <translation>до {count} цента</translation>
+    </message>
+    <message>
+        <source>up to {count} cents</source>
+        <comment>twenty-one and so on</comment>
+        <translation>до {count} цента</translation>
+    </message>
+    <message>
+        <source>up to {count} cents</source>
+        <comment>two and more</comment>
+        <translation>до {count} центів</translation>
     </message>
     <message>
         <source>{count} cent</source>
@@ -96,20 +115,32 @@
         <translation>близько {count} цента</translation>
     </message>
     <message>
-        <source>about {count} cents</source>
-        <translation>близько {count} центів</translation>
-    </message>
-    <message>
         <source>about {count} cent, rarely {most}</source>
         <translation>близько {count} цента, рідко {most}</translation>
     </message>
     <message>
-        <source>about {count} cents, rarely {most}</source>
-        <translation>близько {count} центів, рідко {most}</translation>
-    </message>
-    <message>
         <source>up to {cost}</source>
         <translation>до {cost}</translation>
+    </message>
+    <message>
+        <source>about {count} cents</source>
+        <comment>twenty-one and so on</comment>
+        <translation>близько {count} цента</translation>
+    </message>
+    <message>
+        <source>about {count} cents</source>
+        <comment>two and more</comment>
+        <translation>близько {count} центів</translation>
+    </message>
+    <message>
+        <source>about {count} cents, rarely {most}</source>
+        <comment>twenty-one and so on</comment>
+        <translation>близько {count} цента, рідко {most}</translation>
+    </message>
+    <message>
+        <source>about {count} cents, rarely {most}</source>
+        <comment>two and more</comment>
+        <translation>близько {count} центів, рідко {most}</translation>
     </message>
     <message>
         <source>partly paid, {cost}</source>
