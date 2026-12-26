@@ -106,7 +106,7 @@ QtObject {
     readonly property int focusWidth: 2
     readonly property int controlHeight: 34
     readonly property int barHeight: 48
-    readonly property int entryWidth: 42
+    readonly property int entryWidth: 39
     readonly property int sideEntryWidth: 38
     readonly property int windowButtonWidth: 46
     // What stays free in the bar to move the window.

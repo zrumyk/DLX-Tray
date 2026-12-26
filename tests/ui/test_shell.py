@@ -87,8 +87,8 @@ def test_theme_colours_have_enough_contrast(shell: Shell) -> None:
 
 def test_bar_opens_pages_with_mouse_and_keyboard(shell: Shell, qtbot: QtBot) -> None:
     window = shell.window
-    # Until AI returns, only the settings name it.
-    assert not item(shell, "nav_ai").isVisible()
+    # AI is off at every start.
+    assert item(shell, "nav_ai").property("text") == "AI: off"
     assert not item(shell, "ai_register").isVisible()
     assert item(shell, "source_languages").isVisible()
     click(shell, "nav_about")
@@ -100,6 +100,7 @@ def test_bar_opens_pages_with_mouse_and_keyboard(shell: Shell, qtbot: QtBot) -> 
     assert not item(shell, "nav_about").property("framed")
     for key, name in (
         (Qt.Key.Key_Left, "nav_settings"),
+        (Qt.Key.Key_Left, "nav_ai"),
         (Qt.Key.Key_Left, "nav_glossaries"),
         (Qt.Key.Key_Home, "nav_text"),
         (Qt.Key.Key_Left, "nav_text"),
