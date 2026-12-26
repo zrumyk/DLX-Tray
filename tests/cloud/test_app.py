@@ -61,7 +61,7 @@ def test_polish_is_metered_and_never_writes_to_shared_cache(
     assert not harness.db.data.get("translation_cache")
     call = harness.sdk.calls[-1]
     assert call["model"] == harness.settings.model and call["store"] is False
-    assert call["generation_config"] == {"thinking_level": "medium", "max_output_tokens": 32_768}
+    assert call["generation_config"] == {"thinking_level": "low", "max_output_tokens": 32_768}
     assert json.loads(str(call["input"]))["pairs"][1] == {
         "index": 7,
         "source": "Clean prose",

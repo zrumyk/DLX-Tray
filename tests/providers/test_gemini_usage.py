@@ -567,7 +567,7 @@ def test_draft_is_not_paid_for_when_its_check_cannot_follow(
     respx_mock: respx.MockRouter, usage: GeminiUsage, clock: Clock
 ) -> None:
     route = respx_mock.post(URL).mock(side_effect=translate_all)
-    client = GeminiTranslator(ONLY_PAID, usage, GeminiLimits(daily_usd=0.06))
+    client = GeminiTranslator(ONLY_PAID, usage, GeminiLimits(daily_usd=0.04))
     dispatch = RequestDispatch(Event(), 0, 1, clock.sleep)
     block = ContextBlock((IndexedSegment(0, "Text"),))
     options = TranslationOptions(editorial_check=True)

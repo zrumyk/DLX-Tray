@@ -99,7 +99,7 @@ Send the personal token in the `Authorization: Bearer …` header of `/v1` reque
   placeholders around link labels.
 - `POST /v1/polish` accepts a translation block and its positional `drafts` array. It returns
   only indexed repairs with reasons. An empty `repairs` array keeps the entire draft.
-  It uses medium thinking and charges standard quota units for source, draft, and
+  It uses low thinking and charges standard quota units for source, draft, and
   forwarded context. The editorial check never uses a shared cache.
 
 Update the proxy before using the expanded term review, AI DOCX links, or editorial checks

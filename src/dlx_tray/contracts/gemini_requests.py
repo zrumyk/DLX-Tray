@@ -301,7 +301,8 @@ def polish_call(request: PolishRequest, glossaries: Glossaries) -> GeminiCall[Po
         },
         response_model=PolishResponse,
         schema=PolishResponse.model_json_schema(),
-        thinking_level="medium",
+        # Medium found no more faults in the acceptance of v4.9.0 and cost half as much again.
+        thinking_level="low",
         is_valid=lambda response: response.matches(request),
     )
 
