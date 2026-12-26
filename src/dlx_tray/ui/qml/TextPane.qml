@@ -27,6 +27,8 @@ Item {
     property var paste: (start, end) => false
     // Commits an unfinished input method text before another change.
     property var finishInput: () => {}
+    // The notes of AI whose places are marked, or nothing.
+    property var notes: null
 
     signal cursorMoved(position: int)
 
@@ -52,6 +54,13 @@ Item {
     }
     function takeFocus(): void {
         area.forceActiveFocus();
+    }
+    Connections {
+        target: pane.notes
+        // Brings the place of a note into sight, without a cursor.
+        function onPlace_requested(position: int): void {
+            flick.reveal(area.positionToRectangle(position));
+        }
     }
 
     Flickable {
@@ -122,6 +131,15 @@ Item {
             id: rewrap
             interval: 150
             onTriggered: area.width = flick.width
+        }
+        Loader {
+            active: pane.notes !== null
+            anchors.fill: area
+            sourceComponent: NoteMarks {
+                words: area
+                view: flick
+                notes: pane.notes
+            }
         }
         TextEdit {
             id: area
@@ -203,6 +221,9 @@ Item {
             PointHandler {
                 id: press
                 acceptedButtons: Qt.LeftButton
+                // The first click also brings the focus, and the cursor has moved before that.
+                onActiveChanged: if (!active)
+                    pane.cursorMoved(area.selectionStart)
             }
             TapHandler {
                 acceptedButtons: Qt.RightButton

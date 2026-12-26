@@ -21,7 +21,11 @@ Rectangle {
     // The buttons wait until the first files are open.
     property bool opens: true
 
+    // The file whose notes stand beside the list.
+    property int notesOf: 0
+
     signal addRequested
+    signal notesRequested(key: int)
     signal glossariesRequested
 
     // The button for the next step.
@@ -183,6 +187,7 @@ Rectangle {
             required property string words
             required property real share
             required property bool outdated
+            required property int notes
             readonly property bool works: ["images", "working", "paused", "stopping"].includes(state_name)
             readonly property bool warns: ["bad", "wordless", "failed", "paused"].includes(state_name)
             readonly property bool translated: state_name === "done" || state_name === "saved"
@@ -289,6 +294,18 @@ Rectangle {
                     glyphColor: Theme.muted
                     hint: qsTr("What stays as it is in %1").arg(row.name)
                     onClicked: sheet.shell.show_listed_left(row.key)
+                    onVisualFocusChanged: row.reveal(visualFocus)
+                }
+                ActionButton {
+                    objectName: "row_notes"
+                    visible: row.translated && row.notes > 0
+                    quiet: true
+                    current: sheet.notesOf === row.key
+                    glyph: "\uE70B"
+                    glyphColor: Theme.ai
+                    text: sheet.narrow ? row.notes : qsTr("Notes: %1").arg(row.notes)
+                    hint: qsTr("Notes for %1").arg(row.name)
+                    onClicked: sheet.notesRequested(row.key)
                     onVisualFocusChanged: row.reveal(visualFocus)
                 }
                 ActionButton {

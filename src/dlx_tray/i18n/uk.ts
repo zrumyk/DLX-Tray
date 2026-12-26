@@ -147,6 +147,11 @@
         <translation>уже {cost}</translation>
     </message>
     <message>
+        <source>free</source>
+        <comment>narrow</comment>
+        <translation>0 центів</translation>
+    </message>
+    <message>
         <source>partly paid, {cost}</source>
         <translation>частково платно, {cost}</translation>
     </message>
@@ -1317,6 +1322,14 @@
         <translation>Що лишилося без змін у %1</translation>
     </message>
     <message>
+        <source>Notes: %1</source>
+        <translation>Нотатки: %1</translation>
+    </message>
+    <message>
+        <source>Notes for %1</source>
+        <translation>Нотатки до %1</translation>
+    </message>
+    <message>
         <source>Try again</source>
         <translation>Ще раз</translation>
     </message>
@@ -1645,6 +1658,14 @@
     <message>
         <source>Format</source>
         <translation>Формат</translation>
+    </message>
+    <message>
+        <source>Notes: %1</source>
+        <translation>Нотатки: %1</translation>
+    </message>
+    <message>
+        <source>Notes for this file</source>
+        <translation>Нотатки до цього файлу</translation>
     </message>
     <message>
         <source>Show in folder</source>
@@ -2524,29 +2545,6 @@
     </message>
 </context>
 <context>
-    <name>InspectorPanel</name>
-    <message>
-        <source>Segment {number}</source>
-        <translation>Сегмент {number}</translation>
-    </message>
-    <message>
-        <source>Register: {register}</source>
-        <translation>Регістр: {register}</translation>
-    </message>
-    <message>
-        <source>Provider: {provider}</source>
-        <translation>Провайдер: {provider}</translation>
-    </message>
-    <message>
-        <source>Matched glossary terms</source>
-        <translation>Знайдені терміни з глосарія</translation>
-    </message>
-    <message>
-        <source>No notes for this segment.</source>
-        <translation>До цього сегмента немає приміток.</translation>
-    </message>
-</context>
-<context>
     <name>LanguageDoubt</name>
     <message>
         <source>No text found</source>
@@ -2776,8 +2774,20 @@
 <context>
     <name>NotesPanel</name>
     <message>
+        <source>Close the notes</source>
+        <translation>Закрити нотатки</translation>
+    </message>
+    <message>
         <source>Notes</source>
         <translation>Нотатки</translation>
+    </message>
+    <message>
+        <source>Notes: %1</source>
+        <translation>Нотатки: %1</translation>
+    </message>
+    <message>
+        <source>%1 · paragraph %2</source>
+        <translation>%1 · абзац %2</translation>
     </message>
 </context>
 <context>
@@ -2916,16 +2926,16 @@
         <translation>Перекладено дослівно.</translation>
     </message>
     <message>
-        <source>Alternatives</source>
-        <translation>Альтернативні варіанти</translation>
+        <source>Alternative</source>
+        <translation>Варіант</translation>
     </message>
     <message>
-        <source>Idioms and cultural references</source>
-        <translation>Ідіоми й культурні реалії</translation>
+        <source>Idiom</source>
+        <translation>Ідіома</translation>
     </message>
     <message>
-        <source>Grammar and syntax</source>
-        <translation>Граматика й синтаксис</translation>
+        <source>Grammar</source>
+        <translation>Граматика</translation>
     </message>
     <message>
         <source>Everyday texts. The cheapest style.</source>
@@ -4196,6 +4206,17 @@
     <message>
         <source>Cancel</source>
         <translation>Скасувати</translation>
+    </message>
+</context>
+<context>
+    <name>TextPage</name>
+    <message>
+        <source>This translation has no notes.</source>
+        <translation>У цьому перекладі немає нотаток.</translation>
+    </message>
+    <message>
+        <source>Explanations of the translation will be here: idioms, alternatives, grammar.</source>
+        <translation>Тут будуть пояснення до перекладу: ідіоми, варіанти, граматика.</translation>
     </message>
 </context>
 <context>

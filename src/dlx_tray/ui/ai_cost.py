@@ -169,6 +169,13 @@ class JobCost:
         return cents(self.usd, limit=not self.is_exact)
 
     @property
+    def brief(self) -> str:
+        """The same for a narrow sheet, where a long word would lose its end."""
+        if not self.is_paid and self.is_used:
+            return QCoreApplication.translate("AiCost", "free", "narrow")
+        return self.amount or self.text
+
+    @property
     def text(self) -> str:
         translate = QCoreApplication.translate
         # A silent free key has not helped, so the paid one has done it alone.

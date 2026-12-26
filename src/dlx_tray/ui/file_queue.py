@@ -41,6 +41,7 @@ from dlx_tray.services.recovery import write_beside_others
 from dlx_tray.ui.ai_cost import JobCost
 from dlx_tray.ui.explorer import select_in_explorer
 from dlx_tray.ui.failure_text import reason_for
+from dlx_tray.ui.notes_controller import describe_notes
 from dlx_tray.ui.opened_file import (
     OpenedFile,
     describe_left,
@@ -118,8 +119,24 @@ class _Saved:
     failed: list[int] = field(default_factory=list)
 
 
+def _count_notes(entry: _Entry) -> int:
+    annotations = entry.result.preview.annotations if entry.result is not None else None
+    return sum(len(segment.notes) for segment in annotations.segments) if annotations else 0
+
+
 class _Rows(QAbstractListModel):
-    ROLES = ("kept", "key", "kind", "name", "details", "state_name", "words", "share", "outdated")
+    ROLES = (
+        "kept",
+        "key",
+        "kind",
+        "name",
+        "details",
+        "state_name",
+        "words",
+        "share",
+        "outdated",
+        "notes",
+    )
 
     def __init__(self, queue: FileQueue) -> None:
         super().__init__(queue)
@@ -319,6 +336,8 @@ class FileQueue(QObject):
             "outdated": self._is_outdated(entry),
             # Something in it was left as it is, and the reasons can be shown.
             "kept": bool(self.kept_parts(entry.key)),
+            # The number of notes by AI.
+            "notes": _count_notes(entry),
         }
 
     @staticmethod
@@ -360,6 +379,14 @@ class FileQueue(QObject):
         return describe_left(entry.source) + (
             describe_pictures_left(entry.source, pictures) if pictures is not None else []
         )
+
+    @Slot(int, result="QVariantList")
+    def notes_of(self, key: int) -> list[dict[str, object]]:
+        """The notes of AI for a translated file of the list."""
+        entry = self._entry(key)
+        if entry is None or entry.result is None:
+            return []
+        return describe_notes(entry.result.preview.annotations)
 
     def _can_wait(self, entry: _Entry) -> bool:
         return self._translates_pictures or bool(entry.source and entry.source.segments)

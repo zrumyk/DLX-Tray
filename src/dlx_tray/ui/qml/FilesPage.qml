@@ -36,6 +36,32 @@ Item {
 
     property string lastName
 
+    // The key of the listed file whose notes are shown, -1 for the only file, or 0.
+    property int notesOf: 0
+    readonly property var notes: {
+        // A file can be translated again or go away.
+        const list = file.file_queue.has_results;
+        return notesOf > 0 ? lists && list ? file.file_queue.notes_of(notesOf) : [] : notesOf < 0 && !lists ? file.notes : [];
+    }
+    readonly property bool showsNotes: notes.length > 0
+    readonly property bool beside: width >= Theme.notesBesideWidth
+    // A narrow window shows either the files or the notes.
+    readonly property bool showsFiles: !showsNotes || beside
+    readonly property real room: showsNotes && beside ? width - notesPanel.width - Theme.gapMedium : width
+
+    function openNotes(key: int): void {
+        notesOf = notesOf === key ? 0 : key;
+        if (showsNotes && !beside)
+            Qt.callLater(notesPanel.takeFocus);
+    }
+    function closeNotes(): void {
+        notesOf = 0;
+        if (lists)
+            (files.item as FileList)?.takeFocus();
+        else
+            notesButton.forceActiveFocus(Qt.OtherFocusReason);
+    }
+
     signal opening
     signal glossariesRequested
 
@@ -139,17 +165,21 @@ Item {
     Loader {
         id: files
         active: page.lists
-        anchors.fill: parent
+        visible: page.showsFiles
+        width: page.room
+        height: parent.height
         sourceComponent: FileList {
             shell: page.shell
+            notesOf: page.notesOf
+            onNotesRequested: key => page.openNotes(key)
             onAddRequested: page.chooseFile()
             onGlossariesRequested: page.glossariesRequested()
         }
     }
     Rectangle {
         id: sourceSheet
-        visible: !page.recovers && !page.lists
-        width: Math.floor((parent.width - Theme.sheetGap) / 2)
+        visible: !page.recovers && !page.lists && page.showsFiles
+        width: Math.floor((page.room - Theme.sheetGap) / 2)
         height: parent.height
         radius: Theme.panelRadius
         color: Theme.surface
@@ -340,9 +370,9 @@ Item {
     }
     Rectangle {
         id: resultSheet
-        visible: !page.recovers && !page.lists
-        anchors.right: parent.right
-        width: parent.width - Theme.sheetGap - sourceSheet.width
+        visible: !page.recovers && !page.lists && page.showsFiles
+        x: sourceSheet.width + Theme.sheetGap
+        width: page.room - x
         height: parent.height
         radius: Theme.panelRadius
         color: Theme.result
@@ -562,9 +592,12 @@ Item {
                     code: page.file.format
                     onChosen: code => page.file.choose_format(code)
                 }
-                ThemedText {
+                ElidedText {
                     // A single format is no choice.
                     visible: page.finished && page.file.formats.length === 1
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.maximumWidth: implicitWidth
                     Layout.leftMargin: Theme.gap
                     text: page.file.formats[0]?.name ?? ""
                     color: Theme.muted
@@ -576,6 +609,19 @@ Item {
                     visible: !page.working
                     Layout.fillWidth: true
                     Layout.preferredWidth: 0
+                }
+                ActionButton {
+                    id: notesButton
+                    objectName: "file_notes"
+                    visible: page.finished && page.file.notes.length > 0
+                    quiet: true
+                    raised: true
+                    current: page.notesOf < 0
+                    glyph: "\uE70B"
+                    glyphColor: Theme.ai
+                    text: resultSheet.width > 480 ? qsTr("Notes: %1").arg(page.file.notes.length) : page.file.notes.length
+                    hint: qsTr("Notes for this file")
+                    onClicked: page.openNotes(-1)
                 }
                 ActionButton {
                     objectName: "show_in_folder"
@@ -602,8 +648,21 @@ Item {
             }
         }
     }
+    NotesPanel {
+        id: notesPanel
+        visible: page.showsNotes
+        prefix: "file_"
+        anchors.right: parent.right
+        width: page.beside ? Math.min(chosenWidth, largestWidth) : parent.width
+        height: parent.height
+        beside: page.beside
+        largestWidth: Math.max(200, page.width - 2 * Theme.leastSheetWidth - Theme.sheetGap - Theme.gapMedium)
+        ofFile: true
+        notes: page.notes
+        onClosed: page.closeNotes()
+    }
     HintArea {
-        visible: !page.recovers && !page.lists
+        visible: !page.recovers && !page.lists && page.showsFiles
         x: sourceSheet.width + (Theme.sheetGap - width) / 2
         y: 8
         hint: swap.hint

@@ -1311,7 +1311,7 @@ class Shell(QObject):
         if cost is None:
             # From the history, which keeps no money.
             return {"text": "", "brief": "", "paid": False}
-        return {"text": cost.text, "brief": cost.amount or cost.text, "paid": cost.is_paid}
+        return {"text": cost.text, "brief": cost.brief, "paid": cost.is_paid}
 
     @Slot()
     def _update_text_hint(self) -> None:
@@ -1790,7 +1790,14 @@ class Shell(QObject):
             return other_style(made.register)
         if made.glossary != self.glossary.terms(*self.translation.languages):
             return self.tr("Translated with other terms.")
-        chosen = replace(made, glossary=now.glossary, document_glossary=(), document_brief="")
+        chosen = replace(
+            made,
+            glossary=now.glossary,
+            document_glossary=(),
+            document_brief="",
+            # The notes of a translation can be hidden and shown again.
+            include_notes=made.include_notes and now.include_notes,
+        )
         return "" if chosen == now else self.tr("Translated with other choices for AI.")
 
     @qt_property(str, notify=choices_changed)
