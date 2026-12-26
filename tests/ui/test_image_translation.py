@@ -20,7 +20,7 @@ from tests.core.test_pipeline import FakeTranslator
 from tests.fakes.fake_dlx import FakeDLXFactory
 from tests.fakes.fake_gemini import gemini_route, translate_all
 from tests.ui.conftest import RunShell
-from tests.ui.qml_view import choose_file, click, item, open_page, write
+from tests.ui.qml_view import choose_file, click, item, open_page, use_ai, write
 
 from dlx_tray import app
 from dlx_tray.config import Settings
@@ -691,7 +691,7 @@ def test_images_use_dlx_while_ai_is_on(
     monkeypatch.setattr(ocr, "recognize", lambda *_args, **_options: recognition())
 
     def check(shell: Shell) -> None:
-        click(shell, "nav_ai")
+        use_ai(shell)
         qtbot.waitUntil(lambda: shell._selection_status == "DLX ready")
         write(shell, "Draft")
         open_page(shell, "images")

@@ -232,7 +232,7 @@ def test_failed_load_cannot_empty_a_glossary(
         raise OSError
 
     monkeypatch.setattr(GlossaryStore, "entries", fail)
-    shell.translation.set_ai_pages("text", "files")
+    shell.translation.set_ai("text", True)
     shell.translation.source_language = Language.EN
     click(shell, "nav_glossaries")
     idle()

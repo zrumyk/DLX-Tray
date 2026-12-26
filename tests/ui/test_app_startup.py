@@ -33,11 +33,13 @@ from tests.ui.conftest import RunShell
 from tests.ui.qml_view import (
     choose_file,
     click,
+    click_more,
     edit_settings,
     item,
     open_page,
     result,
     translate,
+    use_ai,
     write,
 )
 
@@ -45,7 +47,6 @@ from dlx_tray import app, config
 from dlx_tray.config import Settings, UiLanguage
 from dlx_tray.core.chunker import paragraphs
 from dlx_tray.core.models import (
-    AnalysisTier,
     Formality,
     GlossaryEntry,
     Language,
@@ -99,10 +100,10 @@ def test_ai_editor_translation_applies_reviewed_terms(run_shell: RunShell, qtbot
     )
 
     def check(shell: Shell) -> None:
-        click(shell, "nav_ai")
+        use_ai(shell)
         write(shell, "Tide" + " water" * 260 + "\n\ntide again")
         QTest.qWait(50)
-        click(shell, "ai_extract")
+        click_more(shell, "ai_extract")
         qtbot.waitUntil(lambda: shell.term_review is not None)
         assert not translation.called
         review = shell.term_review
@@ -946,7 +947,7 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
     def check(shell: Shell) -> None:
         try:
             assert shell.translation.connection_status == "Starting DLX…"
-            click(shell, "nav_ai")
+            use_ai(shell)
             source = "A" * 1501
             write(shell, source)
             translate(shell, qtbot)
@@ -954,6 +955,7 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
             assert shell.diagnostic_provider == "cloud_ai"
 
             open_page(shell, "files")
+            use_ai(shell)
             choose_file(shell, "open_dialog", file_path)
             qtbot.waitUntil(lambda: shell.translation.can_translate)
             QTest.qWait(50)
@@ -992,30 +994,81 @@ def test_mode_is_session_scoped_and_preserves_philology_defaults(
         dlx_mode="official_only",
         selection_hotkey="",
         stylistic_register=StylisticRegister.ACADEMIC,
-        analysis_tier=AnalysisTier.DEEP,
         style_context="fixture",
         include_notes=True,
     )
+    seen: list[bool] = []
 
     def check(shell: Shell) -> None:
-        names = ("register", "glossary", "notes", "deep", "context", "extract", "inspector")
+        names = ("register", "notes", "more")
         controls = [item(shell, f"ai_{name}") for name in names]
         assert not shell.ai_mode
         assert not any(control.isVisible() for control in controls)
-        click(shell, "nav_ai")
+        use_ai(shell)
         assert shell.ai_mode
         assert all(control.isVisible() for control in controls)
+        assert shell.tools.register == "academic" and shell.tools.include_notes
+        # It costs more, so nobody finds it on by surprise.
+        assert not shell.tools.deep
+        assert shell.tools.style_context == "fixture"
+        click(shell, "nav_files")
+        # The first start with a style for every page takes the one of the Text page.
+        assert shell.tools.register == ("official" if seen else "academic")
+        shell.tools.choose_register("official")
+        click(shell, "nav_images")
         assert shell.tools.register == "academic"
-        assert shell.tools.include_notes and shell.tools.deep
-        assert item(shell, "ai_context").property("text") == "fixture"
-        click(shell, "nav_ai")
-        assert not any(control.isVisible() for control in controls)
-        click(shell, "nav_ai")
+        # The keys are for every page, also after a visit to one without AI.
+        click(shell, "nav_settings")
+        assert item(shell, "gemini_free_key").isEnabled()
+        click(shell, "nav_text")
+        if seen:
+            shell.tools.choose_register("literal")
+        seen.append(True)
 
     settings.save(path)
     run_shell(settings, check)
     assert "ai_mode" not in json.loads(path.read_text(encoding="utf-8"))
     run_shell(Settings.load(path, env_file=None), check)
+    # What the Text page chose later stays there.
+    kept = Settings.load(path, env_file=None)
+    assert kept.stylistic_register == "literal"
+    assert kept.image_style is not None and kept.image_style.style == "academic"
+
+
+def test_the_switch_sends_nothing_while_typing_is_on(
+    run_shell: RunShell,
+    fake_dlx: FakeDLXFactory,
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+    respx_mock: respx.MockRouter,
+) -> None:
+    gemini = gemini_route(respx_mock, "translate").mock(side_effect=translate_all)
+    sent: list[list[str]] = []
+
+    def answer(texts: list[str], step: str) -> str:
+        sent.append(texts)
+        return step
+
+    def check(shell: Shell) -> None:
+        qtbot.waitUntil(lambda: shell._selection_status == "DLX ready")
+        use_ai(shell)
+        write(shell, "Draft")
+        use_ai(shell, False)
+        # Longer than the pause in typing that starts a translation.
+        qtbot.wait(1_200)
+        assert not sent and shell.automatic.state == "outdated"
+        write(shell, "Draft two")
+        qtbot.waitUntil(lambda: result(shell) == "[UK] Draft two")
+
+    with fake_dlx([]) as server:
+        server.on_request = answer
+        respx_mock.post(f"{server.url}/translate").pass_through()
+        process = Mock(spec=DLXProcess, base_url=server.url, token=server.token)
+        monkeypatch.setattr(app, "DLXProcess", Mock(return_value=process))
+        run_shell(
+            Settings.model_validate({"gemini_paid_key": "x", "translate_while_typing": True}), check
+        )
+    assert sent == [["Draft two"]] and not gemini.called
 
 
 def test_disabled_ai_sends_nothing_and_keeps_saved_data(
@@ -1033,13 +1086,14 @@ def test_disabled_ai_sends_nothing_and_keeps_saved_data(
     preferences = {
         "settings_version": 3,
         "stylistic_register": "literary",
-        "analysis_tier": "deep",
         "style_context": "A synthetic hint",
         "include_notes": True,
         "ui_language": "en",
     }
     # The address of the server that 3.1.0 used stands in old files.
     old = {"cloud_url": "https://cloud.example/", "cloud_cache_epoch": "0123456789ab"}
+    # The careful mode is not kept any more.
+    old["analysis_tier"] = "deep"
     path.write_text(json.dumps(preferences | old), encoding="utf-8")
     vault.get_password.side_effect = lambda _service, name: (
         "saved-key" if name == "gemini_free_key" else None
@@ -1083,7 +1137,7 @@ def test_disabled_ai_sends_nothing_and_keeps_saved_data(
 
     def check(shell: Shell) -> None:
         def ai_is_disabled() -> bool:
-            return not item(shell, "nav_ai").isVisible() and not shell.ai_mode
+            return not item(shell, "ai_switch").isVisible() and not shell.ai_mode
 
         shell_of.append(shell)
         assert ai_is_disabled()
@@ -1204,7 +1258,7 @@ def test_gemini_keys_are_checked_and_stored_outside_settings_json(
         qtbot.waitUntil(lambda: "accepted the paid key" in page.gemini_message)
 
     def check(shell: Shell) -> None:
-        click(shell, "nav_ai")
+        use_ai(shell)
         assert shell.translation.connection_status == "Add a Gemini key in Settings"
         edit_settings(shell, edit)
         assert shell.translation.connection_status == "Using Gemini"
@@ -1231,7 +1285,7 @@ def test_the_same_key_twice_counts_as_paid(
     gemini_route(respx_mock, "translate").mock(side_effect=translate_all)
 
     def check(shell: Shell) -> None:
-        click(shell, "nav_ai")
+        use_ai(shell)
         write(shell, "Source")
         translate(shell, qtbot)
 
@@ -1281,7 +1335,7 @@ def test_failed_change_of_gemini_keys_keeps_the_previous_one(
         assert page.dirty and page.message == expected
 
     def check(shell: Shell) -> None:
-        click(shell, "nav_ai")
+        use_ai(shell)
         edit_settings(shell, edit, save=False)
         write(shell, "Source")
         translate(shell, qtbot)

@@ -14,6 +14,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 from tests.conftest import FIXTURES_DIR, FakeDLXFactory
 from tests.fakes.fake_gemini import (
@@ -23,8 +24,20 @@ from tests.fakes.fake_gemini import (
     gemini_route,
     translate_all,
 )
-from tests.ui.qml_view import choose_file, click, drag, file_result, item, press_keys, type_text
+from tests.ui.qml_view import (
+    choose_file,
+    click,
+    click_more,
+    drag,
+    file_result,
+    item,
+    list_item,
+    press_keys,
+    type_text,
+    use_ai,
+)
 
+from dlx_tray.config import UiLanguage
 from dlx_tray.contracts.cloud_v1 import ExtractedTerm, ExtractTermsResponse
 from dlx_tray.core.models import (
     GlossaryEntry,
@@ -40,6 +53,7 @@ from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.providers.gemini import GeminiTranslator
 from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.services.history import HistoryStore
+from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.workers import FileJobResult
 
@@ -51,7 +65,11 @@ def cloud(shell: Shell, tmp_path: Path) -> GeminiTranslator:
     shell.set_dlx_connection("Using Gemini", TranslationJob(translator=cloud, request_delay=0))
     shell.set_glossary_provider(cloud, 45_000)
     shell.translation.choose_source("EN")
-    click(shell, "nav_ai")
+    # Text and Files have a switch of their own.
+    shell.window.setProperty("page", 1)
+    use_ai(shell)
+    shell.window.setProperty("page", 0)
+    use_ai(shell)
     QTest.qWait(50)
     return cloud
 
@@ -90,23 +108,109 @@ def _term(source: str, target: str, count: int = 1, **details: str) -> dict[str,
     }
 
 
-@respx.mock
-def test_ai_entry_switches_the_mode_and_its_tools(
-    shell: Shell, qtbot: QtBot, cloud: GeminiTranslator
-) -> None:
-    entry = item(shell, "nav_ai")
-    names = ("ai_register", "ai_glossary", "ai_extract", "ai_notes", "ai_deep", "ai_context")
-    assert shell.ai_mode and entry.property("text") == "AI: on"
-    assert all(item(shell, name).isVisible() for name in names)
-    assert not item(shell, "ai_extract").isEnabled()
-    click(shell, "nav_history")
-    assert not item(shell, "ai_register").isVisible()
-    click(shell, "nav_files")
-    assert item(shell, "ai_register").isVisible()
-    with qtbot.waitSignal(shell.mode_changed):
-        click(shell, "nav_ai")
-    assert not shell.ai_mode and entry.property("text") == "AI: off"
+def test_every_page_has_its_own_switch_and_choices(shell: Shell, qtbot: QtBot) -> None:
+    window = shell.window
+    names = ("ai_register", "ai_notes", "ai_more")
+    assert item(shell, "ai_off").property("checked") and not shell.ai_mode
     assert not any(item(shell, name).isVisible() for name in names)
+    width = item(shell, "nav_text").property("fullWidth")
+    with qtbot.waitSignal(shell.mode_changed):
+        use_ai(shell)
+    assert shell.ai_mode and all(item(shell, name).isVisible() for name in names)
+    assert list_item(shell, "nav_text", "ai_sign").isVisible()
+    QTest.qWait(30)
+    assert item(shell, "nav_text").property("fullWidth") == width + 28
+    shell.tools.choose_register("academic")
+    shell.tools.set_style_context("Old letters")
+    with qtbot.waitSignal(shell.mode_changed):
+        click(shell, "nav_files")
+    assert not shell.ai_mode and not item(shell, "ai_register").isVisible()
+    use_ai(shell)
+    assert item(shell, "ai_register").property("code") == "neutral"
+    click(shell, "ai_more")
+    QTest.qWait(30)
+    assert item(shell, "ai_context").property("text") == ""
+    QTest.keyClick(window, Qt.Key.Key_Escape)
+    click(shell, "nav_history")
+    assert not item(shell, "ai_switch").isVisible()
+    # The page before is still the one that counts for the connection.
+    assert shell.ai_mode
+    click(shell, "nav_text")
+    assert item(shell, "ai_register").property("code") == "academic"
+    click(shell, "ai_more")
+    QTest.qWait(30)
+    assert item(shell, "ai_context").property("text") == "Old letters"
+    QTest.keyClick(window, Qt.Key.Key_Escape)
+    use_ai(shell, False)
+    assert shell.uses_ai("files") and not shell.uses_ai("text")
+    assert not list_item(shell, "nav_text", "ai_sign").isVisible()
+
+
+def test_another_page_closes_the_open_choices(shell: Shell) -> None:
+    use_ai(shell)
+    shell.tools.set_style_context("Old letters")
+    click(shell, "ai_more")
+    QTest.qWait(30)
+    panel = item(shell, "ai_more_panel_content")
+    assert panel.isVisible()
+    # A dropped file opens its page under the panel.
+    shell.window.setProperty("page", 1)
+    QTest.qWait(30)
+    assert not panel.isVisible() and shell.tools.style_context == ""
+
+
+@pytest.mark.parametrize("language", ["en", "uk"])
+@respx.mock
+def test_the_smallest_window_shows_the_buttons_that_translate(
+    qapp: QApplication,
+    shell: Shell,
+    cloud: GeminiTranslator,
+    idle: Callable[[], None],
+    tmp_path: Path,
+    language: UiLanguage,
+) -> None:
+    window = shell.window
+    window.resize(window.minimumWidth(), window.minimumHeight())
+    path = tmp_path / "file.docx"
+    document = Document()
+    document.add_paragraph("One")
+    document.save(str(path))
+    with interface_language(qapp, language):
+        shell._engine.retranslate()
+        shell.tools.choose_register("official")
+        shell.translation.replace_text(shell.translation.source_document, "One")
+        for name in ("translate", "file_translate"):
+            if name == "file_translate":
+                _open(shell, idle, path)
+            QTest.qWait(100)
+            view = item(shell, "page_view")
+            assert (
+                view.property("contentY") == 0 and view.property("contentHeight") <= view.height()
+            )
+            button = item(shell, name)
+            bottom = button.mapToItem(view, QPointF(0, button.height())).y()
+            assert button.isEnabled() and bottom <= view.height(), name
+            more = item(shell, "ai_more")
+            assert more.mapToItem(view, QPointF(more.width(), 0)).x() <= view.width() + 1
+    shell.window.setProperty("page", 0)
+
+
+def test_the_switch_follows_the_keyboard(shell: Shell) -> None:
+    window = shell.window
+    item(shell, "ai_off").forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    QTest.keyClick(window, Qt.Key.Key_Right)
+    assert shell.ai_mode and item(shell, "ai_on").hasActiveFocus()
+    QTest.keyClick(window, Qt.Key.Key_Left)
+    assert not shell.ai_mode and item(shell, "ai_off").hasActiveFocus()
+    # Images wait for their release.
+    click(shell, "nav_images")
+    assert item(shell, "ai_on").property("text") == "AI · soon"
+    assert not item(shell, "ai_on").isEnabled() and item(shell, "ai_off").property("checked")
+    item(shell, "ai_off").forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    QTest.keyClick(window, Qt.Key.Key_Right)
+    assert not shell.uses_ai("images") and item(shell, "ai_off").hasActiveFocus()
+    shell.tools.set_ai_mode(True)
+    assert not shell.uses_ai("images")
 
 
 @respx.mock
@@ -138,13 +242,14 @@ def test_options_reach_the_request_and_notes_follow_the_cursor(
     register.forceActiveFocus()
     QTest.keyClick(shell.window, Qt.Key.Key_Down)
     QTest.keyClick(shell.window, Qt.Key.Key_Down)
-    assert shell.philology_options.register is StylisticRegister.ACADEMIC
-    for name in ("ai_notes", "ai_deep"):
-        click(shell, name)
+    assert shell.page_options["text"].register is StylisticRegister.ACADEMIC
+    click(shell, "ai_notes")
+    click_more(shell, "ai_deep")
     type_text(shell, "ai_context", "  1800s   narrative ")
+    assert item(shell, "ai_more").property("text") == "More: 2"
     click(shell, "translate")
     try:
-        locked = ("ai_notes", "ai_register", "ai_context", "ai_glossary", "ai_extract", "nav_ai")
+        locked = ("ai_notes", "ai_register", "ai_context", "ai_extract", "ai_off", "ai_on")
         assert not any(item(shell, name).isEnabled() for name in locked)
     finally:
         release.set()
@@ -172,11 +277,11 @@ def test_options_reach_the_request_and_notes_follow_the_cursor(
     drag(shell, "notes_divider", -60)
     assert abs(panel.width() - width - 60) <= 1
 
-    click(shell, "ai_inspector")
+    click(shell, "ai_notes")
     assert not panel.isVisible()
-    click(shell, "ai_inspector")
+    click(shell, "ai_notes")
     assert panel.isVisible()
-    click(shell, "nav_ai")
+    use_ai(shell, False)
     assert not panel.isVisible()
 
     # A history entry keeps its notes without AI.
@@ -197,7 +302,7 @@ def test_reviewed_terms_are_used_for_the_text(
     )
     translation = gemini_route(respx, "translate").mock(side_effect=translate_all)
     shell.translation.replace_text(shell.translation.source_document, "Tide")
-    click(shell, "ai_extract")
+    click_more(shell, "ai_extract")
     # The user can look at another page before the answer arrives.
     click(shell, "nav_files")
     qtbot.waitUntil(lambda: shell.term_review is not None)
@@ -213,7 +318,7 @@ def test_reviewed_terms_are_used_for_the_text(
     assert shell.term_review is None and not shell.dialog_open
 
     click(shell, "nav_text")
-    click(shell, "ai_extract")
+    click_more(shell, "ai_extract")
     click(shell, "nav_files")
     qtbot.waitUntil(lambda: shell.term_review is not None)
     QTest.qWait(50)
@@ -270,14 +375,14 @@ def test_reviewed_file_snapshot_reaches_pass_two(
         )
     )
     translation = gemini_route(respx, "translate").mock(side_effect=translate_all)
-    click(shell, "ai_glossary")
+    click(shell, "nav_glossaries")
     idle()
     click(shell, "glossary_use")
     _open(shell, idle, path)
-    assert item(shell, "ai_glossary").property("hint") == "Saved terms"
+    assert shell.panel.label == "Saved terms"
     # Both passes must keep using the file we opened.
     path.write_bytes(b"changed after open")
-    click(shell, "ai_extract")
+    click_more(shell, "ai_extract")
     assert not item(shell, "file_translate").isEnabled()
     qtbot.waitUntil(lambda: shell.term_review is not None)
     QTest.qWait(50)
@@ -351,7 +456,7 @@ def test_cancels_an_in_flight_pass_one(shell: Shell, qtbot: QtBot, cloud: Gemini
     gemini_route(respx, "extract").mock(side_effect=stalled)
     translation = gemini_route(respx, "translate")
     shell.translation.replace_text(shell.translation.source_document, "Text for extraction")
-    click(shell, "ai_extract")
+    click_more(shell, "ai_extract")
     qtbot.waitUntil(entered.is_set)
     QTest.qWait(50)
     click(shell, "cancel")
@@ -380,7 +485,7 @@ def test_reviewed_terms_are_saved_to_glossaries(
     )
     shell.glossary.use((existing, store.entries(existing.id)))
     shell.translation.replace_text(shell.translation.source_document, "Tide")
-    click(shell, "ai_extract")
+    click_more(shell, "ai_extract")
     qtbot.waitUntil(lambda: shell.term_review is not None)
     QTest.qWait(50)
     click(shell, "review_save")
@@ -425,15 +530,22 @@ def test_reviewed_terms_are_saved_to_glossaries(
 
 
 def test_glossary_button_follows_the_languages(shell: Shell, cloud: GeminiTranslator) -> None:
-    button = item(shell, "ai_glossary")
+    panel = shell.panel
     shell.translation.choose_source("DE")
     shell.translation.choose_target("EN")
-    shell.glossary.use((Glossary("Terms", Language.DE, Language.EN, id=1), ()))
-    assert button.property("hint") == "Terms"
+    entries = (GlossaryEntry("Flut", "tide"),)
+    shell.glossary.use((Glossary("Terms", Language.DE, Language.EN, id=1), entries))
+    assert (panel.label, panel.state) == ("Terms", "on") and panel.inserts
+    assert panel.explanation == "AI uses these terms in the right form."
     click(shell, "swap")
-    assert not button.property("hint")
-    click(shell, "swap")
-    assert button.property("hint") == "Terms"
+    assert (panel.label, panel.state) == ("Glossary", "none") and not panel.inserts
+    # DLX could find the language of the text, but AI needs the pair.
+    shell.translation.choose_source(Language.AUTO.value)
+    shell.translation.choose_target("EN")
+    assert panel.state == "none"
+    assert panel.explanation == "To give AI these terms, choose the language of the text."
+    use_ai(shell, False)
+    assert panel.label == "Terms" and panel.state != "none"
 
 
 def test_docx_links_and_the_editorial_check(
@@ -468,10 +580,9 @@ def test_docx_links_and_the_editorial_check(
     polish = gemini_route(respx_mock, "polish").mock(return_value=gemini_answer({"repairs": []}))
     history = tmp_path / "history.db"
     shell.set_history(history, enabled=True, limit=20)
-    editorial = item(shell, "ai_editorial")
-    assert editorial.isVisible() and not editorial.property("checked")
-    click(shell, "ai_editorial")
     _open(shell, idle, path)
+    click_more(shell, "ai_editorial")
+    assert shell.tools.editorial_check and not shell.page_options["text"].editorial_check
     click(shell, "file_translate")
     qtbot.waitUntil(lambda: shell.files.can_save)
     assert gemini_input(draft)["segments"] == [
@@ -509,9 +620,9 @@ def test_docx_links_and_the_editorial_check(
 
     with fake_dlx([]) as server, DeeplxTranslator(server.url, server.token) as dlx:
         server.on_request = capture
-        click(shell, "nav_ai")
+        use_ai(shell, False)
         shell.set_dlx_connection("DLX ready", TranslationJob(translator=dlx, request_delay=0))
-        assert not item(shell, "ai_editorial").isVisible()
+        assert not item(shell, "ai_more").isVisible()
         click(shell, "file_translate")
         qtbot.waitUntil(lambda: shell.files.can_save and shell.files.unsaved)
     assert sent == ["See", "the appendix", "for details.", "Second paragraph."]
@@ -552,8 +663,8 @@ def test_word_notes_export_is_opt_in(
         return gemini_answer({"segments": segments})
 
     gemini_route(respx, "translate").mock(side_effect=respond)
-    click(shell, "ai_notes")
     _open(shell, idle, source)
+    click(shell, "ai_notes")
     click(shell, "file_translate")
     qtbot.waitUntil(lambda: shell.files.can_save, timeout=5000)
     plain, annotated = tmp_path / "plain.docx", tmp_path / "annotated.docx"
@@ -581,7 +692,9 @@ def test_selection_opens_on_the_text_page_and_waits(
     path.write_text("File text", encoding="utf-8")
     _open(shell, idle, path)
     shell.open_selection_in_ai("Selected text")
-    assert shell.ai_mode and shell.philology_options.include_notes and not shell.is_busy
+    # Notes cost more, so nobody turns them on but the user.
+    assert shell.uses_ai("text") and not shell.uses_ai("files")
+    assert not shell.page_options["text"].include_notes and not shell.is_busy
     assert item(shell, "source_text").isVisible()
     assert item(shell, "source_text").property("text") == "Selected text"
     assert item(shell, "result_text").property("text") == ""
@@ -592,11 +705,11 @@ def test_selection_opens_on_the_text_page_and_waits(
 
 @pytest.mark.parametrize("action", ["translate", "ai_extract"])
 def test_unconfigured_ai_opens_the_ai_settings(shell: Shell, action: str) -> None:
-    click(shell, "nav_ai")
+    use_ai(shell)
     shell.set_dlx_connection("Add a key", None, requires_settings=True)
     shell.translation.replace_text(shell.translation.source_document, "Do not send this")
     QTest.qWait(50)
-    click(shell, action)
+    (click if action == "translate" else click_more)(shell, action)
     assert item(shell, "gemini_free_key").hasActiveFocus() and shell.ai_mode
 
 
@@ -613,6 +726,7 @@ def test_texts_stay_usable_in_the_smallest_window(
     window.resize(window.minimumWidth(), window.minimumHeight())
     path = tmp_path / "file.txt"
     path.write_text("One", encoding="utf-8")
+    click(shell, "ai_notes")
     view = item(shell, "page_view")
     for in_file in (False, True):
         if in_file:
@@ -701,7 +815,7 @@ def test_closing_during_an_extraction_shows_no_review(
 
     gemini_route(respx, "extract").mock(side_effect=respond)
     shell.translation.replace_text(shell.translation.source_document, "Tide")
-    click(shell, "ai_extract")
+    click_more(shell, "ai_extract")
     with qtbot.waitSignal(shell.closed):
         shell.window.close()
         release.set()

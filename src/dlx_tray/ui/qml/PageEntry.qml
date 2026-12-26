@@ -8,15 +8,17 @@ AbstractButton {
     property string glyph
     // Whether only the icon is shown.
     property bool collapsed: false
+    // Whether this page translates with AI.
+    property bool ai: false
     readonly property bool framed: activeFocus && Theme.showsFocus
-    readonly property real fullWidth: widest.advanceWidth + 2 * Theme.gapMedium
+    readonly property real fullWidth: widest.advanceWidth + 2 * Theme.gapMedium + (ai ? Theme.aiSignWidth : 0)
     readonly property color ink: Theme.barText(entry.Window.active, checked)
 
     implicitWidth: collapsed ? Theme.entryWidth : fullWidth
     implicitHeight: Theme.barHeight
     opacity: enabled ? 1 : Theme.disabledOpacity
     Accessible.role: Accessible.PageTab
-    Accessible.name: text
+    Accessible.name: ai ? qsTr("%1, with AI").arg(text) : text
     Accessible.selected: checked
     Keys.onReturnPressed: event => press(event)
     Keys.onEnterPressed: event => press(event)
@@ -51,10 +53,18 @@ AbstractButton {
         ThemedText {
             visible: !entry.collapsed
             anchors.centerIn: parent
+            anchors.horizontalCenterOffset: entry.ai ? -Theme.aiSignWidth / 2 : 0
             text: entry.text
             color: entry.ink
             font.weight: entry.checked ? Font.DemiBold : Font.Normal
             Accessible.ignored: true
+        }
+        AiSign {
+            objectName: "ai_sign"
+            visible: entry.ai
+            small: entry.collapsed
+            x: entry.collapsed ? parent.width / 2 : parent.width - width - 9
+            y: entry.collapsed ? 8 : (parent.height - height) / 2
         }
     }
     background: Item {

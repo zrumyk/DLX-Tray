@@ -251,7 +251,7 @@ def test_open_in_ai_waits_for_translate(
             hotkey.selection_ready.emit("Selected source")
             _press(shell, "selection_ai")
             qtbot.waitUntil(lambda: shell.ai_mode)
-            assert shell._selection is None and shell.philology_options.include_notes
+            assert shell._selection is None and not shell.tools.include_notes
             assert item(shell, "source_text").property("text") == "Selected source"
             assert not item(shell, "result_text").property("text")
             assert item(shell, "translate").hasActiveFocus() and not cloud.called
@@ -270,7 +270,7 @@ def test_open_in_ai_waits_for_translate(
             check,
         )
     assert cloud.call_count == 1
-    assert gemini_input(cloud)["include_notes"] is True
+    assert gemini_input(cloud)["include_notes"] is False
 
 
 def test_popup_without_dlx_shows_why(

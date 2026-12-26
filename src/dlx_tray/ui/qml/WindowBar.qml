@@ -11,10 +11,11 @@ Rectangle {
     readonly property var tools: shell.ai_tools
     // The window button under the pointer, which Windows does not pass on.
     property string pointed
-    // The room of an update always counts, so nothing moves when one appears.
-    readonly property real textsWidth: pages.x + pages.fullWidth + Theme.leastFreeWidth + update.reservedWidth + side.fixedWidth
+    // The room of an update and of the signs always counts, so no switch turns the texts into icons.
+    readonly property real signs: (tools.offered ? 2 - tools.ai_pages.length : 0) * Theme.aiSignWidth
+    readonly property real textsWidth: pages.x + pages.fullWidth + signs + Theme.leastFreeWidth + update.reservedWidth + side.fixedWidth
     readonly property bool narrow: width < textsWidth
-    readonly property list<Item> stops: [text, files, images, history, saved, glossaries, ai, update, settings, about]
+    readonly property list<Item> stops: [text, files, images, history, saved, glossaries, update, settings, about]
     // The entry that the Tab key reaches. The arrows lead to the others.
     readonly property Item stop: stops.find(item => item.activeFocus) ?? stops.find(item => item.checked) ?? text
 
@@ -49,9 +50,12 @@ Rectangle {
         id: entry
 
         property int target: -1
+        // Its name in the choices for AI.
+        property string page
 
         collapsed: bar.narrow
         checked: target === bar.page
+        ai: bar.tools.ai_pages.includes(page)
         focusPolicy: bar.stop === entry ? Qt.StrongFocus : Qt.ClickFocus
         onClicked: if (target >= 0) bar.opened(target)
         Keys.onPressed: event => bar.move(event)
@@ -69,6 +73,7 @@ Rectangle {
             id: text
             objectName: "nav_text"
             target: Main.Text
+            page: "text"
             glyph: "\uE8D2"
             text: qsTr("Text")
         }
@@ -76,6 +81,7 @@ Rectangle {
             id: files
             objectName: "nav_files"
             target: Main.Files
+            page: "files"
             glyph: "\uE8A5"
             text: qsTr("Files")
         }
@@ -83,6 +89,7 @@ Rectangle {
             id: images
             objectName: "nav_images"
             target: Main.Images
+            page: "images"
             glyph: "\uEB9F"
             text: qsTr("Images")
         }
@@ -106,17 +113,6 @@ Rectangle {
             target: Main.Glossaries
             glyph: "\uE82D"
             text: qsTr("Glossaries")
-        }
-        // It switches a mode and opens no page. While AI is off for everyone, only the settings name it.
-        Entry {
-            id: ai
-            objectName: "nav_ai"
-            visible: bar.tools.available
-            enabled: bar.tools.can_change
-            glyph: "\uE945"
-            text: bar.tools.ai_mode ? qsTr("AI: on") : qsTr("AI: off")
-            Accessible.role: Accessible.Button
-            onClicked: bar.tools.set_ai_mode(!bar.tools.ai_mode)
         }
     }
     // The mark of the open page. It moves from one entry to the next.

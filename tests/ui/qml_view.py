@@ -36,6 +36,20 @@ def _center(target: QQuickItem) -> QPoint:
     return target.mapToScene(QPointF(target.width() / 2, target.height() / 2)).toPoint()
 
 
+def use_ai(shell: Shell, enabled: bool = True) -> None:
+    """Switch the open page between AI and the standard translation."""
+    click(shell, "ai_on" if enabled else "ai_off")
+
+
+def click_more(shell: Shell, name: str) -> None:
+    """Use one of the choices for AI that stand behind their own button."""
+    click(shell, "ai_more")
+    QTest.qWait(30)
+    click(shell, name)
+    if item(shell, "ai_more_panel_content").isVisible():
+        QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+
+
 def list_item(shell: Shell, view: str, name: str) -> QQuickItem:
     """Find a part of a row. A Repeater owns its rows only visually."""
 

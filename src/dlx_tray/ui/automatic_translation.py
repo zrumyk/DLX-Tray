@@ -241,16 +241,24 @@ class AutomaticTranslation(QObject):
         unavailable: str = "",
         cooldown_deadline: Callable[[], float] = lambda: 0.0,
         formality: Formality | None = None,
+        by_switch: bool = False,
     ) -> None:
-        """Take what a request needs, nothing while DLX starts, or why the mode has no DLX."""
+        """Take what a request needs, nothing while DLX starts, or why the mode has no DLX.
+
+        The switch between the standard translation and AI sends nothing, so after ``by_switch``
+        a text without its translation waits for the next edit.
+        """
         self._make_request = request
         self._cooldown_deadline = cooldown_deadline
         if formality is not None:
             self._formality = formality
         if unavailable != self._unavailable:
             self._unavailable = unavailable
-            # The text can have changed while the option was unavailable.
-            self._input_changed()
+            if by_switch:
+                self._drop()
+            else:
+                # The text can have changed while the option was unavailable.
+                self._input_changed()
         self._state_changed()
 
     def set_glossaries(self, glossaries: tuple[TermGlossary, ...]) -> None:

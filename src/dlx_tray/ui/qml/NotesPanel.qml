@@ -13,7 +13,7 @@ Rectangle {
     property real chosenWidth: 260
     property real largestWidth: 260
 
-    visible: controller.text && (tools.ai_mode ? tools.inspector : controller.is_saved)
+    visible: controller.text && (controller.is_saved || (tools.ai_mode && tools.include_notes))
 
     radius: Theme.panelRadius
     color: Theme.surface
@@ -49,7 +49,7 @@ Rectangle {
             font.family: Theme.textFont
             font.pixelSize: Theme.bodyText
             background: null
-            Accessible.name: qsTr("Philological notes")
+            Accessible.name: qsTr("Notes")
             Keys.onTabPressed: nextItemInFocusChain().forceActiveFocus(Qt.TabFocusReason)
             Keys.onBacktabPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
         }

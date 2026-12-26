@@ -381,8 +381,8 @@ def test_a_running_queue_keeps_its_service(
             )
 
         shell.mode_changed.connect(connect)
-        shell.tools.set_ai_mode(True)
         open_page(shell, "files")
+        shell.tools.set_ai_mode(True)
         queue = _add(shell, qtbot, _three(tmp_path))
         click(shell, "list_translate")
         open_page(shell, "images")

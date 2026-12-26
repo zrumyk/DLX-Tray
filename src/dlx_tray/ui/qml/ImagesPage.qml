@@ -25,7 +25,7 @@ Item {
     property bool textWanted: false
     readonly property bool textShown: textWanted && images.stage === "text"
     readonly property bool narrow: width < 760
-    readonly property real neededHeight: 380
+    readonly property real neededHeight: 340
 
     signal glossariesRequested
 

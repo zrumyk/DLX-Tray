@@ -88,7 +88,7 @@ def test_theme_colours_have_enough_contrast(shell: Shell) -> None:
 def test_bar_opens_pages_with_mouse_and_keyboard(shell: Shell, qtbot: QtBot) -> None:
     window = shell.window
     # AI is off at every start.
-    assert item(shell, "nav_ai").property("text") == "AI: off"
+    assert not shell.ai_mode and item(shell, "ai_off").property("checked")
     assert not item(shell, "ai_register").isVisible()
     assert item(shell, "source_languages").isVisible()
     click(shell, "nav_about")
@@ -100,7 +100,6 @@ def test_bar_opens_pages_with_mouse_and_keyboard(shell: Shell, qtbot: QtBot) -> 
     assert not item(shell, "nav_about").property("framed")
     for key, name in (
         (Qt.Key.Key_Left, "nav_settings"),
-        (Qt.Key.Key_Left, "nav_ai"),
         (Qt.Key.Key_Left, "nav_glossaries"),
         (Qt.Key.Key_Home, "nav_text"),
         (Qt.Key.Key_Left, "nav_text"),
@@ -116,7 +115,7 @@ def test_bar_opens_pages_with_mouse_and_keyboard(shell: Shell, qtbot: QtBot) -> 
     QTest.keyClick(window, Qt.Key.Key_Return)
     assert item(shell, "nav_files").property("checked")
     QTest.keyClick(window, Qt.Key.Key_Tab)
-    assert window.activeFocusItem().objectName() == "source_languages"
+    assert window.activeFocusItem().objectName() == "ai_off"
     QTest.keyClick(window, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
     assert item(shell, "nav_files").hasActiveFocus()
 

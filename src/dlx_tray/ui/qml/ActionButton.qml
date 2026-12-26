@@ -8,6 +8,8 @@ Button {
     // Shows that the button opens a list.
     property bool opensList: false
     property bool primary: false
+    // Asks AI, or belongs to its translation.
+    property bool ai: false
     property bool quiet: false
     // On a coloured sheet a button without a border brings its own ground.
     property bool raised: false
@@ -18,7 +20,7 @@ Button {
     // A window that is cut to its content has no room for a tooltip.
     property bool showsHint: true
     property color glyphColor: textColor
-    readonly property color textColor: primary ? Theme.accentInk : dangerous ? Theme.danger : Theme.ink
+    readonly property color textColor: primary ? (ai ? Theme.aiInk : Theme.accentInk) : dangerous ? Theme.danger : Theme.ink
 
     implicitHeight: Theme.controlHeight
     horizontalPadding: text ? 14 : 12
@@ -68,7 +70,7 @@ Button {
     }
     background: Rectangle {
         radius: Theme.radius
-        color: button.primary ? Theme.accent : button.hovered || button.down || button.current ? Theme.hover : button.quiet && !button.raised ? "transparent" : Theme.surface
+        color: button.primary ? (button.ai ? Theme.ai : Theme.accent) : button.hovered || button.down || button.current ? Theme.hover : button.quiet && !button.raised ? "transparent" : Theme.surface
         border.width: button.primary || ((button.quiet || button.raised) && !Theme.contrast) ? 0 : 1
         border.color: Theme.control
 
