@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Literal
 
 
 class Language(StrEnum):
@@ -236,6 +237,30 @@ class TranslationResult:
 class IndexedResult:
     index: int
     result: TranslationResult
+
+
+@dataclass(frozen=True, slots=True)
+class RequestReport:
+    """What one request to an AI service does and costs. It names no text."""
+
+    id: int
+    plan: Literal["free", "paid"]
+    # A lost request got no usable answer and may be billed. A refused one is free.
+    state: Literal["sent", "answered", "lost", "refused"]
+    usd: float = 0.0
+    # Whether the cost comes from the counts of the service and not from an estimate.
+    exact: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class PriceRange:
+    """What requests cost with the paid key: usually, and what the spend limit counts with."""
+
+    usual: float
+    guarded: float
+
+    def __add__(self, other: PriceRange) -> PriceRange:
+        return PriceRange(self.usual + other.usual, self.guarded + other.guarded)
 
 
 class TranslationError(Exception):

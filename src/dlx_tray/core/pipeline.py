@@ -38,6 +38,7 @@ from dlx_tray.core.models import (
     PartialTranslationError,
     PhilologicalNote,
     RateLimitedError,
+    RequestReport,
     SegmentAnnotation,
     TranslationAnnotations,
     TranslationCancelledError,
@@ -231,6 +232,7 @@ class TranslationJob:
         on_retry_finished: Callable[[], None] | None = None,
         on_provider: Callable[[str], None] | None = None,
         on_rate_limit: Callable[[str], None] | None = None,
+        on_request: Callable[[RequestReport], None] | None = None,
         file_segments: Sequence[str] | None = None,
         file_hyperlinks: frozenset[int] = frozenset(),
         on_segment: Callable[[str], None] | None = None,
@@ -283,6 +285,8 @@ class TranslationJob:
             clock=RequestStartClock(monotonic) if block_translator else None,
             in_file=file_segments is not None,
         )
+        if on_request is not None:
+            dispatch = replace(dispatch, on_request=on_request)
         batch_size = profile.max_segments if profile is not None else 1
         # What the official API has answered before, in case DLX fails.
         known_answers: dict[str, TranslationResult] = {}

@@ -13,6 +13,7 @@ from dlx_tray.core.models import (
     FreeLimitPause,
     ProviderUnavailableError,
     RateLimitedError,
+    RequestReport,
     TranslationCancelledError,
     TranslationError,
 )
@@ -58,6 +59,8 @@ class RequestDispatch:
     ticket: DispatchTicket | None = None
     # A file can wait longer for a free request than a text that the user looks at.
     in_file: bool = False
+    # Learns which key a request uses and what it costs.
+    on_request: Callable[[RequestReport], None] = lambda _report: None
     may_observe_cooldown: Callable[[DispatchTicket | None], bool] = lambda _ticket: True
 
 

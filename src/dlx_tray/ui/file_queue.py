@@ -37,6 +37,7 @@ from dlx_tray.core.pipeline import FailureAction
 from dlx_tray.core.retry import whole_seconds
 from dlx_tray.fileio.translation import FILE_SUFFIXES, SourceFile, SourceOverwriteError
 from dlx_tray.services.recovery import write_beside_others
+from dlx_tray.ui.ai_cost import JobCost
 from dlx_tray.ui.explorer import select_in_explorer
 from dlx_tray.ui.failure_text import reason_for
 from dlx_tray.ui.opened_file import (
@@ -90,6 +91,10 @@ class _Entry:
     state: State = "opening"
     source: SourceFile | None = None
     characters: int = 0
+    # The length of every paragraph.
+    lengths: tuple[int, ...] = ()
+    # What AI has cost for it, with every try.
+    costs: list[JobCost] = field(default_factory=list)
     # Why it failed or cannot be read.
     problem: str = ""
     share: float = 0.0
@@ -299,6 +304,9 @@ class FileQueue(QObject):
             "saved": self.tr("Saved"),
             "cancelled": self.tr("Cancelled"),
         }.get(entry.state, entry.problem)
+        if entry.costs:
+            cost = self._cost_words(entry, JobCost.total(entry.costs))
+            words = " · ".join(filter(None, (words, cost)))
         return {
             "key": entry.key,
             "kind": file_kind(entry.path.suffix),
@@ -311,6 +319,23 @@ class FileQueue(QObject):
             # Something in it was left as it is, and the reasons can be shown.
             "kept": bool(self.kept_parts(entry.key)),
         }
+
+    @staticmethod
+    def _cost_words(entry: _Entry, cost: JobCost) -> str:
+        if entry.state in ("done", "saved"):
+            return cost.text
+        # A free file says nothing before its end. Money is named as soon as it is spent.
+        return cost.amount
+
+    @qt_property(str, notify=changed)
+    def cost(self) -> str:
+        """What AI has cost for all files of the list together."""
+        return JobCost.total(cost for entry in self.entries for cost in entry.costs).amount
+
+    @property
+    def lengths(self) -> tuple[tuple[int, ...], ...]:
+        """The paragraphs of every file that waits."""
+        return tuple(entry.lengths for entry in self.entries if entry.state == "waiting")
 
     def _is_outdated(self, entry: _Entry) -> bool:
         """Whether a saved translation was made with other choices than the ones of the page."""
@@ -577,6 +602,7 @@ class FileQueue(QObject):
         entry = self._current
         if entry is not None:
             entry.source, entry.characters = opened.source, opened.characters
+            entry.lengths = opened.lengths
             entry.state = "waiting" if self._can_wait(entry) else "wordless"
             self._update(entry)
 
@@ -601,6 +627,9 @@ class FileQueue(QObject):
         entry.state, entry.share, entry.problem = "working", 0.0, ""
         entry.languages = self._languages
         entry.with_pictures = self._translates_pictures
+        if worker.cost is not None:
+            entry.costs.append(worker.cost)
+            worker.request_reported.connect(self._request_changed)
         worker.pictures_read.connect(self._show_reading)
         worker.progress.connect(self._show_progress)
         worker.retry_wait_started.connect(self._wait_started)
@@ -616,6 +645,11 @@ class FileQueue(QObject):
         entry = self._current
         number = self.entries.index(entry) + 1 if entry in self.entries else 1
         return self.tr("File {number} of {total}").format(number=number, total=len(self.entries))
+
+    @Slot()
+    def _request_changed(self) -> None:
+        if self._current is not None:
+            self._update(self._current)
 
     @Slot(int, int)
     def _show_reading(self, number: int, total: int) -> None:

@@ -6,6 +6,7 @@ RowLayout {
     id: row
 
     required property var tools
+    required property var prices
     readonly property bool narrow: width < 760
 
     spacing: narrow ? 6 : Theme.gap
@@ -66,6 +67,7 @@ RowLayout {
             x: more.width - width
             y: more.height + 6
             tools: row.tools
+            prices: row.prices
         }
     }
 }

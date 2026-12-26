@@ -53,6 +53,121 @@
     </message>
 </context>
 <context>
+    <name>AiCost</name>
+    <message>
+        <source>.</source>
+        <comment>between whole numbers and tenths</comment>
+        <translation>,</translation>
+    </message>
+    <message>
+        <source>less than 0.1 cents</source>
+        <translation>менше ніж 0,1 цента</translation>
+    </message>
+    <message>
+        <source>up to {count} cents</source>
+        <comment>with a fraction</comment>
+        <translation>до {count} цента</translation>
+    </message>
+    <message>
+        <source>{count} cents</source>
+        <comment>with a fraction</comment>
+        <translation>{count} цента</translation>
+    </message>
+    <message>
+        <source>up to {count} cent</source>
+        <translation>до {count} цента</translation>
+    </message>
+    <message>
+        <source>up to {count} cents</source>
+        <comment>twenty-one and so on</comment>
+        <translation>до {count} цента</translation>
+    </message>
+    <message>
+        <source>up to {count} cents</source>
+        <comment>two and more</comment>
+        <translation>до {count} центів</translation>
+    </message>
+    <message>
+        <source>{count} cent</source>
+        <translation>{count} цент</translation>
+    </message>
+    <message>
+        <source>{count} cents</source>
+        <comment>twenty-one and so on</comment>
+        <translation>{count} цент</translation>
+    </message>
+    <message>
+        <source>{count} cents</source>
+        <comment>two to four</comment>
+        <translation>{count} центи</translation>
+    </message>
+    <message>
+        <source>{count} cents</source>
+        <comment>five and more</comment>
+        <translation>{count} центів</translation>
+    </message>
+    <message>
+        <source>about {usual}, rarely {most}</source>
+        <translation>близько {usual}, рідко {most}</translation>
+    </message>
+    <message>
+        <source>about {count} cent</source>
+        <translation>близько {count} цента</translation>
+    </message>
+    <message>
+        <source>about {count} cent, rarely {most}</source>
+        <translation>близько {count} цента, рідко {most}</translation>
+    </message>
+    <message>
+        <source>up to {cost}</source>
+        <translation>до {cost}</translation>
+    </message>
+    <message>
+        <source>about {count} cents</source>
+        <comment>twenty-one and so on</comment>
+        <translation>близько {count} цента</translation>
+    </message>
+    <message>
+        <source>about {count} cents</source>
+        <comment>two and more</comment>
+        <translation>близько {count} центів</translation>
+    </message>
+    <message>
+        <source>about {count} cents, rarely {most}</source>
+        <comment>twenty-one and so on</comment>
+        <translation>близько {count} цента, рідко {most}</translation>
+    </message>
+    <message>
+        <source>about {count} cents, rarely {most}</source>
+        <comment>two and more</comment>
+        <translation>близько {count} центів, рідко {most}</translation>
+    </message>
+    <message>
+        <source>partly paid, {cost}</source>
+        <translation>частково платно, {cost}</translation>
+    </message>
+    <message>
+        <source>paid, {cost}</source>
+        <translation>платно, {cost}</translation>
+    </message>
+    <message>
+        <source>free</source>
+        <translation>безкоштовно</translation>
+    </message>
+    <message>
+        <source>free, from the cache</source>
+        <translation>безкоштовно, з кешу</translation>
+    </message>
+    <message>
+        <source>AI</source>
+        <translation>ШІ</translation>
+    </message>
+    <message>
+        <source>AI · %1</source>
+        <translation>ШІ · %1</translation>
+    </message>
+</context>
+<context>
     <name>AiMorePanel</name>
     <message>
         <source>More choices for AI</source>
@@ -63,16 +178,8 @@
         <translation>Ретельніше</translation>
     </message>
     <message>
-        <source>For difficult texts. AI thinks longer, which costs more. Off again after a restart.</source>
-        <translation>Для складних текстів. ШІ думає довше, і це дорожче. Вимкнеться після перезапуску.</translation>
-    </message>
-    <message>
         <source>Editorial check</source>
         <translation>Редакторська перевірка</translation>
-    </message>
-    <message>
-        <source>A second request looks for mistakes in the translation.</source>
-        <translation>Другий запит шукає помилки в перекладі.</translation>
     </message>
     <message>
         <source>What the text is about</source>
@@ -89,6 +196,76 @@
     <message>
         <source>Finds the terms of this text with an own request, so you can check them before the translation.</source>
         <translation>Окремий запит знаходить терміни тексту, щоб ви перевірили їх перед перекладом.</translation>
+    </message>
+</context>
+<context>
+    <name>AiPrice</name>
+    <message>
+        <source>Together: %1</source>
+        <translation>Разом: %1</translation>
+    </message>
+</context>
+<context>
+    <name>AiPrices</name>
+    <message>
+        <source>No free requests are left today</source>
+        <translation>На сьогодні безкоштовних запитів немає</translation>
+    </message>
+    <message>
+        <source>Free</source>
+        <translation>Безкоштовно</translation>
+    </message>
+    <message>
+        <source>Free. With the paid key: {price}</source>
+        <translation>Безкоштовно, а якщо платний ключ: {price}</translation>
+    </message>
+    <message>
+        <source>Paid: {price}</source>
+        <translation>Платно: {price}</translation>
+    </message>
+    <message>
+        <source>The text of the images comes on top.</source>
+        <translation>Текст зображень рахується окремо.</translation>
+    </message>
+    <message>
+        <source>Free, or {price}</source>
+        <translation>Безкоштовно або {price}</translation>
+    </message>
+    <message>
+        <source>For difficult texts. AI thinks longer, which costs more. Off again after a restart.</source>
+        <translation>Для складних текстів. ШІ думає довше, і це дорожче. Вимкнеться після перезапуску.</translation>
+    </message>
+    <message>
+        <source>For difficult texts. With the paid key {price}, instead of {usual}. Off again after a restart.</source>
+        <translation>Для складних текстів. З платним ключем {price}, а без цього {usual}. Вимкнеться після перезапуску.</translation>
+    </message>
+    <message>
+        <source>A second request looks for mistakes in the translation.</source>
+        <translation>Другий запит шукає помилки в перекладі.</translation>
+    </message>
+    <message>
+        <source>With the paid key it adds {price}.</source>
+        <translation>З платним ключем це додає {price}.</translation>
+    </message>
+    <message>
+        <source>With the paid key {price}</source>
+        <translation>З платним ключем {price}</translation>
+    </message>
+    <message>
+        <source>Free key: {count} of {limit} requests today</source>
+        <translation>Безкоштовний ключ: {count} з {limit} запитів сьогодні</translation>
+    </message>
+    <message>
+        <source>Paid key: {spent} of {limit} today</source>
+        <translation>Платний ключ: {spent} з {limit} сьогодні</translation>
+    </message>
+    <message>
+        <source>Today: {spent} of {limit}</source>
+        <translation>Сьогодні: {spent} з {limit}</translation>
+    </message>
+    <message>
+        <source>Today: {count} of {limit} requests</source>
+        <translation>Сьогодні: {count} з {limit} запитів</translation>
     </message>
 </context>
 <context>
@@ -3911,6 +4088,10 @@
     <message>
         <source>Characters: {chars}</source>
         <translation>Символів: {chars}</translation>
+    </message>
+    <message>
+        <source>Google may have charged {cost}.</source>
+        <translation>Google міг узяти {cost}.</translation>
     </message>
     <message>
         <source>Saving translation to history…</source>

@@ -27,6 +27,8 @@ QtObject {
     readonly property color ai: contrast ? system.highlight : dark ? "#CFA8EA" : "#6A3D87"
     readonly property color aiInk: contrast ? system.highlightedText : dark ? "#23102F" : "#FFFFFF"
     readonly property color aiSoft: contrast ? system.window : dark ? "#40304F" : "#E3D5EC"
+    // Stands for the paid key. Words always say the same.
+    readonly property color gold: contrast ? system.windowText : dark ? "#E6B873" : "#B07A1E"
     // The sheet under a translation by AI.
     readonly property color aiResult: contrast ? system.window : dark ? "#2A2135" : "#F0E9F4"
     // The sign of AI on the bar.

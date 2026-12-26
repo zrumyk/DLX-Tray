@@ -22,13 +22,19 @@ class OpenedFile:
     """A thread finds it out."""
 
     source: SourceFile
-    characters: int
+    # The length of every paragraph that is not empty.
+    lengths: tuple[int, ...]
     size: int
 
     @classmethod
     def read(cls, path: Path) -> OpenedFile:
         source = SourceFile.read(path)
-        return cls(source, sum(map(chunker.utf16_len, source.segments)), path.stat().st_size)
+        lengths = tuple(chunker.utf16_len(text) for text in source.segments if text.strip())
+        return cls(source, lengths, path.stat().st_size)
+
+    @property
+    def characters(self) -> int:
+        return sum(map(chunker.utf16_len, self.source.segments))
 
 
 def file_kind(suffix: str) -> str:

@@ -268,6 +268,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     visible: tools.offered && [Main.Text, Main.Files, Main.Images].includes(root.page)
                     tools: root.shell.ai_tools
+                    prices: root.shell.ai_prices
                 }
                 StackLayout {
                     id: pages

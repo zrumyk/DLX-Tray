@@ -179,21 +179,23 @@ def _run_window(
 
     gemini_usage = GeminiUsage(data_dir / "gemini-usage.sqlite3")
 
-    def make_gemini() -> GeminiTranslator | None:
-        if not config.AI_AVAILABLE or not any(gemini_keys.values()):
-            return None
-        limits = GeminiLimits(
+    def gemini_limits() -> GeminiLimits:
+        return GeminiLimits(
             settings.gemini_daily_limit,
             settings.gemini_monthly_limit,
             settings.gemini_text_pause,
             settings.gemini_file_pause,
             settings.gemini_flex_files,
         )
+
+    def make_gemini() -> GeminiTranslator | None:
+        if not config.AI_AVAILABLE or not any(gemini_keys.values()):
+            return None
         keys = dict(gemini_keys)
         if keys["free"] == keys["paid"]:
             # The same key twice, for example from the environment. It must not count as free.
             keys["free"] = None
-        return GeminiTranslator(keys, gemini_usage, limits, diagnostics=diagnostics)
+        return GeminiTranslator(keys, gemini_usage, gemini_limits(), diagnostics=diagnostics)
 
     gemini = make_gemini()
     dlx: DeeplxTranslator | None = None
@@ -457,6 +459,7 @@ def _run_window(
             by_switch=by_switch,
         )
         window.set_glossary_provider(gemini, settings.term_extraction_budget)
+        window.set_ai_prices(gemini, gemini_limits())
         window.set_selection_status(dlx_status if settings.selection_hotkey else "")
 
     window.mode_changed.connect(partial(refresh_job, by_switch=True))

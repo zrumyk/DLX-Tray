@@ -362,8 +362,12 @@ Rectangle {
                 hint: text ? "" : qsTr("Clear the list")
                 onClicked: sheet.queue.clear()
             }
-            Item {
+            AiPrice {
+                objectName: "ai_price"
                 Layout.fillWidth: true
+                prices: sheet.shell.ai_prices
+                brief: sheet.narrow
+                spent: !sheet.queue.waiting || sheet.queue.running ? sheet.queue.cost : ""
             }
             ActionButton {
                 id: add

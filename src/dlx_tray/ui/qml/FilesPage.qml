@@ -294,9 +294,12 @@ Item {
                     checked: page.file.translates_pictures
                     onToggled: page.file.translate_pictures(checked)
                 }
-                Item {
+                AiPrice {
+                    objectName: "ai_price"
                     visible: !page.file.pictures
                     Layout.fillWidth: true
+                    prices: page.shell.ai_prices
+                    brief: sourceSheet.width < 470
                 }
                 HintArea {
                     Layout.alignment: Qt.AlignRight
@@ -322,6 +325,13 @@ Item {
                 color: Theme.muted
                 font.pixelSize: Theme.noteText
                 wrapMode: Text.Wrap
+            }
+            AiPrice {
+                objectName: "ai_price_pictures"
+                visible: page.file.pictures > 0 && text
+                Layout.fillWidth: true
+                Layout.topMargin: -6
+                prices: page.shell.ai_prices
             }
         }
     }
@@ -378,7 +388,7 @@ Item {
                         return page.shell.operations_controller.maximum && page.shell.operations_controller.can_cancel ? qsTr("Translating… %1%").arg(Math.floor(100 * page.done)) : page.shell.operations_controller.text;
                     if (!page.finished)
                         return qsTr("The translated file will appear here");
-                    return page.file.progress === "saved" ? qsTr("Translation saved.") : qsTr("Translated. Not saved yet.");
+                    return [page.file.progress === "saved" ? qsTr("Translation saved.") : qsTr("Translated. Not saved yet."), page.file.cost].filter(part => part).join(" · ");
                 }
                 lineColor: page.file.progress === "unsaved" ? Theme.warn : Theme.muted
             }

@@ -21,6 +21,7 @@ from dlx_tray.core.models import (
     LocalCooldownError,
     MissingTerm,
     RateLimitedError,
+    RequestReport,
     TermGlossary,
     TranslationAnnotations,
     TranslationError,
@@ -33,6 +34,7 @@ from dlx_tray.fileio.translation import SourceFile
 from dlx_tray.providers.deepl_official import PROVIDER_NAME as DEEPL_NAME
 from dlx_tray.providers.deeplx import PROVIDER_NAME as DLX_NAME
 from dlx_tray.services.history import HistoryEntry, HistoryStore, Translation
+from dlx_tray.ui.ai_cost import JobCost
 from dlx_tray.ui.operations import Operations, Worker
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.text_loader import TextLoader
@@ -98,6 +100,8 @@ class TranslationController(QObject):
     # A new translation replaces the previous result.
     started = Signal()
     file_finished = Signal(object)
+    # A request to AI began or ended.
+    cost_changed = Signal()
     # Where a new part of the translation begins in the result.
     result_added = Signal(int)
     # Annotations, the source and result they describe, and whether they come from history.
@@ -163,6 +167,13 @@ class TranslationController(QObject):
         self.translates_pictures = False
         self._counter_text = ""
         self._pieces = 0
+        # The length of every paragraph of the text.
+        self.lengths: tuple[int, ...] = ()
+        # What the running translation with AI, or the last one, has cost.
+        self.job_cost: JobCost | None = None
+        self._costs: dict[QTextDocument, JobCost | None] = {}
+        # Sources whose translation lacks a part, which is no reason to hide what it cost.
+        self._partly: set[QTextDocument] = set()
         self._count_timer = QTimer(self)
         self._count_timer.setSingleShot(True)
         self._count_timer.setInterval(_COUNT_DELAY_MS)
@@ -206,6 +217,7 @@ class TranslationController(QObject):
     def _source_edited(self) -> None:
         # The language can be detected before the loader has put in the rest of a long text.
         if not self.is_loading:
+            self._partly.discard(self.source_document)
             self.detected_source = None
             self._translated.pop(self.source_document, None)
         # Count a short text at once and a long one after a pause in editing.
@@ -255,6 +267,11 @@ class TranslationController(QObject):
     def made_with(self, document: QTextDocument) -> MadeWith | None:
         """The glossaries behind the present translation of a source, if they are known."""
         return self._made_with.get(document) if self._current(document) is not None else None
+
+    def cost_of(self, document: QTextDocument) -> JobCost | None:
+        """What the present translation of a source has cost, if this session knows it."""
+        shown = document in self._partly or self._current(document) is not None
+        return self._costs.get(document) if shown else None
 
     def detected_for(self, document: QTextDocument) -> Language | None:
         if document is self.source_document:
@@ -322,6 +339,9 @@ class TranslationController(QObject):
         paragraphs = chunker.paragraphs(text)
         if self.ai_mode or official:
             self._pieces = sum(bool(segment.text.strip()) for segment in paragraphs)
+            self.lengths = tuple(
+                chunker.utf16_len(segment.text) for segment in paragraphs if segment.text.strip()
+            )
         else:
             self._pieces = sum(
                 chunk.translatable
@@ -439,11 +459,14 @@ class TranslationController(QObject):
         document: QTextDocument | None = None,
         missing_terms: tuple[MissingTerm, ...] = (),
         made_with: MadeWith | None = None,
+        cost: JobCost | None = None,
     ) -> None:
         source, target = self.languages
         document = self.source_document if document is None else document
         self._missing_terms[document] = missing_terms
         self._made_with[document] = made_with
+        self._partly.discard(document)
+        self._costs[document] = cost
         self._hinted[document] = made_with.glossaries if made_with is not None else ()
         self._translated[document] = Translation(
             source_lang=source,
@@ -666,6 +689,7 @@ class TranslationController(QObject):
         self._running_glossaries = None if self.ai_mode else options.term_glossaries
         self.started.emit()
         self._translated.pop(self.source_document, None)
+        self._partly.discard(self.source_document)
         self._rendered_chars = 0
         self._clear_detected()
         self.result_document.clear()
@@ -729,6 +753,7 @@ class TranslationController(QObject):
                 job = replace(job, default_options=options)
         if job is None:
             return None
+        self.job_cost = cost = JobCost() if ai else None
         worker = TranslationWorker(
             job,
             content,
@@ -738,6 +763,9 @@ class TranslationController(QObject):
             self._open_history,
             reads_pictures=self.translates_pictures,
         )
+        if cost is not None:
+            worker.cost = cost
+            worker.request_reported.connect(self._count_request)
         worker.dlx_rate_limited.connect(self._show_rate_limit)
         worker.retry_wait_started.connect(self._start_retry_wait)
         worker.retry_wait_finished.connect(self._finish_retry_wait)
@@ -864,14 +892,26 @@ class TranslationController(QObject):
         if file_result is not None:
             self.file_finished.emit(file_result)
         self.message_changed.emit(
-            self.tr("Translation cancelled.")
-            if result.cancelled
-            else self.tr("Translation complete.")
+            self._cancelled_text if result.cancelled else self.tr("Translation complete.")
         )
+
+    @property
+    def _cancelled_text(self) -> str:
+        text = self.tr("Translation cancelled.")
+        if self.job_cost is None or not self.job_cost.amount:
+            return text
+        cost = self.tr("Google may have charged {cost}.").format(cost=self.job_cost.amount)
+        return f"{text} {cost}"
 
     def _show_text_result(self, result: JobResult) -> None:
         source_text = document_text(self.source_document)
         self._append_result(result.text)
+        cost, partly = self.job_cost, result.cancelled or None in result.chunk_providers
+        # A cancelled text without any request has cost nothing, and nothing came from the cache.
+        if cost is not None and partly and (cost.is_used or not result.cancelled):
+            self._partly.add(self.source_document)
+            self._costs[self.source_document] = cost
+            self.state_changed.emit()
         if result.cancelled:
             return
         if result.annotations is not None:
@@ -885,6 +925,7 @@ class TranslationController(QObject):
                 result.annotations,
                 missing_terms=result.missing_terms,
                 made_with=self.glossaries_of(result),
+                cost=self.job_cost,
             )
 
     def glossaries_of(self, result: JobResult) -> MadeWith | None:
@@ -892,6 +933,12 @@ class TranslationController(QObject):
         if self._running_glossaries is None:
             return None
         return MadeWith.by(result, self._running_glossaries)
+
+    @Slot(object)
+    def _count_request(self, report: RequestReport) -> None:
+        if self.job_cost is not None:
+            self.job_cost.add(report)
+            self.cost_changed.emit()
 
     @Slot()
     def _show_failure(self) -> None:

@@ -44,6 +44,8 @@ from dlx_tray.services.term_extraction import extraction_request
 if TYPE_CHECKING:
     from dlx_tray.ui.document_pictures import PictureReading, TranslatedPictures
 
+from dlx_tray.ui.ai_cost import JobCost
+
 log = logging.getLogger(__name__)
 
 
@@ -162,6 +164,8 @@ class TranslationWorker(QObject):
     progress = Signal(int, int, str)
     provider_changed = Signal(str)
     dlx_rate_limited = Signal()
+    # Which key a request to AI uses, and what it costs.
+    request_reported = Signal(object)
     retry_wait_started = Signal(object, float, object)
     retry_wait_finished = Signal(object)
     chunk_failed = Signal(object, int)
@@ -184,6 +188,8 @@ class TranslationWorker(QObject):
         reads_pictures: bool = False,
     ) -> None:
         super().__init__()
+        # What a translation with AI costs. The thread of the interface counts it.
+        self.cost: JobCost | None = None
         self._job = job
         self._reads_pictures = reads_pictures
         self._content = content
@@ -304,6 +310,7 @@ class TranslationWorker(QObject):
             on_retry_finished=self._finish_retry_wait,
             on_provider=self.provider_changed.emit,
             on_rate_limit=self._report_rate_limit,
+            on_request=self.request_reported.emit,
         )
 
     def _translate_file(self, source: SourceFile) -> FileJobResult:
@@ -342,6 +349,7 @@ class TranslationWorker(QObject):
             on_retry_finished=self._finish_retry_wait,
             on_provider=self.provider_changed.emit,
             on_rate_limit=self._report_rate_limit,
+            on_request=self.request_reported.emit,
         )
         partial = preview.text[sum(map(len, translations)) :]
 
