@@ -545,6 +545,18 @@
         <translation>DLX повернув HTTP 403. Доступ заборонив сервер DLX або сервіс, до якого він звертається.</translation>
     </message>
     <message>
+        <source>The Gemini key has no requests left for today.</source>
+        <translation>На сьогодні запити для цього ключа Gemini вичерпано.</translation>
+    </message>
+    <message>
+        <source>The Google project has reached its spend cap or has no credit left.</source>
+        <translation>Проєкт Google досяг стелі витрат, або на ньому закінчилися кошти.</translation>
+    </message>
+    <message>
+        <source>Gemini did not answer. The request may have been billed, so it was not repeated.</source>
+        <translation>Gemini не відповів. Запит міг бути оплачений, тому його не повторено.</translation>
+    </message>
+    <message>
         <source>The translation provider rejected its credentials.</source>
         <translation>Сервіс перекладу відхилив облікові дані.</translation>
     </message>

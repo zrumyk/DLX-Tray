@@ -282,6 +282,18 @@ class CloudQuotaExceededError(TranslationError):
     """The Cloud AI character quota is exhausted."""
 
 
+class GeminiDailyLimitError(CloudQuotaExceededError):
+    """The Gemini key has no requests left for today."""
+
+
+class GeminiSpendingLimitError(CloudQuotaExceededError):
+    """The Google project has reached its spend cap or has no credit left."""
+
+
+class UnansweredRequestError(TranslationError):
+    """A sent request got no answer. It may have been billed, so it is not sent again by itself."""
+
+
 class CloudEditorialCheckError(TranslationError):
     """The optional Cloud AI editorial check failed after translation."""
 

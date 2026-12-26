@@ -64,8 +64,7 @@ from dlx_tray.core.retry import (
     event_sleep,
     wait_for_request_start,
 )
-from dlx_tray.providers.base import BlockTranslator
-from dlx_tray.providers.cloud_ai import CloudAiTranslator
+from dlx_tray.providers.base import AiTranslator, BlockTranslator
 from dlx_tray.providers.deepl_official import DeepLOfficialTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.providers.fallback import FallbackTranslator
@@ -299,7 +298,7 @@ class TranslationJob:
         uses_cloud = "cloud_ai" in provider_names
 
         def cloud_epoch() -> str:
-            if uses_cloud and isinstance(translator, CloudAiTranslator | FallbackTranslator):
+            if uses_cloud and isinstance(translator, AiTranslator | FallbackTranslator):
                 return translator.cache_epoch
             return DEFAULT_CLOUD_CACHE_EPOCH
 

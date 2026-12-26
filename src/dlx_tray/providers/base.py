@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from threading import Event
 from typing import Protocol, runtime_checkable
 
+from dlx_tray.contracts.cloud_v1 import ExtractTermsRequest, ExtractTermsResponse
 from dlx_tray.core.models import (
     ContextBlock,
     Formality,
@@ -54,6 +56,18 @@ class BlockTranslator(Protocol):
         options: TranslationOptions,
         dispatch: RequestDispatch,
     ) -> Sequence[IndexedResult]: ...
+
+
+@runtime_checkable
+class AiTranslator(BlockTranslator, Protocol):
+    """A block translator that uses a language model."""
+
+    @property
+    def cache_epoch(self) -> str: ...
+
+    def extract_terms(
+        self, request: ExtractTermsRequest, *, cancel: Event | None = None
+    ) -> ExtractTermsResponse: ...
 
 
 def parse_retry_after(value: str | None, now: datetime | None = None) -> float | None:

@@ -14,11 +14,14 @@ from dlx_tray.core.models import (
     CloudQuotaExceededError,
     DlxAuthError,
     DlxForbiddenError,
+    GeminiDailyLimitError,
+    GeminiSpendingLimitError,
     LocalCooldownError,
     ProviderUnavailableError,
     RateLimitedError,
     TextTooLongError,
     TranslationError,
+    UnansweredRequestError,
 )
 
 if TYPE_CHECKING:
@@ -89,6 +92,17 @@ def reason_for(error: TranslationError) -> str:
         return translate("ErrorDialog", "The Cloud AI token does not allow deep analysis.")
     if isinstance(error, CloudEditorialCheckError):
         return translate("ErrorDialog", "Cloud AI could not complete the editorial check.")
+    if isinstance(error, GeminiDailyLimitError):
+        return translate("ErrorDialog", "The Gemini key has no requests left for today.")
+    if isinstance(error, GeminiSpendingLimitError):
+        return translate(
+            "ErrorDialog", "The Google project has reached its spend cap or has no credit left."
+        )
+    if isinstance(error, UnansweredRequestError):
+        return translate(
+            "ErrorDialog",
+            "Gemini did not answer. The request may have been billed, so it was not repeated.",
+        )
     if isinstance(error, CloudQuotaExceededError):
         return translate("ErrorDialog", "The Cloud AI character quota is exhausted.")
     if isinstance(error, AuthError):

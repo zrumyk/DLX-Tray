@@ -54,7 +54,7 @@ from dlx_tray.core.models import (
 )
 from dlx_tray.core.pipeline import FailureAction, TranslationJob
 from dlx_tray.fileio.translation import FILE_SUFFIXES, SourceFile
-from dlx_tray.providers.cloud_ai import CloudAiTranslator
+from dlx_tray.providers.base import AiTranslator
 from dlx_tray.services.history import HistoryEntry, Translation
 from dlx_tray.services.ocr import Recognition
 from dlx_tray.services.restore import Mode
@@ -1929,7 +1929,7 @@ class Shell(QObject):
             select_job=select_job,
         )
 
-    def set_glossary_provider(self, cloud: CloudAiTranslator | None, budget: int) -> None:
+    def set_glossary_provider(self, cloud: AiTranslator | None, budget: int) -> None:
         self.glossary.set_provider(cloud, budget)
 
     def set_selection_status(self, status: str) -> None:

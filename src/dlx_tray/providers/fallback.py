@@ -34,8 +34,7 @@ from dlx_tray.core.retry import (
     event_sleep,
     wait_for_request_start,
 )
-from dlx_tray.providers.base import BlockTranslator, Translator
-from dlx_tray.providers.cloud_ai import CloudAiTranslator
+from dlx_tray.providers.base import AiTranslator, BlockTranslator, Translator
 from dlx_tray.providers.deepl_official import DeepLOfficialTranslator
 from dlx_tray.providers.deeplx import DeeplxTranslator
 
@@ -72,7 +71,7 @@ class FallbackTranslator:
             (
                 provider.cache_epoch
                 for provider in self._providers
-                if isinstance(provider, CloudAiTranslator)
+                if isinstance(provider, AiTranslator)
             ),
             DEFAULT_CLOUD_CACHE_EPOCH,
         )
