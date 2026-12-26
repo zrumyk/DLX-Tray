@@ -6,8 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **AI is back.** Select **AI** at the top to translate texts and files with Gemini in six styles, with notes, document terms and an editorial check. DLX stays the default, and nothing goes to Google without your key.
+- **Your own Gemini keys**, a free and a paid one, in **Settings → Gemini AI**. The free key goes first. The paid one takes over when the free one has reached its limit, is overloaded or does not answer, for a text after about 20 seconds.
+  Google may use what you send with a free key, so keep confidential texts away from it.
+- **Limits for the money**: $2 a day and $10 a month for the paid key at first. Settings shows the requests, tokens and dollars of each key, and can send files at half the price if you accept a longer wait.
+
 ### Changed
-- AI is still off. Its settings are prepared for your own **Gemini keys**, a free and a paid one, with limits for the money and the waits, instead of the address and the token of a server. The address leaves the settings with the next save.
+- AI uses one model, Gemini Helium. In our tests the styles cost about 56% less than before and the deep analysis about 47% less.
+- The keys take the place of the address and the token of a server. The address leaves the settings with the next save.
   An old token stays in Windows Credential Manager as `DLX Tray Cloud`, is not read any more and can be deleted there.
 
 ## [4.8.0] - 2026-12-26

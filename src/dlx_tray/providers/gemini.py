@@ -78,7 +78,11 @@ MODEL_URL = f"{_HOST}/models/{MODEL}"
 # The longest answer that is allowed takes about 270 s at the measured speed.
 _TIMEOUT = httpx.Timeout(300.0, connect=10.0)
 # The free plan can stay silent. It bills nothing, so the paid key can take over sooner.
-_FREE_TIMEOUT = httpx.Timeout(90.0, connect=10.0)
+# Someone waits for a text, so it gets less time, but a long one needs more than a short one.
+_FREE_FILE_SECONDS = 90.0
+_FREE_TEXT_SECONDS = 20.0
+_SHORT_PAYLOAD = 4_000
+_UNITS_PER_SECOND = 200
 _FLEX_TIMEOUT = httpx.Timeout(900.0, connect=10.0)
 _MAX_OUTPUT_TOKENS = {AnalysisTier.STANDARD: 32_768, AnalysisTier.DEEP: 65_536}
 # Google names the limit and the wait only in the message: "Please retry in 8h31m22s".
@@ -411,7 +415,7 @@ class GeminiTranslator:
             except CloudQuotaExceededError as error:
                 raise failed or no_money or error from None
             try:
-                return self._exchange(ticket, body, tier, dispatch.cancel, texts)
+                return self._exchange(ticket, body, tier, dispatch, texts)
             except (GeminiDailyLimitError, RateLimitedError) as error:
                 if ticket.plan == "paid":
                     raise
@@ -455,20 +459,26 @@ class GeminiTranslator:
         except GeminiUsageError:
             log.warning("Could not record the end of a Gemini request")
 
-    def _timeout(self, ticket: Ticket) -> httpx.Timeout:
+    def _timeout(self, ticket: Ticket, payload: str, *, in_file: bool) -> httpx.Timeout:
         if ticket.flex:
             return _FLEX_TIMEOUT
-        return _FREE_TIMEOUT if ticket.replaceable else _TIMEOUT
+        if not ticket.replaceable:
+            return _TIMEOUT
+        extra = max(0, utf16_len(payload) - _SHORT_PAYLOAD) / _UNITS_PER_SECOND
+        seconds = min(_FREE_TEXT_SECONDS + extra, _FREE_FILE_SECONDS)
+        return httpx.Timeout(_FREE_FILE_SECONDS if in_file else seconds, connect=10.0)
 
     def _exchange(
         self,
         ticket: Ticket,
         body: dict[str, object],
         tier: AnalysisTier,
-        cancel: Event,
+        dispatch: RequestDispatch,
         texts: int | None,
     ) -> _Interaction | None:
         """Send one request and write down how it ended."""
+        cancel = dispatch.cancel
+        timeout = self._timeout(ticket, str(body["input"]), in_file=dispatch.in_file)
         started = monotonic()
         status = None
         if ticket.flex:
@@ -481,7 +491,7 @@ class GeminiTranslator:
                 URL,
                 headers=_headers(key),
                 json=body,
-                timeout=self._timeout(ticket),
+                timeout=timeout,
                 cancel=cancel,
             )
             status = response.status_code

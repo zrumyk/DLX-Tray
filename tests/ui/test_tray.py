@@ -172,7 +172,6 @@ def test_tray_icon_and_menu_restore_the_window(tray_shell: Shell) -> None:
     assert item(tray_shell, "source_text").property("text") == "Keep this text"
 
 
-@pytest.mark.usefixtures("ai_available")
 def test_tooltip_reuses_provider_state_until_cooldown_expires(
     tray_shell: Shell, monkeypatch: pytest.MonkeyPatch
 ) -> None:

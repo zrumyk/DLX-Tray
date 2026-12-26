@@ -75,7 +75,6 @@ from dlx_tray.ui.translation_controller import document_text
 from dlx_tray.ui.window_placement import read_placement
 
 
-@pytest.mark.usefixtures("ai_available")
 @respx.mock
 def test_ai_editor_translation_applies_reviewed_terms(run_shell: RunShell, qtbot: QtBot) -> None:
     extraction = gemini_route(respx, "extract").mock(
@@ -917,7 +916,6 @@ def test_official_only_without_hotkey_and_switch_to_dlx_fallback(
             process.stop.assert_called_once_with()
 
 
-@pytest.mark.usefixtures("ai_available")
 def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
     run_shell: RunShell,
     hotkey: SelectionHotkey,
@@ -985,7 +983,6 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
     factory.assert_called_once_with()
 
 
-@pytest.mark.usefixtures("ai_available")
 def test_mode_is_session_scoped_and_preserves_philology_defaults(
     run_shell: RunShell,
     tmp_path: Path,
@@ -1031,7 +1028,7 @@ def test_disabled_ai_sends_nothing_and_keeps_saved_data(
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert not config.AI_AVAILABLE
+    monkeypatch.setattr(config, "AI_AVAILABLE", False)
     path = tmp_path / "settings.json"
     preferences = {
         "settings_version": 3,
@@ -1189,7 +1186,6 @@ def test_v2_profile_keeps_history_glossary_and_credentials_at_startup(
     assert "provider_mode" not in migrated and "hybrid_dlx_threshold" not in migrated
 
 
-@pytest.mark.usefixtures("ai_available")
 def test_gemini_keys_are_checked_and_stored_outside_settings_json(
     run_shell: RunShell,
     qtbot: QtBot,
@@ -1229,7 +1225,6 @@ def test_gemini_keys_are_checked_and_stored_outside_settings_json(
     assert "fixture" not in (tmp_path / "settings.json").read_text(encoding="utf-8")
 
 
-@pytest.mark.usefixtures("ai_available")
 def test_the_same_key_twice_counts_as_paid(
     run_shell: RunShell, qtbot: QtBot, respx_mock: respx.MockRouter, tmp_path: Path
 ) -> None:
@@ -1246,7 +1241,6 @@ def test_the_same_key_twice_counts_as_paid(
     assert (found["free"].requests_month, found["paid"].requests_month) == (0, 1)
 
 
-@pytest.mark.usefixtures("ai_available")
 @pytest.mark.parametrize("failure", ["vault", "preferences", "restore"])
 def test_failed_change_of_gemini_keys_keeps_the_previous_one(
     failure: str,

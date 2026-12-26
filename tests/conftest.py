@@ -31,12 +31,6 @@ def isolated_app_data(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None
         yield
 
 
-@pytest.fixture
-def ai_available(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Turn AI on for tests of features that the released build shows as "Coming soon"."""
-    monkeypatch.setattr(config, "AI_AVAILABLE", True)
-
-
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
     try:
