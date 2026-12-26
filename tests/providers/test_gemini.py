@@ -116,6 +116,7 @@ def test_request_and_answer(respx_mock: respx.MockRouter) -> None:
     request = route.calls.last.request
     assert request.headers["x-goog-api-key"] == KEY
     assert KEY not in str(request.url)
+    assert request.headers["user-agent"] and "gzip" in request.headers["accept-encoding"]
     body = json.loads(request.content)
     assert body["model"] == MODEL == "gemini-helium"
     assert body["store"] is False
@@ -197,6 +198,12 @@ def test_is_an_ai_translator() -> None:
         (_refusal(429, MINUTE), RateLimitedError, 43.0),
         (_refusal(429, "Please retry in 1m2.5s."), RateLimitedError, 62.5),
         (_refusal(429, "Too many requests"), RateLimitedError, None),
+        (_refusal(429, "Please retry in 500ms."), RateLimitedError, None),
+        (
+            httpx.Response(429, text="Too many requests", headers={"Retry-After": "7"}),
+            RateLimitedError,
+            7.0,
+        ),
         (_refusal(429, DAY), GeminiDailyLimitError, None),
         (_refusal(429, SPEND_CAP), GeminiSpendingLimitError, None),
         (_refusal(402, "Prepay credit is used up"), GeminiSpendingLimitError, None),
@@ -291,6 +298,39 @@ def test_invalid_answer_is_asked_for_twice_at_most(
         call_with_retry(_translate, sleep=_no_wait)
     assert type(caught.value) is TranslationError
     assert route.call_count == 4
+
+
+@pytest.mark.parametrize(
+    "second", [_refusal(503, ""), _refusal(429, MINUTE), httpx.ConnectError("x")]
+)
+def test_a_paid_invalid_answer_ends_the_retries(
+    respx_mock: respx.MockRouter, second: httpx.Response | httpx.HTTPError
+) -> None:
+    route = respx_mock.post(URL)
+    route.side_effect = [_answer("not json"), second] * 3
+    with pytest.raises(TranslationError) as caught:
+        call_with_retry(_translate, sleep=_no_wait)
+    assert type(caught.value) is TranslationError
+    assert route.call_count == 2
+
+
+@pytest.mark.parametrize("steps", [None, [{"type": "model_output", "content": None}]])
+def test_failed_answer_with_empty_fields_is_not_repeated(
+    respx_mock: respx.MockRouter, steps: object
+) -> None:
+    route = respx_mock.post(URL).mock(
+        return_value=httpx.Response(200, json={"status": "failed", "steps": steps})
+    )
+    with pytest.raises(TranslationError, match="did not complete"):
+        _translate()
+    assert route.call_count == 1
+
+
+@pytest.mark.parametrize("proxy", ["socks4://127.0.0.1:1", "socks5://127.0.0.1:1"])
+def test_unusable_proxy_is_a_translation_error(monkeypatch: pytest.MonkeyPatch, proxy: str) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", proxy)
+    with pytest.raises(TranslationError, match="proxy"):
+        _translate()
 
 
 @pytest.mark.parametrize("status", ["incomplete", "failed"])

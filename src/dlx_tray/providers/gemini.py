@@ -49,17 +49,19 @@ from dlx_tray.core.models import (
     TranslationResult,
     UnansweredRequestError,
 )
-from dlx_tray.core.retry import RequestDispatch, wait_for_request_start
+from dlx_tray.core.retry import RETRYABLE_ERRORS, RequestDispatch, wait_for_request_start
 from dlx_tray.providers._http import send_cancellable
+from dlx_tray.providers.base import parse_retry_after
 
 log = logging.getLogger(__name__)
 # The history and the cache of earlier versions know the AI mode by this name.
 PROVIDER_NAME: Final = "cloud_ai"
 URL = "https://generativelanguage.googleapis.com/v1/interactions"
-_TIMEOUT = httpx.Timeout(180.0, connect=10.0)
+# The longest answer that is allowed takes about 270 s at the measured speed.
+_TIMEOUT = httpx.Timeout(300.0, connect=10.0)
 _MAX_OUTPUT_TOKENS = {AnalysisTier.STANDARD: 32_768, AnalysisTier.DEEP: 65_536}
 # Google names the limit and the wait only in the message: "Please retry in 8h31m22s".
-_WAIT = re.compile(r"retry in (?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?", re.IGNORECASE)
+_WAIT = re.compile(r"retry in (?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?)s)?", re.IGNORECASE)
 
 
 class _Content(BaseModel):
@@ -69,23 +71,25 @@ class _Content(BaseModel):
 
 class _Step(BaseModel):
     type: str
-    content: list[_Content] = []
+    content: list[_Content] | None = None
 
 
 class _Interaction(BaseModel):
     status: str
-    steps: list[_Step] = []
+    steps: list[_Step] | None = None
 
     @property
     def output_text(self) -> str:
         """The text after the last step that is neither a thought nor an answer."""
         parts: list[str] = []
-        for step in reversed(self.steps):
+        for step in reversed(self.steps or []):
             if step.type == "thought":
                 continue
             if step.type != "model_output":
                 break
-            parts.append("".join(item.text or "" for item in step.content if item.type == "text"))
+            parts.append(
+                "".join(item.text or "" for item in step.content or [] if item.type == "text")
+            )
         return "".join(reversed(parts))
 
 
@@ -207,7 +211,13 @@ class GeminiTranslator:
             },
         }
         for attempt in range(2):
-            answer = self._send(body, tier, cancel, texts)
+            try:
+                answer = self._send(body, tier, cancel, texts)
+            except RETRYABLE_ERRORS:
+                if attempt:
+                    # The first answer is paid for, so the retry policy must not start over.
+                    raise TranslationError("Gemini returned an invalid answer") from None
+                raise
             if answer is not None:
                 if answer.status != "completed":
                     raise TranslationError("Gemini did not complete the answer")
@@ -233,12 +243,20 @@ class GeminiTranslator:
         started = monotonic()
         status = None
         try:
-            request = httpx.Request("POST", URL, headers={"x-goog-api-key": key}, json=body)
-            response = send_cancellable(request, _TIMEOUT, cancel)
+            response = send_cancellable(
+                "POST",
+                URL,
+                headers={"x-goog-api-key": key},
+                json=body,
+                timeout=_TIMEOUT,
+                cancel=cancel,
+            )
             status = response.status_code
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError):
             raise ProviderUnavailableError("Could not reach Gemini") from None
         except httpx.HTTPError:
+            if cancel.is_set():
+                raise TranslationCancelledError("Cancelled during the Gemini request") from None
             raise UnansweredRequestError("Gemini did not answer") from None
         finally:
             if self._diagnostics is not None:
@@ -277,7 +295,10 @@ def _response_error(response: httpx.Response) -> TranslationError:
         case 429 if "per day" in message:
             return GeminiDailyLimitError("The Gemini key has no requests left today")
         case 429:
-            return RateLimitedError("Gemini rate limit reached", _named_wait(message))
+            wait = _named_wait(message)
+            if wait is None:
+                wait = parse_retry_after(response.headers.get("Retry-After"))
+            return RateLimitedError("Gemini rate limit reached", wait)
         case status if status >= 500:
             return ProviderUnavailableError("Gemini is unavailable")
         case _:

@@ -272,16 +272,17 @@ class CloudAiTranslator:
             headers[CLOUD_CACHE_EPOCH_HEADER] = "1"
         if isinstance(body, ExtractTermsRequest):
             headers[EXTRACT_TERMS_FORMAT_HEADER] = EXTRACT_TERMS_BRIEF_FORMAT
-        request = httpx.Request(
+        timeout = (
+            httpx.Timeout(min(self._timeout.read or 5.0, 5.0)) if path == "v1/me" else self._timeout
+        )
+        return send_cancellable(
             method,
             f"{self._base_url.rstrip('/')}/{path}",
             headers=headers,
             json=body.model_dump(mode="json", exclude_none=True) if body is not None else None,
+            timeout=timeout,
+            cancel=cancel or Event(),
         )
-        timeout = (
-            httpx.Timeout(min(self._timeout.read or 5.0, 5.0)) if path == "v1/me" else self._timeout
-        )
-        return send_cancellable(request, timeout, cancel or Event())
 
 
 def _response_error(response: httpx.Response) -> TranslationError:
