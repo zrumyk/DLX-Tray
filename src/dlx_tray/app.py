@@ -181,6 +181,7 @@ def _run_window(
             settings.gemini_monthly_limit,
             settings.gemini_text_pause,
             settings.gemini_file_pause,
+            settings.gemini_flex_files,
         )
         return GeminiTranslator(gemini_keys, gemini_usage, limits, diagnostics=diagnostics)
 

@@ -3185,6 +3185,14 @@
         <translation>Якщо безкоштовний ключ звільниться за цей час, програма зачекає. Інакше вона візьме платний.</translation>
     </message>
     <message>
+        <source>Files: half the price, but slower (paid key)</source>
+        <translation>Файли: удвічі дешевше, але повільніше (платний ключ)</translation>
+    </message>
+    <message>
+        <source>An answer can take 1 to 15 minutes, and Google can refuse it when it is busy.</source>
+        <translation>Відповідь може йти від 1 до 15 хвилин, а коли Google перевантажений, він може відмовити.</translation>
+    </message>
+    <message>
         <source>Provided by %1</source>
         <translation>Задано через %1</translation>
     </message>

@@ -450,3 +450,29 @@ def test_usage_of_an_answer_includes_thinking(
     paid = usage.summary(ONLY_PAID)["paid"]
     assert paid.tokens_month == 127
     assert paid.usd_month == pytest.approx((100 * 1.5 + 27 * 7.5) / 1e6)
+
+
+@pytest.mark.parametrize("in_file", [False, True])
+def test_flex_halves_the_price_of_files_on_the_paid_key(
+    respx_mock: respx.MockRouter, send: Send, usage: GeminiUsage, in_file: bool
+) -> None:
+    route = respx_mock.post(URL).mock(side_effect=translate_all)
+    limits = GeminiLimits(flex_files=True)
+    send(ONLY_PAID, limits, in_file=in_file)
+    request = route.calls.last.request
+    assert json.loads(request.content).get("service_tier") == ("flex" if in_file else None)
+    assert request.extensions["timeout"]["read"] == (900 if in_file else 300)
+    full = (1_000 * 1.5 + 250 * 7.5) / 1e6
+    cost = usage.summary(ONLY_PAID)["paid"].usd_month
+    assert cost == pytest.approx(full / 2 if in_file else full)
+    # The free plan has no Flex.
+    send(ONLY_FREE, limits, in_file=in_file)
+    assert "service_tier" not in json.loads(route.calls.last.request.content)
+
+
+def test_flex_request_needs_half_the_room_in_the_limit(usage: GeminiUsage) -> None:
+    limits = GeminiLimits(daily_usd=0.01)
+    expected = Tokens(0, 2_000)  # $0.015
+    with pytest.raises(OwnSpendLimitError):
+        usage.reserve(ONLY_PAID, limits, expected, pause=0)
+    assert usage.reserve(ONLY_PAID, limits, expected, pause=0, flex=True).flex

@@ -444,11 +444,13 @@ def test_limits_and_use_of_the_gemini_keys(shell: Shell, connect: Connect) -> No
     _type(shell, "gemini_monthly_limit", "4")
     _type(shell, "gemini_text_pause", "0")
     _type(shell, "gemini_file_pause", "30")
+    _press(shell, "gemini_flex_files")
     usage["free"] = PlanUsage(20, 58, 0, resets_at=1_798_358_400.0)
     click(shell, "settings_save")
     settings = save.call_args.args[0]
     assert (settings.gemini_daily_limit, settings.gemini_monthly_limit) == (0.5, 4)
     assert (settings.gemini_text_pause, settings.gemini_file_pause) == (0, 30)
+    assert settings.gemini_flex_files
     shown = _text(shell, "gemini_usage").splitlines()
     assert "It is used up for today and works again at" in shown[1]
     assert "of $0.50 today" in shown[2] and "of $4.00 this month" in shown[2]

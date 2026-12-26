@@ -73,6 +73,7 @@ URL = f"{_HOST}/interactions"
 MODEL_URL = f"{_HOST}/models/{MODEL}"
 # The longest answer that is allowed takes about 270 s at the measured speed.
 _TIMEOUT = httpx.Timeout(300.0, connect=10.0)
+_FLEX_TIMEOUT = httpx.Timeout(900.0, connect=10.0)
 _MAX_OUTPUT_TOKENS = {AnalysisTier.STANDARD: 32_768, AnalysisTier.DEEP: 65_536}
 # Google names the limit and the wait only in the message: "Please retry in 8h31m22s".
 _WAIT = re.compile(r"retry in (?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?)s)?", re.IGNORECASE)
@@ -305,13 +306,19 @@ class GeminiTranslator:
     ) -> _Interaction | None:
         """Send the request with the free key if it can, and else with the paid one."""
         pause = self._limits.file_pause if dispatch.in_file else self._limits.text_pause
+        flex = dispatch.in_file and self._limits.flex_files
         failed: TranslationError | None = None
         while True:
             if dispatch.cancel.is_set():
                 raise TranslationCancelledError("Cancelled before the Gemini request")
             try:
                 ticket = self._usage.reserve(
-                    self._keys, self._limits, expected, pause=pause, skip_free=failed is not None
+                    self._keys,
+                    self._limits,
+                    expected,
+                    pause=pause,
+                    skip_free=failed is not None,
+                    flex=flex,
                 )
             except CloudQuotaExceededError as error:
                 raise failed or error from None
@@ -338,11 +345,18 @@ class GeminiTranslator:
         """Send one request and write down how it ended."""
         started = monotonic()
         status = None
+        if ticket.flex:
+            body = body | {"service_tier": "flex"}
         key = self._keys[ticket.plan]
         assert key is not None
         try:
             response = send_cancellable(
-                "POST", URL, headers=_headers(key), json=body, timeout=_TIMEOUT, cancel=cancel
+                "POST",
+                URL,
+                headers=_headers(key),
+                json=body,
+                timeout=_FLEX_TIMEOUT if ticket.flex else _TIMEOUT,
+                cancel=cancel,
             )
             status = response.status_code
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError):

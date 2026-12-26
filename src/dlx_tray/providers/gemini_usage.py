@@ -30,6 +30,8 @@ FREE_PER_DAY = 20
 # Dollars for a million tokens on the paid plan, read on the same day. Thinking counts as output.
 INPUT_PRICE = 1.5
 OUTPUT_PRICE = 7.5
+# A Flex request costs half, only on the paid plan, and can take 1 to 15 minutes.
+FLEX_SHARE = 0.5
 _MINUTE = 60.5
 _KEEP_DAYS = 400
 _SCHEMA_VERSION = 1
@@ -53,6 +55,8 @@ class GeminiLimits:
     monthly_usd: float = 10.0
     text_pause: float = 15.0
     file_pause: float = 60.0
+    # Whether files may use the slower Flex requests.
+    flex_files: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +77,7 @@ class Ticket:
     id: int
     plan: GeminiPlan
     key: str
+    flex: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +161,7 @@ class GeminiUsage:
         *,
         pause: float,
         skip_free: bool = False,
+        flex: bool = False,
     ) -> Ticket:
         """Choose the key for one request and write the request down, or say why none can go.
 
@@ -163,6 +169,7 @@ class GeminiUsage:
         """
         free = None if skip_free else keys["free"]
         paid = keys["paid"]
+        cost = expected.usd * (FLEX_SHARE if flex else 1.0)
         with self._connection() as connection:
             now = self._now()
             wait = resets_at = None
@@ -178,12 +185,11 @@ class GeminiUsage:
                     wait = ready - now
             if paid is not None:
                 today, month = self._spent(connection, now)
-                affordable = (
-                    today + expected.usd <= limits.daily_usd
-                    and month + expected.usd <= limits.monthly_usd
-                )
+                affordable = today + cost <= limits.daily_usd and month + cost <= limits.monthly_usd
                 if affordable and (wait is None or wait > pause):
-                    return self._insert(connection, _fingerprint(paid), "paid", now, expected.usd)
+                    return self._insert(
+                        connection, _fingerprint(paid), "paid", now, cost, flex=flex
+                    )
                 if not affordable and wait is None:
                     raise OwnSpendLimitError("The spend limit of the user is reached")
         if wait is not None:
@@ -222,7 +228,13 @@ class GeminiUsage:
 
     @staticmethod
     def _insert(
-        connection: sqlite3.Connection, key: str, plan: GeminiPlan, now: float, usd: float
+        connection: sqlite3.Connection,
+        key: str,
+        plan: GeminiPlan,
+        now: float,
+        usd: float,
+        *,
+        flex: bool = False,
     ) -> Ticket:
         connection.execute("DELETE FROM requests WHERE sent_at < ?", (now - _KEEP_DAYS * 86_400,))
         cursor = connection.execute(
@@ -230,7 +242,7 @@ class GeminiUsage:
             (key, plan, now, usd),
         )
         assert cursor.lastrowid is not None
-        return Ticket(cursor.lastrowid, plan, key)
+        return Ticket(cursor.lastrowid, plan, key, flex)
 
     def finish(self, ticket: Ticket, tokens: Tokens | None) -> None:
         """Replace the expected cost by the real one. Without tokens the expected one stays."""
@@ -238,13 +250,14 @@ class GeminiUsage:
             if tokens is None:
                 self._set_state(connection, ticket, "lost")
                 return
+            usd = tokens.usd * (FLEX_SHARE if ticket.flex else 1.0)
             connection.execute(
                 "UPDATE requests SET state = 'done', input = ?, output = ?, usd = ? "
                 "WHERE id = ? AND state = 'sent'",
                 (
                     tokens.input,
                     tokens.output,
-                    tokens.usd if ticket.plan == "paid" else 0.0,
+                    usd if ticket.plan == "paid" else 0.0,
                     ticket.id,
                 ),
             )

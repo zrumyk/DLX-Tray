@@ -229,6 +229,8 @@ AI mode uses Google Gemini with your own keys. Enter them in **Settings → Gemi
 - **Spend limit.** The app counts every request of the paid key and stops at $2 a day and $10 a month until
   you change that in Settings. It counts with the prices of 26 December 2026 and does not see other programs, so set a
   limit in the Google project as well. **Settings → Gemini AI** shows requests, tokens and dollars for each key.
+- **Files for half the price.** With this option in Settings, files on the paid key use the Flex requests of Google. An
+  answer can take 1 to 15 minutes, and Google can refuse it when it is busy.
 - **Context blocks.** A request holds up to 12,000 UTF-16 units, and up to three run at once. **Deep
   analysis** lets the model think longer. It uses up to 8,000 units and two requests at once, and costs two
   to four times as much. Results appear in the order of the source.
