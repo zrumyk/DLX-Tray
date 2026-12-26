@@ -452,6 +452,30 @@ def test_usage_of_an_answer_includes_thinking(
     assert paid.usd_month == pytest.approx((100 * 1.5 + 27 * 7.5) / 1e6)
 
 
+@pytest.mark.parametrize("in_file", [False, True])
+@pytest.mark.parametrize("served", ["flex", "standard", None, {"name": "flex"}])
+def test_flex_is_asked_for_files_and_counted_as_google_served_it(
+    respx_mock: respx.MockRouter,
+    send: Send,
+    usage: GeminiUsage,
+    in_file: bool,
+    served: object,
+) -> None:
+    body = json.loads(gemini_answer(_one("Ok")).content) | {"service_tier": served}
+    route = respx_mock.post(URL).mock(return_value=httpx.Response(200, json=body))
+    limits = GeminiLimits(flex_files=True)
+    send(ONLY_PAID, limits, in_file=in_file)
+    request = route.calls.last.request
+    assert json.loads(request.content).get("service_tier") == ("flex" if in_file else None)
+    assert request.extensions["timeout"]["read"] == (900 if in_file else 300)
+    full = (1_000 * 1.5 + 250 * 7.5) / 1e6
+    cost = usage.summary(ONLY_PAID)["paid"].usd_month
+    assert cost == pytest.approx(full / 2 if served == "flex" else full)
+    # The free plan has no Flex.
+    send(ONLY_FREE, limits, in_file=in_file)
+    assert "service_tier" not in json.loads(route.calls.last.request.content)
+
+
 def test_paid_answer_survives_a_failed_record(
     respx_mock: respx.MockRouter,
     send: Send,

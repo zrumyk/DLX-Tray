@@ -514,6 +514,13 @@ Item {
                         stepSize: 5
                     }
                 }
+                Check {
+                    field: "gemini_flex_files"
+                    text: qsTr("Files: half the price, but slower (paid key)")
+                }
+                Note {
+                    text: page.overrides.gemini_flex_files ?? qsTr("An answer can take 1 to 15 minutes, and Google can refuse it when it is busy.")
+                }
                 Note {
                     objectName: "gemini_usage"
                     text: page.settings.gemini_usage

@@ -77,6 +77,7 @@ URL = f"{_HOST}/interactions"
 MODEL_URL = f"{_HOST}/models/{MODEL}"
 # The longest answer that is allowed takes about 270 s at the measured speed.
 _TIMEOUT = httpx.Timeout(300.0, connect=10.0)
+_FLEX_TIMEOUT = httpx.Timeout(900.0, connect=10.0)
 _MAX_OUTPUT_TOKENS = {AnalysisTier.STANDARD: 32_768, AnalysisTier.DEEP: 65_536}
 # Google names the limit and the wait only in the message: "Please retry in 8h31m22s".
 _WAIT = re.compile(r"retry in (?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?)s)?", re.IGNORECASE)
@@ -121,6 +122,8 @@ class _Usage(BaseModel):
 
 class _Interaction(BaseModel):
     status: str
+    # How Google served and billed the request. It can be another tier than the wanted one.
+    service_tier: object = None
     usage: _Usage | None = None
     steps: list[_Step] | None = None
 
@@ -376,6 +379,7 @@ class GeminiTranslator:
     ) -> _Interaction | None:
         """Send the request with the free key if it can, and else with the paid one."""
         pause = self._limits.file_pause if dispatch.in_file else self._limits.text_pause
+        flex = dispatch.in_file and self._limits.flex_files
         room = before or check
         failed: TranslationError | None = None
         while True:
@@ -388,6 +392,7 @@ class GeminiTranslator:
                     expected,
                     pause=pause,
                     skip_free=failed is not None,
+                    flex=flex,
                     later=before.expected if before is not None else None,
                     release=room.held if room is not None else None,
                 )
@@ -436,11 +441,18 @@ class GeminiTranslator:
         """Send one request and write down how it ended."""
         started = monotonic()
         status = None
+        if ticket.flex:
+            body = body | {"service_tier": "flex"}
         key = self._keys[ticket.plan]
         assert key is not None
         try:
             response = send_cancellable(
-                "POST", URL, headers=_headers(key), json=body, timeout=_TIMEOUT, cancel=cancel
+                "POST",
+                URL,
+                headers=_headers(key),
+                json=body,
+                timeout=_FLEX_TIMEOUT if ticket.flex else _TIMEOUT,
+                cancel=cancel,
             )
             status = response.status_code
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError):
@@ -496,7 +508,10 @@ class GeminiTranslator:
             with self._lock:
                 self._refusals = 0
         usage = answer.usage or _Usage()
-        self._record(lambda: self._usage.finish(ticket, usage.tokens, at_least=usage.known))
+        flex = isinstance(answer.service_tier, str) and answer.service_tier.casefold() == "flex"
+        self._record(
+            lambda: self._usage.finish(ticket, usage.tokens, flex=flex, at_least=usage.known)
+        )
         return answer
 
 

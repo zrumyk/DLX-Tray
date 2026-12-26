@@ -177,6 +177,8 @@ class Settings(BaseSettings):
     # Seconds to wait for the free key before the paid one is used.
     gemini_text_pause: int = Field(default=15, ge=0, le=60)
     gemini_file_pause: int = Field(default=60, ge=0, le=60)
+    # Half the price for files on the paid key, for answers that can take minutes.
+    gemini_flex_files: bool = False
     term_extraction_budget: int = Field(
         default=EXTRACT_TERMS_MAX_UNITS, ge=MIN_MAX_UNITS, le=EXTRACT_TERMS_LEGACY_MAX_UNITS
     )

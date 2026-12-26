@@ -33,6 +33,7 @@ _PREFERENCES = (
     "gemini_monthly_limit",
     "gemini_text_pause",
     "gemini_file_pause",
+    "gemini_flex_files",
 )
 
 

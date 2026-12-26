@@ -30,6 +30,8 @@ FREE_PER_DAY = 20
 # Dollars for a million tokens on the paid plan, read on the same day. Thinking counts as output.
 INPUT_PRICE = 1.5
 OUTPUT_PRICE = 7.5
+# A Flex request costs half, only on the paid plan, and can take 1 to 15 minutes.
+FLEX_SHARE = 0.5
 _MINUTE = 60.5
 _KEEP_DAYS = 400
 # A longer pause than this is no pause of the minute any more.
@@ -59,6 +61,8 @@ class GeminiLimits:
     monthly_usd: float = 10.0
     text_pause: float = 15.0
     file_pause: float = 60.0
+    # Whether files may use the slower Flex requests.
+    flex_files: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +83,7 @@ class Ticket:
     id: int
     plan: GeminiPlan
     key: str
+    flex: bool = False
     # The row that keeps the money for the request after this one.
     held: int | None = None
 
@@ -164,11 +169,13 @@ class GeminiUsage:
         *,
         pause: float,
         skip_free: bool = False,
+        flex: bool = False,
         later: Tokens | None = None,
         release: int | None = None,
     ) -> Ticket:
         """Choose the key for one request and write the request down, or say why none can go.
 
+        A Flex request reserves the full price, because Google can serve it as a normal one.
         ``later`` is a second request that the first one is useless without. Its money is
         kept for it, and ``release`` gives such money back to the request that it was kept for.
 
@@ -198,7 +205,7 @@ class GeminiUsage:
                 )
                 if affordable and (wait is None or wait > pause):
                     key = _fingerprint(paid)
-                    ticket = self._insert(connection, key, "paid", now, expected.usd)
+                    ticket = self._insert(connection, key, "paid", now, expected.usd, flex=flex)
                     if later is None:
                         return ticket
                     held = self._insert(connection, key, "paid", now, later.usd, state="held")
@@ -252,6 +259,7 @@ class GeminiUsage:
         now: float,
         usd: float,
         *,
+        flex: bool = False,
         state: str = "sent",
     ) -> Ticket:
         connection.execute("DELETE FROM requests WHERE sent_at < ?", (now - _KEEP_DAYS * 86_400,))
@@ -260,7 +268,7 @@ class GeminiUsage:
             (key, plan, now, state, usd),
         )
         assert cursor.lastrowid is not None
-        return Ticket(cursor.lastrowid, plan, key)
+        return Ticket(cursor.lastrowid, plan, key, flex)
 
     @staticmethod
     def _release(connection: sqlite3.Connection, held: int | None) -> None:
@@ -272,7 +280,12 @@ class GeminiUsage:
             self._release(connection, held)
 
     def finish(
-        self, ticket: Ticket, tokens: Tokens | None, *, at_least: Tokens | None = None
+        self,
+        ticket: Ticket,
+        tokens: Tokens | None,
+        *,
+        flex: bool = False,
+        at_least: Tokens | None = None,
     ) -> None:
         """Replace the expected cost by the real one.
 
@@ -287,13 +300,14 @@ class GeminiUsage:
                         (at_least.usd, ticket.id),
                     )
                 return
+            usd = tokens.usd * (FLEX_SHARE if flex else 1.0)
             connection.execute(
                 "UPDATE requests SET state = 'done', input = ?, output = ?, usd = ? "
                 "WHERE id = ? AND state = 'sent'",
                 (
                     tokens.input,
                     tokens.output,
-                    tokens.usd if ticket.plan == "paid" else 0.0,
+                    usd if ticket.plan == "paid" else 0.0,
                     ticket.id,
                 ),
             )
