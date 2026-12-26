@@ -171,19 +171,8 @@ Item {
                         text: "\uE735"
                         color: Theme.accent
                     }
-                    AiSign {
-                        id: sign
-                        objectName: "entry_ai"
-                        visible: entry.by_ai
-                        small: true
-                        onBar: false
-                        anchors.left: star.right
-                        anchors.leftMargin: visible ? Theme.gap : 0
-                        anchors.verticalCenter: time.verticalCenter
-                        width: visible ? implicitWidth : 0
-                    }
                     ElidedText {
-                        anchors.left: sign.right
+                        anchors.left: star.right
                         anchors.leftMargin: Theme.gap
                         anchors.right: parent.right
                         text: entry.languages
@@ -193,12 +182,28 @@ Item {
                         Accessible.ignored: true
                     }
                 }
-                ThemedText {
+                Item {
                     width: parent.width
-                    text: entry.source
-                    elide: Text.ElideRight
-                    font.weight: Font.DemiBold
-                    Accessible.ignored: true
+                    height: first.height
+
+                    ThemedText {
+                        id: first
+                        width: parent.width - (sign.visible ? sign.width + Theme.gap : 0)
+                        text: entry.source
+                        elide: Text.ElideRight
+                        font.weight: Font.DemiBold
+                        Accessible.ignored: true
+                    }
+                    // Beside the languages it would cut their names in a narrow window.
+                    AiSign {
+                        id: sign
+                        objectName: "entry_ai"
+                        visible: entry.by_ai
+                        small: true
+                        onBar: false
+                        anchors.right: parent.right
+                        anchors.verticalCenter: first.verticalCenter
+                    }
                 }
                 ThemedText {
                     width: parent.width

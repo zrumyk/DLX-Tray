@@ -599,6 +599,7 @@ Item {
                     visible: page.finished && page.file.formats.length > 1
                     enabled: page.file.can_save
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 78
                     Layout.maximumWidth: 250
                     listWidth: 250
                     label: qsTr("Format")
@@ -630,6 +631,8 @@ Item {
                     id: notesButton
                     objectName: "file_notes"
                     visible: page.finished && page.file.notes.length > 0
+                    // A narrow sheet keeps the letters of the format readable.
+                    horizontalPadding: resultSheet.width > 380 ? 14 : 6
                     quiet: true
                     raised: true
                     current: page.notesOf < 0
@@ -656,7 +659,7 @@ Item {
                     ai: page.ai
                     raised: true
                     enabled: page.file.can_save
-                    glyph: "\uE74E"
+                    glyph: resultSheet.width > 380 || !notesButton.visible ? "\uE74E" : ""
                     text: qsTr("Save…")
                     hint: qsTr("Save the translation (Ctrl+S)")
                     onClicked: page.saveFile()

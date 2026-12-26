@@ -207,7 +207,7 @@ Clear the checkbox and save to remove the startup entry. Windows can also disabl
 
 ## Gemini AI
 
-> Released versions from 3.1.1 to 4.8.0 show AI as "Coming soon". It returns with the next version.
+> Released versions from 3.1.1 to 4.8.0 show AI as "Coming soon". This section describes the development branch.
 
 AI uses Google Gemini with your own keys. Enter them in **Settings → Gemini AI** and select
 **Check the keys**. They are kept in Windows Credential Manager, and the app asks Google directly.
@@ -225,9 +225,14 @@ The picture shows an invented example.
 
 - **Standard or AI.** Choose **AI** above a text or above your files. **Text** and **Files** have their own switch,
   style, and notes, and a sign beside the name of the page shows where AI is on. Every start begins with **Standard**.
-  A switch, a style, or a language sends nothing: only **Translate** does. The page keeps the last translation of both
-  services, so you can compare them. Images, the screen view, the popup, and translation while typing use DLX.
-- **The price.** Beside **Translate** stands what the text usually costs with the paid key and what it rarely reaches.
+  With AI on, a switch, a style, or a language sends nothing. Only **Translate** and **Find terms…** do. The **Text** page
+  keeps the last translation of both services, so you can compare them. Images, the screen view, the popup, and translation
+  while typing use DLX. **Open in AI** in the popup puts the selected text on the **Text** page and waits for **Translate**.
+- **What Google gets**: the text, the terms of your glossaries that fit it, what you wrote about the text, and the reviewed
+  terms and brief of a document. It gets no file, no image, and no file name.
+- **To stop**, choose **Standard**. To remove a key, clear its field in Settings and save.
+- **The price.** Beside **Translate** stands what the text usually costs with the paid key and what it rarely reaches, or
+  **Free** if you have only a free one.
   It is an estimate from the length and your choices. The translation then says which key has answered and what it cost.
   "Up to" means that Google may have charged for a request that brought no answer.
 - **While you wait**, fine waves move on the sheet and the app names the key that works. A gold thread in the waves stands for
@@ -257,7 +262,8 @@ The picture shows an invented example.
   terms, including their parts of speech and sense notes. Save reviewed terms to a glossary if
   you want to reuse them, then choose **Translate** to apply the brief and match glossary terms
   in their inflected forms.
-- **Editorial check.** Under **More**, let a second request look for mistakes in the translation and repair them. It costs extra.
+- **Editorial check.** Under **More**, let a second request look for mistakes in the translation and repair them. It costs extra
+  and is off again after a restart.
 - **Notes.** Turn on **Notes** before you translate to get explanations of idioms, alternatives, and grammar. A wavy line marks
   the words that a note explains, and a sign stands beside a paragraph if the note is about all of it. A click there or in the
   list shows the other one. A translated file has its notes behind **Notes: 3**, and a Word file can be saved with them as
