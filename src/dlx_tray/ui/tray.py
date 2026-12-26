@@ -61,7 +61,7 @@ class TrayIcon(QSystemTrayIcon):
             if cooldown > 0
             else self._translation.retry_text
         )
-        status = self._translation.connection_status
+        status = self._translation.shown_status
         hotkey = self._selection_status()
         selection = (
             self.tr("Selection hotkey: {status}").format(status=hotkey)

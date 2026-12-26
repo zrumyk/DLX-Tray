@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
@@ -606,9 +607,14 @@ class Shell(QObject):
             return
         self._discard_confirmed = self._update_discards = False
         # The languages cannot change while it runs. The glossaries and the service stay as now.
-        options, ai = self._options(), self.ai_mode
+        make_worker = partial(
+            self.translation.make_quiet_worker,
+            options=self._options(),
+            ai=self.ai_mode,
+            status=self.translation.connection_status,
+        )
         self.files.queue.start(
-            lambda source: self.translation.make_quiet_worker(source, options, ai=ai),
+            make_worker,
             self.translation.languages,
         )
 
@@ -624,17 +630,20 @@ class Shell(QObject):
 
     @Slot(bool)
     def show_file(self, shown: bool) -> None:
-        self.files.show_file(shown)
-        self._show_work_page("files" if shown else "text")
+        with self._work_page("files" if shown else "text"):
+            self.files.show_file(shown)
 
     @Slot()
     def show_neither(self) -> None:
-        self.files.show_neither()
-        self._show_work_page("images")
+        with self._work_page("images"):
+            self.files.show_neither()
 
-    def _show_work_page(self, page: WorkPage) -> None:
+    @contextmanager
+    def _work_page(self, page: WorkPage) -> Iterator[None]:
+        """Choose the service of the page before its text is counted, and the connection after."""
         before = self.ai_mode
         self.translation.page = page
+        yield
         if self.ai_mode != before:
             self.mode_changed.emit()
         self.panel.changed.emit()
@@ -1223,7 +1232,8 @@ class Shell(QObject):
     def _shown_text(self) -> Shown | None:
         shown = self.translation.present(self._source_text)
         made_with = self.translation.made_with(self._source_text)
-        if shown is None or made_with is None:
+        # AI has its own glossary, so it could not repeat this translation with other terms.
+        if shown is None or made_with is None or self.uses_ai("text"):
             return None
         return Shown(
             shown,

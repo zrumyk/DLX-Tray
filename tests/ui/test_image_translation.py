@@ -28,6 +28,7 @@ from dlx_tray.core.models import (
     GlossaryEntry,
     Language,
     ProviderUnavailableError,
+    RateLimitedError,
     TranslationResult,
 )
 from dlx_tray.core.pipeline import TranslationJob
@@ -721,3 +722,72 @@ def test_images_use_dlx_while_ai_is_on(
             Settings.model_validate({"gemini_paid_key": key, "translate_while_typing": True}), check
         )
     assert sorted(sent) == sorted(LINES) and not gemini.called
+
+
+def _two_services(shell: Shell, dlx: FakeTranslator) -> None:
+    """Connect the pages like app.py: AI for Text and Files, DLX for Images."""
+    retry = RetryPolicy(max_attempts=1)
+    jobs = {
+        True: TranslationJob(translator=Mock(), retry_policy=retry),
+        False: TranslationJob(translator=dlx, request_delay=0, retry_policy=retry),
+    }
+
+    def connect() -> None:
+        shell.set_dlx_connection(
+            "Using Gemini" if shell.ai_mode else "DLX ready",
+            jobs[shell.ai_mode],
+            can_add_api_key=not shell.ai_mode,
+            select_job=lambda _options, ai: jobs[ai],
+        )
+
+    shell.mode_changed.connect(connect)
+    shell.tools.set_ai_mode(True)
+
+
+def test_another_page_leaves_the_running_translation_and_its_status(
+    shell: Shell, qtbot: QtBot, show: Open
+) -> None:
+    release = Event()
+
+    class Slow(FakeTranslator):
+        def translate(self, *args, **options):
+            assert release.wait(10)
+            return super().translate(*args, **options)
+
+    _two_services(shell, Slow())
+    show()
+    click(shell, "image_translate")
+    qtbot.waitUntil(lambda: shell.is_busy)
+    open_page(shell, "text")
+    assert shell.ai_mode and shell.status.text == "DLX ready"
+    release.set()
+    qtbot.waitUntil(lambda: not shell.is_busy)
+    assert shell.translation.shown_status == "Using Gemini"
+    open_page(shell, "images")
+    assert shell.image_result.stage == "done"
+    # AI has other glossaries, so it does not offer to translate the text of DLX again.
+    shell.open_image_text()
+    QTest.qWait(50)
+    assert shell.ai_mode and shell._shown_text() is None
+
+
+def test_a_limit_of_dlx_belongs_to_the_pages_with_dlx(
+    shell: Shell, qtbot: QtBot, show: Open
+) -> None:
+    class Limited(FakeTranslator):
+        name = "dlx"
+
+        def translate(self, *args, **options):
+            raise RateLimitedError("limited", 0)
+
+    _two_services(shell, Limited())
+    show()
+    click(shell, "image_translate")
+    qtbot.waitUntil(lambda: bool(shell.failure))
+    shell.answer_failure("cancel")
+    # The user is quicker than the end of the worker.
+    shell.show_file(False)
+    qtbot.waitUntil(lambda: not shell.is_busy)
+    assert shell.status.text == "Using Gemini" and not shell.status.key_offered
+    shell.show_neither()
+    assert shell.status.text == "DLX rate limit reached." and shell.status.key_offered

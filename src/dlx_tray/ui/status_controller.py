@@ -65,14 +65,14 @@ class StatusController(QObject):
             or translation.retry_text
             or self._pause
             or self._message
-            or translation.connection_status
+            or translation.shown_status
         )
 
     @qt_property(str, notify=changed)
     def details(self) -> str:
         """What `text` leaves out: the outcome, the connection and the provider that answered."""
         translation = self._translation
-        status = translation.connection_status
+        status = translation.shown_status
         outcome = self._message if self._queue or translation.retry_text or self._pause else ""
         connection = status if status != self.text else ""
         parts = outcome, connection, translation.provider_text
