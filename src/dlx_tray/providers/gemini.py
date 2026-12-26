@@ -77,6 +77,8 @@ URL = f"{_HOST}/interactions"
 MODEL_URL = f"{_HOST}/models/{MODEL}"
 # The longest answer that is allowed takes about 270 s at the measured speed.
 _TIMEOUT = httpx.Timeout(300.0, connect=10.0)
+# The free plan can stay silent. It bills nothing, so the paid key can take over sooner.
+_FREE_TIMEOUT = httpx.Timeout(90.0, connect=10.0)
 _FLEX_TIMEOUT = httpx.Timeout(900.0, connect=10.0)
 _MAX_OUTPUT_TOKENS = {AnalysisTier.STANDARD: 32_768, AnalysisTier.DEEP: 65_536}
 # Google names the limit and the wait only in the message: "Please retry in 8h31m22s".
@@ -430,6 +432,12 @@ class GeminiTranslator:
         except GeminiUsageError:
             log.warning("Could not record the end of a Gemini request")
 
+    def _timeout(self, ticket: Ticket) -> httpx.Timeout:
+        if ticket.flex:
+            return _FLEX_TIMEOUT
+        replaceable = ticket.plan == "free" and self._keys["paid"] is not None
+        return _FREE_TIMEOUT if replaceable else _TIMEOUT
+
     def _exchange(
         self,
         ticket: Ticket,
@@ -451,7 +459,7 @@ class GeminiTranslator:
                 URL,
                 headers=_headers(key),
                 json=body,
-                timeout=_FLEX_TIMEOUT if ticket.flex else _TIMEOUT,
+                timeout=self._timeout(ticket),
                 cancel=cancel,
             )
             status = response.status_code

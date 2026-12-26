@@ -660,3 +660,19 @@ def test_refusal_that_cannot_be_recorded_ends_the_request(
     with pytest.raises(GeminiUsageError):
         send()
     assert route.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("keys", "in_file", "seconds"),
+    [(BOTH, False, 90), (BOTH, True, 90), (ONLY_FREE, False, 300), (ONLY_PAID, False, 300)],
+)
+def test_silent_free_key_is_left_sooner_if_the_paid_one_can_take_over(
+    respx_mock: respx.MockRouter,
+    send: Send,
+    keys: dict[GeminiPlan, str | None],
+    in_file: bool,
+    seconds: float,
+) -> None:
+    route = respx_mock.post(URL).mock(side_effect=translate_all)
+    send(keys, in_file=in_file)
+    assert route.calls.last.request.extensions["timeout"]["read"] == seconds
