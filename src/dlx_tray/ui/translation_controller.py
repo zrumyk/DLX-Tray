@@ -911,7 +911,7 @@ class TranslationController(QObject):
         worker.progress.connect(self._show_progress_apart)
         # An answer from the cache can come before the start returns.
         worker.finished.connect(finished)
-        # The label names the provider of the translation on the Text page, which stays.
+        # The label names the provider of a text or a file, whose translation stays.
         worker.provider_changed.disconnect(self._show_provider)
         provider = self.provider
         self.message_changed.emit("")

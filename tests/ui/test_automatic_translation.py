@@ -116,6 +116,8 @@ def test_fast_typing_sends_one_request_after_the_pause(
     shell: Shell, connect: Connect, qtbot: QtBot, tmp_path: Path
 ) -> None:
     typing = connect(pause=400)
+    # A file was translated before, and the line still has to name DLX for this text.
+    shell.translation.running_page = "files"
     press_keys(shell, "one two")
     assert typing.requests == []
     _wait(qtbot, typing)
