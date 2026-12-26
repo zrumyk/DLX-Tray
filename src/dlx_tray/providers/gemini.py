@@ -80,7 +80,8 @@ _TIMEOUT = httpx.Timeout(300.0, connect=10.0)
 # The free plan can stay silent. It bills nothing, so the paid key can take over sooner.
 # Someone waits for a text, so it gets less time, but a long one needs more than a short one.
 _FREE_FILE_SECONDS = 90.0
-_FREE_TEXT_SECONDS = 20.0
+# The deep analysis thinks longer.
+_FREE_TEXT_SECONDS: dict[ThinkingLevel, float] = {"minimal": 20.0, "low": 20.0, "medium": 30.0}
 _SHORT_PAYLOAD = 4_000
 _UNITS_PER_SECOND = 200
 _FLEX_TIMEOUT = httpx.Timeout(900.0, connect=10.0)
@@ -336,6 +337,7 @@ class GeminiTranslator:
         """
         payload = call.payload
         expected = _expected(call)
+        free_wait = _free_wait(call, in_file=dispatch.in_file)
         body = {
             "model": MODEL,
             "input": payload,
@@ -353,7 +355,9 @@ class GeminiTranslator:
         for attempt in range(2):
             while True:
                 try:
-                    answer = self._send(body, expected, tier, dispatch, texts, before, check)
+                    answer = self._send(
+                        body, expected, free_wait, tier, dispatch, texts, before, check
+                    )
                     break
                 except FreeLimitPause as pause:
                     if not (waits or attempt):
@@ -383,6 +387,7 @@ class GeminiTranslator:
         self,
         body: dict[str, object],
         expected: Tokens,
+        free_wait: float,
         tier: AnalysisTier,
         dispatch: RequestDispatch,
         texts: int | None,
@@ -415,7 +420,7 @@ class GeminiTranslator:
             except CloudQuotaExceededError as error:
                 raise failed or no_money or error from None
             try:
-                return self._exchange(ticket, body, tier, dispatch, texts)
+                return self._exchange(ticket, body, free_wait, tier, dispatch, texts)
             except (GeminiDailyLimitError, RateLimitedError) as error:
                 if ticket.plan == "paid":
                     raise
@@ -459,26 +464,23 @@ class GeminiTranslator:
         except GeminiUsageError:
             log.warning("Could not record the end of a Gemini request")
 
-    def _timeout(self, ticket: Ticket, payload: str, *, in_file: bool) -> httpx.Timeout:
+    def _timeout(self, ticket: Ticket, free_wait: float) -> httpx.Timeout:
         if ticket.flex:
             return _FLEX_TIMEOUT
-        if not ticket.replaceable:
-            return _TIMEOUT
-        extra = max(0, utf16_len(payload) - _SHORT_PAYLOAD) / _UNITS_PER_SECOND
-        seconds = min(_FREE_TEXT_SECONDS + extra, _FREE_FILE_SECONDS)
-        return httpx.Timeout(_FREE_FILE_SECONDS if in_file else seconds, connect=10.0)
+        return httpx.Timeout(free_wait, connect=10.0) if ticket.replaceable else _TIMEOUT
 
     def _exchange(
         self,
         ticket: Ticket,
         body: dict[str, object],
+        free_wait: float,
         tier: AnalysisTier,
         dispatch: RequestDispatch,
         texts: int | None,
     ) -> _Interaction | None:
         """Send one request and write down how it ended."""
         cancel = dispatch.cancel
-        timeout = self._timeout(ticket, str(body["input"]), in_file=dispatch.in_file)
+        timeout = self._timeout(ticket, free_wait)
         started = monotonic()
         status = None
         if ticket.flex:
@@ -563,6 +565,14 @@ def _expected(call: GeminiCall[Any]) -> Tokens:
         (size + utf16_len(call.instruction)) // 2,
         size // 2 + _EXPECTED_THINKING[call.thinking_level],
     )
+
+
+def _free_wait(call: GeminiCall[Any], *, in_file: bool) -> float:
+    """How long the free key may stay silent before the paid one takes over."""
+    if in_file:
+        return _FREE_FILE_SECONDS
+    extra = max(0, utf16_len(call.payload) - _SHORT_PAYLOAD) / _UNITS_PER_SECOND
+    return min(_FREE_TEXT_SECONDS[call.thinking_level] + extra, _FREE_FILE_SECONDS)
 
 
 def check_gemini_key(key: str) -> None:
