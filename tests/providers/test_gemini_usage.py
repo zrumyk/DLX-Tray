@@ -453,13 +453,13 @@ def test_usage_of_an_answer_includes_thinking(
 
 
 @pytest.mark.parametrize("in_file", [False, True])
-@pytest.mark.parametrize("served", ["flex", "standard", None])
+@pytest.mark.parametrize("served", ["flex", "standard", None, {"name": "flex"}])
 def test_flex_is_asked_for_files_and_counted_as_google_served_it(
     respx_mock: respx.MockRouter,
     send: Send,
     usage: GeminiUsage,
     in_file: bool,
-    served: str | None,
+    served: object,
 ) -> None:
     body = json.loads(gemini_answer(_one("Ok")).content) | {"service_tier": served}
     route = respx_mock.post(URL).mock(return_value=httpx.Response(200, json=body))
@@ -593,3 +593,70 @@ def test_spend_cap_on_the_free_key_leads_to_the_paid_one(
     route.side_effect = [_refusal(429, "its monthly spending cap"), gemini_answer(_one("Ok"))]
     assert send() == "Ok"
     assert _keys(route) == ["free", "paid"]
+
+
+def test_money_for_the_check_is_kept_while_blocks_run_side_by_side(usage: GeminiUsage) -> None:
+    limits = GeminiLimits(daily_usd=0.05)
+    draft, check = Tokens(0, 1_000), Tokens(0, 2_000)  # $0.0075 and $0.015
+    first = usage.reserve(ONLY_PAID, limits, draft, pause=0, later=check)
+    second = usage.reserve(ONLY_PAID, limits, draft, pause=0, later=check)
+    with pytest.raises(OwnSpendLimitError):
+        usage.reserve(ONLY_PAID, limits, draft, pause=0)
+    assert usage.summary(ONLY_PAID)["paid"].requests_month == 2
+    # The check takes over the money that was kept for it.
+    assert usage.reserve(ONLY_PAID, limits, check, pause=0, release=first.held).held is None
+    assert second.held is not None
+    usage.release(second.held)
+    assert usage.reserve(ONLY_PAID, limits, check, pause=0).plan == "paid"
+
+
+def test_money_that_a_crash_left_behind_comes_back(usage: GeminiUsage, clock: Clock) -> None:
+    limits = GeminiLimits(daily_usd=0.03)
+    usage.reserve(ONLY_PAID, limits, Tokens(0, 1_000), pause=0, later=Tokens(0, 2_000))
+    with pytest.raises(OwnSpendLimitError):
+        usage.reserve(ONLY_PAID, limits, Tokens(0, 2_000), pause=0)
+    clock.now += 3601
+    assert usage.reserve(ONLY_PAID, limits, Tokens(0, 2_000), pause=0).plan == "paid"
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_no_money_stays_kept_after_a_block(
+    respx_mock: respx.MockRouter, usage: GeminiUsage, clock: Clock, fails: bool
+) -> None:
+    route = respx_mock.post(URL)
+    route.side_effect = [gemini_answer(_one("Draft")), gemini_answer({"repairs": []})]
+    if fails:
+        route.side_effect = [_refusal(503)]
+    client = GeminiTranslator(ONLY_PAID, usage)
+    dispatch = RequestDispatch(Event(), 0, 1, clock.sleep)
+    options = TranslationOptions(editorial_check=True)
+    block = ContextBlock((IndexedSegment(0, "Text"),))
+    try:
+        client.translate_block(block, Language.EN, Language.UK, options, dispatch)
+    except ProviderUnavailableError:
+        assert fails
+    real = 0.0 if fails else 2 * (1_000 * 1.5 + 250 * 7.5) / 1e6
+    assert usage.summary(ONLY_PAID)["paid"].usd_month == pytest.approx(real)
+
+
+def test_known_part_of_an_answer_counts_if_it_is_more_than_expected(
+    respx_mock: respx.MockRouter, send: Send, usage: GeminiUsage
+) -> None:
+    body = json.loads(gemini_answer(_one("Ok")).content)
+    body["usage"] = {"total_input_tokens": 1_000, "total_thought_tokens": 45_000}
+    respx_mock.post(URL).mock(return_value=httpx.Response(200, json=body))
+    send(ONLY_PAID)
+    assert usage.summary(ONLY_PAID)["paid"].usd_month == pytest.approx(0.339)
+
+
+def test_refusal_that_cannot_be_recorded_ends_the_request(
+    respx_mock: respx.MockRouter, send: Send, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise GeminiUsageError("scripted")
+
+    route = respx_mock.post(URL).mock(return_value=_refusal(429, DAY))
+    monkeypatch.setattr(GeminiUsage, "hold", fail)
+    with pytest.raises(GeminiUsageError):
+        send()
+    assert route.call_count == 1
