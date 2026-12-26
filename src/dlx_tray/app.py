@@ -415,7 +415,7 @@ def _run_window(
             status = (
                 QCoreApplication.translate("Startup", "Add a Gemini key in Settings")
                 if requires_settings
-                else QCoreApplication.translate("Startup", "Using Gemini")
+                else QCoreApplication.translate("Startup", "AI is ready")
             )
         else:
             status = dlx_status

@@ -20,6 +20,21 @@ def register_label(register: StylisticRegister) -> str:
     }[register]
 
 
+def other_style(register: StylisticRegister) -> str:
+    """Tell that a translation has another style than the chosen one."""
+    translate = QCoreApplication.translate
+    return {
+        StylisticRegister.NEUTRAL: translate("Philology", "Translated in the neutral style."),
+        StylisticRegister.LITERARY: translate("Philology", "Translated in the literary style."),
+        StylisticRegister.ACADEMIC: translate("Philology", "Translated in the academic style."),
+        StylisticRegister.JOURNALISTIC: translate(
+            "Philology", "Translated in the journalistic style."
+        ),
+        StylisticRegister.OFFICIAL: translate("Philology", "Translated in the official style."),
+        StylisticRegister.LITERAL: translate("Philology", "Translated literally."),
+    }[register]
+
+
 def note_sections(notes: Iterable[PhilologicalNote]) -> list[str]:
     grouped: dict[NoteKind, list[str]] = {}
     for note in notes:

@@ -25,6 +25,8 @@ Item {
     readonly property real sourceWidth: allowedWidth((width - Theme.sheetGap) * share)
     // Also for an operation of the other page, which locks this one.
     readonly property bool working: shell.operations_controller.is_busy
+    // Whether AI works on the text of this page.
+    readonly property bool asksAi: working && active && shell.ai_work.running
     // An unknown code finds nothing.
     readonly property string detected: languageName(translation.detected_code)
     // While the user types, the last found language stays in the heading until the next answer.
@@ -237,6 +239,17 @@ Item {
             anchors.topMargin: Theme.sheetHead
             spacing: 0
 
+            // Where the translation would be, or below the part that is ready.
+            AiProblem {
+                id: problem
+                objectName: "text_problem"
+                visible: shown
+                Layout.fillWidth: true
+                Layout.leftMargin: 14
+                Layout.rightMargin: 14
+                shell: panes.shell
+                place: "text"
+            }
             TextPane {
                 id: result
                 objectName: "result_pane"
@@ -248,7 +261,7 @@ Item {
                 editorName: "result_text"
                 label: qsTr("Translation result")
                 outdated: panes.automatic.outdated
-                placeholder: qsTr("Translation")
+                placeholder: problem.shown ? "" : qsTr("Translation")
                 onCursorMoved: position => panes.inspected(position, false)
                 readOnly: true
             }
@@ -280,12 +293,41 @@ Item {
                 actionEnabled: panes.translation.can_translate
                 onTriggered: panes.shell.translate()
             }
+            PageNote {
+                objectName: "text_made_differently"
+                visible: panes.shell.text_made_differently && !panes.working
+                Layout.fillWidth: true
+                Layout.leftMargin: 14
+                Layout.rightMargin: 14
+                glyph: "\uE8D2"
+                text: panes.shell.text_made_differently
+                action: qsTr("Translate again")
+                actionName: "translate_with_choices"
+                actionEnabled: panes.translation.can_translate
+                onTriggered: panes.shell.translate()
+            }
             // The progress takes the place of the buttons, so nothing jumps.
             ProgressRow {
                 Layout.fillWidth: true
                 Layout.margins: 14
                 Layout.leftMargin: Theme.resultMargin
-                visible: panes.working
+                visible: panes.working && !panes.asksAi
+                operations: panes.shell.operations_controller
+            }
+            ProgressLine {
+                visible: panes.asksAi && !problem.shown
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.resultMargin
+                Layout.rightMargin: 14
+                operations: panes.shell.operations_controller
+                ai: true
+            }
+            AiProgress {
+                Layout.fillWidth: true
+                Layout.margins: 14
+                Layout.leftMargin: Theme.resultMargin
+                visible: panes.asksAi
+                work: panes.shell.ai_work
                 operations: panes.shell.operations_controller
             }
             RowLayout {

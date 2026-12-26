@@ -177,7 +177,7 @@ def test_tooltip_reuses_provider_state_until_cooldown_expires(
 ) -> None:
     shell = tray_shell
     use_ai(shell)
-    shell.set_dlx_connection("Using Gemini")
+    shell.set_dlx_connection("AI is ready")
     shell.set_selection_status("Using external DLX server")
     shell.translation._show_provider("deepl")
     shell.window.close()
@@ -187,7 +187,7 @@ def test_tooltip_reuses_provider_state_until_cooldown_expires(
     assert tray is not None
     tray.update_tooltip()
     assert "Provider: DeepL API" in tray.toolTip()
-    assert "Using Gemini" in tray.toolTip()
+    assert "AI is ready" in tray.toolTip()
     assert "Selection hotkey: Using external DLX server" in tray.toolTip()
     assert "DLX cooldown: 10 s" in tray.toolTip()
     now = 111.0

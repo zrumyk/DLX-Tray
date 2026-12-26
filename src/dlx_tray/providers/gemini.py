@@ -617,7 +617,17 @@ class GeminiTranslator:
             body = body | {"service_tier": "flex"}
         key = self._keys[ticket.plan]
         assert key is not None
-        self._tell(dispatch, RequestReport(ticket.id, ticket.plan, "sent", ticket.usd, exact=False))
+        self._tell(
+            dispatch,
+            RequestReport(
+                ticket.id,
+                ticket.plan,
+                "sent",
+                ticket.usd,
+                exact=False,
+                gives_way_after=free_wait if ticket.replaceable else None,
+            ),
+        )
         refused = RequestReport(ticket.id, ticket.plan, "refused")
         try:
             response = send_cancellable(

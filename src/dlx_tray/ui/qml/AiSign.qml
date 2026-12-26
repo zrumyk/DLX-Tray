@@ -7,6 +7,8 @@ Rectangle {
     property bool small: false
     // On the bar, or on a page.
     property bool onBar: true
+    // Something waits for an answer.
+    property bool asks: false
     readonly property color ink: onBar ? Theme.aiSignInk : Theme.aiInk
 
     implicitWidth: letters.implicitWidth + (small ? 6 : 10)
@@ -19,7 +21,7 @@ Rectangle {
     ThemedText {
         id: letters
         anchors.centerIn: parent
-        text: qsTr("AI")
+        text: sign.asks ? "!" : qsTr("AI")
         font.pixelSize: sign.small ? 9 : 11
         font.weight: Font.DemiBold
         color: sign.ink

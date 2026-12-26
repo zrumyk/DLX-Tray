@@ -704,7 +704,7 @@ def test_images_use_dlx_while_ai_is_on(
         # The text goes on with AI, and nothing was sent for it.
         open_page(shell, "text")
         assert shell.ai_mode and not shell.automatic.available
-        status = "Using Gemini" if key else "Add a Gemini key in Settings"
+        status = "AI is ready" if key else "Add a Gemini key in Settings"
         assert shell.translation.connection_status == status
 
     sent: list[str] = []
@@ -734,7 +734,7 @@ def _two_services(shell: Shell, dlx: FakeTranslator) -> None:
 
     def connect() -> None:
         shell.set_dlx_connection(
-            "Using Gemini" if shell.ai_mode else "DLX ready",
+            "AI is ready" if shell.ai_mode else "DLX ready",
             jobs[shell.ai_mode],
             can_add_api_key=not shell.ai_mode,
             select_job=lambda _options, ai: jobs[ai],
@@ -762,7 +762,7 @@ def test_another_page_leaves_the_running_translation_and_its_status(
     assert shell.ai_mode and shell.status.text == "DLX ready"
     release.set()
     qtbot.waitUntil(lambda: not shell.is_busy)
-    assert shell.translation.shown_status == "Using Gemini"
+    assert shell.translation.shown_status == "AI is ready"
     open_page(shell, "images")
     assert shell.image_result.stage == "done"
     # AI has other glossaries, so it does not offer to translate the text of DLX again.
@@ -788,6 +788,6 @@ def test_a_limit_of_dlx_belongs_to_the_pages_with_dlx(
     # The user is quicker than the end of the worker.
     shell.show_file(False)
     qtbot.waitUntil(lambda: not shell.is_busy)
-    assert shell.status.text == "Using Gemini" and not shell.status.key_offered
+    assert shell.status.text == "AI is ready" and not shell.status.key_offered
     shell.show_neither()
     assert shell.status.text == "DLX rate limit reached." and shell.status.key_offered

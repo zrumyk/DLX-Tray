@@ -143,6 +143,10 @@
         <translation>близько {count} центів, рідко {most}</translation>
     </message>
     <message>
+        <source>{cost} so far</source>
+        <translation>уже {cost}</translation>
+    </message>
+    <message>
         <source>partly paid, {cost}</source>
         <translation>частково платно, {cost}</translation>
     </message>
@@ -269,6 +273,132 @@
     </message>
 </context>
 <context>
+    <name>AiProblem</name>
+    <message>
+        <source>Try again</source>
+        <translation>Спробувати знову</translation>
+    </message>
+    <message>
+        <source>Continue</source>
+        <translation>Продовжити</translation>
+    </message>
+    <message>
+        <source>Skip this part</source>
+        <translation>Пропустити цю частину</translation>
+    </message>
+    <message>
+        <source>Leave it so</source>
+        <translation>Залишити так</translation>
+    </message>
+    <message>
+        <source>Standard translation</source>
+        <translation>Звичайний переклад</translation>
+    </message>
+    <message>
+        <source>Change the limit…</source>
+        <translation>Змінити стелю…</translation>
+    </message>
+    <message>
+        <source>Add a key…</source>
+        <translation>Додати ключ…</translation>
+    </message>
+    <message>
+        <source>Check the keys…</source>
+        <translation>Перевірити ключі…</translation>
+    </message>
+    <message>
+        <source>AI needs a Gemini key</source>
+        <translation>Для ШІ потрібен ключ Gemini</translation>
+    </message>
+    <message>
+        <source>A free key gives about 20 requests a day, and Google may use your texts and let people read them. With a paid key it does not, but you pay Google.</source>
+        <translation>Безкоштовний ключ дає близько 20 запитів на день. З ним Google може використовувати ваші тексти, і їх можуть читати люди. З платним ні, але ви платите Google.</translation>
+    </message>
+    <message>
+        <source>{done} of {total} parts are translated and stay.</source>
+        <translation>Перекладено частин: {done} з {total}. Вони залишаться.</translation>
+    </message>
+    <message>
+        <source>No free requests are left today</source>
+        <translation>Безкоштовні запити на сьогодні закінчилися</translation>
+    </message>
+    <message>
+        <source>They return at {time}.</source>
+        <translation>Вони відновляться о {time}.</translation>
+    </message>
+    <message>
+        <source>The request could pass your limit for the month</source>
+        <translation>Запит міг би перевищити вашу місячну стелю</translation>
+    </message>
+    <message>
+        <source>{spent} of {limit} is spent this month.</source>
+        <translation>Цього місяця витрачено {spent} з {limit}.</translation>
+    </message>
+    <message>
+        <source>The request could pass your limit for the day</source>
+        <translation>Запит міг би перевищити вашу денну стелю</translation>
+    </message>
+    <message>
+        <source>{spent} of {limit} is spent today.</source>
+        <translation>Сьогодні витрачено {spent} з {limit}.</translation>
+    </message>
+    <message>
+        <source>Your Google project has no money for this</source>
+        <translation>У вашому проєкті Google немає на це коштів</translation>
+    </message>
+    <message>
+        <source>Its credit or its spend cap is used up. You can change that in Google AI Studio. The request cost nothing.</source>
+        <translation>Його кошти або стелю витрат вичерпано. Змінити це можна в Google AI Studio. Запит нічого не коштував.</translation>
+    </message>
+    <message>
+        <source>No connection to Google</source>
+        <translation>Немає зв’язку з Google</translation>
+    </message>
+    <message>
+        <source>The request was not sent.</source>
+        <translation>Запит не надіслано.</translation>
+    </message>
+    <message>
+        <source>Google rejected the free key</source>
+        <translation>Google не прийняв безкоштовний ключ</translation>
+    </message>
+    <message>
+        <source>Google rejected the paid key</source>
+        <translation>Google не прийняв платний ключ</translation>
+    </message>
+    <message>
+        <source>Check it in Settings.</source>
+        <translation>Перевірте його в налаштуваннях.</translation>
+    </message>
+    <message>
+        <source>Gemini did not answer the free key</source>
+        <translation>Gemini не відповів безкоштовному ключу</translation>
+    </message>
+    <message>
+        <source>Another try is free.</source>
+        <translation>Ще одна спроба безкоштовна.</translation>
+    </message>
+    <message>
+        <source>Gemini did not answer</source>
+        <translation>Gemini не відповів</translation>
+    </message>
+    <message>
+        <source>Google may have charged for this request. Another try: {price}.</source>
+        <translation>Google міг узяти гроші за цей запит. Ще одна спроба: {price}.</translation>
+    </message>
+    <message>
+        <source>The translation has stopped</source>
+        <translation>Переклад зупинився</translation>
+    </message>
+</context>
+<context>
+    <name>AiProgress</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Скасувати</translation>
+    </message>
+</context>
+<context>
     <name>AiRow</name>
     <message>
         <source>Style</source>
@@ -323,6 +453,61 @@
     <message>
         <source>AI is not ready for this page yet. It translates without AI for now.</source>
         <translation>ШІ для цієї сторінки ще готується. Поки що вона перекладає без нього.</translation>
+    </message>
+</context>
+<context>
+    <name>AiWork</name>
+    <message>
+        <source>The translation waits for your answer</source>
+        <translation>Переклад чекає на вашу відповідь</translation>
+    </message>
+    <message>
+        <source>A short pause</source>
+        <translation>Коротка пауза</translation>
+    </message>
+    <message>
+        <source>The paid key is working</source>
+        <translation>Працює платний ключ</translation>
+    </message>
+    <message>
+        <source>No answer yet</source>
+        <translation>Відповіді ще немає</translation>
+    </message>
+    <message>
+        <source>AI reads and translates</source>
+        <translation>ШІ читає й перекладає</translation>
+    </message>
+    <message>
+        <source>{done} of {total}</source>
+        <translation>{done} з {total}</translation>
+    </message>
+    <message>
+        <source>limit of the free key</source>
+        <translation>ліміт безкоштовного ключа</translation>
+    </message>
+    <message>
+        <source>Google is busy</source>
+        <translation>Google перевантажено</translation>
+    </message>
+    <message>
+        <source>{seconds} s left</source>
+        <translation>ще {seconds} с</translation>
+    </message>
+    <message>
+        <source>the paid key in {seconds} s</source>
+        <translation>платний ключ за {seconds} с</translation>
+    </message>
+    <message>
+        <source>free key</source>
+        <translation>безкоштовний ключ</translation>
+    </message>
+    <message>
+        <source>{seconds} s</source>
+        <translation>{seconds} с</translation>
+    </message>
+    <message>
+        <source>paid key</source>
+        <translation>платний ключ</translation>
     </message>
 </context>
 <context>
@@ -2667,6 +2852,10 @@
         <source>%1, with AI</source>
         <translation>%1, через ШІ</translation>
     </message>
+    <message>
+        <source>%1, waits for an answer</source>
+        <translation>%1, чекає на відповідь</translation>
+    </message>
 </context>
 <context>
     <name>Philology</name>
@@ -2693,6 +2882,30 @@
     <message>
         <source>Literal</source>
         <translation>Підрядник</translation>
+    </message>
+    <message>
+        <source>Translated in the neutral style.</source>
+        <translation>Перекладено в нейтральному стилі.</translation>
+    </message>
+    <message>
+        <source>Translated in the literary style.</source>
+        <translation>Перекладено в художньому стилі.</translation>
+    </message>
+    <message>
+        <source>Translated in the academic style.</source>
+        <translation>Перекладено в науковому стилі.</translation>
+    </message>
+    <message>
+        <source>Translated in the journalistic style.</source>
+        <translation>Перекладено в публіцистичному стилі.</translation>
+    </message>
+    <message>
+        <source>Translated in the official style.</source>
+        <translation>Перекладено в офіційно-діловому стилі.</translation>
+    </message>
+    <message>
+        <source>Translated literally.</source>
+        <translation>Перекладено дослівно.</translation>
     </message>
     <message>
         <source>Alternatives</source>
@@ -3605,6 +3818,14 @@
         <translation>Зберегти всі…</translation>
     </message>
     <message>
+        <source>Translated with other terms.</source>
+        <translation>Перекладено з іншими термінами.</translation>
+    </message>
+    <message>
+        <source>Translated with other choices for AI.</source>
+        <translation>Перекладено з іншими параметрами ШІ.</translation>
+    </message>
+    <message>
         <source>The translated file “{name}” has not been saved.</source>
         <translation>Перекладений файл «{name}» ще не збережено.</translation>
     </message>
@@ -3795,8 +4016,8 @@
         <translation>Додайте ключ Gemini в налаштуваннях</translation>
     </message>
     <message>
-        <source>Using Gemini</source>
-        <translation>Використовується Gemini</translation>
+        <source>AI is ready</source>
+        <translation>ШІ готовий</translation>
     </message>
     <message>
         <source>Not available in AI mode.</source>

@@ -19,7 +19,9 @@ Item {
     readonly property bool recovers: empty && shell.recovered_files.files.length > 0
     readonly property bool finished: ["unsaved", "saved"].includes(file.progress)
     readonly property bool working: file.progress === "translating"
-    readonly property bool outdated: finished && (file.other_language || shell.file_term_changes.differs)
+    // Whether AI works on the open file.
+    readonly property bool asksAi: working && shell.ai_work.running
+    readonly property bool outdated: finished && (file.other_language || shell.file_term_changes.differs || shell.file_made_differently)
     // Several notes can need more height than a small window has.
     readonly property real neededHeight: lists ? (files.item as FileList)?.neededHeight ?? 0 : recovers ? (recovered.item as RecoveredFiles)?.neededHeight ?? 0 : Theme.sheetHead + 14 + (empty ? place.neededHeight : resultColumn.implicitHeight)
     // Whether a file is held over the window.
@@ -392,6 +394,13 @@ Item {
                 }
                 lineColor: page.file.progress === "unsaved" ? Theme.warn : Theme.muted
             }
+            AiProblem {
+                objectName: "file_ai_problem"
+                Layout.fillWidth: true
+                visible: shown
+                shell: page.shell
+                place: "files"
+            }
             PageNote {
                 objectName: "file_problem"
                 Layout.fillWidth: true
@@ -466,7 +475,7 @@ Item {
                 Layout.fillWidth: true
                 visible: page.outdated && !page.shell.operations_controller.is_busy
                 glyph: page.file.other_language ? "\uE774" : "\uE82D"
-                text: page.file.other_target ? qsTr("Language of this translation: %1.").arg(page.shell.file_target) : page.file.other_language ? qsTr("Another source language is chosen. This is the last translation.") : qsTr("Translated with other terms.")
+                text: page.file.other_target ? qsTr("Language of this translation: %1.").arg(page.shell.file_target) : page.file.other_language ? qsTr("Another source language is chosen. This is the last translation.") : page.shell.file_made_differently || qsTr("Translated with other terms.")
                 action: qsTr("Translate again")
                 actionName: "file_translate_again"
                 actionEnabled: page.translation.can_translate
@@ -486,14 +495,20 @@ Item {
 
                 ProgressLine {
                     id: progress
-                    visible: page.working
+                    visible: page.working && !page.asksAi
                     Layout.fillWidth: true
                     Layout.rightMargin: Theme.gapSmall
                     operations: page.shell.operations_controller
                 }
+                AiProgress {
+                    visible: page.asksAi
+                    Layout.fillWidth: true
+                    work: page.shell.ai_work
+                    operations: page.shell.operations_controller
+                }
                 ActionButton {
                     objectName: "cancel"
-                    visible: page.working
+                    visible: page.working && !page.asksAi
                     enabled: page.shell.operations_controller.can_cancel
                     quiet: true
                     raised: true

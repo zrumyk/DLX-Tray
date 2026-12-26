@@ -63,7 +63,15 @@ from dlx_tray.services.ocr import Recognition
 from dlx_tray.services.restore import Mode
 from dlx_tray.ui import motion
 from dlx_tray.ui.ai_prices import AiPrices, Content
+from dlx_tray.ui.ai_problem import (
+    Action,
+    Problem,
+    action_label,
+    describe_problem,
+    missing_key,
+)
 from dlx_tray.ui.ai_tools import AiTools
+from dlx_tray.ui.ai_work import AiWork
 from dlx_tray.ui.automatic_translation import AutomaticTranslation
 from dlx_tray.ui.backup_controller import Backups
 from dlx_tray.ui.failure_text import describe_failure
@@ -77,6 +85,7 @@ from dlx_tray.ui.images_page import IMAGE_SUFFIXES, ImagesPage, PictureProvider
 from dlx_tray.ui.languages import language_names
 from dlx_tray.ui.notes_controller import NotesController
 from dlx_tray.ui.operations import Operations
+from dlx_tray.ui.philology_text import other_style
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.recovery_controller import Recovery
 from dlx_tray.ui.saved_controller import SavedTranslations
@@ -160,6 +169,10 @@ class Shell(QObject):
 
     mode_changed = Signal()
     text_cost_changed = Signal()
+    # What stopped a translation with AI, or that it has no key.
+    problem_changed = Signal()
+    # The choices for AI differ from those of the shown translation.
+    choices_changed = Signal()
     busy_changed = Signal(bool)
     settings_requested = Signal()
     diagnostics_requested = Signal()
@@ -340,6 +353,18 @@ class Shell(QObject):
         self.prices = AiPrices(self.translation, self.tools, self._priced_content, self)
         self.prices.changed.connect(self._show_today)
         self.files.changed.connect(self.prices.changed)
+        self.work = AiWork(self.translation, lambda: self.prices.paid_price, self)
+        self._problem: Problem | None = None
+        self._problem_page: WorkPage = "text"
+        # What the user chose instead of the translation that has stopped.
+        self._after_problem: Callable[[], None] | None = None
+        self._shown_problem: dict[str, object] = {}
+        self.mode_changed.connect(self._update_problem)
+        self.translation.status_changed.connect(self._update_problem)
+        self.tools.changed.connect(self.choices_changed)
+        self.glossary.changed.connect(self.choices_changed)
+        self.files.changed.connect(self.choices_changed)
+        self.translation.state_changed.connect(self.choices_changed)
         self.glossary.settings_requested.connect(self.settings_requested)
         self.glossary.terms_extracted.connect(self._review_terms)
         self._review: TermReview | None = None
@@ -359,6 +384,7 @@ class Shell(QObject):
         self._source_text.contentsChanged.connect(self._source_changed)
         self.translation.annotated.connect(self._show_notes)
         self.translation.started.connect(self._translation_started)
+        self.translation.sheet_changed.connect(self.notes.clear)
         self._source_languages = [
             {"code": language.value, "name": name}
             for language, name in names
@@ -1269,6 +1295,10 @@ class Shell(QObject):
     def ai_prices(self) -> QObject:
         return self.prices
 
+    @qt_property(QObject)
+    def ai_work(self) -> QObject:
+        return self.work
+
     @qt_property("QVariantMap", notify=text_cost_changed)
     def text_cost(self) -> dict[str, object]:
         """The sign under a translation by AI: which key answered and what it cost."""
@@ -1649,8 +1679,19 @@ class Shell(QObject):
     @Slot(object)
     def _show_failure(self, failure: ChunkFailure) -> None:
         self._show_diagnostics_message("")
-        self._failure = asdict(describe_failure(failure))
-        self.failure_changed.emit()
+        if self.translation.job_cost is not None:
+            self._problem = describe_problem(
+                failure,
+                usage=self.prices.usage,
+                limits=self.prices.limits,
+                price=self.prices.paid_price,
+                has_paid_key=self.prices.has_paid_key,
+            )
+            self._problem_page = "files" if failure.in_file else "text"
+            self._update_problem()
+        else:
+            self._failure = asdict(describe_failure(failure))
+            self.failure_changed.emit()
         # The question must not wait unseen in the tray.
         if not self.window.isVisible():
             self.restore_from_tray()
@@ -1662,8 +1703,93 @@ class Shell(QObject):
         self.failure_changed.emit()
         self.translation.answer_failure(FailureAction(action))
 
+    @qt_property("QVariantMap", notify=problem_changed)
+    def ai_problem(self) -> dict[str, object]:
+        """What stands on the sheet of its page instead of a translation."""
+        return self._shown_problem
+
+    @Slot()
+    def _update_problem(self) -> None:
+        """Tell a change only once. A new list of buttons would take the focus from the old one."""
+        problem, page, waits = self._problem, self._problem_page, True
+        if problem is None and self.ai_mode and self.translation.requires_settings:
+            problem, page, waits = missing_key(), self.translation.page, False
+        shown: dict[str, object] = {}
+        if problem is not None:
+            shown = {
+                "page": page,
+                "title": problem.title,
+                "text": problem.text,
+                # Whether a translation waits for the answer.
+                "waits": waits,
+                "actions": [
+                    {"code": action, "label": action_label(action, problem)}
+                    for action in problem.actions
+                ],
+            }
+        if shown != self._shown_problem:
+            self._shown_problem = shown
+            self.problem_changed.emit()
+
+    @Slot(str)
+    def answer_problem(self, action: Action) -> None:
+        """Answer the job that waits. Everything else first ends it, because it locks the page."""
+        page, waited = self._problem_page, self._problem is not None
+        self._problem = None
+        self._update_problem()
+        if action in ("continue", "skip", "cancel"):
+            self.translation.answer_failure(FailureAction(action))
+            return
+        follow = partial(self._follow_problem, action, page if waited else self.translation.page)
+        if waited:
+            self._after_problem = follow
+            self.translation.answer_failure(FailureAction.CANCEL)
+        else:
+            follow()
+
+    def _follow_problem(self, action: Action, page: WorkPage) -> None:
+        if self.is_closing:
+            return
+        if action != "standard":
+            self.page_requested.emit("settings")
+            fields = {
+                "daily_limit": "gemini_daily_limit",
+                "monthly_limit": "gemini_monthly_limit",
+                "free_key": "gemini_free_key",
+                "paid_key": "gemini_paid_key",
+            }
+            self.settings.field_requested.emit(fields[action])
+            return
+        self.page_requested.emit(page)
+        self.tools.set_ai_mode(False)
+        if self.translation.can_translate:
+            self.translate()
+
+    def _made_differently(self, made: TranslationOptions | None, page: WorkPage) -> str:
+        """Say that a translation by AI was made with other choices than those of the page."""
+        if made is None or not self.uses_ai(page):
+            return ""
+        now = self.tools.page_options[page]
+        if made.register is not now.register:
+            return other_style(made.register)
+        if made.glossary != self.glossary.terms(*self.translation.languages):
+            return self.tr("Translated with other terms.")
+        chosen = replace(made, glossary=now.glossary, document_glossary=(), document_brief="")
+        return "" if chosen == now else self.tr("Translated with other choices for AI.")
+
+    @qt_property(str, notify=choices_changed)
+    def text_made_differently(self) -> str:
+        return self._made_differently(self.translation.options_of(self._source_text), "text")
+
+    @qt_property(str, notify=choices_changed)
+    def file_made_differently(self) -> str:
+        return self._made_differently(self.files.ai_options, "files")
+
     @Slot()
     def _withdraw_failure(self) -> None:
+        if self._problem is not None:
+            self.answer_problem("cancel")
+            return
         self.answer_failure(FailureAction.CANCEL)
 
     @qt_property(str, notify=diagnostics_changed)
@@ -2114,6 +2240,10 @@ class Shell(QObject):
 
     @Slot()
     def _worker_stopped(self) -> None:
+        follow, self._after_problem = self._after_problem, None
+        if follow is not None:
+            # The end of the worker is still being told to others.
+            QTimer.singleShot(0, self, follow)
         if self._end_pending:
             QTimer.singleShot(0, self, self._ask_before_end)
         if self._close_pending:

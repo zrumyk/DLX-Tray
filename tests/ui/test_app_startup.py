@@ -1261,7 +1261,7 @@ def test_gemini_keys_are_checked_and_stored_outside_settings_json(
         use_ai(shell)
         assert shell.translation.connection_status == "Add a Gemini key in Settings"
         edit_settings(shell, edit)
-        assert shell.translation.connection_status == "Using Gemini"
+        assert shell.translation.connection_status == "AI is ready"
         write(shell, "Immediately use new settings")
         translate(shell, qtbot)
         assert result(shell) == "Translated Immediately use new settings"
