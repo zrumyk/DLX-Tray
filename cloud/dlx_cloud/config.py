@@ -4,7 +4,7 @@ from google.cloud import firestore
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dlx_tray.core.models import AnalysisTier
+from dlx_tray.contracts.gemini_requests import MODEL
 
 
 class CloudSettings(BaseSettings):
@@ -14,14 +14,10 @@ class CloudSettings(BaseSettings):
     gemini_api_key: SecretStr = SecretStr("")
     firestore_project: str | None = None
     firestore_database: str = "(default)"
-    model_standard: str = "gemini-4-hydrogen"
-    model_deep: str = "gemini-4-neon"
+    model: str = MODEL
     cache_ttl_days: int = Field(default=60, ge=1)
     max_body_size: int = Field(default=512 * 1024, ge=1)
     requests_per_minute: int = Field(default=120, ge=1)
-
-    def model_for(self, tier: AnalysisTier) -> str:
-        return self.model_deep if tier is AnalysisTier.DEEP else self.model_standard
 
     def firestore(self) -> firestore.Client:
         return firestore.Client(project=self.firestore_project, database=self.firestore_database)

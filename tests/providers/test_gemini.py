@@ -121,13 +121,30 @@ def test_request_and_answer(respx_mock: respx.MockRouter) -> None:
     assert body["model"] == MODEL == "gemini-helium"
     assert body["store"] is False
     assert body["cache_control"] == {"mode": "off"}
-    assert body["generation_config"] == {"thinking_level": "medium", "max_output_tokens": 32_768}
+    assert body["generation_config"] == {"thinking_level": "low", "max_output_tokens": 32_768}
     assert body["response_format"]["mime_type"] == "application/json"
     assert "detected_source" not in json.dumps(body["response_format"])
     assert not {"temperature", "top_p", "top_k", "tools"} & body.keys()
     data = json.loads(body["input"])
     assert data["context_before"] == ["private context"]
     assert data["segments"][0]["glossary"] == [{"source": "source", "target": "джерело"}]
+
+
+def test_the_model_names_the_speakers_first(respx_mock: respx.MockRouter) -> None:
+    spoken = {"voices": "Mara (f) to Venn (m), V", **_segments((3, "Два"), (7, "Один"))}
+    route = respx_mock.post(URL)
+    route.side_effect = [_answer(spoken), _answer(_segments((3, "Два"), (7, "Один")))]
+    assert _translate() == [(7, "Один"), (3, "Два")]
+    body = json.loads(route.calls.last.request.content)
+    schema = body["response_format"]["schema"]
+    assert list(schema["properties"]) == schema["required"] == ["voices", "segments"]
+    # A default or an internal text would tell the model that the field may stay empty.
+    assert schema["properties"]["voices"] == {"type": "string"}
+    assert "description" not in schema and schema["title"] == "TranslateResponse"
+    assert "fill voices" in body["system_instruction"]
+    # A translation without the field is good and already paid for.
+    assert _translate() == [(7, "Один"), (3, "Два")]
+    assert route.call_count == 2
 
 
 def test_empty_block_sends_nothing(respx_mock: respx.MockRouter) -> None:
@@ -142,7 +159,7 @@ def test_deep_mode_allows_a_longer_answer(respx_mock: respx.MockRouter) -> None:
     route = respx_mock.post(URL).mock(return_value=_answer(_segments((3, "Два"), (7, "Один"))))
     _translate(TranslationOptions(analysis_tier=AnalysisTier.DEEP))
     config = json.loads(route.calls.last.request.content)["generation_config"]
-    assert config["max_output_tokens"] == 65_536
+    assert config == {"thinking_level": "medium", "max_output_tokens": 65_536}
 
 
 def test_detected_language_and_notes(respx_mock: respx.MockRouter) -> None:

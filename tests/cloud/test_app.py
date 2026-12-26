@@ -27,7 +27,7 @@ def output(*segments: tuple[int, str]) -> str:
     return json.dumps({"segments": [{"index": index, "text": text} for index, text in segments]})
 
 
-def test_polish_is_metered_uses_hydrogen_and_never_writes_to_shared_cache(
+def test_polish_is_metered_and_never_writes_to_shared_cache(
     harness: Harness, http: TestClient
 ) -> None:
     token, _ = harness.issue(allow_deep_tier=False)
@@ -60,7 +60,7 @@ def test_polish_is_metered_uses_hydrogen_and_never_writes_to_shared_cache(
     )
     assert not harness.db.data.get("translation_cache")
     call = harness.sdk.calls[-1]
-    assert call["model"] == harness.settings.model_standard and call["store"] is False
+    assert call["model"] == harness.settings.model and call["store"] is False
     assert call["generation_config"] == {"thinking_level": "medium", "max_output_tokens": 32_768}
     assert json.loads(str(call["input"]))["pairs"][1] == {
         "index": 7,
@@ -260,7 +260,7 @@ def test_style_prompt_and_notes(
     ]
     assert response.json()["segments"][0]["cached"] is False
     call = harness.sdk.calls[0]
-    assert call["model"] == "gemini-4-neon"
+    assert call["model"] == "gemini-helium"
     assert call["store"] is False
     assert call["generation_config"] == {"thinking_level": "medium", "max_output_tokens": 65_536}
     assert "never copy or translate facts" in str(call["system_instruction"]).lower()
@@ -298,7 +298,7 @@ def test_full_output_token_ceilings_and_quota_units(harness: Harness, http: Test
     )
     assert medium.status_code == 200
     assert harness.sdk.calls[-1]["generation_config"] == {
-        "thinking_level": "low",
+        "thinking_level": "minimal",
         "max_output_tokens": 32_768,
     }
     assert harness.services.tokens.inspect(key)[1] == (1_000, 1_000)
@@ -315,7 +315,7 @@ def test_full_output_token_ceilings_and_quota_units(harness: Harness, http: Test
     )
     assert large.status_code == 200
     assert harness.sdk.calls[-1]["generation_config"] == {
-        "thinking_level": "low",
+        "thinking_level": "medium",
         "max_output_tokens": 65_536,
     }
     assert harness.services.tokens.inspect(key)[1] == (16_000, 16_000)
@@ -324,17 +324,16 @@ def test_full_output_token_ceilings_and_quota_units(harness: Harness, http: Test
 @pytest.mark.parametrize(
     ("tier", "register", "notes", "thinking"),
     [
-        ("standard", StylisticRegister.NEUTRAL, False, "low"),
+        ("standard", StylisticRegister.NEUTRAL, False, "minimal"),
         ("standard", StylisticRegister.JOURNALISTIC, False, "low"),
         ("standard", StylisticRegister.OFFICIAL, False, "low"),
-        ("standard", StylisticRegister.LITERARY, False, "medium"),
-        ("standard", StylisticRegister.ACADEMIC, False, "medium"),
-        ("standard", StylisticRegister.LITERAL, False, "medium"),
-        ("standard", StylisticRegister.NEUTRAL, True, "medium"),
-        ("deep", StylisticRegister.LITERARY, False, "low"),
-        ("deep", StylisticRegister.ACADEMIC, False, "low"),
-        ("deep", StylisticRegister.LITERAL, False, "medium"),
-        ("deep", StylisticRegister.NEUTRAL, True, "medium"),
+        ("standard", StylisticRegister.LITERARY, False, "low"),
+        ("standard", StylisticRegister.ACADEMIC, False, "low"),
+        ("standard", StylisticRegister.LITERAL, False, "low"),
+        ("standard", StylisticRegister.NEUTRAL, True, "low"),
+        ("deep", StylisticRegister.LITERARY, False, "medium"),
+        ("deep", StylisticRegister.NEUTRAL, False, "medium"),
+        ("deep", StylisticRegister.LITERAL, True, "medium"),
     ],
 )
 @pytest.mark.parametrize("auto", [True, False])
@@ -369,7 +368,7 @@ def test_thinking_route_and_lean_schema(
         "cached": False,
     }
     (call,) = harness.sdk.calls
-    assert call["model"] == ("gemini-4-hydrogen" if tier == "standard" else "gemini-4-neon")
+    assert call["model"] == "gemini-helium"
     assert isinstance(call["generation_config"], dict)
     assert call["generation_config"]["thinking_level"] == thinking
     assert isinstance(call["response_format"], dict)
@@ -407,9 +406,8 @@ def test_incomplete_translation_is_charged_once_and_never_cached(
     ("tier", "register", "notes", "cap"),
     [
         ("standard", "neutral", False, 25),
-        ("standard", "academic", False, 20),
-        ("deep", "neutral", False, 16),
-        ("deep", "neutral", True, 12),
+        ("standard", "academic", True, 25),
+        ("deep", "neutral", False, 12),
     ],
 )
 def test_cloud_dispatches_within_selected_block_cap(
@@ -518,7 +516,7 @@ def test_foreign_glossary_sense_cannot_leak_through_shared_cache(
 
 
 @pytest.mark.parametrize("thinking_level", [None, "medium"])
-def test_extract_terms_uses_hydrogen_without_deep_permission(
+def test_extract_terms_works_without_deep_permission(
     harness: Harness, http: TestClient, thinking_level: str | None
 ) -> None:
     request: dict[str, object] = {"segments": ["Source term", "\U0001f600"], "target_lang": "UK"}
@@ -549,7 +547,7 @@ def test_extract_terms_uses_hydrogen_without_deep_permission(
     assert "X-Cloud-Cache" not in result.headers
     assert harness.services.tokens.inspect(key)[1] == (MIN_STANDARD_DISPATCH_UNITS,) * 2
     (call,) = harness.sdk.calls
-    assert call["model"] == "gemini-4-hydrogen"
+    assert call["model"] == "gemini-helium"
     assert call["store"] is False
     assert call["generation_config"] == {
         "thinking_level": thinking_level or "low",
@@ -1116,8 +1114,9 @@ def test_cloud_cache_epoch_is_advertised_without_breaking_legacy_me(
     harness: Harness, http: TestClient
 ) -> None:
     token, _ = harness.issue()
-    models = (harness.settings.model_standard, harness.settings.model_deep)
-    expected = sha256("\0".join((PROMPT_SCHEMA_VERSION, *models)).encode()).hexdigest()[:12]
+    expected = sha256(f"{PROMPT_SCHEMA_VERSION}\0{harness.settings.model}".encode()).hexdigest()[
+        :12
+    ]
     legacy = http.get("/v1/me", headers=headers(token))
     assert "cache_epoch" not in legacy.json()
     assert legacy.headers[CLOUD_CACHE_EPOCH_HEADER] == expected
@@ -1143,7 +1142,7 @@ def test_cache_faults_are_safe_misses(
     harness.db.read_errors.clear()
     harness.db.write_errors.clear()
     request = TranslateRequest.model_validate(DEFAULT_REQUEST)
-    key = segment_key(request, request.segments[0], harness.settings.model_standard, ())
+    key = segment_key(request, request.segments[0], harness.settings.model, ())
     harness.db.data["translation_cache"][key] = {
         "translation": [],
         "expires_at": harness.clock.now + timedelta(days=1),

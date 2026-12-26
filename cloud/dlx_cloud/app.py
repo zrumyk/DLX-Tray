@@ -36,6 +36,7 @@ from dlx_tray.contracts.cloud_v1 import (
     TranslateResponse,
 )
 from dlx_tray.contracts.context_key import is_context_dependent, preceding_context
+from dlx_tray.contracts.gemini_requests import prompt_epoch
 from dlx_tray.contracts.glossary_match import matched_glossary
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import AnalysisTier
@@ -43,7 +44,7 @@ from dlx_tray.core.profiles import ProviderProfile, cloud_profile
 from dlx_tray.services.term_extraction import extraction_request
 
 from .auth import TokenStore, invalid_token
-from .cache import SegmentCache, cache_epoch, segment_key, style_context
+from .cache import SegmentCache, segment_key, style_context
 from .config import CloudSettings
 from .errors import CloudError
 from .gemini import Gemini, Interactions, create_client, dispatch_units, unavailable
@@ -133,7 +134,7 @@ def _next_block_context(request: TranslateRequest, offset: int, budget: int) -> 
 
 def create_app(settings: CloudSettings | None = None, services: Services | None = None) -> FastAPI:
     settings = settings or CloudSettings()
-    epoch = cache_epoch(settings.model_standard, settings.model_deep)
+    epoch = prompt_epoch(settings.model)
 
     @asynccontextmanager
     async def lifespan(instance: FastAPI) -> AsyncIterator[None]:
@@ -221,12 +222,12 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
     ) -> TranslateResponse:
         tier = request.analysis_tier
         services.tokens.check_tier(token, tier)
-        model = settings.model_for(tier)
+        model = settings.model
         all_glossaries = {
             segment.index: matched_glossary(segment.visible_text, request.glossary)
             for segment in request.segments
         }
-        profile = cloud_profile(tier, request.stylistic_register, request.include_notes)
+        profile = cloud_profile(tier)
         planned_blocks = list(_dispatch_blocks(request.segments, profile))
         positions = {segment.index: index for index, segment in enumerate(request.segments)}
         has_request_context = bool(request.context_before or request.document_brief)
@@ -367,7 +368,7 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
         result, remaining = services.gemini.polish(
             request,
             glossaries,
-            settings.model_for(tier),
+            settings.model,
             partial(services.tokens.reserve, token, tier, dispatch_units(tier, units)),
         )
         _quota_headers(response, remaining)
@@ -407,7 +408,7 @@ def create_app(settings: CloudSettings | None = None, services: Services | None 
         charged = dispatch_units(tier, units)
         result, remaining = services.gemini.extract_terms(
             sample,
-            settings.model_for(tier),
+            settings.model,
             lambda: services.tokens.reserve(token, tier, charged),
         )
         _quota_headers(response, remaining)

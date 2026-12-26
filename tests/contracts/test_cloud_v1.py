@@ -39,7 +39,7 @@ def test_document_brief_normalizes_and_has_a_wire_limit() -> None:
         ExtractTermsResponse.model_validate({"document_brief": "a" * 601, "terms": []})
 
 
-def test_extraction_accepts_only_hydrogen_thinking_and_caps_utf16() -> None:
+def test_extraction_accepts_only_cheap_thinking_and_caps_utf16() -> None:
     segments = ["😀" * (EXTRACT_TERMS_MAX_UNITS // 2)]
     sample = {"target_lang": "UK", "segments": segments}
     assert ExtractTermsRequest.model_validate(sample).thinking_level == "low"

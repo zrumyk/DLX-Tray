@@ -194,7 +194,7 @@ class TranslationJob:
         if self.profile is not None:
             return self.profile
         if isinstance(self.translator, BlockTranslator):
-            return cloud_profile(options.analysis_tier, options.register, options.include_notes)
+            return cloud_profile(options.analysis_tier)
         if isinstance(self.translator, DeepLOfficialTranslator):
             return DEEPL_PROFILE
         if self._has_dlx:
