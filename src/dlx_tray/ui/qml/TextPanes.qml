@@ -8,6 +8,8 @@ Item {
     id: panes
 
     required property var shell
+    // Whether the places of the notes are marked.
+    property bool showsNotes: false
     readonly property var translation: shell.translation_controller
     // A search in the property of the shell would convert the whole list for every item.
     readonly property var sourceLanguages: shell.source_languages
@@ -328,6 +330,7 @@ Item {
                 placeholder: problem.shown ? "" : qsTr("Translation")
                 onCursorMoved: position => panes.inspected(position, false)
                 readOnly: true
+                notes: panes.showsNotes ? panes.shell.text_notes : null
             }
             Loader {
                 // Most translations have no hint.
@@ -394,10 +397,10 @@ Item {
                 Layout.margins: 14
                 visible: !panes.working
                 layoutDirection: Qt.RightToLeft
-                spacing: Theme.gap
+                spacing: tight ? 4 : Theme.gap
 
                 // Its own width would follow the buttons.
-                readonly property bool tight: resultSheet.width < 380
+                readonly property bool tight: resultSheet.width < 420
 
                 CopyButton {
                     id: copy

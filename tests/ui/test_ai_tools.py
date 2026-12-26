@@ -260,17 +260,16 @@ def test_options_reach_the_request_and_notes_follow_the_cursor(
     assert config["thinking_level"] == "medium"
     assert request["include_notes"] and request["style_context"] == "1800s narrative"
 
-    panel = item(shell, "notes_text")
-    assert panel.isVisible() and "First alternative" in panel.property("text")
-    assert "Register: Academic" in panel.property("text")
-    assert "Provider: Gemini" in panel.property("text")
+    panel = item(shell, "notes_list")
+    texts = [row["text"] for row in shell.notes.notes]
+    assert panel.isVisible() and texts == ["First alternative", "Second idiom", "Case"]
+    assert [row["kind"] for row in shell.notes.notes] == ["Alternative", "Idiom", "Grammar"]
     source.forceActiveFocus()
     source.setProperty("cursorPosition", source.property("length"))
-    assert "Second idiom" in panel.property("text") and "Case" in panel.property("text")
+    assert shell.notes.chosen == 1
     result.forceActiveFocus()
     result.setProperty("cursorPosition", 1)
-    assert "First alternative" in panel.property("text")
-    assert "Second idiom" not in panel.property("text")
+    assert shell.notes.chosen == 0
     # The panel has no width before its first frame.
     qtbot.waitUntil(lambda: panel.width() > 0)
     width = panel.width()
@@ -290,7 +289,7 @@ def test_options_reach_the_request_and_notes_follow_the_cursor(
     (entry,) = HistoryStore(history, 10).list()
     shell.history.opened.emit(entry)
     assert not shell.ai_mode and panel.isVisible()
-    assert "First alternative" in panel.property("text")
+    assert [row["text"] for row in shell.notes.notes] == texts
 
 
 @respx.mock
@@ -737,11 +736,13 @@ def test_texts_stay_usable_in_the_smallest_window(
         else:
             shell.translation.replace_text(shell.translation.source_document, "One")
             shell.translation._show_finished(JobResult("Uno", None, annotations=_notes()))
-            names = ("translate", "source_text", "notes_text")
+            names = ("translate", "source_text", "notes_list")
         QTest.qWait(100)
         if not in_file:
-            assert item(shell, "notes_text").isVisible()
+            assert item(shell, "notes_list").isVisible()
             assert item(shell, "source_pane").height() >= 100
+            # The notes below fit too.
+            assert view.property("contentHeight") <= view.height()
         # The keyboard brings every part into view.
         for name in names:
             view.setProperty("contentY", 0)

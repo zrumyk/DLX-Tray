@@ -103,7 +103,7 @@ def test_entries_are_searched_browsed_and_opened(
     assert item(shell, "source_text").property("text") == "alpha"
     assert item(shell, "result_text").property("text") == "ALPHA"
     assert shell.selected_languages == (Language.EN, Language.UK)
-    assert not item(shell, "notes_text").isVisible()
+    assert not item(shell, "notes_list").isVisible()
 
 
 def test_deleting_and_clearing(
@@ -192,17 +192,16 @@ def test_notes_of_an_entry_follow_both_cursors(
     _add(store, f"{first}\n\nSecond", "Eins\n\nZwei", annotations=annotations)
     show()
     click(shell, "history_open")
-    notes, source = item(shell, "notes_text"), item(shell, "source_text")
+    notes, source = item(shell, "notes_list"), item(shell, "source_text")
     # The rest of a long text arrives later and must not clear the notes.
     qtbot.waitUntil(lambda: not shell.translation.is_loading)
-    assert notes.isVisible() and "First note" in notes.property("text")
-    assert "Register: Academic" in notes.property("text")
+    assert notes.isVisible() and notes.property("count") == 2 and shell.notes.chosen == 0
     source.setProperty("cursorPosition", source.property("length"))
-    assert notes.property("text").startswith("Segment 2")
+    assert shell.notes.chosen == 1
     result = item(shell, "result_text")
     result.forceActiveFocus()
     result.setProperty("cursorPosition", 1)
-    assert notes.property("text").startswith("Segment 1")
+    assert shell.notes.chosen == 0
     source.forceActiveFocus()
     _press(shell, Qt.Key.Key_X)
     assert not notes.isVisible()

@@ -14,6 +14,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **AI says what it waits for** and which key works. If something stops it, the reason stands on the sheet with the button that helps, such as the standard translation or another try, and the finished part stays.
 - **AI looks like itself**: a plum sheet with a pattern of fine waves, as on a banknote. The waves move only while AI works, and a gold thread joins them when the paid key does. They stand still if Windows shows no animations.
 - **Two translations of one text**: the switch between **Standard** and **AI** brings back the other one without a new request, so you can compare them.
+- **Notes beside the translation**: with **Notes** on, a wavy line marks the words that a note explains, and a click there or in the list shows the other one. A translated file has its notes behind **Notes: 3**.
 - **Limits for the money**: $2 a day and $10 a month for the paid key at first. Settings shows the requests, tokens and dollars of each key, and can send files at half the price if you accept a longer wait.
 
 ### Changed

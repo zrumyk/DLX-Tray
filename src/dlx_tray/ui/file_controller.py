@@ -23,6 +23,7 @@ from dlx_tray.fileio.translation import SourceFile, SourceOverwriteError
 from dlx_tray.ui.ai_cost import JobCost
 from dlx_tray.ui.explorer import select_in_explorer
 from dlx_tray.ui.file_queue import FileQueue
+from dlx_tray.ui.notes_controller import describe_notes
 from dlx_tray.ui.opened_file import (
     OpenedFile,
     describe_left,
@@ -206,6 +207,12 @@ class FileController(QObject):
         """Whether the paid key has answered for this file."""
         done = self._translated
         return done is not None and done.cost is not None and done.cost.is_paid
+
+    @qt_property("QVariantList", notify=changed)
+    def notes(self) -> list[dict[str, object]]:
+        """The notes of AI for the translated file."""
+        done = self._translated
+        return describe_notes(done.result.preview.annotations) if done is not None else []
 
     @qt_property(str, notify=changed)
     def cost(self) -> str:

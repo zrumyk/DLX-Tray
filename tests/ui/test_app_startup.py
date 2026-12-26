@@ -1159,7 +1159,7 @@ def test_disabled_ai_sends_nothing_and_keeps_saved_data(
         edit_settings(shell, edit)
         assert ai_is_disabled()
         shell.history.opened.emit(history.search("Annotated")[0])
-        assert item(shell, "notes_text").isVisible() and shell.notes.annotations == annotations
+        assert item(shell, "notes_list").isVisible() and shell.notes.annotations == annotations
 
     with fake_dlx([]) as server:
         monkeypatch.setenv("DLX_DEEPLX_URL", server.url)

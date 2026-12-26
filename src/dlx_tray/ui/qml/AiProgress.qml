@@ -16,8 +16,20 @@ RowLayout {
     }
 
     spacing: Theme.gap
-    onVisibleChanged: if (!visible && cancel.focus && !work.running)
-        ended()
+    onVisibleChanged: hand()
+
+    // A file shows its result a moment before the work ends, so either of them can come first.
+    function hand(): void {
+        if (!visible && parent?.visible && cancel.focus && !work.running)
+            ended();
+    }
+
+    Connections {
+        target: row.work
+        function onChanged(): void {
+            row.hand();
+        }
+    }
 
     // The words change seldom and the seconds often, so only the words are said.
     readonly property string title: work.title
