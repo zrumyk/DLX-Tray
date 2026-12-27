@@ -6,11 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.10.0] - 2026-12-27
+
 ### Added
 - **A better popup for selected text.** It opens beside the pointer, always wholly on that screen, and grows with the text. The main window stays usable.
   Choose another language in the popup to translate the same text again, press the shortcut on another text to replace it, and use **Try again** after a problem.
 - A selected text that is already in the target language goes to your second language: the last one you chose for this in the popup, at first English. That takes two requests to DLX.
-
 - **A useful menu of the tray icon.** It starts a translation of a part of the screen and pauses both shortcuts. The icon and its tooltip show the pause.
 - **Apps without shortcuts.** Choose in **Settings → General** in which apps the shortcuts do nothing. The list is in the backup.
 
@@ -562,7 +563,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.9.1...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.10.0...HEAD
+[4.10.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.9.1...v4.10.0
 [4.9.1]: https://github.com/zrumyk/DLX-Tray/compare/v4.9.0...v4.9.1
 [4.9.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.8.0...v4.9.0
 [4.8.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.7.0...v4.8.0
