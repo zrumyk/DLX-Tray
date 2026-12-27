@@ -6,9 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.9.1] - 2026-12-27
+
 ### Added
 - **DLX comes back by itself.** If DLX does not start or stops while the app is open, the app starts it again up to three times, after 2, 10 and 30 seconds. The finished part of a translation stays.
-  If that does not help, **Start DLX** appears in the status bar. Until then a new translation waits, also with **DLX with DeepL API fallback**, so your DeepL key is not used for a short failure.
+  If that does not help, **Start DLX** appears in the status bar. Until then a new translation waits, also with **DLX with DeepL API fallback**, so your DeepL key is not used for a short failure. A list of files waits too and then goes on.
 - **A scan says what it costs.** With AI and only a free key it says **Free**. With a paid key it says that the price is known after its text is read, also in a list.
 
 ### Fixed
@@ -546,7 +548,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.9.0...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.9.1...HEAD
+[4.9.1]: https://github.com/zrumyk/DLX-Tray/compare/v4.9.0...v4.9.1
 [4.9.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.8.0...v4.9.0
 [4.8.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.7.0...v4.8.0
 [4.7.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.6.0...v4.7.0
