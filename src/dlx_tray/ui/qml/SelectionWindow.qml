@@ -14,7 +14,7 @@ Window {
     property bool rounded: false
     readonly property int mostHeight: 420
     readonly property real wantedHeight: Math.min(mostHeight, body.implicitHeight)
-    property Item resting: closing
+    property Item resting: closeButton
     onWantedHeightChanged: if (visible) frame.fit()
 
     width: 460
@@ -99,7 +99,7 @@ Window {
                     Accessible.name: text
                 }
                 ActionButton {
-                    id: closing
+                    id: closeButton
                     objectName: "selection_close"
                     quiet: true
                     implicitWidth: 34
