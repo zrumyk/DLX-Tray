@@ -8,14 +8,14 @@ from pathlib import Path
 import pytest
 from tests.parts import part_of
 
-from scripts.check_test_parts import main, problems
+from scripts import check_test_parts
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_a_missing_and_a_repeated_test_are_named() -> None:
-    assert not problems(["a", "b"], [["b"], ["a"]])
-    assert problems(["a", "b", "c"], [["a", "b"], ["b"]]) == [
+    assert not check_test_parts.problems(["a", "b"], [["b"], ["a"]])
+    assert check_test_parts.problems(["a", "b", "c"], [["a", "b"], ["b"]]) == [
         "did not run: c",
         "ran too often or is unknown: b",
     ]
@@ -47,9 +47,9 @@ def test_the_parts_of_pytest_match_its_list(
     for index in (1, 2):
         run("--part", f"{index}/2", "--record", str(files[index]))
     monkeypatch.setattr(sys, "argv", ["check_test_parts.py", *map(str, files)])
-    assert main() == 0
+    assert check_test_parts.main() == 0
     monkeypatch.setattr(sys, "argv", ["check_test_parts.py", *map(str, files[:2])])
-    assert main() == 1
+    assert check_test_parts.main() == 1
 
 
 def test_ci_combines_every_part() -> None:

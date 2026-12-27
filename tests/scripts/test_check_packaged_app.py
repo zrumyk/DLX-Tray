@@ -6,8 +6,9 @@ from pathlib import Path
 import pytest
 
 from scripts import check_packaged_app
-from scripts.check_packaged_app import outside_connections, problem_of
 
+outside_connections = check_packaged_app.outside_connections
+problem_of = check_packaged_app.problem_of
 QT = "Qt6121QWindowIcon"
 
 
@@ -26,8 +27,10 @@ def test_connections_beyond_this_computer_are_found() -> None:
   TCP    0.0.0.0:50000          0.0.0.0:0              LISTENING       77
   TCP    10.0.0.2:50002         192.0.2.7:443          ESTABLISHED     77
   TCP    10.0.0.2:50003         192.0.2.8:443          ESTABLISHED     177
+  TCP    [2001:db8::1]:50004    [2001:db8::2]:443      ESTABLISHED     77
+  TCP    [::1]:50005            [::1]:50006            ESTABLISHED     77
 """
-    assert outside_connections(netstat, 77) == ["192.0.2.7:443"]
+    assert outside_connections(netstat, 77) == ["192.0.2.7:443", "[2001:db8::2]:443"]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
@@ -41,6 +44,11 @@ def test_an_app_without_a_window_fails(
 
     def popen(command: list[str], **options: object) -> object:
         if command[0] == "app.exe":
+            env = options["env"]
+            assert isinstance(env, dict)
+            # Without them the app would read the keys of the user.
+            assert env["DLX_DEEPL_API_KEY"] == "invented:fx"
+            assert env["DLX_GEMINI_FREE_KEY"] and env["DLX_GEMINI_PAID_KEY"]
             command = [sys.executable, "-c", code]
         return real(command, **options)  # pyright: ignore[reportCallIssue, reportArgumentType]
 

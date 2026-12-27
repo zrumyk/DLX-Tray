@@ -59,7 +59,7 @@ jobs:
       # The gate needs all parts, so one part has none.
       - name: Tests with coverage
         run: >-
-          uv run pytest --part ${{ matrix.part }}/4 --record tests.part${{ matrix.part }}
+          uv run pytest tests --part ${{ matrix.part }}/4 --record tests.part${{ matrix.part }}
           --cov --cov-report= --cov-fail-under=0
 
       - uses: actions/upload-artifact@v7
@@ -114,7 +114,7 @@ jobs:
       - name: Every test ran once
         shell: bash
         run: |
-          uv run pytest --collect-only -q --record tests.expected > /dev/null
+          uv run pytest tests --collect-only -q --record tests.expected > /dev/null
           uv run python scripts/check_test_parts.py tests.expected tests.part1 tests.part2 tests.part3 tests.part4
 
       # The combined 85% branch coverage gate is configured in pyproject.toml.

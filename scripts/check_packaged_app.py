@@ -1,7 +1,11 @@
 """Open the packaged app with an invented profile and check that its window works.
 
 The app gets a DLX server on this computer that counts the texts, so nothing reaches DLX, DeepL or
-Google. The bundled ``deeplx.exe`` does not run.
+Google. The bundled ``deeplx.exe`` does not run. Invented keys keep the app away from the ones in
+Windows Credential Manager.
+
+It checks only the main window. The windows for the screen, a selection, an update and a backup load
+later, and a connection that lasts less than a moment can be missed.
 """
 
 from __future__ import annotations
@@ -103,6 +107,9 @@ def check(executable: Path) -> str | None:
             "APPDATA": profile,
             "DLX_DEEPLX_URL": f"http://127.0.0.1:{server.server_port}",
             "DLX_DEEPLX_TOKEN": "invented",
+            "DLX_DEEPL_API_KEY": "invented:fx",
+            "DLX_GEMINI_FREE_KEY": "invented-free",
+            "DLX_GEMINI_PAID_KEY": "invented-paid",
         }
         app = subprocess.Popen([str(executable)], env=env, cwd=profile)
         try:
@@ -131,7 +138,7 @@ def _watch(app: subprocess.Popen[bytes]) -> str | None:
         if problem:
             return problem
         netstat = subprocess.run(
-            ["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, check=True
+            ["netstat", "-ano"], capture_output=True, text=True, check=True
         ).stdout
         outside = outside_connections(netstat, app.pid)
         if outside:
