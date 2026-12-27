@@ -7,6 +7,7 @@ import pytest
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from pytestqt.qtbot import QtBot
+from tests.fakes.dlx_process import ScriptedProcess
 
 from dlx_tray import app, config, secrets
 from dlx_tray.config import Settings
@@ -52,6 +53,15 @@ def hotkey(monkeypatch: pytest.MonkeyPatch) -> SelectionHotkey:
     hotkey = SelectionHotkey()
     monkeypatch.setattr(app, "SelectionHotkey", lambda _window: hotkey)
     return hotkey
+
+
+@pytest.fixture
+def dlx_process(monkeypatch: pytest.MonkeyPatch) -> Iterator[ScriptedProcess]:
+    """The bundled DLX of the app, with servers that live in the test."""
+    process = ScriptedProcess()
+    monkeypatch.setattr(app, "DLXProcess", lambda: process)
+    yield process
+    assert not process.is_running(), "A server is left after the exit"
 
 
 @pytest.fixture

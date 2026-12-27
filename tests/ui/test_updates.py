@@ -357,6 +357,7 @@ def test_a_copy_without_setup_only_links_to_the_release(
     assert shell.updates.stage == "offer"
 
 
+@pytest.mark.usefixtures("dlx_process")
 def test_app_saves_the_switch(
     run_shell: RunShell, tmp_path: Path, fake_github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:

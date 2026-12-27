@@ -366,6 +366,7 @@ def test_a_failed_restore_is_explained_once(
 # The app itself
 
 
+@pytest.mark.usefixtures("dlx_process")
 def test_the_app_starts_again_only_for_a_restore(
     run_shell: RunShell, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -976,6 +976,7 @@ def test_a_found_language_stands_on_the_bar(desk: Desk, reader: Reader) -> None:
     assert view.message == "Polish → Ukrainian"
 
 
+@pytest.mark.usefixtures("dlx_process")
 def test_the_language_of_the_text_survives_a_restart(run_shell: RunShell, tmp_path: Path) -> None:
     def choose(shell: Shell) -> None:
         assert shell.screen_translation.chosen_source is None

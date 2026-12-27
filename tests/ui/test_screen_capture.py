@@ -279,6 +279,7 @@ def test_the_hotkey_starts_and_stops_its_hook(qtbot: QtBot) -> None:
     assert len(received) == 4
 
 
+@pytest.mark.usefixtures("dlx_process")
 def test_the_language_of_images_survives_a_restart(run_shell: RunShell) -> None:
     def choose(shell: Shell) -> None:
         shell.images.choose_language("PL")

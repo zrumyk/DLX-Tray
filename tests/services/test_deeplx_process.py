@@ -23,6 +23,7 @@ from dlx_tray.services.deeplx_process import (
     resolve_binary,
     resolve_lock_file,
 )
+from tests.fakes.dlx_process import no_real_dlx
 from tests.services.procs import (
     FAKE_COMMAND,
     answers,
@@ -270,6 +271,23 @@ def test_job_object_failure_is_logged_not_fatal(
     with DLXProcess(FAKE_COMMAND) as dlx:
         assert answers(dlx.base_url)
     assert "Job Object" in caplog.text
+
+
+@pytest.mark.parametrize("start", ["bundled", "fake"])
+def test_the_guard_of_the_tests_stops_only_the_real_dlx(
+    start: str, fake_mode: pytest.MonkeyPatch
+) -> None:
+    if start == "fake":
+        with no_real_dlx(), DLXProcess(FAKE_COMMAND) as dlx:
+            assert answers(dlx.base_url)
+        return
+    # The app catches the error of the start, so the test must fail after it.
+    with (
+        pytest.raises(AssertionError, match="real DLX"),
+        no_real_dlx(),
+        pytest.raises(ProviderUnavailableError, match="No real DLX"),
+    ):
+        DLXProcess().start()
 
 
 # ------------------------------------------------------------------ crash of the parent
