@@ -493,7 +493,6 @@ class Shell(QObject):
             self.window.heightChanged,
         ):
             moved.connect(self._placement_changed)
-        self.window.windowStateChanged.connect(self._state_changed)
 
     def _attach(self, document: QTextDocument, name: str) -> None:
         """Show a document in a text pane."""
@@ -1557,9 +1556,7 @@ class Shell(QObject):
         self._review = TermReview(response, source, target, self.glossaries, translate, self)
         self._review.closed.connect(self._close_review)
         self.review_changed.emit()
-        if not self.window.isVisible():
-            self.restore_from_tray()
-        self.window.alert(0)
+        self._show_question()
 
     @Slot()
     def _close_review(self) -> None:
@@ -1660,9 +1657,7 @@ class Shell(QObject):
         self._answer = answer
         self._save_answer = on_save
         self.question_changed.emit()
-        if not self.window.isVisible():
-            self.restore_from_tray()
-        self.window.alert(0)
+        self._show_question()
 
     @Slot(bool, bool)
     def answer_question(self, accepted: bool, option: bool) -> None:
@@ -1740,10 +1735,7 @@ class Shell(QObject):
         else:
             self._failure = asdict(describe_failure(failure))
             self.failure_changed.emit()
-        # The question must not wait unseen in the tray.
-        if not self.window.isVisible():
-            self.restore_from_tray()
-        self.window.alert(0)
+        self._show_question()
 
     def _price_again(self, failure: ChunkFailure) -> str:
         """What another try of the failed part costs. The finished parts are not sent again."""
@@ -2329,6 +2321,15 @@ class Shell(QObject):
         window.raise_()
         window.requestActivate()
 
+    def _show_question(self) -> None:
+        """Bring a question into sight. While it waits, the shortcuts do nothing."""
+        if (
+            not self.window.isVisible()
+            or self.window.windowStates() & Qt.WindowState.WindowMinimized
+        ):
+            self.restore_from_tray()
+        self.window.alert(0)
+
     @Slot()
     def exit_application(self) -> None:
         if self._selection is not None:
@@ -2366,25 +2367,6 @@ class Shell(QObject):
                 self.window.close()
             else:
                 self.close_requested()
-
-    @Slot(Qt.WindowState)
-    def _state_changed(self, state: Qt.WindowState) -> None:
-        if (
-            state == Qt.WindowState.WindowMinimized
-            and self._tray is not None
-            and QSystemTrayIcon.isSystemTrayAvailable()
-        ):
-            # Windows can finish minimizing after this signal.
-            QTimer.singleShot(0, self, self._hide_minimized)
-
-    @Slot()
-    def _hide_minimized(self) -> None:
-        if (
-            self.window.windowState() == Qt.WindowState.WindowMinimized
-            and not self.dialog_open
-            and self._problem is None
-        ):
-            self.window.hide()
 
     # Placement
 
