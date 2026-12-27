@@ -130,9 +130,6 @@ jobs:
           uv run coverage combine coverage.part1 coverage.part2 coverage.part3 coverage.part4
           uv run coverage report
 
-      - name: Cloud branch coverage
-        run: uv run pytest tests/cloud --cov=dlx_cloud --cov-fail-under=85
-
   # A broken build must be found before a tag.
   packaged-app:
     runs-on: windows-2025
@@ -178,16 +175,3 @@ jobs:
 
       - name: Check runtime dependency licenses
         run: uv run --locked --isolated --no-dev --with pip-licenses python scripts/check_licenses.py
-
-  cloud-image:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Build Cloud Run image
-        run: docker build -f cloud/Dockerfile -t dlx-cloud:ci .
-      - name: Check server dependency isolation
-        run: >-
-          docker run --rm --entrypoint .venv/bin/python dlx-cloud:ci
-          -c "from importlib.util import find_spec;
-          assert not any(map(find_spec, ('PySide6', 'docx', 'pdfplumber', 'dlx_tray.ui')));
-          import dlx_cloud.app"

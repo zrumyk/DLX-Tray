@@ -5,7 +5,7 @@ from threading import Event
 import pytest
 from pydantic import ValidationError
 
-from dlx_tray.contracts.cloud_v1 import EXTRACT_TERMS_MAX_SEGMENTS
+from dlx_tray.contracts.ai_models import EXTRACT_TERMS_MAX_SEGMENTS
 from dlx_tray.core.chunker import utf16_len
 from dlx_tray.core.models import Language, TranslationCancelledError
 from dlx_tray.services.term_extraction import extraction_request

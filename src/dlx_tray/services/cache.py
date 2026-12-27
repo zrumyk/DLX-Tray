@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
 
-from dlx_tray.contracts.cloud_v1 import DEFAULT_CLOUD_CACHE_EPOCH
+from dlx_tray.contracts.ai_models import DEFAULT_AI_CACHE_EPOCH
 from dlx_tray.contracts.context_key import is_context_dependent
 from dlx_tray.contracts.glossary_match import matched_glossary
 from dlx_tray.contracts.hyperlinks import plain_hyperlink_text
@@ -46,7 +46,7 @@ def translation_key(
     text: str,
     options: TranslationOptions = DEFAULT_TRANSLATION_OPTIONS,
     *,
-    cloud_cache_epoch: str = DEFAULT_CLOUD_CACHE_EPOCH,
+    ai_cache_epoch: str = DEFAULT_AI_CACHE_EPOCH,
     preceding_source: str = "",
     inserted_terms: Iterable[tuple[str, str]] = (),
 ) -> bytes:
@@ -74,7 +74,7 @@ def translation_key(
             *(value for pair in terms for value in pair),
         )
     if provider == "cloud_ai":
-        context_fields = (cloud_cache_epoch, options.document_brief)
+        context_fields = (ai_cache_epoch, options.document_brief)
         if is_context_dependent(visible):
             context_fields += (preceding_source.strip()[-300:],)
         fields = (*context_fields, *fields)

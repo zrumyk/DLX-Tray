@@ -38,7 +38,7 @@ from tests.ui.qml_view import (
 )
 
 from dlx_tray.config import UiLanguage
-from dlx_tray.contracts.cloud_v1 import ExtractedTerm, ExtractTermsResponse
+from dlx_tray.contracts.ai_models import ExtractedTerm, ExtractTermsResponse
 from dlx_tray.core.models import (
     GlossaryEntry,
     Language,

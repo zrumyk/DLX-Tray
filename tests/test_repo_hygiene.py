@@ -11,7 +11,7 @@ from types import ModuleType
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE_DIRS = ("src", "cloud", "tests", "scripts")
+SOURCE_DIRS = ("src", "tests", "scripts")
 
 
 def _source_files() -> list[Path]:
@@ -70,32 +70,7 @@ def test_license_classification(license_name: str, allowed: bool) -> None:
     assert _load_script("check_licenses").is_allowed(license_name) is allowed
 
 
-def test_gcloudignore_and_cloud_supply_chain_guards() -> None:
-    gcloudignore = (ROOT / ".gcloudignore").read_text(encoding="utf-8").splitlines()
-    rules = [line.strip() for line in gcloudignore if line.strip() and not line.startswith("#")]
-    assert rules[0] == "*"
-    for forbidden in ("!.dev", "!.env", "!.agents", "!.claude", "!AGENTS.md", "!CLAUDE.md"):
-        assert not any(rule.startswith(forbidden) for rule in rules)
-    for required in ("!pyproject.toml", "!uv.lock", "!cloud/Dockerfile", "!cloud/dlx_cloud/*.py"):
-        assert required in rules
-
-    dockerfile = (ROOT / "cloud" / "Dockerfile").read_text(encoding="utf-8")
-    from_refs = re.findall(r"^FROM\s+(\S+)", dockerfile, flags=re.MULTILINE)
-    copy_refs = [
-        ref
-        for ref in re.findall(r"^COPY --from=(\S+)", dockerfile, flags=re.MULTILINE)
-        if ref != "builder"
-    ]
-    assert len(from_refs) == 2 and len(copy_refs) == 1
-    for ref in (*from_refs, *copy_refs):
-        assert "@sha256:" in ref
-    final_stage = dockerfile.rsplit("FROM ", maxsplit=1)[-1]
-    assert not re.search(r"/bin/uv\b", final_stage)
-    assert "USER 65532:65532" in final_stage
-
-    firestore_rules = (ROOT / "cloud" / "firestore.rules").read_text(encoding="utf-8")
-    assert "allow read, write: if false;" in firestore_rules
-
+def test_workflows_have_few_rights_and_a_fixed_uv() -> None:
     ci_yml = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "permissions:\n  contents: read" in ci_yml
     release_yml = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")

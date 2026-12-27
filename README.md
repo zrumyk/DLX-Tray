@@ -327,11 +327,11 @@ Windows Sandbox. Tray showed **Provider: DLX** and completed the translation in 
 API key or external server configured. Long-file translation and export were tested separately with
 a local test server.
 
-Quality gates and development commands for the desktop and Cloud AI proxy:
+Quality gates and development commands:
 
 ```powershell
 uv run pytest            # unit & Qt tests (network tests skipped; run with -m live)
-uv run pytest --cov      # >= 85% branch coverage gate for Qt-free desktop and cloud layers
+uv run pytest --cov      # >= 85% branch coverage gate for the layers without Qt
 uv run pytest -k performance
 uv run --isolated --no-dev --with pip-licenses python scripts/check_licenses.py
 uv run ruff check --fix  # lint

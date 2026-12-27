@@ -16,7 +16,7 @@ from PySide6.QtCore import (
     Slot,
 )
 
-from dlx_tray.contracts.cloud_v1 import ExtractedTerm
+from dlx_tray.contracts.ai_models import ExtractedTerm
 from dlx_tray.core.models import GlossaryEntry
 from dlx_tray.services.glossary import validate_entries
 from dlx_tray.ui.qt_property import qt_property

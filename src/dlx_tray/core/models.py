@@ -228,7 +228,7 @@ class TranslationResult:
     detected_source: Language | None
     provider: str
     notes: tuple[PhilologicalNote, ...] = ()
-    cloud_cache_epoch: str | None = None
+    ai_cache_epoch: str | None = None
     # Whether DLX got the text with glossary terms in it.
     has_terms: bool = False
 

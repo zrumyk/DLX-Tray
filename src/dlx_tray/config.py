@@ -33,7 +33,7 @@ from pydantic_settings import (
 
 from dlx_tray import APP_NAME
 from dlx_tray._file_lock import file_lock
-from dlx_tray.contracts.cloud_v1 import (
+from dlx_tray.contracts.ai_models import (
     EXTRACT_TERMS_LEGACY_MAX_UNITS,
     EXTRACT_TERMS_MAX_UNITS,
 )

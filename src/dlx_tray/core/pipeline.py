@@ -13,7 +13,7 @@ from threading import TIMEOUT_MAX, Event
 from time import monotonic
 from typing import TYPE_CHECKING
 
-from dlx_tray.contracts.cloud_v1 import DEFAULT_CLOUD_CACHE_EPOCH
+from dlx_tray.contracts.ai_models import DEFAULT_AI_CACHE_EPOCH
 from dlx_tray.contracts.context_key import is_context_dependent, preceding_context
 from dlx_tray.contracts.glossary_match import MAX_BLOCK_TERMS
 from dlx_tray.contracts.hyperlinks import plain_hyperlink_text
@@ -52,7 +52,7 @@ from dlx_tray.core.profiles import (
     DEEPL_PROFILE,
     DLX_PROFILE,
     ProviderProfile,
-    cloud_profile,
+    ai_profile,
 )
 from dlx_tray.core.retry import (
     DEFAULT_REQUEST_DELAY,
@@ -128,7 +128,7 @@ class _Segment:
     glossary: dict[GlossaryEntry, None] = field(default_factory=dict)
     cache_options: TranslationOptions | None = None
     preceding_source: str = ""
-    cloud_epochs: set[str] = field(default_factory=set)
+    ai_epochs: set[str] = field(default_factory=set)
     # What DLX gets in place of glossary terms, and whether its answers belong to that text.
     inserted: tuple[tuple[str, str], ...] = ()
     has_terms: set[bool] = field(default_factory=set)
@@ -195,7 +195,7 @@ class TranslationJob:
         if self.profile is not None:
             return self.profile
         if isinstance(self.translator, BlockTranslator):
-            return cloud_profile(options.analysis_tier)
+            return ai_profile(options.analysis_tier)
         if isinstance(self.translator, DeepLOfficialTranslator):
             return DEEPL_PROFILE
         if self._has_dlx:
@@ -300,12 +300,12 @@ class TranslationJob:
             if len(provider_names) == 1 and block_translator
             else repr(provider_names)
         )
-        uses_cloud = "cloud_ai" in provider_names
+        uses_ai = "cloud_ai" in provider_names
 
-        def cloud_epoch() -> str:
-            if uses_cloud and isinstance(translator, AiTranslator):
+        def ai_epoch() -> str:
+            if uses_ai and isinstance(translator, AiTranslator):
                 return translator.cache_epoch
-            return DEFAULT_CLOUD_CACHE_EPOCH
+            return DEFAULT_AI_CACHE_EPOCH
 
         def flight_key(
             text: str,
@@ -320,7 +320,7 @@ class TranslationJob:
                 formality,
                 text,
                 options,
-                cloud_cache_epoch=epoch,
+                ai_cache_epoch=epoch,
                 inserted_terms=inserted,
             )
 
@@ -553,7 +553,7 @@ class TranslationJob:
                 group.preceding_source = previous_source
                 visible_text = visible_segments[segment_index].text
                 previous_source = visible_text
-                context_dependent = uses_cloud and is_context_dependent(visible_text)
+                context_dependent = uses_ai and is_context_dependent(visible_text)
                 segment_options: TranslationOptions | None = options
                 if glossary_matcher is not None:
                     if chunker.utf16_len(segment.text.strip()) <= max_units:
@@ -572,7 +572,7 @@ class TranslationJob:
                     chunks, inserted = split_with_terms(segment.text, max_units, terms)
                     group.inserted = inserted_pairs(chunks, inserted)
                 shared = None
-                epoch = cloud_epoch()
+                epoch = ai_epoch()
                 if flights is not None and segment_options is not None and not context_dependent:
                     scopes.callback(group.scope.close)
                     shared = group.scope.enter_context(
@@ -640,7 +640,7 @@ class TranslationJob:
                         if (
                             chunk.translatable
                             and chunk.text not in keys
-                            and not (uses_cloud and is_context_dependent(chunk.text))
+                            and not (uses_ai and is_context_dependent(chunk.text))
                         ):
                             item = inserted.get(chunk.text)
                             key = flight_key(
@@ -731,7 +731,7 @@ class TranslationJob:
                     and group.cache_options is not None
                     and not cancel.is_set()
                     and piece.cached is None
-                    and len(group.cloud_epochs) <= 1
+                    and len(group.ai_epochs) <= 1
                 ):
                     names = set(providers[group.first_provider :])
                     if len(names) == 1:
@@ -744,9 +744,7 @@ class TranslationJob:
                                 formality,
                                 group.source.text,
                                 group.cache_options,
-                                cloud_cache_epoch=next(
-                                    iter(group.cloud_epochs), DEFAULT_CLOUD_CACHE_EPOCH
-                                ),
+                                ai_cache_epoch=next(iter(group.ai_epochs), DEFAULT_AI_CACHE_EPOCH),
                                 preceding_source=group.preceding_source,
                                 inserted_terms=group.inserted if True in group.has_terms else (),
                             )
@@ -806,8 +804,8 @@ class TranslationJob:
                             parts.append(piece.prefix)
                         record(chunk, result)
                         if result is not None:
-                            if result.cloud_cache_epoch is not None:
-                                group.cloud_epochs.add(result.cloud_cache_epoch)
+                            if result.ai_cache_epoch is not None:
+                                group.ai_epochs.add(result.ai_cache_epoch)
                             group.detected = group.detected or result.detected_source
                             group.notes.extend(result.notes)
                             if piece.inserted is not None:
@@ -891,7 +889,7 @@ class TranslationJob:
         cache: TranslationCache,
         provider_names: tuple[str, ...],
         options: TranslationOptions,
-        cloud_cache_epoch: str,
+        ai_cache_epoch: str,
         preceding_source: str,
         terms: ChosenTerms | None = None,
         inserted: tuple[tuple[str, str], ...] = (),
@@ -904,7 +902,7 @@ class TranslationJob:
                 formality,
                 text,
                 options,
-                cloud_cache_epoch=cloud_cache_epoch,
+                ai_cache_epoch=ai_cache_epoch,
                 preceding_source=preceding_source,
                 inserted_terms=pairs,
             )

@@ -1,11 +1,11 @@
-"""Cover Cloud AI v1 payload limits and round trips."""
+"""Cover the limits and round trips of the models for Gemini."""
 
 from collections.abc import Mapping
 
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from dlx_tray.contracts.cloud_v1 import (
+from dlx_tray.contracts.ai_models import (
     EXTRACT_TERMS_MAX_SEGMENTS,
     EXTRACT_TERMS_MAX_UNITS,
     MAX_EXTRACTED_TERMS,
@@ -15,11 +15,9 @@ from dlx_tray.contracts.cloud_v1 import (
     MAX_TARGET_TERM_CHARS,
     MAX_TERM_CATEGORY_CHARS,
     MAX_TERM_NOTE_CHARS,
-    ErrorResponse,
     ExtractTermsRequest,
     ExtractTermsResponse,
     GlossaryTerm,
-    MeResponse,
     TranslateRequest,
     TranslateResponse,
 )
@@ -53,15 +51,6 @@ def test_extraction_accepts_only_cheap_thinking_and_caps_utf16() -> None:
     ("model", "payload"),
     [
         (
-            MeResponse,
-            dict(
-                label="test",
-                allow_deep_tier=True,
-                daily_chars_remaining=0,
-                monthly_chars_remaining=100,
-            ),
-        ),
-        (
             TranslateRequest,
             dict(
                 target_lang="UK",
@@ -81,7 +70,6 @@ def test_extraction_accepts_only_cheap_thinking_and_caps_utf16() -> None:
                         index=3,
                         text="Джерело",
                         detected_source="EN",
-                        cached=True,
                         notes=[{"kind": "alternative", "text": "Витік"}],
                     )
                 ]
@@ -94,10 +82,9 @@ def test_extraction_accepts_only_cheap_thinking_and_caps_utf16() -> None:
                 terms=[dict(source_term="Source", target_term="Джерело", category="term", count=2)]
             ),
         ),
-        (ErrorResponse, dict(code="quota_exceeded", message="Quota exceeded")),
     ],
 )
-def test_cloud_model_round_trip(model: type[BaseModel], payload: Mapping[str, object]) -> None:
+def test_model_round_trip(model: type[BaseModel], payload: Mapping[str, object]) -> None:
     instance = model.model_validate(payload)
     assert model.model_validate_json(instance.model_dump_json()) == instance
     with pytest.raises(ValidationError, match="extra_forbidden"):

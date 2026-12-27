@@ -14,7 +14,7 @@ from typing import Any, Final
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from dlx_tray.contracts.cloud_v1 import (
+from dlx_tray.contracts.ai_models import (
     ExtractTermsRequest,
     ExtractTermsResponse,
     GlossaryTerm,
@@ -61,7 +61,7 @@ from dlx_tray.core.models import (
     TranslationResult,
     UnansweredRequestError,
 )
-from dlx_tray.core.profiles import ProviderProfile, ThinkingLevel, cloud_profile
+from dlx_tray.core.profiles import ProviderProfile, ThinkingLevel, ai_profile
 from dlx_tray.core.retry import (
     RETRYABLE_ERRORS,
     RequestDispatch,
@@ -206,7 +206,7 @@ def expected_price(
     lengths = [length for length in lengths if length]
     if not lengths:
         return PriceRange(0.0, 0.0)
-    profile = cloud_profile(options.analysis_tier)
+    profile = ai_profile(options.analysis_tier)
     fixed, instruction, level = _fixed_part(
         options.register, options.style_context, options.include_notes, options.analysis_tier
     )
@@ -365,7 +365,7 @@ class GeminiTranslator:
                 detected if detected is not Language.AUTO else None,
                 self.name,
                 notes,
-                cloud_cache_epoch=self.cache_epoch,
+                ai_cache_epoch=self.cache_epoch,
             )
             results.append(IndexedResult(item.index, result))
         return results

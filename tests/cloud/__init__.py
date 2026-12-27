@@ -1,1 +1,0 @@
-"""Cloud proxy tests."""

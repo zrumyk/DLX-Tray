@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from dlx_tray.contracts.cloud_v1 import MAX_SOURCE_TERM_CHARS, MAX_TARGET_TERM_CHARS
+from dlx_tray.contracts.ai_models import MAX_SOURCE_TERM_CHARS, MAX_TARGET_TERM_CHARS
 from dlx_tray.core.models import GlossaryEntry, Language
 from dlx_tray.services import glossary as glossary_module
 from dlx_tray.services.glossary import Glossary, GlossaryFormatError, GlossaryMatcher, GlossaryStore

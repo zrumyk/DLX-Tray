@@ -12,7 +12,7 @@ import httpx
 import pytest
 import respx
 
-from dlx_tray.contracts.cloud_v1 import (
+from dlx_tray.contracts.ai_models import (
     ExtractTermsRequest,
     PolishRequest,
     SourceSegment,

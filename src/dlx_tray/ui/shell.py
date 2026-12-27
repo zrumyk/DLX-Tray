@@ -42,7 +42,7 @@ from PySide6.QtQuick import QQuickItem, QQuickTextDocument, QQuickWindow
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 from dlx_tray import __version__, config
-from dlx_tray.contracts.cloud_v1 import ExtractTermsResponse
+from dlx_tray.contracts.ai_models import ExtractTermsResponse
 from dlx_tray.core import chunker
 from dlx_tray.core.diagnostics import DiagnosticProvider
 from dlx_tray.core.models import (

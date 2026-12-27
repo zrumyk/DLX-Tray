@@ -23,7 +23,7 @@ from dlx_tray.core.models import (
     TranslationResult,
 )
 from dlx_tray.core.pipeline import TranslationJob
-from dlx_tray.core.profiles import CLOUD_DEEP_PROFILE, CLOUD_STANDARD_PROFILE, ProviderProfile
+from dlx_tray.core.profiles import AI_DEEP_PROFILE, AI_STANDARD_PROFILE, ProviderProfile
 from dlx_tray.core.retry import RequestDispatch
 from dlx_tray.core.single_flight import SingleFlight
 from dlx_tray.services.cache import TranslationCache, translation_key
@@ -100,7 +100,7 @@ def test_block_packing_preserves_file_segments_and_uses_cached_context(
 
 def test_glossary_packing_preserves_each_segments_cache_key(tmp_path: Path) -> None:
     cache = TranslationCache(tmp_path / "cache.db")
-    profile = replace(CLOUD_STANDARD_PROFILE, max_concurrency=1)
+    profile = replace(AI_STANDARD_PROFILE, max_concurrency=1)
     adapter = FakeBlocks()
     terms = tuple(GlossaryEntry(f"term{i}", f"value{i}", i) for i in range(160))
     reviewed = GlossaryEntry("Term0", "reviewed")
@@ -221,7 +221,7 @@ def test_four_workers_publish_in_order_despite_reverse_completion() -> None:
         completed[index].set()
         return translate(block)
 
-    profile = replace(CLOUD_STANDARD_PROFILE, max_concurrency=4, max_segments=2)
+    profile = replace(AI_STANDARD_PROFILE, max_concurrency=4, max_segments=2)
     job = TranslationJob(translator=FakeBlocks(send), profile=profile)
     segments = [f"paragraph {index}" for index in range(8)]
     output: list[str] = []
@@ -287,7 +287,7 @@ def test_blank_block_result_is_neither_published_nor_cached(tmp_path: Path) -> N
 
 def test_deep_budget_splits_and_rejoins_oversized_segments() -> None:
     previous = "\U0001f600" * 1_001
-    long = ("a" * CLOUD_DEEP_PROFILE.max_units) + "  end "
+    long = ("a" * AI_DEEP_PROFILE.max_units) + "  end "
     adapter = FakeBlocks()
     job = TranslationJob(translator=adapter)
     output: list[str] = []
@@ -302,7 +302,7 @@ def test_deep_budget_splits_and_rejoins_oversized_segments() -> None:
     assert output == [previous, long.upper()]
     assert len(adapter.blocks) == 3
     assert all(
-        sum(utf16_len(s.text) for s in block.segments) <= CLOUD_DEEP_PROFILE.max_units
+        sum(utf16_len(s.text) for s in block.segments) <= AI_DEEP_PROFILE.max_units
         for block in adapter.blocks
     )
     assert [block.context_before for block in adapter.blocks if block.context_before] == [
@@ -332,6 +332,6 @@ def test_desktop_packs_to_the_cap_of_the_tier(options: TranslationOptions, cap: 
     "changes",
     [{"max_units": 20_001}, {"max_concurrency": 5}, {"max_segments": 26}, {"context_units": 1_501}],
 )
-def test_cloud_profile_rejects_limits(changes: dict[str, int]) -> None:
+def test_ai_profile_rejects_limits(changes: dict[str, int]) -> None:
     with pytest.raises(ValueError):
-        replace(CLOUD_STANDARD_PROFILE, **changes)
+        replace(AI_STANDARD_PROFILE, **changes)

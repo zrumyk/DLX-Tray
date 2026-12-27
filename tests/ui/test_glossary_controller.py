@@ -7,7 +7,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication
 from pytestqt.qtbot import QtBot
 
-from dlx_tray.contracts.cloud_v1 import ExtractTermsResponse
+from dlx_tray.contracts.ai_models import ExtractTermsResponse
 from dlx_tray.core.models import (
     CloudAuthError,
     CloudQuotaExceededError,

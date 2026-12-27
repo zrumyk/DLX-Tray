@@ -385,10 +385,10 @@ def _run_window(
         translator: Translator | BlockTranslator,
         options: TranslationOptions = DEFAULT_TRANSLATION_OPTIONS,
     ) -> TranslationJob:
-        uses_cloud_blocks = isinstance(translator, BlockTranslator)
+        uses_ai_blocks = isinstance(translator, BlockTranslator)
         return TranslationJob(
             translator=translator,
-            max_units=settings.chunk_size if not uses_cloud_blocks else None,
+            max_units=settings.chunk_size if not uses_ai_blocks else None,
             request_delay=settings.request_delay,
             concurrency=settings.dlx_concurrency,
             retry_policy=RetryPolicy(max_attempts=settings.max_attempts),
@@ -397,7 +397,7 @@ def _run_window(
             flights=flights,
             diagnostics=diagnostics,
             default_options=options
-            if uses_cloud_blocks
+            if uses_ai_blocks
             else TranslationOptions(term_glossaries=options.term_glossaries),
         )
 

@@ -3,7 +3,7 @@
 from collections.abc import Iterable, Iterator
 from threading import Event
 
-from dlx_tray.contracts.cloud_v1 import (
+from dlx_tray.contracts.ai_models import (
     EXTRACT_TERMS_MAX_SEGMENTS,
     EXTRACT_TERMS_MAX_UNITS,
     ExtractTermsRequest,
