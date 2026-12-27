@@ -39,6 +39,9 @@ jobs:
       - name: Build the Windows app
         run: .\scripts\build.ps1
 
+      - name: Open the window of the built app
+        run: uv run --locked --no-dev python scripts/check_packaged_app.py 'dist/DLX Tray/DLX Tray.exe'
+
       - name: Compile and verify the installer
         run: |
           $appVersion = (Get-Item -LiteralPath 'dist/DLX Tray/DLX Tray.exe').VersionInfo.ProductVersion
@@ -48,10 +51,9 @@ jobs:
 
           $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
           $compilerDir = Join-Path $env:RUNNER_TEMP 'Inno Setup 6'
-          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
-          $expectedHash = 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c'
-          if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne $expectedHash) {
-              throw 'Inno Setup download failed SHA-256 verification.'
+          uv run --locked --no-dev python scripts/fetch_inno_setup.py $setup
+          if ($LASTEXITCODE -ne 0) {
+              throw 'Could not prepare Inno Setup.'
           }
 
           $setupArgs = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /PORTABLE=1 /DIR=`"$compilerDir`""

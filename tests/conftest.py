@@ -18,6 +18,8 @@ from tests.fakes.dlx_process import no_real_dlx
 from tests.fakes.fake_dlx import FakeDLXFactory, running_fake_dlx
 from tests.fakes.fake_github import FakeGitHub, running_fake_github
 
+pytest_plugins = ["tests.parts"]
+
 # Headless Qt by default (CI, the pre-push hook); set QT_QPA_PLATFORM=windows to watch tests.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
