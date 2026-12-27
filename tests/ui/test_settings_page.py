@@ -503,3 +503,23 @@ def test_the_menu_offers_the_open_programs(
     QTest.keyClick(shell.window, Qt.Key.Key_Down)
     QTest.keyClick(shell.window, Qt.Key.Key_Return)
     qtbot.waitUntil(lambda: shell.settings.ignored_apps == ["notepad.exe"])
+
+
+def test_a_long_name_of_an_app_stays_in_its_button(shell: Shell, connect: Connect) -> None:
+    name = "a very long name of a program " * 8 + ".exe"
+    connect(
+        Settings(ignored_apps=(name, *(f"{number}.exe" for number in range(99)))), Credentials()
+    )
+    shell.window.resize(640, 480)
+    QTest.qWait(50)
+    add = item(shell, "ignored_app_add")
+    assert not add.isEnabled()
+    chips = add.parentItem()
+    assert chips is not None
+    chip = next(part for part in chips.childItems() if part.property("text") == name)
+    label = chip.property("contentItem")
+    assert chip.width() <= chips.width() and label.property("truncated")
+    assert label.x() + label.width() <= chip.width() - 30
+    chip.forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Space)
+    assert add.isEnabled() and add.hasActiveFocus()

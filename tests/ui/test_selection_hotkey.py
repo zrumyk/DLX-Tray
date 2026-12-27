@@ -184,3 +184,24 @@ def test_windows_names_the_programs() -> None:
     names = native.open_programs()
     assert names == sorted(set(names))
     assert all(name == name.casefold() and "\\" not in name for name in names)
+
+
+def test_the_capture_shortcut_leaves_a_chosen_program_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(native, "_down", lambda key: key in (native._CTRL, native._SHIFT))
+    monkeypatch.setattr(native, "hide_modifiers", Mock())
+    window = 10
+    monkeypatch.setattr(native, "foreground", lambda: window)
+    monkeypatch.setattr(native, "program_of", {10: "game.exe", 20: "notepad.exe"}.get)
+    report = Mock()
+    hook = native.CaptureHook("Ctrl+Shift+Y", report)
+    hook.ignored = frozenset({"game.exe"})
+    down = native._KeyboardEvent(ord("Y"), 0, 0, 1, 0)
+    up = native._KeyboardEvent(ord("Y"), 0, native._KEY_UP, 2, 0)
+    # The app gets both, the press and the release.
+    assert not hook._on_key(down) and not hook._on_key(up)
+    report.assert_not_called()
+    window = 20
+    assert hook._on_key(down) and hook._on_key(up)
+    report.assert_called_once_with("capture")

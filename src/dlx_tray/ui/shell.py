@@ -1040,7 +1040,7 @@ class Shell(QObject):
     @Slot()
     def capture_from_tray(self) -> None:
         """Do what the shortcut does, also while it is paused or not set."""
-        if self.is_closing:
+        if self.is_closing or self._capture_waits or self.capture.is_active:
             return
         if self.dialog_open:
             # What waits for an answer has to be in sight.

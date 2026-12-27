@@ -263,6 +263,9 @@ def test_the_menu_starts_a_capture_also_during_a_pause(
     tray_shell.window.close()
     _action(tray, "Pause shortcuts").trigger()
     capture.trigger()
+    # A second time changes nothing.
+    capture.trigger()
+    assert not tray_shell.window.isVisible()
     # The menu must not be in the picture.
     start.assert_not_called()
     qtbot.waitUntil(lambda: start.called)

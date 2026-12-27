@@ -32,11 +32,18 @@ Flow {
             width: Math.min(implicitWidth, apps.width)
             rightPadding: 32
             text: modelData
-            hint: qsTr("Remove from the list")
+            hint: (name.truncated ? modelData + "\n" : "") + qsTr("Remove from the list")
+            // The chip goes, so the focus needs another place. Its button can be off until then.
             onClicked: {
-                // The chip goes, so the focus needs another place.
-                add.forceActiveFocus();
+                const next = add;
                 apps.settings.remove_app(modelData);
+                next.forceActiveFocus();
+            }
+            contentItem: ThemedText {
+                id: name
+                text: chip.text
+                elide: Text.ElideRight
+                Accessible.ignored: true
             }
 
             Icon {
