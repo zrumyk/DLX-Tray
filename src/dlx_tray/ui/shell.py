@@ -69,6 +69,7 @@ from dlx_tray.ui.ai_problem import (
     action_label,
     describe_problem,
     missing_key,
+    unreadable_key,
 )
 from dlx_tray.ui.ai_tools import AiTools
 from dlx_tray.ui.ai_work import AiWork
@@ -1768,7 +1769,8 @@ class Shell(QObject):
         """Tell a change only once. A new list of buttons would take the focus from the old one."""
         problem, page, waits = self._problem, self._problem_page, True
         if problem is None and self.ai_mode and self.translation.requires_settings:
-            problem, page, waits = missing_key(), self.translation.page, False
+            problem = unreadable_key() if self.translation.key_unreadable else missing_key()
+            page, waits = self.translation.page, False
         shown: dict[str, object] = {}
         if problem is not None:
             shown = {
@@ -2169,6 +2171,7 @@ class Shell(QObject):
         chunk_size: int | None = None,
         formality: Formality | None = None,
         requires_settings: bool = False,
+        key_unreadable: bool = False,
         can_add_api_key: bool = False,
         select_job: JobSelector | None = None,
     ) -> None:
@@ -2178,6 +2181,7 @@ class Shell(QObject):
             chunk_size=chunk_size,
             formality=formality,
             requires_settings=requires_settings,
+            key_unreadable=key_unreadable,
             can_add_api_key=can_add_api_key,
             select_job=select_job,
         )

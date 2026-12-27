@@ -1300,6 +1300,8 @@ def test_an_unreadable_key_is_named_and_comes_back(
     def check(shell: Shell) -> None:
         nonlocal broken
         use_ai(shell)
+        assert shell.translation.connection_status == "The stored key could not be read"
+        assert shell.ai_problem["title"] == "The Gemini key could not be read"
         open_page(shell, "settings")
         page = shell.settings
         assert page.gemini_message.startswith("Windows did not hand out the stored key.")
@@ -1320,6 +1322,31 @@ def test_an_unreadable_key_is_named_and_comes_back(
     run_shell(Settings(dlx_mode="official_only", selection_hotkey=""), check)
     assert "Keys at the start: DeepL none, free Gemini unreadable, paid Gemini none" in caplog.text
     assert "fixture" not in caplog.text
+
+
+def test_a_failed_save_keeps_the_new_key_in_place_of_an_unreadable_one(
+    run_shell: RunShell, vault: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vault.get_password.side_effect = KeyringError("scripted vault failure")
+    vault._read_credential.return_value = None
+
+    def fail_save(*_args: object, **_kwargs: object) -> None:
+        raise OSError("scripted preferences failure")
+
+    monkeypatch.setattr(Settings, "save", fail_save)
+
+    def edit(page: SettingsPage) -> None:
+        page.edit("gemini_free_key", "new-free")
+        page.save()
+        assert page.message == "Could not save settings or restore the previous Gemini keys."
+
+    def check(shell: Shell) -> None:
+        assert shell.translation.connection_status == "The stored key could not be read"
+        edit_settings(shell, edit, save=False)
+
+    run_shell(Settings(dlx_mode="official_only", selection_hotkey=""), check)
+    vault._set_password.assert_called_once()
+    vault.delete_password.assert_not_called()
 
 
 @pytest.mark.usefixtures("dlx_process")

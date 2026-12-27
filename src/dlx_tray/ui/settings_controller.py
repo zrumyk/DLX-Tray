@@ -134,7 +134,9 @@ class SettingsController(QObject):
             "or enter the key again."
         )
         self.key_message = unreadable if "api_key" in credentials.unreadable else ""
-        self.gemini_message = unreadable if credentials.unreadable - {"api_key"} else ""
+        # It stays until somebody enters a key.
+        self._gemini_note = unreadable if credentials.unreadable - {"api_key"} else ""
+        self.gemini_message = self._gemini_note
         self.message = ""
         # The form shows three decimals. Keep a more precise saved delay unless it is edited.
         # Round ties up, as Qt does.
@@ -223,10 +225,12 @@ class SettingsController(QObject):
         if self.values[name] == value:
             return
         self.values[name] = value
-        if name in {"api_key", "dlx_mode"}:
+        if name == "api_key" or (
+            name == "dlx_mode" and "api_key" not in self.credentials.unreadable
+        ):
             self.key_message = ""
         elif name in {"gemini_free_key", "gemini_paid_key"}:
-            self.gemini_message = ""
+            self.gemini_message = self._gemini_note = ""
         elif name == "history_enabled" and not value and (self._number("history_limit") or 0) < 1:
             self.values["history_limit"] = str(self._settings.history_limit)
         self.changed.emit()
@@ -358,7 +362,7 @@ class SettingsController(QObject):
         operation.wait()
         self._operation = None
         operation.deleteLater()
-        self.gemini_message = ""
+        self.gemini_message = self._gemini_note
         return operation
 
     def wait(self) -> None:

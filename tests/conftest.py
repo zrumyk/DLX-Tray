@@ -67,9 +67,12 @@ class _EmptyVault:
 
 
 @pytest.fixture(autouse=True)
-def no_real_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+def no_real_keys() -> Iterator[None]:
     """The keys of the developer are in the vault that the app would use."""
-    monkeypatch.setattr(Windows, "win32cred", _EmptyVault(), raising=False)
+    # A test can undo its own patches, but not this one.
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(Windows, "win32cred", _EmptyVault(), raising=False)
+        yield
 
 
 @pytest.fixture(autouse=True)

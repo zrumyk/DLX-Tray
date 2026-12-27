@@ -174,17 +174,22 @@ def _run_window(
         plan: stored(f"gemini_{plan}_key", partial(get_gemini_key, plan, gemini_overrides[plan]))
         for plan in GEMINI_PLANS
     }
-    log.info(
-        "Keys at the start: DeepL %s, free Gemini %s, paid Gemini %s",
-        *(
-            "found" if key else "unreadable" if field in unreadable else "none"
-            for field, key in (
-                ("api_key", api_key),
-                ("gemini_free_key", gemini_keys["free"]),
-                ("gemini_paid_key", gemini_keys["paid"]),
-            )
-        ),
-    )
+
+    def log_keys(when: str) -> None:
+        log.info(
+            "Keys %s: DeepL %s, free Gemini %s, paid Gemini %s",
+            when,
+            *(
+                "found" if key else "unreadable" if field in unreadable else "none"
+                for field, key in (
+                    ("api_key", api_key),
+                    ("gemini_free_key", gemini_keys["free"]),
+                    ("gemini_paid_key", gemini_keys["paid"]),
+                )
+            ),
+        )
+
+    log_keys("at the start")
 
     gemini_usage = GeminiUsage(data_dir / "gemini-usage.sqlite3")
 
@@ -373,7 +378,7 @@ def _run_window(
             provider=window.diagnostic_provider,
             dlx_status=(dlx_connection or "starting") if uses_dlx() else "disabled",
             rate_limited=window.diagnostic_rate_limited,
-            has_key=bool(api_key),
+            key_state="set" if api_key else "unreadable" if "api_key" in unreadable else "not set",
             chunk_size=settings.chunk_size,
             request_delay=settings.request_delay,
             concurrency=job.effective_concurrency if job is not None else None,
@@ -445,17 +450,29 @@ def _run_window(
     def refresh_job(*, by_switch: bool = False) -> None:
         nonlocal job
         requires_settings = False
+        key_unreadable = bool(
+            unreadable - {"api_key"} if window.ai_mode else unreadable & {"api_key"}
+        )
+        no_key = QCoreApplication.translate("Startup", "The stored key could not be read")
         if not window.ai_mode and settings.dlx_mode == "official_only":
             requires_settings = official is None
             status = (
-                QCoreApplication.translate("Startup", "Add a DeepL API key in Settings")
+                (
+                    no_key
+                    if key_unreadable
+                    else QCoreApplication.translate("Startup", "Add a DeepL API key in Settings")
+                )
                 if requires_settings
                 else QCoreApplication.translate("Startup", "Using the official DeepL API")
             )
         elif window.ai_mode:
             requires_settings = gemini is None
             status = (
-                QCoreApplication.translate("Startup", "Add a Gemini key in Settings")
+                (
+                    no_key
+                    if key_unreadable
+                    else QCoreApplication.translate("Startup", "Add a Gemini key in Settings")
+                )
                 if requires_settings
                 else QCoreApplication.translate("Startup", "AI is ready")
             )
@@ -472,11 +489,13 @@ def _run_window(
             chunk_size=settings.chunk_size,
             formality=settings.formality,
             requires_settings=requires_settings,
+            key_unreadable=key_unreadable,
             can_add_api_key=(
                 not window.ai_mode
                 and settings.dlx_mode == "dlx_with_deepl_fallback"
                 and running_dlx() is not None
                 and api_key is None
+                and not key_unreadable
             ),
             select_job=select_job,
         )
@@ -646,6 +665,10 @@ def _run_window(
         """Put back every earlier key that the vault takes, and return whether all are back."""
         restored = True
         for plan in plans:
+            if f"gemini_{plan}_key" in unreadable:
+                # Nobody knows the earlier key. The new one is better than none.
+                restored = False
+                continue
             try:
                 set_gemini_key(plan, gemini_keys[plan])
             except KeyringError:
@@ -675,6 +698,7 @@ def _run_window(
             for plan in GEMINI_PLANS
         }
         if unreadable != before:
+            log_keys("after another try")
             gemini = make_gemini()
             refresh_job()
 
@@ -704,7 +728,7 @@ def _run_window(
         )
 
     window.set_settings_source(make_settings)
-    window.backups.load(lacks_key=api_key is None)
+    window.backups.load(lacks_key=api_key is None and "api_key" not in unreadable)
     window.updates.set_source(
         Updates(
             data_dir / "updates.json",

@@ -65,10 +65,15 @@ def _set_credential(identity: tuple[str, str], key: str) -> None:
 
 def _delete_credential(identity: tuple[str, str]) -> None:
     # WinVault raises PasswordDeleteError when the credential is absent.
+    removed = False
     with _credential_manager() as vault, suppress(PasswordDeleteError):
         vault.delete_password(*identity)
+        removed = True
     # If a key is ever missing, the log tells whether the app has removed it.
-    log.info("Removed %s from Windows Credential Manager", identity[1])
+    if removed:
+        log.info("Removed %s from Windows Credential Manager", identity[1])
+    else:
+        log.info("%s was not in Windows Credential Manager any more", identity[1])
 
 
 def get_deepl_api_key(override: str | None = None) -> str | None:

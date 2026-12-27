@@ -284,6 +284,14 @@
 <context>
     <name>AiProblem</name>
     <message>
+        <source>Windows did not hand out the stored key. The app tries again when you open Settings.</source>
+        <translation>Windows не видала збережений ключ. Програма спробує ще раз, коли ви відкриєте налаштування.</translation>
+    </message>
+    <message>
+        <source>The Gemini key could not be read</source>
+        <translation>Не вдалося прочитати ключ Gemini</translation>
+    </message>
+    <message>
         <source>Try again</source>
         <translation>Спробувати знову</translation>
     </message>
@@ -4088,6 +4096,10 @@
 </context>
 <context>
     <name>Startup</name>
+    <message>
+        <source>The stored key could not be read</source>
+        <translation>Не вдалося прочитати збережений ключ</translation>
+    </message>
     <message>
         <source>Could not open DLX Tray. Check whether it is already running.</source>
         <translation>Не вдалося відкрити DLX Tray. Перевірте, чи програму вже запущено.</translation>

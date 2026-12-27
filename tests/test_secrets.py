@@ -130,9 +130,12 @@ def test_the_log_names_a_change_without_the_key(
     caplog.set_level(logging.INFO)
     secrets.set_gemini_key("free", "test-key")
     secrets.set_gemini_key("free", None)
+    vault.delete_password.side_effect = PasswordDeleteError()
+    secrets.set_gemini_key("free", None)
     assert [record.getMessage().split()[:2] for record in caplog.records] == [
         ["Stored", "gemini_free_key"],
         ["Removed", "gemini_free_key"],
+        ["gemini_free_key", "was"],
     ]
     assert "test-key" not in caplog.text
 

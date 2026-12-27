@@ -187,6 +187,7 @@ class TranslationController(QObject):
         self._dlx_status = ""
         self._dlx_statuses: set[str] = set()
         self.requires_settings = False
+        self.key_unreadable = False
         self._can_add_api_key = False
         # DLX has reached its limit, so a key for another service would help.
         self._key_helps = False
@@ -654,6 +655,7 @@ class TranslationController(QObject):
         chunk_size: int | None = None,
         formality: Formality | None = None,
         requires_settings: bool = False,
+        key_unreadable: bool = False,
         can_add_api_key: bool = False,
         select_job: JobSelector | None = None,
     ) -> None:
@@ -661,6 +663,7 @@ class TranslationController(QObject):
         self.job = job
         self._select_job = select_job
         self.requires_settings = requires_settings
+        self.key_unreadable = key_unreadable
         self._can_add_api_key = can_add_api_key
         self.unavailable_reason = status if job is None else None
         self.connection_status = status
