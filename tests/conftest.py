@@ -6,6 +6,7 @@ import gc
 import os
 import socket
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
 
 from dlx_tray import config
+from tests.fakes.dlx_process import no_real_dlx
 from tests.fakes.fake_dlx import FakeDLXFactory, running_fake_dlx
 from tests.fakes.fake_github import FakeGitHub, running_fake_github
 
@@ -49,6 +51,13 @@ def no_internet(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
     yield
     assert not asked, f"A test wanted to reach {asked}"
+
+
+@pytest.fixture(autouse=True)
+def only_fake_dlx(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Only a test marked ``live`` may start the bundled ``deeplx.exe``."""
+    with nullcontext() if request.node.get_closest_marker("live") else no_real_dlx():
+        yield
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)

@@ -2,6 +2,7 @@
 
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from time import monotonic
 from unittest.mock import Mock
 
@@ -279,7 +280,13 @@ def test_the_hotkey_starts_and_stops_its_hook(qtbot: QtBot) -> None:
     assert len(received) == 4
 
 
-def test_the_language_of_images_survives_a_restart(run_shell: RunShell) -> None:
+@pytest.mark.usefixtures("dlx_process")
+def test_the_language_of_images_survives_a_restart(
+    run_shell: RunShell, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The working folder can have an .env of the developer.
+    monkeypatch.chdir(tmp_path)
+
     def choose(shell: Shell) -> None:
         shell.images.choose_language("PL")
 

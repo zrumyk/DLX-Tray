@@ -1282,6 +1282,7 @@ def test_gemini_keys_are_checked_and_stored_outside_settings_json(
     assert "fixture" not in (tmp_path / "settings.json").read_text(encoding="utf-8")
 
 
+@pytest.mark.usefixtures("dlx_process")
 def test_the_same_key_twice_counts_as_paid(
     run_shell: RunShell, qtbot: QtBot, respx_mock: respx.MockRouter, tmp_path: Path
 ) -> None:
