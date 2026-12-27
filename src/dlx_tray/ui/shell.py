@@ -656,16 +656,18 @@ class Shell(QObject):
         if not self.translation.can_start:
             return
         self._discard_confirmed = self._update_discards = False
-        # The languages cannot change while it runs. The glossaries and the service stay as now.
+        # Everything stays as now, although the list can wait between two files.
+        languages = self.translation.languages
         make_worker = partial(
             self.translation.make_quiet_worker,
+            languages=languages,
             options=self._options(),
             ai=self.ai_mode,
             status=self.translation.connection_status,
         )
         self.files.queue.start(
             make_worker,
-            self.translation.languages,
+            languages,
             (lambda: False) if self.ai_mode else lambda: self._dlx_returns,
         )
 
@@ -711,6 +713,7 @@ class Shell(QObject):
             # An image has a page of its own.
             and not any(self.are_images([url]) for url in urls)
             and not self.operations.is_busy
+            and not self.files.queue.holds
             and not self.dialog_open
             # Another page would open, which asks about the edited settings.
             and not self.settings.dirty
@@ -1897,9 +1900,10 @@ class Shell(QObject):
                 self.show_left(False)
                 self.window.hide()
             return False
+        # Also a list that waits for DLX must not go on behind a question.
+        self.files.queue.halt()
         if self.operations.is_busy:
             self._close_pending = True
-            self.files.queue.halt()
             self.operations.cancel()
             return False
         self._close_pending = False
@@ -2063,9 +2067,9 @@ class Shell(QObject):
         if self._closed or not self.files.unsaved:
             return
         self.cancel_capture()
+        self.files.queue.halt()
         if self.operations.is_busy:
             self._end_pending = True
-            self.files.queue.halt()
             self.operations.cancel()
             return
         if self._selection is not None:

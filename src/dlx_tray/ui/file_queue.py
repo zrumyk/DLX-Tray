@@ -242,6 +242,11 @@ class FileQueue(QObject):
     def running(self) -> bool:
         return self._runs
 
+    @property
+    def holds(self) -> bool:
+        """Whether the next file waits for the service. Nothing is busy then."""
+        return self._holds
+
     @qt_property(int, notify=changed)
     def waiting(self) -> int:
         """How many files the next start would translate."""
@@ -452,6 +457,9 @@ class FileQueue(QObject):
         """Take the files that the app can read, and say which ones it did not take."""
         if self._operations.is_busy:
             return
+        if self._holds:
+            # They would be sent without a click.
+            return
         known = {entry.path for entry in self.entries}
         size = sum(entry.size for entry in self.entries)
         added: list[_Entry] = []
@@ -532,6 +540,8 @@ class FileQueue(QObject):
             self.entries.remove(entry)
             self._rows.endRemoveRows()
             self._forget_copy(entry)
+        if self._holds and not self.waiting:
+            self._runs = self._holds = False
         if not self.entries:
             self._say("")
         self.changed.emit()
@@ -583,11 +593,13 @@ class FileQueue(QObject):
     @Slot()
     def cancel_all(self) -> None:
         self.halt()
-        self._operations.cancel()
+        # While the list waits for its service, another page can work.
+        if self._current is not None:
+            self._operations.cancel()
 
     def halt(self) -> None:
         """Start no other file. The present one ends by itself or with its cancellation."""
-        self._runs = False
+        self._runs = self._holds = False
         self.changed.emit()
         for entry in list(self.entries):
             if entry.state == "opening" and entry is not self._current:
@@ -631,7 +643,10 @@ class FileQueue(QObject):
             entry = next((entry for entry in self.entries if entry.state == "waiting"), None)
             if entry is not None:
                 self._holds = self._service_returns()
-                if not self._holds:
+                if self._holds:
+                    # The status line names the service now, not the file before.
+                    self.changed.emit()
+                else:
                     self._translate(entry)
                 return
             self._runs = False

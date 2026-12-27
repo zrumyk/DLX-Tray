@@ -14,6 +14,7 @@ from unittest.mock import Mock
 
 import pytest
 import requests
+from PySide6.QtCore import QUrl
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.fakes.fake_dlx import FakeDLX, running_fake_dlx
@@ -37,6 +38,7 @@ from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services.deeplx_process import DLXProcess
 from dlx_tray.ui import dlx_server
 from dlx_tray.ui.dlx_server import DlxServer
+from dlx_tray.ui.file_queue import FileQueue
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.settings_page import SettingsPage
 from dlx_tray.ui.shell import Shell
@@ -503,6 +505,118 @@ def test_the_next_file_waits_for_dlx_and_then_takes_the_official_api(
     run_shell(Settings.model_validate({"deepl_api_key": "invented:fx"}), check)
     assert official.call_count == (1 if returns else 2)
     assert process.sent == ([(5, ["Text two"])] if returns else [])
+
+
+@pytest.fixture
+def held(
+    run_shell: RunShell, qtbot: QtBot, process: ScriptedProcess, tmp_path: Path
+) -> Callable[[Callable[[Shell, FileQueue], None]], None]:
+    """Run the app with a list whose second file waits for DLX."""
+    paths = [tmp_path / f"{name}.txt" for name in ("one", "two")]
+    for path in paths:
+        path.write_text(f"Text {path.stem}", encoding="utf-8")
+
+    def run(check: Callable[[Shell, FileQueue], None]) -> None:
+        def start(shell: Shell) -> None:
+            _wait_for(shell, qtbot, "DLX ready")
+            open_page(shell, "files")
+            shell.files.open_all(paths)
+            queue = shell.files.queue
+            qtbot.waitUntil(lambda: [entry.state for entry in queue.entries] == ["waiting"] * 2)
+            qtbot.waitUntil(lambda: shell.translation.can_start)
+            answered = Event()
+
+            def steps(_texts: list[str], step: str) -> str:
+                assert answered.wait(10)
+                return step
+
+            process.steps = steps
+            shell._translate_queue()
+            qtbot.waitUntil(lambda: bool(process.sent))
+            process.gate.clear()
+            # The first file still gets its answer, and the app already knows of the end.
+            shell.set_dlx_returns(True)
+            answered.set()
+            qtbot.waitUntil(lambda: queue.holds)
+            process.crash()
+            _wait_for(shell, qtbot, STOPPED)
+            try:
+                check(shell, queue)
+            finally:
+                process.gate.set()
+                queue.discard(None)
+
+        run_shell(Settings(request_delay=0), start)
+
+    return run
+
+
+def test_a_waiting_list_keeps_its_languages(
+    held: Callable[[Callable[[Shell, FileQueue], None]], None],
+    qtbot: QtBot,
+    process: ScriptedProcess,
+) -> None:
+    def check(shell: Shell, queue: FileQueue) -> None:
+        assert shell.status.text == STOPPED
+        shell.translation.choose_target("DE")
+        process.gate.set()
+        qtbot.waitUntil(lambda: not queue.running)
+        results = [entry.result for entry in queue.entries]
+        assert all(found is not None for found in results)
+        assert [found.preview.text for found in results if found is not None] == [
+            "[UK] Text one",
+            "[UK] Text two",
+        ]
+
+    held(check)
+
+
+def test_a_waiting_list_takes_no_file_and_ends_with_its_last_one(
+    held: Callable[[Callable[[Shell, FileQueue], None]], None],
+    qtbot: QtBot,
+    process: ScriptedProcess,
+    tmp_path: Path,
+) -> None:
+    new = tmp_path / "new.txt"
+    new.write_text("New", encoding="utf-8")
+
+    def check(shell: Shell, queue: FileQueue) -> None:
+        assert not shell.can_drop([QUrl.fromLocalFile(str(new))])
+        queue.add([new])
+        assert len(queue.entries) == 2
+        queue.remove(queue.entries[1].key)
+        assert not queue.running and not queue.holds
+        process.gate.set()
+        _wait_for(shell, qtbot, "DLX ready")
+
+    held(check)
+    assert len(process.sent) == 1
+
+
+@pytest.mark.parametrize("how", ["cancel", "exit"])
+def test_a_waiting_list_stops_for_the_user(
+    held: Callable[[Callable[[Shell, FileQueue], None]], None],
+    qtbot: QtBot,
+    process: ScriptedProcess,
+    how: str,
+) -> None:
+    def check(shell: Shell, queue: FileQueue) -> None:
+        if how == "exit":
+            shell.exit_action.trigger()
+            assert shell.question
+        else:
+            queue.cancel_all()
+        assert not queue.running
+        process.gate.set()
+        qtbot.waitUntil(lambda: shell.translation.connection_status == "DLX ready")
+        qtbot.wait(100)
+        assert [entry.state for entry in queue.entries] == ["done", "waiting"]
+        if how == "exit":
+            QTest.qWait(50)
+            click(shell, "question_cancel")
+
+    held(check)
+    assert len(process.sent) == 1
 
 
 def test_a_list_without_another_service_stops_with_the_last_start(

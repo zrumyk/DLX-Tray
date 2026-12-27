@@ -844,13 +844,19 @@ class TranslationController(QObject):
         return worker
 
     def make_quiet_worker(
-        self, content: SourceFile, options: TranslationOptions, *, ai: bool, status: str
+        self,
+        content: SourceFile,
+        languages: tuple[Language, Language],
+        options: TranslationOptions,
+        *,
+        ai: bool,
+        status: str,
     ) -> TranslationWorker | None:
-        """Prepare a file of a list with the languages of now. The caller answers its failures.
+        """Prepare a file of a list. The caller answers its failures.
 
         ``status`` names the service, because another page can be open by then.
         """
-        worker = self._create_worker(content, *self.languages, options, ai=ai)
+        worker = self._create_worker(content, *languages, options, ai=ai)
         if worker is not None:
             self.clear_status()
             self._running_status = status
