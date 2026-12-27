@@ -56,7 +56,7 @@ from dlx_tray.ui.capture_hotkey import CaptureHotkey
 from dlx_tray.ui.dlx_server import DlxServer
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.screen_translation import ScreenTranslator
-from dlx_tray.ui.selection_controller import SelectionController
+from dlx_tray.ui.selection_controller import SelectionController, second_language
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.settings_controller import Credentials, SettingsController
 from dlx_tray.ui.shell import Shell
@@ -64,7 +64,7 @@ from dlx_tray.ui.single_instance import single_instance
 from dlx_tray.ui.system_message import show_error, show_warning
 from dlx_tray.ui.theme import apply_theme
 from dlx_tray.ui.translation_controller import WorkPage
-from dlx_tray.ui.workers import TranslationWorker
+from dlx_tray.ui.workers import SelectionWorker, TranslationWorker
 
 log = logging.getLogger(__name__)
 
@@ -255,15 +255,21 @@ def _run_window(
         job = make_job(translator, window.term_options)
         if attempts is not None:
             job = replace(job, retry_policy=RetryPolicy(max_attempts=attempts))
-        history = partial(HistoryStore, history_path, settings.history_limit)
-        return TranslationWorker(
-            job,
-            text,
-            source,
-            target,
-            Formality.DEFAULT,
-            history if settings.history_enabled else None,
-        )
+        return TranslationWorker(job, text, source, target, Formality.DEFAULT, open_history())
+
+    def make_selection_worker(
+        text: str, target: Language, second: Language | None
+    ) -> SelectionWorker | None:
+        translator = running_dlx()
+        if translator is None:
+            return None
+        job = make_job(translator, window.term_options)
+        return SelectionWorker(job, text, target, second, open_history())
+
+    def open_history() -> Callable[[], HistoryStore] | None:
+        if not settings.history_enabled:
+            return None
+        return partial(HistoryStore, history_path, settings.history_limit)
 
     def configure_screen_translation() -> None:
         # The text goes only to DLX, so the official mode keeps the review on the Images page.
@@ -281,29 +287,36 @@ def _run_window(
 
     def translate_selection(text: str) -> None:
         nonlocal popup
-        if popup is not None or window.is_closing or window.dialog_open:
+        if window.is_closing or window.dialog_open or window.selection_active:
             return
         if QGuiApplication.modalWindow() is not None:
             return
-        worker = make_popup_worker(text, *window.selected_languages)
-
-        def popup_closed(open_in_ai: bool) -> None:
-            nonlocal popup
-            popup = None
-            if open_in_ai:
-                window.open_selection_in_ai(text)
-
+        target = window.selected_languages[1]
+        second = second_language(target, settings.second_lang)
+        if popup is not None:
+            if popup.translate(text, target, second):
+                window.raise_selection()
+            return
         popup = SelectionController(
-            worker,
-            status_outside_window(),
+            make_selection_worker,
+            status_outside_window,
+            window.target_languages,
             window,
             cooldown_deadline=cooldown_deadline,
-            target_name=window.target_name,
             can_open_in_ai=gemini is not None,
         )
+        popup.second_chosen.connect(partial(save_language, "second_lang"))
+        popup.translate(text, target, second)
         window.show_selection(popup)
         # The shell closes its window first.
         popup.finished.connect(popup_closed, Qt.ConnectionType.QueuedConnection)
+
+    def popup_closed(open_in_ai: bool) -> None:
+        nonlocal popup
+        assert popup is not None
+        text, popup = popup.text, None
+        if open_in_ai:
+            window.open_selection_in_ai(text)
 
     hotkey.selection_ready.connect(translate_selection)
     window.closed.connect(hotkey.stop)
@@ -500,19 +513,17 @@ def _run_window(
 
     window.glossary.choice_changed.connect(save_glossary_choice)
 
-    def save_screen_language(name: str, language: Language) -> None:
+    def save_language(name: str, language: Language) -> None:
         updated = settings.model_copy(update={name: language})
         try:
             updated.save(changes_from=settings)
         except (OSError, ValueError) as exc:
-            log.warning("Could not save the language of the screen (%s)", type(exc).__name__)
+            log.warning("Could not save a language (%s)", type(exc).__name__)
             window.show_message(QCoreApplication.translate("Startup", "Could not save settings."))
         setattr(settings, name, language)
 
-    window.screen_translation.target_chosen.connect(partial(save_screen_language, "screen_lang"))
-    window.screen_translation.source_chosen.connect(
-        partial(save_screen_language, "screen_source_lang")
-    )
+    window.screen_translation.target_chosen.connect(partial(save_language, "screen_lang"))
+    window.screen_translation.source_chosen.connect(partial(save_language, "screen_source_lang"))
     window.glossary.restore(settings.chosen_glossaries, paused=settings.glossaries_paused)
     if settings.is_overridden("translate_while_typing"):
         window.automatic.lock(

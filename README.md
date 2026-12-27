@@ -118,8 +118,16 @@ icon or launch the app again to reopen the window. The icon's tooltip shows prov
 known DLX cooldown. Choose **Exit** from the icon's menu or **About → Exit DLX Tray** to quit.
 
 Select text in another Windows app and press **Ctrl+C** twice quickly to translate it in a popup.
-The shortcut copies the selection to the clipboard and translates it through DLX using the
-languages selected in the main window.
+The shortcut copies the selection to the clipboard and translates it through DLX. The popup opens beside
+the pointer, and the main window stays usable.
+
+- The language of the text is detected. The translation goes into the target language of the main window. Choose another
+  one at the top of the popup to translate the same text again.
+- A text that is already in the target language goes to your second language. At first that is English. Choose another one
+  in the popup, and it stays.
+- Press the shortcut again on another text, and the popup shows that one.
+- **Esc** closes the popup. Drag its first row to move it and its edges to resize it.
+
 In **Settings → General**, set **Selection hotkey** to `Ctrl+Shift` plus a Latin letter (for example,
 `Ctrl+Shift+K`), or clear the field to disable it.
 

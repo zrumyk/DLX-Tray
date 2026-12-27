@@ -238,7 +238,9 @@ class Settings(BaseSettings):
     check_updates: bool = True
     # The target over the screen. Until the first choice there it follows the Text page.
     screen_lang: Language | None = None
-    # The language of the text there. Until the first choice it is the one of the Images page.
+    # Where the popup sends a text that is already in the target language. At first English.
+    second_lang: Language | None = None
+    # The language of the text over the screen. At first it is the one of the Images page.
     screen_source_lang: Language | None = None
     # The saved glossaries in use, one for each pair of languages.
     chosen_glossaries: tuple[int, ...] = ()
@@ -335,6 +337,7 @@ class Settings(BaseSettings):
         "image_lang",
         "screen_lang",
         "screen_source_lang",
+        "second_lang",
         mode="before",
     )
     @classmethod
@@ -353,7 +356,7 @@ class Settings(BaseSettings):
             raise ValueError("Regional language variants are valid only as targets")
         return value
 
-    @field_validator("target_lang", "screen_lang")
+    @field_validator("target_lang", "screen_lang", "second_lang")
     @classmethod
     def _validate_target(cls, value: Language | None) -> Language | None:
         if value is not None and not value.can_be_target:

@@ -2,50 +2,87 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from time import monotonic
-from typing import Literal
+from typing import Literal, Protocol
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QTextDocument
 
-from dlx_tray.core.models import ProviderUnavailableError, RateLimitedError, TranslationError
+from dlx_tray.core.models import (
+    Language,
+    ProviderUnavailableError,
+    RateLimitedError,
+    TranslationError,
+)
 from dlx_tray.core.pipeline import FailureAction, JobResult
 from dlx_tray.core.retry import whole_seconds
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.term_hint import TermHint
 from dlx_tray.ui.translation_controller import document_text
-from dlx_tray.ui.workers import TranslationWorker, WorkerThread
+from dlx_tray.ui.workers import SelectionWorker, WorkerThread
 
 Tone = Literal["done", "wait", "problem"]
 
 
+class MakeWorker(Protocol):
+    def __call__(
+        self, text: str, target: Language, second: Language | None
+    ) -> SelectionWorker | None:
+        """Prepare a translation, or return nothing while there is no service."""
+        ...
+
+
+def second_language(target: Language, chosen: Language | None) -> Language:
+    """Where a text goes that is already in the target language."""
+    candidates = (chosen, Language.EN_US, Language.UK)
+    return next(
+        language
+        for language in candidates
+        if language is not None and language.base is not target.base
+    )
+
+
 class SelectionController(QObject):
-    """One translation of a selected text. Without a worker it only shows why there is none."""
+    """The translation of a selected text, which can be replaced by another one."""
 
     changed = Signal()
     # A new message, without every second of a countdown.
     announced = Signal(str)
+    # The user chose another language for texts that are already in the target language.
+    second_chosen = Signal(object)
     # Emitted once nothing runs any more. The value says whether to continue in AI mode.
     finished = Signal(bool)
 
     def __init__(
         self,
-        worker: TranslationWorker | None,
-        status: str,
+        make_worker: MakeWorker,
+        status: Callable[[], str],
+        languages: Sequence[dict[str, str]],
         parent: QObject | None = None,
         *,
         cooldown_deadline: Callable[[], float],
         can_open_in_ai: bool,
-        target_name: str = "",
     ) -> None:
         super().__init__(parent)
         self.document = QTextDocument(self)
         self.hint = TermHint(self)
-        self._worker = worker
+        self.text = ""
+        self._make_worker = make_worker
+        self._status = status
+        self._languages = list(languages)
+        self._names = {language["code"]: language["name"] for language in languages}
+        self._target = self._shown = Language.UK
+        self._second: Language | None = None
+        # The second language while the present translation may still need it.
+        self._next_second: Language | None = None
+        self._detected: Language | None = None
+        # The text needed no translation into the first target.
+        self._redirected = False
+        self._worker: SelectionWorker | None = None
         self._thread: QThread | None = None
-        self._translates = worker is not None
-        self._target_name = target_name
+        # Another translation starts as soon as the thread has stopped.
+        self._starts_again = False
         self._cooldown_deadline = cooldown_deadline
         self._cooldown_timer = QTimer(self)
         self._cooldown_timer.setInterval(1000)
@@ -54,29 +91,27 @@ class SelectionController(QObject):
         self._can_open_in_ai = can_open_in_ai
         self._can_continue = True
         self._close_result: bool | None = None
-        self._message = self.tr("Translating with DLX…") if worker else status
-        self._tone: Tone = "wait" if worker else "problem"
-
-        if worker is not None:
-            self._thread = thread = WorkerThread(worker, self)
-            worker.chunk_failed.connect(self._chunk_failed)
-            worker.dlx_rate_limited.connect(self._show_cooldown)
-            worker.finished.connect(self._finished)
-            worker.failed.connect(self._failed)
-            worker.history_save_failed.connect(self._history_failed)
-            thread.finished.connect(self._stopped)
-            thread.start()
+        self._message = ""
+        self._tone: Tone = "wait"
 
     # Values and actions for QML
 
-    @qt_property(bool)
-    def translates(self) -> bool:
-        return self._translates
+    @qt_property(list)
+    def languages(self) -> list[dict[str, str]]:
+        return self._languages
 
-    @qt_property(str)
-    def target_name(self) -> str:
-        """The language of the translation."""
-        return self._target_name
+    @qt_property(str, notify=changed)
+    def target_code(self) -> str:
+        """The language of the shown translation."""
+        return self._shown.value
+
+    @qt_property(str, notify=changed)
+    def detected_name(self) -> str:
+        return self._names.get(self._detected.value, "") if self._detected is not None else ""
+
+    @qt_property(bool, notify=changed)
+    def is_redirected(self) -> bool:
+        return self._redirected and self._shown is not self._target
 
     @qt_property(bool, notify=changed)
     def is_running(self) -> bool:
@@ -94,6 +129,19 @@ class SelectionController(QObject):
     def can_copy(self) -> bool:
         return not self.document.isEmpty()
 
+    @qt_property(bool, notify=changed)
+    def has_failed(self) -> bool:
+        return self._tone == "problem" and self._translation_error
+
+    @qt_property(bool, notify=changed)
+    def can_retry(self) -> bool:
+        return (
+            self.has_failed
+            and self._thread is None
+            and self._close_result is None
+            and self._cooldown_deadline() <= monotonic()
+        )
+
     @qt_property(QObject)
     def term_hint(self) -> QObject:
         return self.hint
@@ -109,6 +157,22 @@ class SelectionController(QObject):
     @Slot()
     def copy(self) -> None:
         QGuiApplication.clipboard().setText(document_text(self.document))
+
+    @Slot(str)
+    def choose_language(self, code: str) -> None:
+        """Translate the same text into another language."""
+        language = Language.from_code(code)
+        if self._close_result is not None or language is self._shown:
+            return
+        if self._redirected and language.base is not self._target.base:
+            self._second = language
+            self.second_chosen.emit(language)
+        self._start(language, None)
+
+    @Slot()
+    def retry(self) -> None:
+        if self.can_retry:
+            self._start(self._shown, self._next_second)
 
     @Slot()
     def open_in_ai(self) -> None:
@@ -127,6 +191,51 @@ class SelectionController(QObject):
         self._can_continue = allowed
         self.changed.emit()
 
+    def translate(self, text: str, target: Language, second: Language) -> bool:
+        """Show another text instead of the present one. A popup that closes takes none."""
+        if self._close_result is not None:
+            return False
+        self.text = text
+        self._target, self._second = target, second
+        self._redirected = False
+        self._start(target, second)
+        return True
+
+    def _start(self, target: Language, second: Language | None) -> None:
+        self._shown = target
+        self._next_second = second
+        self._detected = None
+        self._translation_error = False
+        self._cooldown_timer.stop()
+        self.document.clear()
+        self.hint.show(())
+        if self._thread is not None:
+            # One request after the other, as DLX wants it.
+            self._starts_again = True
+            assert self._worker is not None
+            self._worker.cancel()
+            self._show(self.tr("Translating with DLX…"), "wait")
+            return
+        self._worker = worker = self._make_worker(self.text, target, second)
+        if worker is None:
+            self._translation_error = True
+            self._show(self._status(), "problem")
+            return
+        self._thread = thread = WorkerThread(worker, self)
+        worker.redirected.connect(self._redirect)
+        worker.chunk_failed.connect(self._chunk_failed)
+        worker.dlx_rate_limited.connect(self._show_cooldown)
+        worker.finished.connect(self._finished)
+        worker.failed.connect(self._failed)
+        worker.history_save_failed.connect(self._history_failed)
+        thread.finished.connect(self._stopped)
+        thread.start()
+        self._show(self.tr("Translating with DLX…"), "wait")
+
+    @property
+    def _ignores_worker(self) -> bool:
+        return self._starts_again or self._close_result is not None
+
     def _show(self, message: str, tone: Tone, *, announce: bool = True) -> None:
         repeated = message == self._message
         self._message = message
@@ -135,11 +244,21 @@ class SelectionController(QObject):
         if announce and not repeated:
             self.announced.emit(message)
 
+    @Slot()
+    def _redirect(self) -> None:
+        if self._ignores_worker:
+            return
+        assert self._second is not None
+        self._redirected = True
+        self._shown = self._second
+        self._next_second = None
+        self.changed.emit()
+
     @Slot(object)
     def _chunk_failed(self, error: TranslationError) -> None:
         if self._worker is not None:
             self._worker.answer_failure(FailureAction.CANCEL)
-        if self._close_result is not None:
+        if self._ignores_worker:
             return
         self._translation_error = True
         if isinstance(error, RateLimitedError):
@@ -154,7 +273,7 @@ class SelectionController(QObject):
 
     @Slot()
     def _show_cooldown(self) -> None:
-        if self._close_result is not None:
+        if self._ignores_worker:
             return
         seconds = whole_seconds(self._cooldown_deadline() - monotonic())
         if seconds > 0:
@@ -172,9 +291,10 @@ class SelectionController(QObject):
 
     @Slot(object)
     def _finished(self, result: JobResult) -> None:
-        if self._close_result is not None:
+        if self._ignores_worker:
             return
         self.document.setPlainText(result.text)
+        self._detected = result.detected_source
         self.hint.show(result.missing_terms)
         self.changed.emit()
         if not result.cancelled and not self._translation_error:
@@ -183,7 +303,8 @@ class SelectionController(QObject):
 
     @Slot()
     def _failed(self) -> None:
-        if self._close_result is None and not self._translation_error:
+        if not self._ignores_worker and not self._translation_error:
+            self._translation_error = True
             self._cooldown_timer.stop()
             message = self.tr(
                 "Translation failed unexpectedly. Report it from About → Copy diagnostics."
@@ -192,7 +313,7 @@ class SelectionController(QObject):
 
     @Slot()
     def _history_failed(self) -> None:
-        if self._close_result is None:
+        if not self._ignores_worker:
             message = self.tr("Translation complete. Could not save to history.")
             self._show(message, "problem")
 
@@ -202,6 +323,7 @@ class SelectionController(QObject):
         if self._close_result is not None:
             return
         self._close_result = open_in_ai
+        self._starts_again = False
         self._cooldown_timer.stop()
         if self._thread is None:
             self.finished.emit(open_in_ai)
@@ -218,8 +340,15 @@ class SelectionController(QObject):
         self._thread = self._worker = None
         if self._close_result is not None:
             self.finished.emit(self._close_result)
+        elif self._starts_again:
+            self._starts_again = False
+            self._start(self._shown, self._next_second)
+        else:
+            # Now the user can try again.
+            self.changed.emit()
 
     def stop_workers(self) -> None:
+        self._starts_again = False
         if self._thread is not None:
             if self._worker is not None:
                 self._worker.cancel()

@@ -1289,11 +1289,6 @@ class Shell(QObject):
     def image_term_changes(self) -> QObject:
         return self._image_term_changes
 
-    @property
-    def target_name(self) -> str:
-        """The language that a selection is translated into."""
-        return self._language_names[self.selected_languages[1]]
-
     @qt_property(str, notify=file_changed)
     def file_target(self) -> str:
         """The language of the finished translation of a file."""
@@ -1592,7 +1587,6 @@ class Shell(QObject):
             self._has_question
             or bool(self.updates.stage)
             or bool(self.backups.stage)
-            or self._selection is not None
             or self._capture_waits
             or self.capture.is_active
             or self._left_shown
@@ -2213,8 +2207,17 @@ class Shell(QObject):
         self._selection.window.installEventFilter(self._focus_frames)
         # The signal can come from a handler of the window that is to be deleted.
         controller.finished.connect(self._close_selection, Qt.ConnectionType.QueuedConnection)
+        self._update_selection()
         self._selection.show()
-        self.dialog_changed.emit()
+
+    @property
+    def selection_active(self) -> bool:
+        """Whether the user works in the popup."""
+        return self._selection is not None and self._selection.is_active
+
+    def raise_selection(self) -> None:
+        if self._selection is not None:
+            self._selection.activate()
 
     @Slot()
     def _update_selection(self) -> None:
@@ -2228,7 +2231,6 @@ class Shell(QObject):
         if selection is not None:
             selection.release()
             selection.controller.deleteLater()
-        self.dialog_changed.emit()
         proceed, self._after_selection = self._after_selection, None
         if proceed is not None:
             proceed()
@@ -2283,11 +2285,8 @@ class Shell(QObject):
         window = self.window
         window.setWindowStates(window.windowStates() & ~Qt.WindowState.WindowMinimized)
         window.setVisible(True)
-        if self._selection is not None:
-            self._selection.activate()
-        else:
-            window.raise_()
-            window.requestActivate()
+        window.raise_()
+        window.requestActivate()
 
     @Slot()
     def exit_application(self) -> None:

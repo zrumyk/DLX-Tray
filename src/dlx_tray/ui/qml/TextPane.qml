@@ -19,6 +19,8 @@ Item {
     property int upperMargin: Theme.gapLarge
     property int sideMargin: Theme.gapLarge
     readonly property alias length: area.length
+    // What the whole text needs.
+    readonly property real textHeight: area.contentHeight + area.topPadding + area.bottomPadding
     // Laying out a longer text again takes too long for every step of a window resize.
     readonly property int smoothResizeLength: 50000
 

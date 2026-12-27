@@ -66,6 +66,11 @@ class Language(StrEnum):
         return "-" in self.value
 
     @property
+    def base(self) -> Language:
+        """The language without its region."""
+        return Language(self.value.partition("-")[0])
+
+    @property
     def can_be_source(self) -> bool:
         return not self.is_regional
 

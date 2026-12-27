@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import pytest
 import requests
 import respx
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QPoint, QPointF, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
@@ -39,10 +39,11 @@ from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.services.deeplx_process import DLXProcess
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui.localization import interface_language
-from dlx_tray.ui.selection_controller import SelectionController
+from dlx_tray.ui.selection_controller import SelectionController, second_language
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
+from dlx_tray.ui.selection_window import beside, inside
 from dlx_tray.ui.shell import Shell
-from dlx_tray.ui.workers import TranslationWorker
+from dlx_tray.ui.workers import SelectionWorker
 
 if sys.platform == "win32":
     from dlx_tray.ui import _win32_hotkey as native
@@ -79,22 +80,27 @@ def show(shell: Shell, qtbot: QtBot) -> Callable[..., SelectionController]:
         deadline: Callable[[], float] = lambda: 0.0,
         can_open_in_ai: bool = False,
         history: Callable[[], HistoryStore] | None = None,
+        text: str = "Hello",
     ) -> SelectionController:
-        worker = None
-        if translator is not None:
+        def make_worker(
+            text: str, target: Language, second: Language | None
+        ) -> SelectionWorker | None:
+            if translator is None:
+                return None
             job = TranslationJob(
                 translator=translator, retry_policy=RetryPolicy(max_attempts=1), request_delay=0
             )
-            worker = TranslationWorker(
-                job, "Hello", Language.EN, Language.UK, Formality.DEFAULT, history
-            )
+            return SelectionWorker(job, text, target, second, history)
+
         popup = SelectionController(
-            worker,
-            "Starting DLX…",
+            make_worker,
+            lambda: "Starting DLX…",
+            shell.target_languages,
             shell,
             cooldown_deadline=deadline,
             can_open_in_ai=can_open_in_ai,
         )
+        assert popup.translate(text, Language.UK, Language.EN_US)
         shell.show_selection(popup)
         return popup
 
@@ -135,29 +141,41 @@ def test_popup_translates_and_keeps_the_text_page(
         hotkey.selection_ready.emit("Text from another application")
         popup = shell._selection
         assert popup is not None and popup.window.isVisible()
-        assert QGuiApplication.modalWindow() is popup.window
+        # The main window stays usable.
+        assert QGuiApplication.modalWindow() is None and not shell.dialog_open
         assert not _part(shell, "selection_ai").isVisible()
         qtbot.waitUntil(lambda: popup.controller.tone == "done")
         text = "[UK] Text from another application"
         assert _part(shell, "selection_text").property("text") == text
-        assert _part(shell, "selection_status").property("text") == "Translation complete."
+        assert popup.controller.message == "Translation complete."
+        assert not _part(shell, "selection_status").isVisible()
         assert not _part(shell, "selection_problem").isVisible()
         _press(shell, "selection_copy")
         assert QGuiApplication.clipboard().text() == text
-        # A second selection waits until this popup is closed.
+        # A second selection takes the place of the first one.
+        shell.window.requestActivate()
+        qtbot.waitUntil(shell.window.isActive)
+        place = popup.window.position()
         hotkey.selection_ready.emit("Another text")
-        assert shell._selection is popup
+        assert shell._selection is popup and not popup.controller.can_copy
+        qtbot.waitUntil(lambda: popup.controller.tone == "done")
+        assert _part(shell, "selection_text").property("text") == "[UK] Another text"
+        assert popup.window.position() == place
+        # In the popup itself the shortcut only copies.
+        qtbot.waitUntil(popup.window.isActive)
+        hotkey.selection_ready.emit("A part of the translation")
+        assert popup.controller.text == "Another text"
         assert item(shell, "source_text").property("text") == "Main window draft"
         assert not item(shell, "result_text").property("text")
         assert HistoryStore(tmp_path / "history.sqlite3", 500).search("another application")
         _press(shell, "selection_close")
         qtbot.waitUntil(lambda: shell._selection is None)
-        assert QGuiApplication.modalWindow() is None and not shell.is_closed
-        hotkey.selection_ready.emit("Another text")
+        assert not shell.is_closed
+        hotkey.selection_ready.emit("A third text")
         qtbot.waitUntil(lambda: _part(shell, "selection_copy").isEnabled())
-        assert _part(shell, "selection_text").property("text") == "[UK] Another text"
+        assert _part(shell, "selection_text").property("text") == "[UK] A third text"
 
-    with fake_dlx(["ok", "ok"]) as server:
+    with fake_dlx(["ok", "ok", "ok"]) as server:
         run_shell(
             Settings.model_validate({"deeplx_url": server.url, "deeplx_token": server.token}),
             check,
@@ -279,6 +297,7 @@ def test_popup_without_dlx_shows_why(
     show(None)
     problem = _part(shell, "selection_problem")
     assert problem.isVisible() and problem.property("text") == "Starting DLX…"
+    assert _part(shell, "selection_retry").isEnabled()
     for name in ("selection_text", "selection_copy", "selection_ai"):
         assert not _part(shell, name).isVisible()
     assert _part(shell, "selection_close").hasFocus()
@@ -430,9 +449,13 @@ def test_open_questions_pause_the_shortcut(
         shell.answer_question(False, False)
         assert not hook._paused and not hotkey._is_blocked()
         hotkey.selection_ready.emit("Selected")
+        assert shell._selection is not None and not hook._paused
+        shell._ask("Delete?", "Really?", "Delete", Mock())
         assert hook._paused
+        shell.answer_question(False, False)
+        assert not hook._paused
         _press(shell, "selection_close")
-        qtbot.waitUntil(lambda: not hook._paused)
+        qtbot.waitUntil(lambda: shell._selection is None)
         hotkey._hook = None
 
     run_shell(Settings(dlx_mode="official_only", selection_hotkey=""), check)
@@ -568,3 +591,287 @@ def test_a_close_right_after_the_popup_is_not_lost(
     assert shell._selection is not None
     assert not shell.window.close()
     qtbot.waitUntil(lambda: shell.is_closed)
+
+
+class _Languages:
+    """Translate from a language that is found, and keep a text that is already in the target."""
+
+    name = "dlx"
+
+    def __init__(self, detected: Language | None) -> None:
+        self.detected = detected
+        self.targets: list[Language] = []
+
+    def translate(
+        self,
+        texts: Sequence[str],
+        source: Language,
+        target: Language,
+        formality: Formality = Formality.DEFAULT,
+    ) -> list[TranslationResult]:
+        assert source is Language.AUTO
+        self.targets.append(target)
+        same = self.detected is None and len(self.targets) == 1
+        return [
+            TranslationResult(text if same else f"[{target}] {text}", self.detected, self.name)
+            for text in texts
+        ]
+
+
+@pytest.mark.parametrize("detected", [Language.UK, None])
+def test_a_text_in_the_target_language_goes_to_the_second_one(
+    shell: Shell,
+    show: Callable[..., SelectionController],
+    qtbot: QtBot,
+    tmp_path: Path,
+    detected: Language | None,
+) -> None:
+    store = HistoryStore(tmp_path / "popup.sqlite3", 10)
+    translator = _Languages(detected)
+    popup = show(translator, text="Гавань", history=lambda: store)
+    chosen = Mock()
+    popup.second_chosen.connect(chosen)
+    qtbot.waitUntil(lambda: popup._thread is None)
+    assert translator.targets == [Language.UK, Language.EN_US]
+    assert popup.target_code == "EN-US" and popup.is_redirected
+    assert _part(shell, "selection_redirected").isVisible()
+    assert _part(shell, "selection_text").property("text") == "[EN-US] Гавань"
+    # The request that only found the language is no translation.
+    (entry,) = store.list()
+    assert entry.target_lang is Language.EN_US
+
+    popup.choose_language("DE")
+    qtbot.waitUntil(lambda: popup._thread is None)
+    chosen.assert_called_once_with(Language.DE)
+    assert translator.targets[2:] == [Language.DE] and popup.is_redirected
+    # The first target is no second language.
+    popup.choose_language("UK")
+    qtbot.waitUntil(lambda: popup._thread is None)
+    assert translator.targets[3:] == [Language.UK] and not popup.is_redirected
+    chosen.assert_called_once()
+    # The next text begins with the language of the main window again.
+    assert popup.translate("Порт", Language.UK, Language.DE)
+    qtbot.waitUntil(lambda: popup._thread is None)
+    assert translator.targets[4:] == ([Language.UK, Language.DE] if detected else [Language.UK])
+
+
+def test_another_language_counts_only_for_this_text(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    translator = _Languages(Language.EN)
+    popup = show(translator)
+    chosen = Mock()
+    popup.second_chosen.connect(chosen)
+    qtbot.waitUntil(lambda: popup._thread is None)
+    assert _part(shell, "selection_source").property("text") == "Detected: English"
+    assert not _part(shell, "selection_redirected").isVisible()
+    popup.choose_language("UK")
+    assert popup._thread is None
+    # English into English is what the user asked for now.
+    popup.choose_language("EN-GB")
+    qtbot.waitUntil(lambda: popup._thread is None)
+    assert translator.targets == [Language.UK, Language.EN_GB]
+    assert _part(shell, "selection_text").property("text") == "[EN-GB] Hello"
+    chosen.assert_not_called()
+    assert shell.selected_languages[1] is not Language.EN_GB
+
+
+@pytest.mark.parametrize(
+    ("target", "chosen", "expected"),
+    [
+        (Language.UK, None, Language.EN_US),
+        (Language.EN_GB, None, Language.UK),
+        (Language.UK, Language.DE, Language.DE),
+        (Language.DE, Language.DE, Language.EN_US),
+        (Language.EN, Language.EN_US, Language.UK),
+    ],
+)
+def test_the_second_language_is_never_the_target(
+    target: Language, chosen: Language | None, expected: Language
+) -> None:
+    assert second_language(target, chosen) is expected
+
+
+@pytest.mark.parametrize(
+    ("target", "changed", "targets"),
+    [
+        (Language.ZH_HANT, True, 1),
+        (Language.ZH_HANT, False, 2),
+        (Language.EN_GB, True, 2),
+    ],
+)
+def test_a_text_can_need_another_script_of_its_language(
+    target: Language, changed: bool, targets: int
+) -> None:
+    asked: list[Language] = []
+
+    class Script(_Languages):
+        def translate(
+            self,
+            texts: Sequence[str],
+            source: Language,
+            target: Language,
+            formality: Formality = Formality.DEFAULT,
+        ) -> list[TranslationResult]:
+            asked.append(target)
+            answer = "changed" if changed else texts[0]
+            return [TranslationResult(answer, self.detected, self.name)]
+
+    job = TranslationJob(translator=Script(target.base), request_delay=0)
+    SelectionWorker(job, "text", target, Language.UK).run()
+    assert len(asked) == targets
+
+
+def test_a_new_text_waits_for_the_running_request(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    started, release = Event(), Event()
+    asked: list[str] = []
+
+    class Slow(_Languages):
+        def translate(
+            self,
+            texts: Sequence[str],
+            source: Language,
+            target: Language,
+            formality: Formality = Formality.DEFAULT,
+        ) -> list[TranslationResult]:
+            asked.extend(texts)
+            started.set()
+            assert release.wait(5)
+            return super().translate(texts, source, target, formality)
+
+    popup = show(Slow(Language.EN))
+    try:
+        qtbot.waitUntil(started.is_set)
+        assert popup.translate("Second", Language.UK, Language.EN_US)
+        assert popup.translate("Third", Language.UK, Language.EN_US)
+        assert popup.tone == "wait" and asked == ["Hello"]
+    finally:
+        release.set()
+    qtbot.waitUntil(lambda: popup.tone == "done")
+    # Only the last text is translated.
+    assert asked == ["Hello", "Third"]
+    assert _part(shell, "selection_text").property("text") == "[UK] Third"
+
+
+def test_a_failed_text_can_be_tried_again(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    end = monotonic() + 30
+    answers = Mock(side_effect=[RateLimitedError("slow"), "Привіт"])
+    popup = show(_Scripted(answers), deadline=lambda: end)
+    qtbot.waitUntil(lambda: popup._thread is None)
+    assert popup.has_failed and not _part(shell, "selection_retry").isEnabled()
+    popup.retry()
+    assert answers.call_count == 1
+    end = 0
+    popup._cooldown_timer.timeout.emit()
+    _press(shell, "selection_retry")
+    qtbot.waitUntil(lambda: popup.tone == "done")
+    assert _part(shell, "selection_text").property("text") == "Привіт"
+    assert not _part(shell, "selection_retry").isVisible()
+
+
+def test_a_closing_popup_takes_no_other_text(
+    show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    release = Event()
+
+    def answer() -> str:
+        release.wait(5)
+        return "Late"
+
+    popup = show(_Scripted(answer))
+    popup.close()
+    try:
+        assert not popup.translate("Another", Language.UK, Language.EN_US)
+        popup.choose_language("DE")
+        assert popup.text == "Hello" and popup.target_code == "UK"
+    finally:
+        release.set()
+    with qtbot.waitSignal(popup.finished):
+        pass
+
+
+AREA = QRect(-1920, 40, 1920, 1000)
+
+
+@pytest.mark.parametrize(
+    ("pointer", "place"),
+    [
+        # In the middle, at each edge and in the corners of a monitor on the left.
+        (QPoint(-1000, 300), QPoint(-988, 320)),
+        (QPoint(-10, 300), QPoint(-482, 320)),
+        (QPoint(-1000, 1030), QPoint(-988, 818)),
+        (QPoint(-1, 1039), QPoint(-473, 827)),
+        (QPoint(-1920, 40), QPoint(-1908, 60)),
+        (QPoint(-1920, 1039), QPoint(-1908, 827)),
+        # The pointer can stand over the taskbar.
+        (QPoint(-1000, 1070), QPoint(-988, 840)),
+    ],
+)
+def test_the_popup_stands_beside_the_pointer(pointer: QPoint, place: QPoint) -> None:
+    size = QSize(460, 200)
+    assert beside(pointer, size, AREA) == place
+    assert AREA.contains(QRect(place, size))
+
+
+def test_a_window_larger_than_the_screen_shows_its_start() -> None:
+    assert inside(QPoint(5, 5), QSize(3000, 2000), AREA) == AREA.topLeft()
+
+
+def test_the_popup_grows_with_its_text_and_stays_on_the_screen(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    popup = show(_Scripted(lambda: "One line"))
+    qtbot.waitUntil(lambda: popup._thread is None)
+    window = _popup(shell)
+    short = window.height()
+    popup.document.setPlainText("A line of a long text\n" * 60)
+    popup.changed.emit()
+    qtbot.waitUntil(lambda: window.height() == 420)
+    assert short < 250
+    assert window.screen().availableGeometry().contains(window.geometry())
+    # A size that the user chose stays.
+    assert shell._selection is not None
+    shell._selection._sized = True
+    window.setHeight(300)
+    popup.document.setPlainText("Short")
+    QTest.qWait(30)
+    assert window.height() == 300
+
+
+def test_the_main_window_works_beside_the_popup(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    show(_Scripted(lambda: "Done"))
+    click(shell, "nav_history")
+    assert item(shell, "nav_history").property("checked") is not False
+    shell.restore_from_tray()
+    qtbot.waitUntil(shell.window.isActive)
+    assert _popup(shell).isVisible()
+
+
+def test_the_second_language_is_kept(
+    run_shell: RunShell,
+    hotkey: SelectionHotkey,
+    fake_dlx: FakeDLXFactory,
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    def check(shell: Shell) -> None:
+        hotkey.selection_ready.emit("Text")
+        assert shell._selection is not None
+        popup = shell._selection.controller
+        qtbot.waitUntil(lambda: popup._thread is None)
+        popup.second_chosen.emit(Language.DE)
+        assert '"second_lang": "DE"' in (tmp_path / "settings.json").read_text(encoding="utf-8")
+        assert popup.translate("More", Language.UK, Language.DE)
+        qtbot.waitUntil(lambda: popup._thread is None)
+
+    with fake_dlx(["ok", "ok"]) as server:
+        run_shell(
+            Settings.model_validate({"deeplx_url": server.url, "deeplx_token": server.token}),
+            check,
+        )
