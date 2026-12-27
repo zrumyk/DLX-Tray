@@ -47,6 +47,8 @@ class Credentials:
         default_factory=lambda: dict.fromkeys(GEMINI_PLANS), repr=False
     )
     gemini_overridden: frozenset[GeminiPlan] = frozenset()
+    # The fields whose stored key Windows did not hand out. It must not look like a missing one.
+    unreadable: frozenset[str] = frozenset()
 
 
 class _SettingsOperation(QThread):
@@ -127,8 +129,12 @@ class SettingsController(QObject):
         self._autostart_registered = autostart_registered
         self._set_autostart = set_autostart
         self._operation: _SettingsOperation | None = None
-        self.key_message = ""
-        self.gemini_message = ""
+        unreadable = self.tr(
+            "Windows did not hand out the stored key. Open Settings again later, "
+            "or enter the key again."
+        )
+        self.key_message = unreadable if "api_key" in credentials.unreadable else ""
+        self.gemini_message = unreadable if credentials.unreadable - {"api_key"} else ""
         self.message = ""
         # The form shows three decimals. Keep a more precise saved delay unless it is edited.
         # Round ties up, as Qt does.

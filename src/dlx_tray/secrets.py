@@ -44,7 +44,7 @@ def _get_credential(identity: tuple[str, str], override: str | None) -> str | No
             stored = vault.get_password(*identity)
     except KeyringError:
         log.warning("Could not read %s from Windows Credential Manager", identity[1])
-        return None
+        raise
     return (stored.strip() or None) if isinstance(stored, str) else None
 
 
@@ -60,16 +60,22 @@ def _set_credential(identity: tuple[str, str], key: str) -> None:
         else:
             # WinVault's public setter would keep the previous key in a second entry.
             vault._set_password(service, username, key)
+    log.info("Stored %s in Windows Credential Manager", username)
 
 
 def _delete_credential(identity: tuple[str, str]) -> None:
     # WinVault raises PasswordDeleteError when the credential is absent.
     with _credential_manager() as vault, suppress(PasswordDeleteError):
         vault.delete_password(*identity)
+    # If a key is ever missing, the log tells whether the app has removed it.
+    log.info("Removed %s from Windows Credential Manager", identity[1])
 
 
 def get_deepl_api_key(override: str | None = None) -> str | None:
-    """Resolve a key with the environment/.env override supplied by Settings."""
+    """Resolve a key with the environment/.env override supplied by Settings.
+
+    Raise KeyringError if Windows does not answer, because the key can still be there.
+    """
     return _get_credential(_DEEPL, override)
 
 
@@ -82,7 +88,7 @@ def delete_deepl_api_key() -> None:
 
 
 def get_gemini_key(plan: GeminiPlan, override: str | None = None) -> str | None:
-    """Resolve a key with the environment/.env override supplied by Settings."""
+    """Like `get_deepl_api_key`, for one of the Gemini keys."""
     return _get_credential(_GEMINI[plan], override)
 
 

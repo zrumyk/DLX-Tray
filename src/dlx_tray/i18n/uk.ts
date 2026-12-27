@@ -3386,6 +3386,10 @@
 <context>
     <name>SettingsController</name>
     <message>
+        <source>Windows did not hand out the stored key. Open Settings again later, or enter the key again.</source>
+        <translation>Windows не видала збережений ключ. Відкрийте налаштування пізніше або введіть ключ ще раз.</translation>
+    </message>
+    <message>
         <source>Checking the API key…</source>
         <translation>Перевірка ключа API…</translation>
     </message>
@@ -3503,6 +3507,10 @@
 </context>
 <context>
     <name>SettingsPage</name>
+    <message>
+        <source>Could not be read</source>
+        <translation>Не вдалося прочитати</translation>
+    </message>
     <message>
         <source>Settings saved.</source>
         <translation>Налаштування збережено.</translation>

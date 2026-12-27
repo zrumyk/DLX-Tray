@@ -24,6 +24,9 @@ Item {
     function editable(name: string): bool {
         return overrides[name] === undefined;
     }
+    function unreadable(field: string): string {
+        return settings.unreadable_keys.includes(field) ? qsTr("Could not be read") : "";
+    }
     function reveal(item: Item): void {
         const top = item.mapToItem(sheet, 0, 0).y;
         const margin = Theme.gapHuge;
@@ -280,7 +283,7 @@ Item {
                         readOnly: page.settings.key_overridden
                         echoMode: TextInput.Password
                         maximumLength: 32767
-                        placeholderText: readOnly ? qsTr("Provided by DLX_DEEPL_API_KEY") : ""
+                        placeholderText: readOnly ? qsTr("Provided by DLX_DEEPL_API_KEY") : page.unreadable(field)
                         label: qsTr("DeepL API key")
                     }
                     ActionButton {
@@ -601,7 +604,7 @@ Item {
         enabled: !page.settings.is_busy
         readOnly: page.settings.gemini_overridden.includes(plan)
         echoMode: TextInput.Password
-        placeholderText: readOnly ? qsTr("Provided by %1").arg("DLX_GEMINI_" + plan.toUpperCase() + "_KEY") : ""
+        placeholderText: readOnly ? qsTr("Provided by %1").arg("DLX_GEMINI_" + plan.toUpperCase() + "_KEY") : page.unreadable(field)
     }
     component Field: InputField {
         required property string field
