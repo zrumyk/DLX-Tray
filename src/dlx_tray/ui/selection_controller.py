@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from time import monotonic
-from typing import Literal, Protocol
+from typing import Literal
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QTextDocument
@@ -25,12 +25,9 @@ from dlx_tray.ui.workers import SelectionWorker, WorkerThread
 Tone = Literal["done", "wait", "problem"]
 
 
-class MakeWorker(Protocol):
-    def __call__(
-        self, text: str, target: Language, second: Language | None
-    ) -> SelectionWorker | None:
-        """Prepare a translation, or return nothing while there is no service."""
-        ...
+# Prepares a translation into a language, or into the second one if the text needs none.
+# Without a service there is nothing to prepare.
+type MakeWorker = Callable[[str, Language, Language | None], SelectionWorker | None]
 
 
 def second_language(target: Language, chosen: Language | None) -> Language:
