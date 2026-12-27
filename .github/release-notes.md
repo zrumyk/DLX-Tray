@@ -1,14 +1,12 @@
-<!-- v4.10.0 -->
+<!-- v4.10.1 -->
 ## English
 
-- **A better popup for selected text:** it opens beside the pointer, and the main window stays usable. Choose another language in it, or press the shortcut on another text.
-- **A second language:** a text that is already in the target language goes to your second language, at first English. You can change it in the popup.
-- **The menu of the tray icon** starts a translation of a part of the screen and pauses the shortcuts.
-- **Apps without shortcuts:** choose them in Settings, for example a game.
+- **Minimize works as in other apps:** the window stays in the taskbar after `Win+D`, a click on its icon or the minimize button. Only closing hides it beside the clock.
+- **Stored keys:** if Windows does not hand out a key, the app says so and tries again when you open Settings. Before, it looked as if there were no key.
+- **Safer saving:** a newly entered Gemini key is no longer lost when settings cannot be saved and the earlier key could not be read.
 
 ## Українська
 
-- **Краще вікно для виділеного тексту:** воно відкривається біля вказівника, а головне вікно лишається доступним. У ньому можна вибрати іншу мову або натиснути комбінацію на іншому тексті.
-- **Друга мова:** текст, який уже написаний мовою перекладу, перекладається вашою другою мовою, спершу англійською. Її можна змінити в цьому вікні.
-- **Меню значка біля годинника** запускає переклад області екрана й призупиняє комбінації клавіш.
-- **Програми без комбінацій:** виберіть їх у налаштуваннях, наприклад гру.
+- **Згортання працює, як в інших програмах:** після `Win+D`, натискання на іконку чи на кнопку згортання вікно лишається на панелі завдань. До значка біля годинника його ховає лише закриття.
+- **Збережені ключі:** якщо Windows не видає ключ, програма каже про це й пробує ще раз, коли ви відкриваєте налаштування. Раніше здавалося, що ключа немає.
+- **Надійніше збереження:** новий ключ Gemini більше не губиться, якщо налаштування не вдалося зберегти, а попередній ключ не вдалося прочитати.
