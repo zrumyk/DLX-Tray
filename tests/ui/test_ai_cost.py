@@ -13,6 +13,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 from tests.fakes.fake_gemini import gemini_client, gemini_route, translate_all
+from tests.fakes.pdf_files import FORM, make_pdf
 from tests.ui.qml_view import click, item, open_page, translate, use_ai
 
 from dlx_tray.config import UiLanguage
@@ -182,6 +183,68 @@ def test_the_price_stands_beside_translate(
     assert len(shell.prices.today) == len(keys)
     use_ai(shell, False)
     assert not item(shell, "ai_price").isVisible() and not shell.prices.status
+
+
+@pytest.mark.parametrize(
+    ("keys", "expected"),
+    [
+        ({"free": "a"}, "Free"),
+        ({"paid": "b"}, "The price is known after the text is read."),
+        ({"free": "a", "paid": "b"}, "The price is known after the text is read."),
+    ],
+)
+def test_a_scan_says_what_is_known_about_its_price(
+    shell: Shell,
+    qtbot: QtBot,
+    connect: Connect,
+    tmp_path: Path,
+    keys: dict[str, str],
+    expected: str,
+) -> None:
+    urls = []
+    for name in ("scan", "other"):
+        path = tmp_path / f"{name}.pdf"
+        path.write_bytes(make_pdf(FORM))
+        urls.append(QUrl.fromLocalFile(str(path)))
+    text = tmp_path / "text.txt"
+    text.write_text("The harbour wakes.", encoding="utf-8")
+    open_page(shell, "files")
+    use_ai(shell)
+    connect(**keys)
+    shell.open_files(urls[:1])
+    qtbot.waitUntil(lambda: shell.files.only_pictures and not shell.is_busy)
+    # Without the tick nothing is sent.
+    assert _price(shell) == ""
+    shell.files.translate_pictures(True)
+    label = item(shell, "ai_price_pictures")
+    assert _price(shell) == expected and label.isVisible()
+    for width in (1_100, 640):
+        shell.window.setWidth(width)
+        QTest.qWait(50)
+        assert not label.property("truncated")
+    use_ai(shell, False)
+    assert _price(shell) == "" and not label.isVisible()
+    use_ai(shell)
+    shell.close_file()
+
+    shell.open_files(urls)
+    queue = shell.files.queue
+    qtbot.waitUntil(lambda: queue.waiting == 2 and not shell.is_busy)
+    assert _text(shell, "ai_price") == expected and not item(shell, "ai_price").property(
+        "truncated"
+    )
+    # A text beside them has a price, and the images are named as before.
+    shell.open_files([QUrl.fromLocalFile(str(text))])
+    qtbot.waitUntil(lambda: queue.waiting == 3 and not shell.is_busy)
+    mixed = _price(shell)
+    if "paid" in keys:
+        assert "about 1 cent" in mixed and mixed.endswith("The text of the images comes on top.")
+    else:
+        assert mixed == "Free"
+    # A scan that is done has no price before it any more.
+    for entry in queue.entries:
+        entry.state = "done"
+    assert _price(shell) == ""
 
 
 @respx.mock

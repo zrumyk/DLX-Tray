@@ -9,6 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 - **DLX comes back by itself.** If DLX does not start or stops while the app is open, the app starts it again up to three times, after 2, 10 and 30 seconds. The finished part of a translation stays.
   If that does not help, **Start DLX** appears in the status bar. Until then a new translation waits, also with **DLX with DeepL API fallback**, so your DeepL key is not used for a short failure.
+- **A scan says what it costs.** With AI and only a free key it says **Free**. With a paid key it says that the price is known after its text is read, also in a list.
 
 ### Fixed
 - The status bar no longer says **DLX ready** when DLX has stopped.

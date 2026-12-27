@@ -403,6 +403,15 @@ class FileQueue(QObject):
     def has_pictures(self) -> bool:
         return any(entry.source and entry.source.picture_count for entry in self.entries)
 
+    @property
+    def waits_with_pictures(self) -> bool:
+        """Whether a file that is still to be translated has images."""
+        return any(
+            entry.source and entry.source.picture_count
+            for entry in self.entries
+            if entry.state == "waiting"
+        )
+
     def set_pictures(self, translates: bool) -> None:
         """Files with nothing but images wait only if their images are translated."""
         self._translates_pictures = translates

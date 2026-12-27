@@ -2192,7 +2192,7 @@ class Shell(QObject):
         files = self.files
         reads = files.translates_pictures
         if files.queue.active:
-            return Content(files.queue.lengths, reads and files.queue.has_pictures)
+            return Content(files.queue.lengths, reads and files.queue.waits_with_pictures)
         if files.file is None:
             return Content()
         return Content((files.lengths,), reads and files.pictures > 0)

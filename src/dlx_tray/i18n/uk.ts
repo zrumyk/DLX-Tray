@@ -233,6 +233,10 @@
         <translation>Платно: {price}</translation>
     </message>
     <message>
+        <source>The price is known after the text is read.</source>
+        <translation>Ціна буде відома після читання тексту.</translation>
+    </message>
+    <message>
         <source>The text of the images comes on top.</source>
         <translation>Текст зображень рахується окремо.</translation>
     </message>
@@ -2421,7 +2425,7 @@
     </message>
     <message>
         <source>The price is known after the text is read.</source>
-        <translation>Ціну буде видно, коли текст прочитано.</translation>
+        <translation>Ціна буде відома після читання тексту.</translation>
     </message>
     <message>
         <source>Save the translated image</source>
