@@ -66,6 +66,7 @@ from dlx_tray.services.cache import TranslationCache, translation_key
 from dlx_tray.services.deeplx_process import DLXProcess
 from dlx_tray.services.glossary import Glossary, GlossaryStore
 from dlx_tray.services.history import HistoryStore
+from dlx_tray.ui import dlx_server
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.settings_page import SettingsPage
@@ -510,6 +511,7 @@ def test_bundled_dlx_starts_in_background(
         process = Mock(spec=DLXProcess, base_url=server.url, token=server.token)
         process.start.side_effect = start
         monkeypatch.setattr(app, "DLXProcess", Mock(return_value=process))
+        monkeypatch.setattr(dlx_server, "RESTART_PAUSES", ())
 
         def check(shell: Shell) -> None:
             def press_shortcut() -> bool:
@@ -525,7 +527,7 @@ def test_bundled_dlx_starts_in_background(
                 may_finish.set()
 
             if fails:
-                qtbot.waitUntil(lambda: status.property("text") == "DLX unavailable")
+                qtbot.waitUntil(lambda: status.property("text") == "DLX did not start")
                 assert not button.isEnabled() and not press_shortcut()
             else:
                 qtbot.waitUntil(button.isEnabled)
@@ -723,7 +725,7 @@ def test_uses_official_api_when_dlx_is_unavailable(
         assert result(shell) == "Привіт"
         assert not item(shell, "add_api_key").isVisible()
         assert translation.connection_status == (
-            "DLX unavailable" if startup_fails else "Using external DLX server"
+            "DLX did not start" if startup_fails else "Using external DLX server"
         )
         official.close.assert_not_called()
 
@@ -732,6 +734,7 @@ def test_uses_official_api_when_dlx_is_unavailable(
             process = Mock(spec=DLXProcess)
             process.start.side_effect = ProviderUnavailableError("test startup failure")
             monkeypatch.setattr(app, "DLXProcess", Mock(return_value=process))
+            monkeypatch.setattr(dlx_server, "RESTART_PAUSES", ())
             monkeypatch.delenv("DLX_DEEPLX_URL", raising=False)
         else:
             monkeypatch.setenv("DLX_DEEPLX_URL", server.url)

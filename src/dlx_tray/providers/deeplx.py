@@ -66,18 +66,7 @@ class DeeplxTranslator:
         client: httpx.Client | None = None,
         diagnostics: DiagnosticTimeline | None = None,
     ) -> None:
-        url = httpx.URL(base_url)
-        if url.scheme not in ("http", "https"):
-            raise ValueError("DLX URL must start with http:// or https://")
-        clean_token = token.strip()
-        if clean_token and url.scheme != "https" and not is_loopback_host(url.host):
-            raise ValueError("Authenticated remote DLX URL must use https://")
-        path, separator, query = url.raw_path.partition(b"?")
-        self._url = url.copy_with(
-            raw_path=path.rstrip(b"/") + b"/translate" + separator + query,
-            fragment=None,
-        )
-        self._headers = {"Authorization": f"Bearer {clean_token}"} if clean_token else {}
+        self.use_server(base_url, token)
         self._timeout = timeout
         self._diagnostics = diagnostics
         self._owns_client = client is None
@@ -98,6 +87,23 @@ class DeeplxTranslator:
     @property
     def name(self) -> str:
         return PROVIDER_NAME
+
+    def use_server(self, base_url: str, token: str) -> None:
+        """Send the next requests to this server. A cooldown stays, because DeepL set it."""
+        url = httpx.URL(base_url)
+        if url.scheme not in ("http", "https"):
+            raise ValueError("DLX URL must start with http:// or https://")
+        clean_token = token.strip()
+        if clean_token and url.scheme != "https" and not is_loopback_host(url.host):
+            raise ValueError("Authenticated remote DLX URL must use https://")
+        path, separator, query = url.raw_path.partition(b"?")
+        address = url.copy_with(
+            raw_path=path.rstrip(b"/") + b"/translate" + separator + query,
+            fragment=None,
+        )
+        headers = {"Authorization": f"Bearer {clean_token}"} if clean_token else {}
+        # One assignment, because a request can start in another thread.
+        self._server = address, headers
 
     @property
     def cooldown_deadline(self) -> float:
@@ -217,10 +223,9 @@ class DeeplxTranslator:
     ) -> list[TranslationResult]:
         started = monotonic()
         response = None
+        url, headers = self._server
         try:
-            response = self._client.post(
-                self._url, json=payload, headers=self._headers, timeout=self._timeout
-            )
+            response = self._client.post(url, json=payload, headers=headers, timeout=self._timeout)
         except httpx.TimeoutException as exc:
             log.warning("DLX request timed out after %.0f s", self._timeout)
             raise ProviderUnavailableError("DLX did not answer in time") from exc

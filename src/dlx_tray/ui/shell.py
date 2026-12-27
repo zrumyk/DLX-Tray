@@ -420,6 +420,7 @@ class Shell(QObject):
         self.exit_action.triggered.connect(self.exit_application)
         self._tray: TrayIcon | None = None
         self._selection_status = ""
+        self._dlx_returns = False
         self._close_pending = False
         self._exit_requested = False
         # A closing window waits for the work of a page.
@@ -655,16 +656,19 @@ class Shell(QObject):
         if not self.translation.can_start:
             return
         self._discard_confirmed = self._update_discards = False
-        # The languages cannot change while it runs. The glossaries and the service stay as now.
+        # Everything stays as now, although the list can wait between two files.
+        languages = self.translation.languages
         make_worker = partial(
             self.translation.make_quiet_worker,
+            languages=languages,
             options=self._options(),
             ai=self.ai_mode,
             status=self.translation.connection_status,
         )
         self.files.queue.start(
             make_worker,
-            self.translation.languages,
+            languages,
+            (lambda: False) if self.ai_mode else lambda: self._dlx_returns,
         )
 
     @Slot()
@@ -709,6 +713,7 @@ class Shell(QObject):
             # An image has a page of its own.
             and not any(self.are_images([url]) for url in urls)
             and not self.operations.is_busy
+            and not self.files.queue.holds
             and not self.dialog_open
             # Another page would open, which asks about the edited settings.
             and not self.settings.dirty
@@ -1895,9 +1900,10 @@ class Shell(QObject):
                 self.show_left(False)
                 self.window.hide()
             return False
+        # Also a list that waits for DLX must not go on behind a question.
+        self.files.queue.halt()
         if self.operations.is_busy:
             self._close_pending = True
-            self.files.queue.halt()
             self.operations.cancel()
             return False
         self._close_pending = False
@@ -2061,9 +2067,9 @@ class Shell(QObject):
         if self._closed or not self.files.unsaved:
             return
         self.cancel_capture()
+        self.files.queue.halt()
         if self.operations.is_busy:
             self._end_pending = True
-            self.files.queue.halt()
             self.operations.cancel()
             return
         if self._selection is not None:
@@ -2167,6 +2173,11 @@ class Shell(QObject):
             can_add_api_key=can_add_api_key,
             select_job=select_job,
         )
+
+    def set_dlx_returns(self, returns: bool) -> None:
+        """Say whether DLX is about to answer, so that a list of files waits for it."""
+        self._dlx_returns = returns
+        self.files.queue.service_changed()
 
     def set_ai_prices(self, translator: GeminiTranslator | None, limits: GeminiLimits) -> None:
         self.prices.set_source(translator, limits)

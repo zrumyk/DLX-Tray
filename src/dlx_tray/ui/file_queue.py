@@ -192,6 +192,9 @@ class FileQueue(QObject):
         # The file that is read or translated now.
         self._current: _Entry | None = None
         self._runs = False
+        # Whether the service of the queue comes back soon, and whether the next file waits for it.
+        self._service_returns: Callable[[], bool] = lambda: False
+        self._holds = False
         # What becomes of the present file if its worker ends without a translation.
         self._outcome: State = "cancelled"
         self._pauses = 0
@@ -238,6 +241,11 @@ class FileQueue(QObject):
     @qt_property(bool, notify=changed)
     def running(self) -> bool:
         return self._runs
+
+    @property
+    def holds(self) -> bool:
+        """Whether the next file waits for the service. Nothing is busy then."""
+        return self._holds
 
     @qt_property(int, notify=changed)
     def waiting(self) -> int:
@@ -449,6 +457,9 @@ class FileQueue(QObject):
         """Take the files that the app can read, and say which ones it did not take."""
         if self._operations.is_busy:
             return
+        if self._holds:
+            # They would be sent without a click.
+            return
         known = {entry.path for entry in self.entries}
         size = sum(entry.size for entry in self.entries)
         added: list[_Entry] = []
@@ -529,6 +540,8 @@ class FileQueue(QObject):
             self.entries.remove(entry)
             self._rows.endRemoveRows()
             self._forget_copy(entry)
+        if self._holds and not self.waiting:
+            self._runs = self._holds = False
         if not self.entries:
             self._say("")
         self.changed.emit()
@@ -544,11 +557,17 @@ class FileQueue(QObject):
 
     # Work
 
-    def start(self, make_worker: MakeWorker, languages: Languages) -> None:
+    def start(
+        self,
+        make_worker: MakeWorker,
+        languages: Languages,
+        service_returns: Callable[[], bool] = lambda: False,
+    ) -> None:
         """Translate every waiting file with the languages and the glossaries of now."""
         if self._operations.is_busy or not self.waiting:
             return
         self._make_worker, self._languages = make_worker, languages
+        self._service_returns = service_returns
         self._runs = True
         self._stopped_by_limit = False
         self._silent = 0
@@ -574,11 +593,13 @@ class FileQueue(QObject):
     @Slot()
     def cancel_all(self) -> None:
         self.halt()
-        self._operations.cancel()
+        # While the list waits for its service, another page can work.
+        if self._current is not None:
+            self._operations.cancel()
 
     def halt(self) -> None:
         """Start no other file. The present one ends by itself or with its cancellation."""
-        self._runs = False
+        self._runs = self._holds = False
         self.changed.emit()
         for entry in list(self.entries):
             if entry.state == "opening" and entry is not self._current:
@@ -599,6 +620,11 @@ class FileQueue(QObject):
         if not self._cancels_one:
             self.halt()
 
+    def service_changed(self) -> None:
+        """Begin with the file that waited for the service."""
+        if self._holds:
+            self._go_on(None)
+
     @Slot(object)
     def _go_on(self, worker: object) -> None:
         """Begin with the next file as soon as the one before is over."""
@@ -616,7 +642,12 @@ class FileQueue(QObject):
         if self._runs:
             entry = next((entry for entry in self.entries if entry.state == "waiting"), None)
             if entry is not None:
-                self._translate(entry)
+                self._holds = self._service_returns()
+                if self._holds:
+                    # The status line names the service now, not the file before.
+                    self.changed.emit()
+                else:
+                    self._translate(entry)
                 return
             self._runs = False
         self.changed.emit()

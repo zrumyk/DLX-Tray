@@ -44,7 +44,7 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 - Translate in side-by-side editors with a movable border using **Translate** or **Ctrl+Enter**,
   stream chunks in order as they complete, swap languages/texts (including after **Auto-detect**),
   and cancel at any point while keeping completed work.
-- Start and stop the bundled DLX server automatically on a free localhost port, with live startup
+- Start and stop the bundled DLX server automatically on a free localhost port, start it again if it stops, with live startup
   and active-provider status in the status bar.
 - In Settings, choose **DLX with DeepL API fallback**, **DLX only**, or **Official DeepL API
   only** as the backend for **DLX** mode.

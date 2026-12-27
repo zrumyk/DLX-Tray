@@ -183,6 +183,9 @@ class TranslationController(QObject):
         self._formality = formality
         self.unavailable_reason = unavailable_reason
         self.connection_status = ""
+        # Every status that DLX had. A running translation must not keep an old one.
+        self._dlx_status = ""
+        self._dlx_statuses: set[str] = set()
         self.requires_settings = False
         self._can_add_api_key = False
         # DLX has reached its limit, so a key for another service would help.
@@ -673,9 +676,16 @@ class TranslationController(QObject):
 
     # Status
 
+    def set_dlx_status(self, status: str) -> None:
+        self._dlx_statuses.add(status)
+        self._dlx_status = status
+        self.status_changed.emit()
+
     @property
     def shown_status(self) -> str:
         """The service of the running translation, or else the one of the page."""
+        if self._running_status in self._dlx_statuses:
+            return self._dlx_status
         return self._running_status or self.connection_status
 
     @property
@@ -834,13 +844,19 @@ class TranslationController(QObject):
         return worker
 
     def make_quiet_worker(
-        self, content: SourceFile, options: TranslationOptions, *, ai: bool, status: str
+        self,
+        content: SourceFile,
+        languages: tuple[Language, Language],
+        options: TranslationOptions,
+        *,
+        ai: bool,
+        status: str,
     ) -> TranslationWorker | None:
-        """Prepare a file of a list with the languages of now. The caller answers its failures.
+        """Prepare a file of a list. The caller answers its failures.
 
         ``status`` names the service, because another page can be open by then.
         """
-        worker = self._create_worker(content, *self.languages, options, ai=ai)
+        worker = self._create_worker(content, *languages, options, ai=ai)
         if worker is not None:
             self.clear_status()
             self._running_status = status

@@ -4078,8 +4078,20 @@
         <translation>DLX готовий</translation>
     </message>
     <message>
-        <source>DLX unavailable</source>
-        <translation>DLX недоступний</translation>
+        <source>DLX stopped. Starting it again…</source>
+        <translation>DLX зупинився. Запускаю знову…</translation>
+    </message>
+    <message>
+        <source>DLX did not start. Trying again…</source>
+        <translation>DLX не запустився. Пробую знову…</translation>
+    </message>
+    <message>
+        <source>DLX did not start</source>
+        <translation>DLX не запустився</translation>
+    </message>
+    <message>
+        <source>DLX did not start. Start it in the main window.</source>
+        <translation>DLX не запустився. Запустіть його в головному вікні.</translation>
     </message>
     <message>
         <source>DLX Tray could not start again. Open it yourself to finish the restore.</source>
@@ -4100,6 +4112,10 @@
 </context>
 <context>
     <name>StatusLine</name>
+    <message>
+        <source>Start DLX</source>
+        <translation>Запустити DLX</translation>
+    </message>
     <message>
         <source>Add DeepL API key…</source>
         <translation>Додати ключ DeepL API…</translation>
