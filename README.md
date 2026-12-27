@@ -117,6 +117,11 @@ Minimize or close the window to keep DLX Tray running in the Windows notificatio
 icon or launch the app again to reopen the window. The icon's tooltip shows provider status and any
 known DLX cooldown. Choose **Exit** from the icon's menu or **About → Exit DLX Tray** to quit.
 
+The menu can also start a translation of a part of the screen and pause both shortcuts. During a pause other apps get the keys, and
+the icon has a pause sign. The pause ends when you take it away or close the app.
+To keep the shortcuts out of certain apps, for example a game, add them in **Settings → General → Ignore shortcuts in these apps**.
+Only the file name of the program is kept. Apps from the Microsoft Store often share the name `applicationframehost.exe`.
+
 Select text in another Windows app and press **Ctrl+C** twice quickly to translate it in a popup.
 The shortcut copies the selection to the clipboard and translates it through DLX. The popup opens beside
 the pointer, and the main window stays usable.

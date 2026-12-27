@@ -2243,6 +2243,29 @@
     </message>
 </context>
 <context>
+    <name>IgnoredApps</name>
+    <message>
+        <source>Choose a program</source>
+        <translation>Виберіть програму</translation>
+    </message>
+    <message>
+        <source>Programs (*.exe)</source>
+        <translation>Програми (*.exe)</translation>
+    </message>
+    <message>
+        <source>Remove from the list</source>
+        <translation>Прибрати зі списку</translation>
+    </message>
+    <message>
+        <source>Add an app</source>
+        <translation>Додати програму</translation>
+    </message>
+    <message>
+        <source>Choose a program file…</source>
+        <translation>Вибрати файл програми…</translation>
+    </message>
+</context>
+<context>
     <name>ImageTranslation</name>
     <message>
         <source>The text was not translated</source>
@@ -3545,6 +3568,14 @@
         <translation>Введіть Ctrl+Shift і латинську літеру. Щоб вимкнути комбінацію, залиште поле порожнім.</translation>
     </message>
     <message>
+        <source>Ignore shortcuts in these apps</source>
+        <translation>Не спрацьовувати в програмах</translation>
+    </message>
+    <message>
+        <source>Both shortcuts do nothing in these apps, and the keys go to the app. Only the file name is stored, never a window title.</source>
+        <translation>У цих програмах обидві комбінації не працюють, і клавіші йдуть самій програмі. Зберігається лише назва файлу, а не заголовки вікон.</translation>
+    </message>
+    <message>
         <source>Start DLX Tray when I sign in to Windows</source>
         <translation>Запускати DLX Tray під час входу у Windows</translation>
     </message>
@@ -4471,8 +4502,20 @@
         <translation>Показати DLX Tray</translation>
     </message>
     <message>
+        <source>Pause shortcuts</source>
+        <translation>Призупинити комбінації клавіш</translation>
+    </message>
+    <message>
+        <source>Translate a part of the screen</source>
+        <translation>Перекласти область екрана</translation>
+    </message>
+    <message>
         <source>DLX cooldown: {seconds} s</source>
         <translation>Пауза DLX: {seconds} с</translation>
+    </message>
+    <message>
+        <source>Shortcuts are paused</source>
+        <translation>Комбінації клавіш призупинено</translation>
     </message>
     <message>
         <source>Selection hotkey: {status}</source>

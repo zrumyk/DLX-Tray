@@ -141,6 +141,7 @@ class SettingsController(QObject):
             "history_limit": str(settings.history_limit),
             "selection_hotkey": settings.selection_hotkey,
             "capture_hotkey": settings.capture_hotkey,
+            "ignored_apps": settings.ignored_apps,
             "api_key": "" if credentials.api_key_overridden else credentials.api_key or "",
             **{
                 f"gemini_{plan}_key": ""
@@ -405,6 +406,9 @@ class SettingsController(QObject):
             return
         for name in _PREFERENCES:
             setattr(settings, name, self.values[name])
+        apps = self.values["ignored_apps"]
+        assert isinstance(apps, tuple)
+        settings.ignored_apps = apps
         delay = self.values["request_delay"]
         if delay != self._shown_delay:
             assert isinstance(delay, float)

@@ -8,6 +8,7 @@ import locale
 import os
 import re
 import sys
+from ntpath import basename
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Literal, Self
@@ -63,6 +64,15 @@ DEFAULT_CAPTURE_HOTKEY = "Ctrl+Shift+Y"
 _SETTINGS_VERSION = 3
 _LEGACY_REQUEST_DELAY = 2.5
 # This belongs to one computer.
+MAX_IGNORED_APPS = 100
+
+
+def program_name(path: str) -> str:
+    """The file name of a program as it is compared, or nothing if it is none."""
+    name = basename(path.strip()).casefold()
+    return name if name.endswith(".exe") and 4 < len(name) <= 255 else ""
+
+
 LOCAL_PREFERENCES = frozenset({"window_geometry"})
 
 
@@ -233,6 +243,8 @@ class Settings(BaseSettings):
     ui_language: UiLanguage = Field(default_factory=system_ui_language)
     selection_hotkey: str = DEFAULT_SELECTION_HOTKEY
     capture_hotkey: str = DEFAULT_CAPTURE_HOTKEY
+    # File names of programs in which no shortcut works.
+    ignored_apps: tuple[str, ...] = ()
     # The language that the Images page reads.
     image_lang: Language = Language.AUTO
     check_updates: bool = True
@@ -379,6 +391,15 @@ class Settings(BaseSettings):
         if not isinstance(value, list | tuple):
             return ()
         return tuple(item for item in value if type(item) is int and item > 0)
+
+    @field_validator("ignored_apps", mode="before")
+    @classmethod
+    def _optional_apps(cls, value: object) -> object:
+        # A damaged list must not keep the app from starting.
+        if not isinstance(value, list | tuple):
+            return ()
+        names = [program_name(item) for item in value if isinstance(item, str)]
+        return tuple(dict.fromkeys(name for name in names if name))[:MAX_IGNORED_APPS]
 
     @field_validator("glossaries_paused", mode="wrap")
     @classmethod

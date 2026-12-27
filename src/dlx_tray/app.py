@@ -211,13 +211,13 @@ def _run_window(
 
     tray_available = window.enable_tray(app.windowIcon(), cooldown_deadline)
     hotkey = SelectionHotkey(window)
-    window.dialog_changed.connect(lambda: hotkey.set_paused(window.dialog_open))
+    window.dialog_changed.connect(lambda: hotkey.set_paused(window.shortcuts_blocked))
     capture_hotkey = CaptureHotkey(window)
     capture_hotkey.requested.connect(window.capture_from_hotkey)
     capture_hotkey.cancelled.connect(window.escape_pressed)
     capture_hotkey.repeated.connect(window.capture.select_last)
     capture_hotkey.accepted.connect(window.capture.select_monitor)
-    window.dialog_changed.connect(lambda: capture_hotkey.set_paused(window.dialog_open))
+    window.dialog_changed.connect(lambda: capture_hotkey.set_paused(window.shortcuts_blocked))
     window.dialog_changed.connect(
         lambda: capture_hotkey.set_capturing(window.capture_waits or window.capture.is_active)
     )
@@ -243,7 +243,11 @@ def _run_window(
             window.show_message(
                 QCoreApplication.translate("Startup", "Could not enable the screen capture hotkey.")
             )
-        window.images.set_shortcut(shortcut)
+        window.set_capture_shortcut(shortcut)
+
+    def set_ignored_apps() -> None:
+        hotkey.set_ignored(settings.ignored_apps)
+        capture_hotkey.set_ignored(settings.ignored_apps)
 
     def make_popup_worker(
         text: str, source: Language, target: Language, *, attempts: int | None = None
@@ -572,6 +576,7 @@ def _run_window(
         shortcut_changed = updated.selection_hotkey != settings.selection_hotkey
         capture_changed = updated.usable_capture_hotkey != settings.usable_capture_hotkey
         settings = updated
+        set_ignored_apps()
         if changed_keys:
             gemini_keys = new_keys
         gemini = make_gemini()
@@ -714,6 +719,7 @@ def _run_window(
         elif window.backups.stage:
             # Its message would turn the shortcuts off without a word.
             window.restore_from_tray()
+        set_ignored_apps()
         configure_hotkey()
         configure_capture_hotkey()
         configure_screen_translation()

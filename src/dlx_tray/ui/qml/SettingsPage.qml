@@ -212,6 +212,16 @@ Item {
                         label: qsTr("Screen capture hotkey")
                     }
                 }
+                Line {
+                    label: qsTr("Ignore shortcuts in these apps")
+                    note: page.overrides.ignored_apps ?? qsTr("Both shortcuts do nothing in these apps, and the keys go to the app. Only the file name is stored, never a window title.")
+
+                    IgnoredApps {
+                        Layout.fillWidth: true
+                        shell: page.shell
+                        enabled: page.editable("ignored_apps")
+                    }
+                }
                 Check {
                     field: "autostart"
                     visible: page.settings.has_autostart

@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from time import monotonic
 
-from PySide6.QtCore import QObject, QTimer, Signal, Slot
-from PySide6.QtGui import QAction, QIcon
+from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 from dlx_tray import APP_NAME
@@ -16,6 +16,9 @@ from dlx_tray.ui.translation_controller import TranslationController
 
 class TrayIcon(QSystemTrayIcon):
     restore_requested = Signal()
+    capture_requested = Signal()
+    # Whether the user pauses the shortcuts.
+    pause_requested = Signal(bool)
 
     def __init__(
         self,
@@ -34,12 +37,29 @@ class TrayIcon(QSystemTrayIcon):
         self._menu = QMenu()
         self._menu.addAction(self.tr("Show DLX Tray"), self.restore_requested.emit)
         self._menu.addSeparator()
+        self._capture = self._menu.addAction("", self.capture_requested.emit)
+        self.set_capture_shortcut("")
+        self._pause = self._menu.addAction(self.tr("Pause shortcuts"))
+        self._pause.setCheckable(True)
+        self._pause.toggled.connect(self._show_pause)
+        self._pause.toggled.connect(self.pause_requested)
+        self._menu.addSeparator()
         self._menu.addAction(exit_action)
+        self._normal = icon
         self.setContextMenu(self._menu)
         self.activated.connect(self._activated)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.update_tooltip)
         self._timer.start(1000)
+
+    def set_capture_shortcut(self, shortcut: str) -> None:
+        text = self.tr("Translate a part of the screen")
+        self._capture.setText(f"{text}\t{shortcut}" if shortcut else text)
+
+    @Slot(bool)
+    def _show_pause(self, paused: bool) -> None:
+        self.setIcon(_paused(self._normal) if paused else self._normal)
+        self.update_tooltip()
 
     def stop(self) -> None:
         self._timer.stop()
@@ -63,12 +83,40 @@ class TrayIcon(QSystemTrayIcon):
         )
         status = self._translation.shown_status
         hotkey = self._selection_status()
-        selection = (
-            self.tr("Selection hotkey: {status}").format(status=hotkey)
-            if hotkey and hotkey != status
-            else ""
-        )
+        if self._pause.isChecked():
+            selection = self.tr("Shortcuts are paused")
+        elif hotkey and hotkey != status:
+            selection = self.tr("Selection hotkey: {status}").format(status=hotkey)
+        else:
+            selection = ""
         provider = self._translation.provider_text
         tooltip = "\n".join(filter(None, (APP_NAME, wait, provider, status, selection)))
         if self.toolTip() != tooltip:
             self.setToolTip(tooltip)
+
+
+def _paused(icon: QIcon) -> QIcon:
+    """Pale, with the sign of a pause in a corner."""
+    result = QIcon()
+    for size in (16, 20, 24, 32, 48):
+        picture = QPixmap(size, size)
+        picture.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(picture)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setOpacity(0.55)
+        icon.paint(painter, picture.rect())
+        painter.setOpacity(1)
+        # 60% of the icon, so that both bars are clear at 16 pixels.
+        side = size * 0.6
+        corner = size - side
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#F2C063"))
+        painter.drawEllipse(QRectF(corner, corner, side, side))
+        painter.setBrush(QColor("#12201D"))
+        for x in (0.28, 0.56):
+            painter.drawRect(
+                QRectF(corner + side * x, corner + side * 0.27, side * 0.16, side * 0.46)
+            )
+        painter.end()
+        result.addPixmap(picture)
+    return result

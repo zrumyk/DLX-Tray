@@ -420,6 +420,8 @@ class Shell(QObject):
         self.exit_action.triggered.connect(self.exit_application)
         self._tray: TrayIcon | None = None
         self._selection_status = ""
+        # Until the user takes the pause away or the app ends.
+        self.shortcuts_paused = False
         self._dlx_returns = False
         self._close_pending = False
         self._exit_requested = False
@@ -1028,9 +1030,24 @@ class Shell(QObject):
         """Capture whatever is on the screen, also this window."""
         if self.dialog_open or self.is_closing:
             return
+        self._start_capture(waits=self.screen_translation.is_active)
+
+    @Slot()
+    def capture_from_tray(self) -> None:
+        """Do what the shortcut does, also while it is paused or not set."""
+        if self.is_closing:
+            return
+        if self.dialog_open:
+            # What waits for an answer has to be in sight.
+            self.restore_from_tray()
+            return
+        # The menu needs a moment to go.
+        self._start_capture(waits=True)
+
+    def _start_capture(self, *, waits: bool) -> None:
         self._capture_translates = self.screen_translation.translator is not None
         self._repeated_pair = None
-        if self.screen_translation.is_active:
+        if waits:
             # The new picture must not contain the last translation.
             self.screen_translation.dismiss()
             self._capture_waits = True
@@ -2266,9 +2283,26 @@ class Shell(QObject):
             self,
         )
         self._tray.restore_requested.connect(self.restore_from_tray)
+        self._tray.capture_requested.connect(self.capture_from_tray)
+        self._tray.pause_requested.connect(self._pause_shortcuts)
         self._tray.update_tooltip()
         self._tray.show()
         return True
+
+    def set_capture_shortcut(self, shortcut: str) -> None:
+        self.images.set_shortcut(shortcut)
+        if self._tray is not None:
+            self._tray.set_capture_shortcut(shortcut)
+
+    @Slot(bool)
+    def _pause_shortcuts(self, paused: bool) -> None:
+        self.shortcuts_paused = paused
+        self.dialog_changed.emit()
+
+    @property
+    def shortcuts_blocked(self) -> bool:
+        """Whether the shortcuts belong to other apps now."""
+        return self.shortcuts_paused or self.dialog_open
 
     def hide_tray(self) -> None:
         if self._tray is not None:

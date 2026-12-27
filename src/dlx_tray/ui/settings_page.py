@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, QUrl, Signal, Slot
 
-from dlx_tray.config import Settings
+from dlx_tray.config import MAX_IGNORED_APPS, Settings, program_name
 from dlx_tray.core.models import Formality
 from dlx_tray.ui.operations import Operations
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.settings_controller import Credentials, SettingsController
+
+if sys.platform == "win32":
+    from dlx_tray.ui._win32_hotkey import open_programs
 
 type MakeController = Callable[[QObject], SettingsController]
 
@@ -123,6 +127,41 @@ class SettingsPage(QObject):
             value = float(value) if isinstance(initial, float) else int(value)
             value = str(value) if isinstance(initial, str) else value
         self.controller.edit(name, value)
+
+    @qt_property("QStringList", notify=changed)
+    def ignored_apps(self) -> list[str]:
+        return list(self._ignored_apps)
+
+    @qt_property(bool, notify=changed)
+    def can_add_app(self) -> bool:
+        return len(self._ignored_apps) < MAX_IGNORED_APPS
+
+    @property
+    def _ignored_apps(self) -> tuple[str, ...]:
+        apps = self.controller.values["ignored_apps"]
+        assert isinstance(apps, tuple)
+        return apps
+
+    @Slot(result="QStringList")
+    def open_programs(self) -> list[str]:
+        """The programs that are open now and not in the list."""
+        if sys.platform != "win32":
+            return []
+        return [name for name in open_programs() if name not in self._ignored_apps]
+
+    @Slot(str)
+    def add_app(self, name: str) -> None:
+        if (program := program_name(name)) and program not in self._ignored_apps:
+            self.controller.edit("ignored_apps", (*self._ignored_apps, program))
+
+    @Slot(QUrl)
+    def add_app_file(self, url: QUrl) -> None:
+        self.add_app(url.toLocalFile())
+
+    @Slot(str)
+    def remove_app(self, name: str) -> None:
+        apps = tuple(item for item in self._ignored_apps if item != name)
+        self.controller.edit("ignored_apps", apps)
 
     @Slot(str)
     def choose_formality(self, value: str) -> None:

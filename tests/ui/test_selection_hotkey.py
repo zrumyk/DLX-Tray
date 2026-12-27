@@ -1,6 +1,8 @@
 """Cover global shortcut recognition and stale clipboard rejection."""
 
 import sys
+from os import getpid
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -145,3 +147,40 @@ def test_open_dialog_pauses_custom_shortcut(
     assert hook._on_key(native._KeyboardEvent(ord("Y"), 0, 0, 1020, 0))
     # Windows must not switch the layout with the rest of the shortcut.
     hidden.assert_called_once()
+
+
+@pytest.mark.parametrize("shortcut", [DEFAULT_SELECTION_HOTKEY, "Ctrl+Shift+K"])
+def test_a_chosen_program_gets_its_keys_unchanged(
+    shortcut: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = {native._CTRL} if shortcut == DEFAULT_SELECTION_HOTKEY else {native._CTRL, native._SHIFT}
+    monkeypatch.setattr(native, "_down", lambda key: key in held)
+    monkeypatch.setattr(native, "clipboard_sequence", lambda: 30)
+    monkeypatch.setattr(native, "hide_modifiers", Mock())
+    window = 10
+    monkeypatch.setattr(native, "foreground", lambda: window)
+    monkeypatch.setattr(native, "program_of", {10: "game.exe", 20: "notepad.exe"}.get)
+    activate = Mock()
+    hook = native.KeyboardHook(shortcut, activate, lambda: 0)
+    hook.ignored = frozenset({"game.exe"})
+
+    def press_twice() -> list[bool]:
+        return [
+            hook._on_key(native._KeyboardEvent(ord(shortcut[-1]), 0, flags, time, 0))
+            for time, flags in ((1, 0), (2, native._KEY_UP), (3, 0), (4, native._KEY_UP))
+        ]
+
+    assert press_twice() == [False] * 4
+    activate.assert_not_called()
+    window = 20
+    press_twice()
+    activate.assert_called()
+
+
+def test_windows_names_the_programs() -> None:
+    own = native._program(getpid())
+    assert own == Path(sys.executable).name.casefold() or own.startswith("python")
+    assert native.program_of(None) == "" and native._program(0) == ""
+    names = native.open_programs()
+    assert names == sorted(set(names))
+    assert all(name == name.casefold() and "\\" not in name for name in names)
