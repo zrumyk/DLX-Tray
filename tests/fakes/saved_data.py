@@ -69,6 +69,12 @@ JOBS: dict[str, tuple[Language, Language, TranslationOptions]] = {
             editorial_check=True,
         ),
     ),
+    # Without the editorial check, so that the cache keeps its notes and the found language.
+    "noted": (
+        Language.AUTO,
+        Language.UK,
+        TranslationOptions(register=StylisticRegister.JOURNALISTIC, include_notes=True),
+    ),
     "deep": (
         Language.DE,
         Language.EN_GB,
@@ -97,6 +103,7 @@ def _answer(request: httpx.Request) -> httpx.Response:
             "segments": [
                 {"index": item["index"], "text": f"T {item['text']}"}
                 | ({"notes": notes} if notes else {})
+                | ({"detected_source": "EN"} if data["source_lang"] == "auto" else {})
                 for item in data["segments"]
             ],
         }
@@ -142,8 +149,8 @@ def translate(folder: Path) -> tuple[list[bytes], dict[str, list[str]]]:
 
 
 def search_terms(folder: Path) -> bytes:
-    """Search for terms, which no cache answers."""
-    client = GeminiTranslator(KEYS, GeminiUsage(folder / USAGE, now=lambda: NOW))
+    """Search for terms with the paid key. No cache answers that."""
+    client = GeminiTranslator(KEYS | {"free": None}, GeminiUsage(folder / USAGE, now=lambda: NOW))
     with respx.mock as router:
         route = router.post(URL).mock(side_effect=_answer)
         client.extract_terms(

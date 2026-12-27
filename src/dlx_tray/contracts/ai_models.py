@@ -7,7 +7,7 @@ version.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Annotated, ClassVar, Self
+from typing import Annotated, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
@@ -253,13 +253,12 @@ class PolishResponse(StrictModel):
 
 
 class ExtractTermsRequest(_SourceRequest):
-    max_sample_units: ClassVar[int] = EXTRACT_TERMS_MAX_UNITS
     thinking_level: ThinkingLevel = Field(default="low", exclude_if=lambda level: level == "low")
     segments: list[Nonblank] = Field(min_length=1, max_length=EXTRACT_TERMS_MAX_SEGMENTS)
 
     @model_validator(mode="after")
     def _validate_budget(self) -> Self:
-        if sum(map(utf16_len, self.segments)) > self.max_sample_units:
+        if sum(map(utf16_len, self.segments)) > EXTRACT_TERMS_MAX_UNITS:
             raise ValueError("term extraction exceeds the UTF-16 budget")
         return self
 

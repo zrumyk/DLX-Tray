@@ -8,9 +8,11 @@ from typing import Any
 
 import pytest
 
-from dlx_tray.core.models import Language
+from dlx_tray.contracts.gemini_requests import MODEL, prompt_epoch
+from dlx_tray.core.models import Formality, Language
 from dlx_tray.providers.gemini_usage import GeminiUsage
 from dlx_tray.services import backup
+from dlx_tray.services.cache import TranslationCache, translation_key
 from dlx_tray.services.glossary import GlossaryStore
 from dlx_tray.services.history import HistoryStore, SavedStore
 from tests.fakes import saved_data
@@ -52,15 +54,34 @@ def test_the_saved_cache_still_answers(folder: Path, expected: dict[str, Any]) -
 def test_the_saved_usage_still_counts(folder: Path) -> None:
     usage = GeminiUsage(folder / saved_data.USAGE, now=lambda: saved_data.NOW)
     plans = usage.summary(saved_data.KEYS)
-    # Four requests of the jobs and the search for terms.
-    assert plans["free"].requests_month + plans["paid"].requests_month == 5
-    assert plans["free"].tokens_month + plans["paid"].tokens_month == 5 * 1_250
+    # The jobs used the free key and the search for terms the paid one.
+    assert (plans["free"].requests_month, plans["free"].tokens_month) == (5, 5 * 1_250)
+    assert (plans["paid"].requests_month, plans["paid"].tokens_month) == (1, 1_250)
+    assert plans["paid"].usd_month == pytest.approx(0.003375)
+
+
+def test_the_saved_cache_keeps_notes_and_the_found_language(folder: Path) -> None:
+    source, target, options = saved_data.JOBS["noted"]
+    key = translation_key(
+        "cloud_ai",
+        source,
+        target,
+        Formality.DEFAULT,
+        saved_data.SEGMENTS[0],
+        options,
+        ai_cache_epoch=prompt_epoch(MODEL),
+    )
+    result = TranslationCache(folder / saved_data.CACHE).lookup(key, "cloud_ai")
+    assert result is not None
+    assert result.notes == (saved_data.NOTE,) and result.detected_source is Language.EN
 
 
 def test_the_saved_history_and_glossaries_are_readable(folder: Path) -> None:
     (entry,) = HistoryStore(folder / backup.HISTORY, 10).list()
     (saved,) = SavedStore(folder / backup.HISTORY).search("")
     for item in (entry, saved):
+        assert (item.source_lang, item.target_lang) == (Language.EN, Language.UK)
+        assert (item.source_text, item.target_text) == ("harbour", "гавань")
         assert item.provider == "cloud_ai" and item.annotations == saved_data.ANNOTATIONS
     store = GlossaryStore(folder / backup.GLOSSARIES)
     (glossary,) = store.list()
