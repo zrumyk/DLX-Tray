@@ -155,7 +155,7 @@ def test_a_download_is_repeated_after_a_brief_failure(
 @pytest.mark.parametrize(
     ("answer", "requests", "error"),
     [
-        (httpx.Response(503), 4, httpx.HTTPStatusError),
+        (httpx.Response(503), 7, httpx.HTTPStatusError),
         (httpx.Response(404), 1, httpx.HTTPStatusError),
         (httpx.Response(200, content=b"changed"), 1, ValueError),
     ],

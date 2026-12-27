@@ -18,8 +18,8 @@ import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
 LOCK_FILE = ROOT / "scripts" / "deeplx.lock.json"
-# A server that fails for a moment must not fail a release. The pauses are in seconds.
-RETRY_PAUSES = (2.0, 10.0, 30.0)
+# A server that is busy for a few minutes must not fail a release. The pauses are in seconds.
+RETRY_PAUSES = (2.0, 10.0, 30.0, 60.0, 60.0, 120.0)
 UPSTREAM_FREE_ENDPOINT = "https://oneshot-free.www.deepl.com/v1/translate"
 
 

@@ -52,6 +52,18 @@ def test_the_parts_of_pytest_match_its_list(
     assert check_test_parts.main() == 1
 
 
+def test_only_ci_uses_the_cache_of_the_models() -> None:
+    workflows = ROOT / ".github" / "workflows"
+    ci = (workflows / "ci.yml").read_text(encoding="utf-8")
+    keys = re.findall(r"path: vendor/tessdata\n +key: (.+)", ci)
+    assert len(keys) == ci.count("actions/cache/") == 3 and len(set(keys)) == 1
+    assert "scripts/ocr_models.lock.json" in keys[0]
+    # All models are there before they are saved.
+    assert ci.index("scripts/fetch_ocr_models.py\n") < ci.index("actions/cache/save@")
+    # An archive that somebody else could have written must not reach the installer.
+    assert "actions/cache" not in (workflows / "release.yml").read_text(encoding="utf-8")
+
+
 def test_ci_combines_every_part() -> None:
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     matrix = re.search(r"part: \[([\d, ]+)\]", ci)

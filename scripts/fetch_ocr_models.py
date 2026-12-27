@@ -17,7 +17,8 @@ else:
     from fetch_deeplx import ROOT, download, sha256_of
 
 LOCK_FILE = ROOT / "scripts" / "ocr_models.lock.json"
-CONNECTIONS = 4
+# More of them reach the limit of raw.githubusercontent.com sooner.
+CONNECTIONS = 2
 
 
 def fetch(name: str, sha256: str, base_url: str, target: Path, *, force: bool) -> bool:
