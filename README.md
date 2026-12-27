@@ -400,7 +400,8 @@ and maximum are 45,000.
 | `4.8.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.8.0) | Several files at once, and translated text in the images of Word, PowerPoint, Excel, and PDF files |
 | `4.9.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.9.0) | AI with your own Gemini keys: six styles, notes beside the translation, the price before the click, and limits for the money |
 | `4.9.1` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.9.1) | DLX starts again by itself after a failure, **Start DLX** in the status bar, and words for the price of a scan |
-| `4.10.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | A popup beside the pointer with a choice of language, a pause for the shortcuts, and apps without shortcuts |
+| `4.10.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.10.0) | A popup beside the pointer with a choice of language, a pause for the shortcuts, and apps without shortcuts |
+| `4.10.1` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | A minimized window stays in the taskbar, and the app says when a stored key cannot be read |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 

@@ -6,12 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.10.1] - 2026-12-27
+
 ### Changed
 - A minimized window stays in the taskbar. Only closing it hides it beside the clock.
 
 ### Fixed
 - `Win+D` and a click on the taskbar icon no longer make the window disappear.
-- Settings say when Windows does not hand out a stored key and try again when you open them. The field looked empty before, as if there were no key.
+- The app says when Windows does not hand out a stored key and tries again when you open Settings. Before, it looked as if there were no key.
+- If settings cannot be saved, a newly entered Gemini key is no longer lost when the earlier one could not be read.
 - The log says when a key was found, stored, or removed, without the key itself.
 
 ## [4.10.0] - 2026-12-27
@@ -571,7 +574,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.10.0...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.10.1...HEAD
+[4.10.1]: https://github.com/zrumyk/DLX-Tray/compare/v4.10.0...v4.10.1
 [4.10.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.9.1...v4.10.0
 [4.9.1]: https://github.com/zrumyk/DLX-Tray/compare/v4.9.0...v4.9.1
 [4.9.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.8.0...v4.9.0
