@@ -565,9 +565,10 @@ def test_the_modes_with_the_official_api(
         assert text(shell, "image_result_text") == "\n\n".join(LINES).upper()
 
     with fake_dlx(["429"]) as server:
-        monkeypatch.setenv("DLX_DEEPLX_URL", server.url)
-        monkeypatch.setenv("DLX_DEEPLX_TOKEN", server.token)
-        run_shell(Settings.model_validate({"dlx_mode": mode, "selection_hotkey": ""}), check)
+        address = {"deeplx_url": server.url, "deeplx_token": server.token}
+        run_shell(
+            Settings.model_validate(address | {"dlx_mode": mode, "selection_hotkey": ""}), check
+        )
     assert "\n\n".join(sent) == "\n\n".join(LINES)
 
 

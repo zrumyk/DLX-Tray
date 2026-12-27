@@ -372,7 +372,7 @@ def test_rejects_cleartext_remote_url_with_token() -> None:
     with DeeplxTranslator("http://remote.example:1188", ""):
         pass
     with DeeplxTranslator("http://remote.example:1188", "   ") as blank_token:
-        assert not blank_token._headers  # pyright: ignore[reportPrivateUsage]
+        assert not blank_token._server[1]  # pyright: ignore[reportPrivateUsage]
 
 
 def test_413_logged_once_as_error(

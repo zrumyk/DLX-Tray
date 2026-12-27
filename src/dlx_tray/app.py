@@ -23,7 +23,6 @@ from dlx_tray.core.models import (
     DEFAULT_TRANSLATION_OPTIONS,
     Formality,
     Language,
-    ProviderUnavailableError,
     TranslationOptions,
 )
 from dlx_tray.core.pipeline import TranslationJob
@@ -54,6 +53,7 @@ from dlx_tray.services.history import HistoryStore
 from dlx_tray.services.restore import MixedDataError, carry_out
 from dlx_tray.services.updates import Updates
 from dlx_tray.ui.capture_hotkey import CaptureHotkey
+from dlx_tray.ui.dlx_server import DlxServer
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.screen_translation import ScreenTranslator
 from dlx_tray.ui.selection_controller import SelectionController
@@ -76,21 +76,6 @@ _RESTART = -1000
 
 def _window_placement(window: Shell) -> tuple[QRect, bool, bool]:
     return window.normalGeometry(), window.isMaximized(), window.isFullScreen()
-
-
-class _DLXStartup(QThread):
-    def __init__(self, process: DLXProcess) -> None:
-        super().__init__()
-        self.process = process
-        self.ready = False
-
-    def run(self) -> None:
-        try:
-            self.process.start()
-        except (ProviderUnavailableError, OSError) as exc:
-            log.warning("DLX startup failed: %s", exc)
-        else:
-            self.ready = True
 
 
 class _DiagnosticsExport(QThread):
@@ -202,13 +187,27 @@ def _run_window(
     job: TranslationJob | None = None
     dlx_status = QCoreApplication.translate("Startup", "Starting DLX…")
     dlx_connection: DLXConnection | None = None
-    startup: _DLXStartup | None = None
+    bundled: DlxServer | None = None
 
     def uses_dlx() -> bool:
         return settings.dlx_mode != "official_only" or bool(settings.selection_hotkey)
 
     def cooldown_deadline() -> float:
         return dlx.cooldown_deadline if dlx is not None and uses_dlx() else 0.0
+
+    def running_dlx() -> DeeplxTranslator | None:
+        return dlx if dlx_connection in ("ready", "external") else None
+
+    def dlx_comes_back() -> bool:
+        return dlx_connection in ("starting", "restarting")
+
+    def status_outside_window() -> str:
+        """The status for a popup, which has no button to start DLX."""
+        if dlx_connection == "unavailable":
+            return QCoreApplication.translate(
+                "Startup", "DLX did not start. Start it in the main window."
+            )
+        return dlx_status
 
     tray_available = window.enable_tray(app.windowIcon(), cooldown_deadline)
     hotkey = SelectionHotkey(window)
@@ -250,9 +249,10 @@ def _run_window(
         text: str, source: Language, target: Language, *, attempts: int | None = None
     ) -> TranslationWorker | None:
         """Translate a short text with DLX, outside the pages of the window."""
-        if dlx is None:
+        translator = running_dlx()
+        if translator is None:
             return None
-        job = make_job(dlx, window.term_options)
+        job = make_job(translator, window.term_options)
         if attempts is not None:
             job = replace(job, retry_policy=RetryPolicy(max_attempts=attempts))
         history = partial(HistoryStore, history_path, settings.history_limit)
@@ -271,7 +271,7 @@ def _run_window(
             ScreenTranslator(
                 # A rate limit is waited for once. Then the user decides.
                 partial(make_popup_worker, attempts=2),
-                lambda: dlx_status,
+                status_outside_window,
                 cooldown_deadline,
                 lambda: window.operations.is_busy,
             )
@@ -295,7 +295,7 @@ def _run_window(
 
         popup = SelectionController(
             worker,
-            dlx_status,
+            status_outside_window(),
             window,
             cooldown_deadline=cooldown_deadline,
             target_name=window.target_name,
@@ -370,14 +370,15 @@ def _run_window(
             translator = gemini
         elif settings.dlx_mode == "official_only":
             translator = official
-        elif settings.dlx_mode == "dlx_only":
+        elif dlx_comes_back():
+            # Only a queue that already runs asks now. Its retries meet the new server.
             translator = dlx
-        elif dlx_connection == "starting":
-            translator = None
-        elif dlx is not None and official is not None:
-            translator = FallbackTranslator(dlx, official)
+        elif settings.dlx_mode == "dlx_only":
+            translator = running_dlx()
+        elif (server := running_dlx()) is not None and official is not None:
+            translator = FallbackTranslator(server, official)
         else:
-            translator = dlx or official
+            translator = running_dlx() or official
         return make_job(translator, options) if translator is not None else None
 
     def make_job(
@@ -402,7 +403,7 @@ def _run_window(
 
     def refresh_job(*, by_switch: bool = False) -> None:
         nonlocal job
-        requires_settings = False
+        requires_settings = waits = False
         if not window.ai_mode and settings.dlx_mode == "official_only":
             requires_settings = official is None
             status = (
@@ -419,7 +420,12 @@ def _run_window(
             )
         else:
             status = dlx_status
-        job = select_job(DEFAULT_TRANSLATION_OPTIONS, window.ai_mode)
+            waits = dlx_comes_back()
+        job = None if waits else select_job(DEFAULT_TRANSLATION_OPTIONS, window.ai_mode)
+        window.translation.set_dlx_status(dlx_status)
+        window.status.offer_dlx_start(
+            dlx_connection == "unavailable" and uses_dlx() and not window.ai_mode
+        )
         window.set_dlx_connection(
             status,
             job,
@@ -429,7 +435,7 @@ def _run_window(
             can_add_api_key=(
                 not window.ai_mode
                 and settings.dlx_mode == "dlx_with_deepl_fallback"
-                and dlx is not None
+                and running_dlx() is not None
                 and api_key is None
             ),
             select_job=select_job,
@@ -443,15 +449,16 @@ def _run_window(
                 "Startup", "Works only through DLX. The official DeepL API is selected now."
             )
         # Never a fallback provider, which could spend the quota of the user's key.
+        server = running_dlx()
         window.automatic.set_connection(
             SingleRequest(
-                dlx,
+                server,
                 settings.chunk_size,
                 settings.request_delay,
                 cache if settings.cache_enabled else None,
                 diagnostics,
             )
-            if dlx is not None and not unavailable
+            if server is not None and not unavailable
             else None,
             unavailable=unavailable,
             cooldown_deadline=cooldown_deadline,
@@ -644,8 +651,8 @@ def _run_window(
     )
 
     def start_dlx_if_needed() -> None:
-        nonlocal dlx, dlx_connection, dlx_status, startup
-        if not uses_dlx() or dlx_connection is not None:
+        nonlocal bundled, dlx, dlx_connection, dlx_status
+        if not uses_dlx() or dlx_connection not in (None, "disabled"):
             return
         if settings.deeplx_url is not None:
             token = (
@@ -658,30 +665,33 @@ def _run_window(
             dlx_connection = "external"
             return
 
-        process = DLXProcess()
-        stack.callback(process.stop)
-        worker = _DLXStartup(process)
-        startup = worker
-        dlx_connection = "starting"
+        if bundled is None:
+            process = DLXProcess()
+            stack.callback(process.stop)
+            bundled = DlxServer(process, uses_dlx, window)
+            window.closed.connect(bundled.close)
+            window.status.dlx_start_requested.connect(bundled.start)
+            bundled.changed.connect(server_changed)
+        bundled.start()
 
-        def startup_finished() -> None:
-            nonlocal dlx, dlx_connection, dlx_status
-            if window.is_closed:
-                return
-            if worker.ready:
-                dlx = stack.enter_context(
-                    DeeplxTranslator(process.base_url, process.token, diagnostics=diagnostics)
-                )
-                dlx_status = QCoreApplication.translate("Startup", "DLX ready")
-                dlx_connection = "ready"
+    def server_changed() -> None:
+        nonlocal dlx, dlx_connection, dlx_status
+        assert bundled is not None
+        state = bundled.state
+        if state == "ready":
+            address = bundled.process.base_url, bundled.process.token
+            if dlx is None:
+                dlx = stack.enter_context(DeeplxTranslator(*address, diagnostics=diagnostics))
             else:
-                dlx_status = QCoreApplication.translate("Startup", "DLX unavailable")
-                dlx_connection = "unavailable"
-            refresh_job()
-
-        connection = worker.finished.connect(startup_finished, Qt.ConnectionType.QueuedConnection)
-        stack.callback(worker.disconnect, connection)
-        worker.start()
+                # Everything that keeps the translator goes on with the new server.
+                dlx.use_server(*address)
+        dlx_connection = "disabled" if state == "off" else state
+        dlx_status = {
+            "starting": QCoreApplication.translate("Startup", "Starting DLX…"),
+            "ready": QCoreApplication.translate("Startup", "DLX ready"),
+            "restarting": QCoreApplication.translate("Startup", "DLX stopped. Starting it again…"),
+        }.get(state, QCoreApplication.translate("Startup", "DLX did not start"))
+        refresh_job()
 
     try:
         start_dlx_if_needed()
@@ -709,8 +719,8 @@ def _run_window(
             server.newConnection.disconnect(activate_window)
         # Keep the providers alive until their workers have stopped.
         window.stop_translation()
-        if startup is not None:
-            startup.wait()
+        if bundled is not None:
+            bundled.wait()
         if export is not None:
             export.wait()
 

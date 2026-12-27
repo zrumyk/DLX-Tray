@@ -10,6 +10,7 @@ from dlx_tray.ui.translation_controller import TranslationController
 
 class StatusController(QObject):
     changed = Signal()
+    dlx_start_requested = Signal()
 
     def __init__(self, translation: TranslationController, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -21,6 +22,7 @@ class StatusController(QObject):
         self._outcome = ""
         # What the keys for AI have done today, on a page with AI.
         self._today = ""
+        self._offers_dlx_start = False
         translation.status_changed.connect(self.changed)
         translation.state_changed.connect(self.changed)
         translation.message_changed.connect(self._show_outcome)
@@ -52,6 +54,20 @@ class StatusController(QObject):
         if text != self._today:
             self._today = text
             self.changed.emit()
+
+    def offer_dlx_start(self, offered: bool) -> None:
+        if offered != self._offers_dlx_start:
+            self._offers_dlx_start = offered
+            self.changed.emit()
+
+    @Slot()
+    def start_dlx(self) -> None:
+        self.dlx_start_requested.emit()
+
+    @qt_property(bool, notify=changed)
+    def dlx_start_offered(self) -> bool:
+        """Whether DLX has given up starting by itself."""
+        return self._offers_dlx_start
 
     def show_queue(self, text: str, *, waits: bool) -> None:
         """Show which file of several ones is translated, or how long the queue waits."""

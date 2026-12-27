@@ -1,0 +1,540 @@
+"""DLX comes back after a failed start and after its end, for everything that translates."""
+
+from __future__ import annotations
+
+import os
+import signal
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
+from itertools import count, pairwise
+from pathlib import Path
+from threading import Event
+from time import monotonic
+from unittest.mock import Mock
+
+import pytest
+import requests
+from PySide6.QtTest import QTest
+from pytestqt.qtbot import QtBot
+from tests.fakes.fake_dlx import FakeDLX, running_fake_dlx
+from tests.services.procs import FAKE_COMMAND, answers, pid_alive, wait_until
+from tests.ui.conftest import RunShell
+from tests.ui.qml_view import (
+    click,
+    edit_settings,
+    item,
+    open_page,
+    result,
+    translate,
+    use_ai,
+    write,
+)
+
+from dlx_tray import app
+from dlx_tray.config import Settings
+from dlx_tray.core.models import Language, ProviderUnavailableError
+from dlx_tray.providers.deeplx import DeeplxTranslator
+from dlx_tray.services.deeplx_process import DLXProcess
+from dlx_tray.ui import dlx_server
+from dlx_tray.ui.dlx_server import DlxServer
+from dlx_tray.ui.selection_hotkey import SelectionHotkey
+from dlx_tray.ui.settings_page import SettingsPage
+from dlx_tray.ui.shell import Shell
+
+STOPPED = "DLX stopped. Starting it again…"
+GONE = "DLX did not start"
+
+
+class ScriptedProcess(DLXProcess):
+    """A process whose servers live in the test. Each start has a port and a token of its own."""
+
+    def __init__(self) -> None:
+        super().__init__(["scripted"])
+        self.failures = 0
+        self.gate = Event()
+        self.gate.set()
+        self.starts = 0
+        self.stops = 0
+        self.sent: list[tuple[int, list[str]]] = []
+        self.steps: Callable[[list[str], str], str] = lambda _texts, step: step
+        self._context: AbstractContextManager[FakeDLX] | None = None
+        self._server: FakeDLX | None = None
+
+    @property
+    def base_url(self) -> str:
+        assert self._server is not None
+        return self._server.url
+
+    @property
+    def token(self) -> str:
+        assert self._server is not None
+        return self._server.token
+
+    def is_running(self) -> bool:
+        return self._context is not None
+
+    def start(self) -> None:
+        self.starts += 1
+        number = self.starts
+        assert self._context is None, "Two servers at once"
+        assert self.gate.wait(10)
+        if self.failures:
+            self.failures -= 1
+            raise ProviderUnavailableError("scripted failure")
+
+        def record(texts: list[str], step: str) -> str:
+            self.sent.append((number, texts))
+            return self.steps(texts, step)
+
+        self._context = running_fake_dlx([], token=f"token-{number}")
+        self._server = self._context.__enter__()
+        self._server.on_request = record
+
+    def crash(self) -> None:
+        context, self._context = self._context, None
+        assert context is not None
+        context.__exit__(None, None, None)
+
+    def stop(self) -> None:
+        self.stops += 1
+        if self._context is not None:
+            self.crash()
+
+
+@pytest.fixture(autouse=True)
+def quick(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(dlx_server, "CHECK_INTERVAL_MS", 20)
+    monkeypatch.setattr(dlx_server, "RESTART_PAUSES", (0.05, 0.05, 0.05))
+
+
+@pytest.fixture
+def process(monkeypatch: pytest.MonkeyPatch) -> Iterator[ScriptedProcess]:
+    process = ScriptedProcess()
+    monkeypatch.setattr(app, "DLXProcess", lambda: process)
+    yield process
+    assert not process.is_running(), "A server is left after the exit"
+
+
+def _status(shell: Shell) -> str:
+    return shell.translation.shown_status
+
+
+def _wait_for(shell: Shell, qtbot: QtBot, status: str) -> None:
+    qtbot.waitUntil(lambda: _status(shell) == status)
+
+
+def _crash_and_return(shell: Shell, qtbot: QtBot, process: ScriptedProcess) -> None:
+    starts = process.starts
+    process.crash()
+    qtbot.waitUntil(lambda: process.starts > starts and _status(shell) == "DLX ready")
+
+
+# ------------------------------------------------------------------ the server alone
+
+
+def test_a_real_process_that_ends_is_started_again_and_leaves_nothing(qtbot: QtBot) -> None:
+    process = DLXProcess(FAKE_COMMAND, startup_timeout=15)
+    server = DlxServer(process, lambda: True)
+    server.start()
+    qtbot.waitUntil(lambda: server.state == "ready", timeout=15_000)
+    first, first_token, pid = process.base_url, process.token, process.pid
+    assert pid is not None
+    os.kill(pid, signal.SIGTERM)
+    qtbot.waitUntil(lambda: server.state == "restarting", timeout=15_000)
+    qtbot.waitUntil(lambda: server.state == "ready", timeout=15_000)
+    assert process.token != first_token and process.pid != pid
+    assert answers(process.base_url)
+    second, last = process.base_url, process.pid
+    server.wait()
+    process.stop()
+    assert last is not None and wait_until(lambda: not pid_alive(last))
+    assert not answers(second) and (first == second or not answers(first))
+
+
+def test_starts_are_limited_and_the_pauses_grow(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.undo()
+    assert list(dlx_server.RESTART_PAUSES) == [2, 10, 30]
+    monkeypatch.setattr(dlx_server, "RESTART_PAUSES", (0.05, 0.15, 0.3))
+    times: list[float] = []
+    process = Mock(spec=DLXProcess)
+
+    def fail() -> None:
+        times.append(monotonic())
+        raise ProviderUnavailableError("scripted failure")
+
+    process.start.side_effect = fail
+    server = DlxServer(process, lambda: True)
+    states: list[str] = []
+    server.changed.connect(lambda: states.append(server.state))
+    server.start()
+    qtbot.waitUntil(lambda: server.state == "unavailable")
+    assert states == ["starting", "restarting", "unavailable"]
+    assert len(times) == 4
+    pauses = [after - before for before, after in pairwise(times)]
+    assert all(
+        real > planned - 0.03 for real, planned in zip(pauses, (0.05, 0.15, 0.3), strict=True)
+    )
+    qtbot.wait(400)
+    assert len(times) == 4
+    # The button starts at once and brings the automatic starts back.
+    server.start()
+    assert server.state == "starting"
+    qtbot.waitUntil(lambda: server.state == "unavailable")
+    assert len(times) == 8
+    server.wait()
+
+
+@pytest.mark.parametrize("stable", [False, True])
+def test_a_server_that_keeps_ending_is_given_up(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, stable: bool
+) -> None:
+    monkeypatch.setattr(dlx_server, "STABLE_SECONDS", 0 if stable else 600)
+    process = Mock(spec=DLXProcess)
+    process.is_running.return_value = False
+    server = DlxServer(process, lambda: True)
+    server.start()
+    if stable:
+        qtbot.waitUntil(lambda: process.start.call_count > 6)
+    else:
+        qtbot.waitUntil(lambda: server.state == "unavailable")
+        assert process.start.call_count == 4
+    server.wait()
+
+
+def test_a_server_that_nobody_needs_stays_off_until_it_is_needed(qtbot: QtBot) -> None:
+    needed = True
+    process = Mock(spec=DLXProcess)
+    server = DlxServer(process, lambda: needed)
+    server.start()
+    qtbot.waitUntil(lambda: server.state == "ready")
+    needed = False
+    process.is_running.return_value = False
+    qtbot.waitUntil(lambda: server.state == "off")
+    qtbot.wait(150)
+    assert process.start.call_count == 1
+    needed = process.is_running.return_value = True
+    server.start()
+    qtbot.waitUntil(lambda: server.state == "ready")
+    # The mode can also change during the pause.
+    process.is_running.return_value = False
+    qtbot.waitUntil(lambda: server.state == "restarting")
+    needed = False
+    qtbot.waitUntil(lambda: server.state == "off")
+    assert process.start.call_count == 2
+    server.wait()
+
+
+def test_nothing_starts_after_the_window_is_closed(qtbot: QtBot) -> None:
+    process = Mock(spec=DLXProcess)
+    process.start.side_effect = ProviderUnavailableError("scripted failure")
+    server = DlxServer(process, lambda: True)
+    server.start()
+    qtbot.waitUntil(lambda: server.state == "restarting")
+    server.close()
+    starts = process.start.call_count
+    qtbot.wait(200)
+    server.start()
+    server.wait()
+    assert process.start.call_count == starts
+
+
+# ------------------------------------------------------------------ the whole app
+
+
+def test_a_failed_start_is_repeated_and_the_button_helps_after_the_last_one(
+    run_shell: RunShell, qtbot: QtBot, process: ScriptedProcess
+) -> None:
+    process.failures = 4
+
+    def check(shell: Shell) -> None:
+        write(shell, "Hello")
+        button = item(shell, "start_dlx")
+        assert _status(shell) == "Starting DLX…" and not button.isVisible()
+        _wait_for(shell, qtbot, STOPPED)
+        assert not button.isVisible() and not item(shell, "translate").isEnabled()
+        _wait_for(shell, qtbot, GONE)
+        assert process.starts == 4 and button.isVisible()
+        assert not item(shell, "translate").isEnabled()
+        for page in ("files", "images", "text"):
+            open_page(shell, page)
+            assert button.isVisible()
+        QTest.qWait(50)
+        click(shell, "start_dlx")
+        assert not button.isVisible()
+        _wait_for(shell, qtbot, "DLX ready")
+        translate(shell, qtbot)
+        assert result(shell) == "[UK] Hello"
+
+    run_shell(Settings(), check)
+    assert process.starts == 5 and process.sent == [(5, ["Hello"])]
+
+
+def test_the_button_stays_away_from_ai_and_from_modes_without_dlx(
+    run_shell: RunShell, qtbot: QtBot, process: ScriptedProcess
+) -> None:
+    process.failures = 99
+
+    def check(shell: Shell) -> None:
+        _wait_for(shell, qtbot, GONE)
+        use_ai(shell)
+        assert not item(shell, "start_dlx").isVisible()
+        use_ai(shell, False)
+        assert item(shell, "start_dlx").isVisible()
+
+        def without_dlx(page: SettingsPage) -> None:
+            page.edit("dlx_mode", "official_only")
+            page.edit("selection_hotkey", "")
+
+        edit_settings(shell, without_dlx)
+        assert not item(shell, "start_dlx").isVisible()
+
+    run_shell(Settings.model_validate({"gemini_paid_key": "x"}), check)
+
+
+def test_everything_uses_the_new_address(
+    run_shell: RunShell, hotkey: SelectionHotkey, qtbot: QtBot, process: ScriptedProcess
+) -> None:
+    def check(shell: Shell) -> None:
+        _wait_for(shell, qtbot, "DLX ready")
+        write(shell, "Before")
+        translate(shell, qtbot)
+        process.gate.clear()
+        process.crash()
+        _wait_for(shell, qtbot, STOPPED)
+        # The finished translation stays, and nothing new can start.
+        assert result(shell) == "[UK] Before"
+        write(shell, "After")
+        assert not item(shell, "translate").isEnabled()
+        hotkey.selection_ready.emit("Too early")
+        assert shell._selection is not None
+        assert shell._selection.controller.message == STOPPED
+        shell._selection.controller.close()
+        qtbot.waitUntil(lambda: shell._selection is None)
+        screen = shell.screen_translation.translator
+        assert screen is not None and screen.status() == STOPPED
+        assert screen.make_worker("Too early", Language.EN, Language.UK) is None
+        process.gate.set()
+        _wait_for(shell, qtbot, "DLX ready")
+        translate(shell, qtbot)
+        assert result(shell) == "[UK] After"
+        hotkey.selection_ready.emit("Popup")
+        popup = shell._selection.controller
+        qtbot.waitUntil(lambda: popup.tone == "done")
+        popup.close()
+        qtbot.waitUntil(lambda: shell._selection is None)
+        worker = screen.make_worker("Screen", Language.EN, Language.UK)
+        assert worker is not None
+        worker.run()
+        shell.automatic.set_enabled(True)
+        write(shell, "Typed")
+        qtbot.waitUntil(lambda: result(shell) == "[UK] Typed")
+
+    run_shell(Settings(), check)
+    assert process.sent == [
+        (1, ["Before"]),
+        (2, ["After"]),
+        (2, ["Popup"]),
+        (2, ["Screen"]),
+        (2, ["Typed"]),
+    ]
+
+
+def test_the_popup_names_the_way_to_start_dlx(
+    run_shell: RunShell, hotkey: SelectionHotkey, qtbot: QtBot, process: ScriptedProcess
+) -> None:
+    process.failures = 99
+
+    def check(shell: Shell) -> None:
+        _wait_for(shell, qtbot, GONE)
+        hotkey.selection_ready.emit("Selected")
+        assert shell._selection is not None
+        popup = shell._selection.controller
+        assert popup.message == "DLX did not start. Start it in the main window."
+        popup.close()
+        qtbot.waitUntil(lambda: shell._selection is None)
+
+    run_shell(Settings(), check)
+
+
+def _lose(marker: str) -> Callable[[list[str], str], str]:
+    """Lose the first request with ``marker``. The test ends the server then."""
+    lost = count()
+
+    def step(texts: list[str], step: str) -> str:
+        return "drop" if any(marker in text for text in texts) and next(lost) == 0 else step
+
+    return step
+
+
+def test_a_part_that_failed_waits_and_the_finished_ones_stay(
+    run_shell: RunShell, qtbot: QtBot, process: ScriptedProcess
+) -> None:
+    first, second = "First " + "a" * 1400, "Second " + "b" * 1400
+    process.steps = _lose("Second")
+
+    def check(shell: Shell) -> None:
+        _wait_for(shell, qtbot, "DLX ready")
+        write(shell, f"{first}\n\n{second}")
+        qtbot.waitUntil(item(shell, "translate").isEnabled)
+        process.gate.clear()
+        click(shell, "translate")
+        qtbot.waitUntil(lambda: bool(shell.failure))
+        process.crash()
+        # The running translation does not go on naming a server that is gone.
+        _wait_for(shell, qtbot, STOPPED)
+        assert result(shell).startswith("[UK] First")
+        process.gate.set()
+        _wait_for(shell, qtbot, "DLX ready")
+        qtbot.wait(150)
+        assert shell.failure and len(process.sent) == 2
+        shell.answer_failure("continue")
+        qtbot.waitUntil(lambda: not shell.is_busy)
+        assert result(shell) == f"[UK] {first}\n\n[UK] {second}"
+
+    run_shell(Settings(retries=0, dlx_concurrency=1, request_delay=0), check)
+    assert [(number, texts[0][:6]) for number, texts in process.sent] == [
+        (1, "First "),
+        (1, "Second"),
+        (2, "Second"),
+    ]
+
+
+def test_a_list_of_files_goes_on_with_the_new_server(
+    run_shell: RunShell, qtbot: QtBot, process: ScriptedProcess, tmp_path: Path
+) -> None:
+    paths = [tmp_path / f"{name}.txt" for name in ("one", "two", "three")]
+    for path in paths:
+        path.write_text(f"Text {path.stem}", encoding="utf-8")
+    asked = Event()
+
+    def steps(texts: list[str], step: str) -> str:
+        if texts == ["Text two"] and not asked.is_set():
+            asked.set()
+            return "drop"
+        return step
+
+    process.steps = steps
+
+    def check(shell: Shell) -> None:
+        _wait_for(shell, qtbot, "DLX ready")
+        open_page(shell, "files")
+        shell.files.open_all(paths)
+        queue = shell.files.queue
+        qtbot.waitUntil(lambda: [entry.state for entry in queue.entries] == ["waiting"] * 3)
+        qtbot.waitUntil(lambda: shell.translation.can_start)
+        shell._translate_queue()
+        qtbot.waitUntil(asked.is_set)
+        _crash_and_return(shell, qtbot, process)
+        qtbot.waitUntil(lambda: not queue.running, timeout=15_000)
+        assert [entry.state for entry in queue.entries] == ["done"] * 3
+        # The exit would ask about the unsaved files.
+        queue.discard(None)
+
+    run_shell(Settings(request_delay=0), check)
+    assert process.sent == [
+        (1, ["Text one"]),
+        (1, ["Text two"]),
+        (2, ["Text two"]),
+        (2, ["Text three"]),
+    ]
+
+
+def test_a_cooldown_survives_the_restart(
+    run_shell: RunShell, qtbot: QtBot, process: ScriptedProcess
+) -> None:
+    process.steps = lambda _texts, _step: "429-retry-after-15"
+
+    def check(shell: Shell) -> None:
+        _wait_for(shell, qtbot, "DLX ready")
+        write(shell, "Hello")
+        click(shell, "translate")
+        qtbot.waitUntil(lambda: bool(shell.failure))
+        shell.answer_failure("cancel")
+        qtbot.waitUntil(lambda: not shell.is_busy)
+        _crash_and_return(shell, qtbot, process)
+        click(shell, "translate")
+        qtbot.waitUntil(lambda: bool(shell.failure))
+        shell.answer_failure("cancel")
+        qtbot.waitUntil(lambda: not shell.is_busy)
+
+    run_shell(Settings(retries=0), check)
+    assert process.starts == 2 and process.sent == [(1, ["Hello"])]
+
+
+def test_the_key_of_the_user_is_not_spent_while_dlx_comes_back(
+    run_shell: RunShell,
+    qtbot: QtBot,
+    process: ScriptedProcess,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answer = requests.Response()
+    answer.status_code = 200
+    answer._content = b'{"translations":[{"text":"Official","detected_source_language":"en"}]}'
+    official = Mock(return_value=answer)
+    monkeypatch.setattr(requests.Session, "send", official)
+
+    def check(shell: Shell) -> None:
+        _wait_for(shell, qtbot, "DLX ready")
+        write(shell, "Hello")
+        process.gate.clear()
+        process.failures = 99
+        process.crash()
+        _wait_for(shell, qtbot, STOPPED)
+        assert not item(shell, "translate").isEnabled() and not official.called
+        process.gate.set()
+        _wait_for(shell, qtbot, GONE)
+        assert item(shell, "start_dlx").isVisible()
+        translate(shell, qtbot)
+        assert result(shell) == "Official"
+
+    run_shell(Settings.model_validate({"deepl_api_key": "invented:fx"}), check)
+    official.assert_called_once()
+    assert not process.sent
+
+
+def test_an_exit_during_a_restart_leaves_no_server(
+    run_shell: RunShell, qtbot: QtBot, process: ScriptedProcess
+) -> None:
+    def check(shell: Shell) -> None:
+        _wait_for(shell, qtbot, "DLX ready")
+        process.gate.clear()
+        process.crash()
+        qtbot.waitUntil(lambda: process.starts == 2)
+        shell.closed.connect(process.gate.set)
+
+    run_shell(Settings(), check)
+    assert process.starts == 2
+
+
+def test_an_external_server_is_never_restarted(
+    run_shell: RunShell, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    factory = Mock()
+    monkeypatch.setattr(app, "DLXProcess", factory)
+    with running_fake_dlx([]) as server:
+        settings = Settings.model_validate(
+            {"deeplx_url": server.url, "deeplx_token": server.token, "retries": 0}
+        )
+
+    def check(shell: Shell) -> None:
+        write(shell, "Hello")
+        click(shell, "translate")
+        qtbot.waitUntil(lambda: bool(shell.failure), timeout=10_000)
+        assert not item(shell, "start_dlx").isVisible()
+        shell.answer_failure("cancel")
+        qtbot.waitUntil(lambda: not shell.is_busy)
+        assert shell.translation.connection_status == "Using external DLX server"
+
+    run_shell(settings, check)
+    factory.assert_not_called()
+
+
+def test_a_translator_changes_its_server_as_a_whole() -> None:
+    with DeeplxTranslator("http://127.0.0.1:1", "old") as translator:
+        with running_fake_dlx([], token="new") as server:
+            translator.use_server(server.url, "new")
+            assert translator.translate(["Hi"], Language.EN, Language.UK)[0].text == "[UK] Hi"
+        with pytest.raises(ValueError, match="https"):
+            translator.use_server("http://example.com", "new")

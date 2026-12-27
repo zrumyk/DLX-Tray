@@ -31,6 +31,14 @@ Rectangle {
             Accessible.name: text
         }
         ActionButton {
+            objectName: "start_dlx"
+            visible: line.status.dlx_start_offered
+            Layout.preferredHeight: 24
+            quiet: true
+            text: qsTr("Start DLX")
+            onClicked: line.status.start_dlx()
+        }
+        ActionButton {
             objectName: "add_api_key"
             visible: line.status.key_offered
             Layout.preferredHeight: 24
