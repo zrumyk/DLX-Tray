@@ -9,6 +9,8 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
+from collections.abc import Callable
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
@@ -16,6 +18,8 @@ import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
 LOCK_FILE = ROOT / "scripts" / "deeplx.lock.json"
+# A server that fails for a moment must not fail a release. The pauses are in seconds.
+RETRY_PAUSES = (2.0, 10.0, 30.0)
 UPSTREAM_FREE_ENDPOINT = "https://oneshot-free.www.deepl.com/v1/translate"
 
 
@@ -33,7 +37,32 @@ def verify_sha256(path: Path, expected: str) -> None:
         raise ValueError(f"{path.name} SHA-256 mismatch (expected {expected}, got {actual})")
 
 
+def repeat[T](what: str, attempt: Callable[[], T], is_brief: Callable[[Exception], bool]) -> T:
+    """Repeat an attempt after a failure that can pass by itself."""
+    for pause in RETRY_PAUSES:
+        try:
+            return attempt()
+        except Exception as exc:
+            if not is_brief(exc):
+                raise
+            print(f"{what} failed ({exc}), again in {pause:g} s", file=sys.stderr, flush=True)
+        time.sleep(pause)
+    return attempt()
+
+
+def _is_brief(error: Exception) -> bool:
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code >= 500 or error.response.status_code in (408, 429)
+    return isinstance(error, httpx.TransportError)
+
+
 def download(url: str, dest: Path, expected: str) -> None:
+    """Save a file that has the expected digest. Another digest is never tried again."""
+    repeat(f"Download of {dest.name}", lambda: _download(url, dest), _is_brief)
+    verify_sha256(dest, expected)
+
+
+def _download(url: str, dest: Path) -> None:
     with (
         httpx.stream("GET", url, follow_redirects=True, timeout=60.0) as response,
         dest.open("wb") as output,
@@ -41,7 +70,6 @@ def download(url: str, dest: Path, expected: str) -> None:
         response.raise_for_status()
         for chunk in response.iter_bytes():
             output.write(chunk)
-    verify_sha256(dest, expected)
 
 
 def patch_free_endpoint(path: Path, endpoint: str) -> None:
@@ -80,9 +108,16 @@ def build_dlx_from_source(
         "GOTOOLCHAIN": "local",
         "GOWORK": "off",
     }
+    go = str(go_root / "bin" / "go.exe")
+    # The sources need modules from the proxy of Go, which checks them against go.sum.
+    repeat(
+        "Download of the Go modules",
+        lambda: subprocess.run([go, "mod", "download"], cwd=source, env=env, check=True),
+        lambda error: isinstance(error, subprocess.CalledProcessError),
+    )
     subprocess.run(
         [
-            str(go_root / "bin" / "go.exe"),
+            go,
             "build",
             "-trimpath",
             "-buildvcs=false",

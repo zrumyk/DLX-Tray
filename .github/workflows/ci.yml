@@ -9,11 +9,39 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  lint:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format
+        run: uv run ruff format --check .
+
+      - name: Pyright
+        run: uv run pyright
+
+  # Every test runs in exactly one part. The job "coverage" checks that.
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     env:
       QT_QPA_PLATFORM: offscreen
+      COVERAGE_FILE: coverage.part${{ matrix.part }}
     steps:
       - uses: actions/checkout@v7
 
@@ -28,25 +56,93 @@ jobs:
       - name: Fetch OCR models
         run: uv run python scripts/fetch_ocr_models.py eng deu ukr
 
-      - name: Ruff lint
-        run: uv run ruff check .
+      # The gate needs all parts, so one part has none.
+      - name: Tests with coverage
+        run: >-
+          uv run pytest --part ${{ matrix.part }}/4 --record tests.part${{ matrix.part }}
+          --cov --cov-report= --cov-fail-under=0
 
-      - name: Ruff format
-        run: uv run ruff format --check .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-${{ matrix.part }}
+          path: |
+            coverage.part${{ matrix.part }}
+            tests.part${{ matrix.part }}
+          if-no-files-found: error
+          retention-days: 3
 
-      - name: Pyright
-        run: uv run pyright
+  # Timing tests are skipped under coverage tracing, so they run on their own.
+  performance:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Performance tests
+        run: uv run pytest -k performance
+
+  coverage:
+    needs: tests
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+
+      - name: Every test ran once
+        shell: bash
+        run: |
+          uv run pytest --collect-only -q --record tests.expected > /dev/null
+          uv run python scripts/check_test_parts.py tests.expected tests.part1 tests.part2 tests.part3 tests.part4
 
       # The combined 85% branch coverage gate is configured in pyproject.toml.
-      - name: Tests with coverage
-        run: uv run pytest --cov --cov-report=term-missing
+      - name: Combined coverage
+        shell: bash
+        run: |
+          uv run coverage combine coverage.part1 coverage.part2 coverage.part3 coverage.part4
+          uv run coverage report
 
       - name: Cloud branch coverage
         run: uv run pytest tests/cloud --cov=dlx_cloud --cov-fail-under=85
 
-      # Timing tests are skipped under coverage tracing; run them on their own.
-      - name: Performance tests
-        run: uv run pytest -k performance
+  # A broken build must be found before a tag.
+  packaged-app:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Build the Windows app
+        run: .\scripts\build.ps1
+
+      - name: Open its window
+        run: uv run --locked --no-dev python scripts/check_packaged_app.py 'dist/DLX Tray/DLX Tray.exe'
 
   licenses:
     runs-on: windows-latest
