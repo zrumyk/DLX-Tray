@@ -234,7 +234,7 @@ The picture shows an invented example.
 - **To stop**, choose **Standard**. To remove a key, clear its field in Settings and save.
 - **The price.** Beside **Translate** stands what the text usually costs with the paid key and what it rarely reaches, or
   **Free** if you have only a free one.
-  It is an estimate from the length and your choices. The text of images in a file comes on top, so a scan shows no price. The translation then says which key has answered and what it cost.
+  It is an estimate from the length and your choices. The text of images in a file comes on top. A scan has no other text, so with a paid key the app says that the price is known after its text is read. The translation then says which key has answered and what it cost.
   "Up to" means that Google may have charged for a request that brought no answer.
 - **While you wait**, fine waves move on the sheet and the app names the key that works. A gold thread in the waves stands for
   the paid key. If something stops AI, the sheet says why and offers what helps. The finished part stays, and nothing is

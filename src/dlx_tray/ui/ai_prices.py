@@ -141,19 +141,27 @@ class AiPrices(QObject):
             )
         return self._known[key]
 
+    @property
+    def _is_scan(self) -> bool:
+        """Whether nothing but images waits, so that nobody knows how long the text is."""
+        content = self._content()
+        return content.has_pictures and not any(content.parts)
+
     @qt_property(str, notify=changed)
     def price(self) -> str:
         """What stands beside the button that translates."""
         if not self._tools.ai_mode:
             return ""
         plans, price = self._plans, self._price(self._tools.options)
-        if price is None:
+        if price is None and not self._is_scan:
             return ""
         if not plans:
             has_free = self._translator is not None and "free" in self._translator.plans
             return self.tr("No free requests are left today") if has_free else ""
         if "paid" not in plans:
             return self.tr("Free")
+        if price is None:
+            return self.tr("The price is known after the text is read.")
         text = (
             self.tr("Free. With the paid key: {price}")
             if "free" in plans
