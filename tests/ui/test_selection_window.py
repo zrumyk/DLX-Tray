@@ -4,15 +4,16 @@ import re
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from threading import Event
+from threading import Event, Timer
 from time import monotonic
 from unittest.mock import Mock
 
 import pytest
 import requests
 import respx
-from PySide6.QtCore import QPoint, QPointF, QRect, QSize, Qt, QTimer
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlExpression, qmlContext
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -98,7 +99,7 @@ def show(shell: Shell, qtbot: QtBot) -> Callable[..., SelectionController]:
             shell.target_languages,
             shell,
             cooldown_deadline=deadline,
-            can_open_in_ai=can_open_in_ai,
+            can_open_in_ai=lambda: can_open_in_ai,
         )
         assert popup.translate(text, Language.UK, Language.EN_US)
         shell.show_selection(popup)
@@ -817,12 +818,25 @@ def test_the_popup_stands_beside_the_pointer(pointer: QPoint, place: QPoint) -> 
     assert AREA.contains(QRect(place, size))
 
 
+def test_a_growing_popup_keeps_its_side() -> None:
+    pointer = QPoint(-1000, 700)
+    small, large = QSize(460, 150), QSize(460, 420)
+    assert beside(pointer, small, AREA, 420) == QPoint(-988, 538)
+    assert beside(pointer, large, AREA, 420) == QPoint(-988, 268)
+    # Without enough room on both sides the larger one counts.
+    low = QRect(0, 0, 1920, 500)
+    assert beside(QPoint(100, 100), small, low, 420) == QPoint(112, 120)
+
+
 def test_a_window_larger_than_the_screen_shows_its_start() -> None:
     assert inside(QPoint(5, 5), QSize(3000, 2000), AREA) == AREA.topLeft()
 
 
 def test_the_popup_grows_with_its_text_and_stays_on_the_screen(
-    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+    shell: Shell,
+    show: Callable[..., SelectionController],
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     popup = show(_Scripted(lambda: "One line"))
     qtbot.waitUntil(lambda: popup._thread is None)
@@ -835,9 +849,14 @@ def test_the_popup_grows_with_its_text_and_stays_on_the_screen(
     assert window.screen().availableGeometry().contains(window.geometry())
     # A size that the user chose stays.
     assert shell._selection is not None
-    shell._selection._sized = True
-    window.setHeight(300)
+    monkeypatch.setattr(QQuickWindow, "startSystemResize", Mock())
+    shell._selection.resize(Qt.Edge.BottomEdge.value)
     popup.document.setPlainText("Short")
+    # A click without a movement changes nothing.
+    qtbot.waitUntil(lambda: window.height() < 250)
+    shell._selection.resize(Qt.Edge.BottomEdge.value)
+    window.setHeight(300)
+    popup.document.setPlainText("A line of a long text\n" * 60)
     QTest.qWait(30)
     assert window.height() == 300
 
@@ -853,25 +872,208 @@ def test_the_main_window_works_beside_the_popup(
     assert _popup(shell).isVisible()
 
 
-def test_the_second_language_is_kept(
+def test_the_second_language_is_chosen_in_the_popup_and_kept(
     run_shell: RunShell,
     hotkey: SelectionHotkey,
     fake_dlx: FakeDLXFactory,
     qtbot: QtBot,
     tmp_path: Path,
 ) -> None:
+    targets: list[str] = []
+
     def check(shell: Shell) -> None:
-        hotkey.selection_ready.emit("Text")
+        hotkey.selection_ready.emit("Гавань")
         assert shell._selection is not None
         popup = shell._selection.controller
         qtbot.waitUntil(lambda: popup._thread is None)
-        popup.second_chosen.emit(Language.DE)
-        assert '"second_lang": "DE"' in (tmp_path / "settings.json").read_text(encoding="utf-8")
-        assert popup.translate("More", Language.UK, Language.DE)
-        qtbot.waitUntil(lambda: popup._thread is None)
+        targets.append(popup.target_code)
+        picker = _part(shell, "selection_target")
+        picker.forceActiveFocus()
+        QTest.keyClick(_popup(shell), Qt.Key.Key_Down)
+        qtbot.waitUntil(lambda: popup.tone == "done" and popup.target_code != "EN-US")
+        # The list keeps the focus, so that the keys can go on.
+        assert picker.hasActiveFocus()
+        chosen = popup.target_code
+        saved = (tmp_path / "settings.json").read_text(encoding="utf-8")
+        assert f'"second_lang": "{chosen}"' in saved
+        shell.window.requestActivate()
+        qtbot.waitUntil(shell.window.isActive)
+        hotkey.selection_ready.emit("Порт")
+        qtbot.waitUntil(lambda: popup.tone == "done")
+        assert popup.target_code == chosen and popup.is_redirected
 
-    with fake_dlx(["ok", "ok"]) as server:
+    with fake_dlx(["ok"] * 5) as server:
+        server.detected = "UK"
         run_shell(
             Settings.model_validate({"deeplx_url": server.url, "deeplx_token": server.token}),
             check,
         )
+
+
+def test_the_popup_opens_beside_the_pointer(
+    shell: Shell, show: Callable[..., SelectionController], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pointer = shell.window.screen().availableGeometry().topLeft() + QPoint(100, 90)
+    monkeypatch.setattr("dlx_tray.ui.selection_window.QCursor.pos", lambda: pointer)
+    show(_Scripted(lambda: "Done"))
+    assert _popup(shell).position() == pointer + QPoint(12, 20)
+
+
+def test_a_moved_popup_stays_where_it_is(
+    shell: Shell,
+    show: Callable[..., SelectionController],
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    move, resize = Mock(), Mock()
+    monkeypatch.setattr(QQuickWindow, "startSystemMove", move)
+    monkeypatch.setattr(QQuickWindow, "startSystemResize", resize)
+    popup = show(_Scripted(lambda: "Done"))
+    qtbot.waitUntil(lambda: popup._thread is None)
+    window = _popup(shell)
+    QTest.mousePress(window, Qt.MouseButton.LeftButton, pos=QPoint(300, 4))
+    # The upper edge lies over the first row.
+    resize.assert_called_once_with(Qt.Edge.TopEdge)
+    QTest.mouseRelease(window, Qt.MouseButton.LeftButton, pos=QPoint(300, 4))
+    QTest.mousePress(window, Qt.MouseButton.LeftButton, pos=QPoint(300, 20))
+    for step in range(1, 6):
+        QTest.mouseMove(window, QPoint(300 + 8 * step, 20))
+        QTest.qWait(5)
+    QTest.mouseRelease(window, Qt.MouseButton.LeftButton, pos=QPoint(340, 20))
+    move.assert_called_once_with()
+    place = window.screen().availableGeometry().topLeft() + QPoint(40, 50)
+    window.setPosition(place)
+    popup.document.setPlainText("More\n" * 6)
+    qtbot.waitUntil(lambda: window.height() > 200)
+    assert window.position() == place
+
+
+def test_the_end_of_the_app_waits_for_the_popup(
+    show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    started, release, ended = Event(), Event(), Event()
+
+    def answer() -> str:
+        started.set()
+        release.wait(5)
+        ended.set()
+        return "Late"
+
+    popup = show(_Scripted(answer))
+    qtbot.waitUntil(started.is_set)
+    Timer(0.1, release.set).start()
+    popup.stop_workers()
+    assert ended.is_set() and popup._thread is not None and popup._thread.isFinished()
+
+
+def test_the_whole_list_of_languages_can_be_reached(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    popup = show(_Scripted(lambda: "Done"))
+    qtbot.waitUntil(lambda: popup._thread is None)
+    choices = _popup(shell).findChild(QObject, "selection_languages")
+    assert choices is not None
+    context = qmlContext(choices)
+    assert context is not None
+    assert QQmlExpression(context, choices, "popupType === Popup.Window").evaluate()[0]
+    if QGuiApplication.platformName() == "offscreen":
+        # It shows no such windows.
+        return
+    _part(shell, "selection_target").forceActiveFocus()
+    QTest.keyClick(_popup(shell), Qt.Key.Key_Space)
+    qtbot.waitUntil(lambda: choices.property("opened"))
+    view = choices.property("contentItem")
+    # The list has a window of its own, which is high enough for it.
+    assert view.window() is not _popup(shell)
+    assert view.window().height() >= view.height() > _popup(shell).height()
+    QTest.keyClick(view.window(), Qt.Key.Key_Escape)
+    qtbot.waitUntil(lambda: not choices.property("opened"))
+    assert _popup(shell).isVisible() and popup._close_result is None
+
+
+def test_the_buttons_fit_the_narrowest_popup(
+    qapp: QApplication,
+    shell: Shell,
+    show: Callable[..., SelectionController],
+    qtbot: QtBot,
+) -> None:
+    with interface_language(qapp, "uk"):
+        popup = show(_failing(TranslationError("bad")), can_open_in_ai=True)
+        qtbot.waitUntil(lambda: popup._thread is None)
+        window = _popup(shell)
+        window.setWidth(window.minimumWidth())
+        popup.document.setPlainText("Частина")
+        popup.changed.emit()
+        QTest.qWait(50)
+        for name in ("selection_ai", "selection_retry", "selection_copy", "selection_close"):
+            part = _part(shell, name)
+            assert part.isVisible(), name
+            left = part.mapToScene(QPointF(0, 0)).x()
+            assert left >= 0 and left + part.width() <= window.width(), name
+
+
+def test_the_focus_goes_to_the_result_after_another_try(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    answers = Mock(side_effect=[ProviderUnavailableError("down"), "Привіт"])
+    popup = show(_Scripted(answers))
+    qtbot.waitUntil(lambda: popup._thread is None)
+    qtbot.waitUntil(_popup(shell).isActive)
+    _part(shell, "selection_retry").forceActiveFocus()
+    QTest.keyClick(_popup(shell), Qt.Key.Key_Return)
+    qtbot.waitUntil(lambda: popup.tone == "done")
+    assert _part(shell, "selection_text").hasActiveFocus()
+
+
+def test_a_text_for_ai_is_not_lost_while_the_window_is_busy(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    release = Event()
+
+    def answer() -> str:
+        release.wait(5)
+        return "Late"
+
+    popup = show(_Scripted(answer), can_open_in_ai=True)
+    finished = Mock()
+    popup.finished.connect(finished)
+    popup.open_in_ai()
+    # A question opens before the request has ended.
+    shell._ask("Delete?", "Really?", "Delete", Mock())
+    release.set()
+    qtbot.waitUntil(lambda: popup._thread is None)
+    assert popup.message.startswith("The main window is busy") and popup.text == "Hello"
+    finished.assert_not_called()
+    assert _popup(shell).isVisible() and not _part(shell, "selection_ai").isEnabled()
+    shell.answer_question(False, False)
+    popup.open_in_ai()
+    finished.assert_called_once_with(True)
+
+
+def test_the_open_list_of_what_stays_locks_the_way_to_ai(
+    shell: Shell, show: Callable[..., SelectionController]
+) -> None:
+    show(None, can_open_in_ai=True)
+    assert _part(shell, "selection_ai").isEnabled()
+    shell.show_left(True)
+    assert not _part(shell, "selection_ai").isEnabled()
+    shell.show_left(False)
+
+
+def test_a_capture_from_the_button_does_not_show_the_popup(
+    shell: Shell,
+    show: Callable[..., SelectionController],
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    show(_Scripted(lambda: "Done"))
+    window = _popup(shell)
+    seen: list[float] = []
+    monkeypatch.setattr(shell.capture, "start", lambda: seen.append(window.opacity()))
+    shell.capture_screen()
+    assert window.opacity() == 0
+    qtbot.waitUntil(lambda: bool(seen))
+    assert seen == [0] and window.opacity() == 1
+    shell.capture_screen()
+    shell.cancel_capture()
+    assert window.opacity() == 1

@@ -24,13 +24,17 @@ _CORNER_PREFERENCE = 33
 _ROUND = 2
 
 
-def beside(pointer: QPoint, size: QSize, area: QRect) -> QPoint:
-    """Find the place below and right of the pointer, or on its other side, wholly in the area."""
+def beside(pointer: QPoint, size: QSize, area: QRect, room: int = 0) -> QPoint:
+    """Find the place below and right of the pointer, or on its other side, wholly in the area.
+
+    ``room`` is the height that the window can still reach, so that it does not change the side.
+    """
     x = pointer.x() + _BESIDE
     if x + size.width() > area.right() + 1:
         x = pointer.x() - _BESIDE - size.width()
     y = pointer.y() + _BELOW
-    if y + size.height() > area.bottom() + 1:
+    below, above = area.bottom() + 1 - y, pointer.y() - _BESIDE - area.top()
+    if below < max(room, size.height()) and above > below:
         y = pointer.y() - _BESIDE - size.height()
     return inside(QPoint(x, y), size, area)
 
@@ -63,7 +67,8 @@ class SelectionWindow(QObject):
         self.controller = controller
         # The window stays beside this point until the user moves it.
         self._pointer: QPoint | None = None
-        self._sized = False
+        # Before the user took an edge.
+        self._size: QSize | None = None
         # The Python wrapper of the window dies with the component.
         self._component = QQmlComponent(engine, QUrl.fromLocalFile(str(_WINDOW)))
         window = self._component.createWithInitialProperties(
@@ -98,11 +103,11 @@ class SelectionWindow(QObject):
         window = self.window
         size = window.size()
         area = window.screen().availableGeometry()
-        if not self._sized:
+        if self._size is None or size == self._size:
             height = max(window.minimumHeight(), round(window.property("wantedHeight")))
             size.setHeight(min(height, area.height()))
         place = (
-            beside(self._pointer, size, area)
+            beside(self._pointer, size, area, window.property("mostHeight"))
             if self._pointer is not None
             else inside(window.position(), size, area)
         )
@@ -118,7 +123,7 @@ class SelectionWindow(QObject):
     def resize(self, edges: int) -> None:
         """Let the pointer move edges of the window. Then it keeps its size."""
         self._pointer = None
-        self._sized = True
+        self._size = self.window.size()
         self.window.startSystemResize(Qt.Edge(edges))
 
     def release(self) -> None:

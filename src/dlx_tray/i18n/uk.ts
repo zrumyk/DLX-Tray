@@ -3313,6 +3313,10 @@
         <translation>Скасування…</translation>
     </message>
     <message>
+        <source>The main window is busy now. Open the text in AI later.</source>
+        <translation>Головне вікно зараз зайняте. Відкрийте текст у ШІ пізніше.</translation>
+    </message>
+    <message>
         <source>Translation complete.</source>
         <translation>Переклад завершено.</translation>
     </message>
