@@ -7,6 +7,8 @@ import logging
 from collections.abc import Callable
 from ctypes import wintypes
 from dataclasses import dataclass
+from ntpath import basename
+from os import getpid
 from threading import Event, Thread
 
 from dlx_tray.config import DEFAULT_SELECTION_HOTKEY
@@ -112,6 +114,20 @@ _user32.SendInput.restype = wintypes.UINT
 _kernel32.GetModuleHandleW.argtypes = (wintypes.LPCWSTR,)
 _kernel32.GetModuleHandleW.restype = wintypes.HMODULE
 _kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+_kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+_kernel32.OpenProcess.restype = wintypes.HANDLE
+_kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+_kernel32.QueryFullProcessImageNameW.argtypes = (
+    wintypes.HANDLE,
+    wintypes.DWORD,
+    wintypes.LPWSTR,
+    ctypes.POINTER(wintypes.DWORD),
+)
+_enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+_user32.EnumWindows.argtypes = (_enum_proc, wintypes.LPARAM)
+_user32.IsWindowVisible.argtypes = (wintypes.HWND,)
+_user32.GetWindowTextLengthW.argtypes = (wintypes.HWND,)
+_LIMITED_INFORMATION = 0x1000
 
 
 def foreground() -> int | None:
@@ -127,6 +143,38 @@ def _process_id(window: int | None) -> int:
     if window:
         _user32.GetWindowThreadProcessId(window, ctypes.byref(process))
     return process.value
+
+
+def _program(process_id: int) -> str:
+    process = _kernel32.OpenProcess(_LIMITED_INFORMATION, False, process_id)
+    if not process:
+        return ""
+    try:
+        path = ctypes.create_unicode_buffer(32_768)
+        size = wintypes.DWORD(len(path))
+        found = _kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size))
+        return basename(path.value).casefold() if found else ""
+    finally:
+        _kernel32.CloseHandle(process)
+
+
+def program_of(window: int | None) -> str:
+    """The file name of the program of a window, or nothing if Windows does not tell it."""
+    return _program(_process_id(window)) if window else ""
+
+
+def open_programs() -> list[str]:
+    """The file names of the other programs with a visible window. No title is read."""
+    processes: set[int] = set()
+
+    @_enum_proc
+    def add(window: int, _data: int) -> bool:
+        if _user32.IsWindowVisible(window) and _user32.GetWindowTextLengthW(window):
+            processes.add(_process_id(window))
+        return True
+
+    _user32.EnumWindows(add, 0)
+    return sorted({_program(process) for process in processes - {0, getpid()}} - {""})
 
 
 def clipboard_belongs_to(window: int) -> bool:
@@ -188,6 +236,11 @@ class _HookThread:
         self._ready = Event()
         self._thread_id = 0
         self._thread = Thread(target=self._run, name=f"DLX {name}", daemon=True)
+        # The programs that get their keys unchanged.
+        self.ignored: frozenset[str] = frozenset()
+
+    def _is_ignored(self, window: int | None) -> bool:
+        return bool(self.ignored) and program_of(window) in self.ignored
 
     def _on_key(self, event: _KeyboardEvent) -> bool:
         """Return whether to keep the key from other apps."""
@@ -279,6 +332,7 @@ class CaptureHook(_HookThread):
             and _down(_CTRL)
             and _down(_SHIFT)
             and not any(_down(key) for key in (_ALT, _LEFT_WIN, _RIGHT_WIN))
+            and not self._is_ignored(foreground())
         )
 
 
@@ -326,6 +380,7 @@ class KeyboardHook(_HookThread):
             or _down(_SHIFT) == self._double_copy
             or any(_down(key) for key in (_ALT, _LEFT_WIN, _RIGHT_WIN))
             or not (window := foreground())
+            or self._is_ignored(window)
         ):
             self._first = None
             return False

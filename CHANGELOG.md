@@ -11,6 +11,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Choose another language in the popup to translate the same text again, press the shortcut on another text to replace it, and use **Try again** after a problem.
 - A selected text that is already in the target language goes to your second language: the last one you chose for this in the popup, at first English. That takes two requests to DLX.
 
+- **A useful menu of the tray icon.** It starts a translation of a part of the screen and pauses both shortcuts. The icon and its tooltip show the pause.
+- **Apps without shortcuts.** Choose in **Settings → General** in which apps the shortcuts do nothing. The list is in the backup.
+
 ### Changed
 - The popup detects the language of the text and no longer uses the source language of the main window.
 

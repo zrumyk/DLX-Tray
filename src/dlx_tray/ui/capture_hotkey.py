@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterable
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 
@@ -23,6 +24,7 @@ class CaptureHotkey(QObject):
         self._hook: native.CaptureHook | None = None
         self._generation = object()
         self._paused = False
+        self._ignored: frozenset[str] = frozenset()
         self._showing = False
         self._pressed.connect(self._report, Qt.ConnectionType.QueuedConnection)
 
@@ -35,11 +37,18 @@ class CaptureHotkey(QObject):
             shortcut, lambda action: self._pressed.emit(generation, action)
         )
         self._hook.paused = self._paused
+        self._hook.ignored = self._ignored
         self._hook.showing = self._showing
         return self._hook.start()
 
+    def set_ignored(self, programs: Iterable[str]) -> None:
+        """Leave the shortcut to these programs."""
+        self._ignored = frozenset(programs)
+        if self._hook is not None:
+            self._hook.ignored = self._ignored
+
     def set_paused(self, paused: bool) -> None:
-        """Leave the shortcut to other apps while a dialog waits for an answer."""
+        """Leave the shortcut to other apps, for example while a dialog waits for an answer."""
         self._paused = paused
         if self._hook is not None:
             self._hook.paused = paused

@@ -1,19 +1,23 @@
 """Exercise tray lifecycle, tooltip state, and profile activation."""
 
+import sys
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtCore import QObject, Qt, QTimer
+from PySide6.QtGui import QAction, QIcon, QPixmap
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from pytestqt.qtbot import QtBot
+from tests.ui.conftest import RunShell
 from tests.ui.qml_view import item, use_ai, write
 
 from dlx_tray import app, config
 from dlx_tray.config import Settings
 from dlx_tray.ui import tray as tray_module
+from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.single_instance import single_instance
 from dlx_tray.ui.tray import TrayIcon
@@ -216,3 +220,96 @@ def test_the_list_of_what_stays_closes_with_the_window(tray_shell: Shell) -> Non
     tray_shell.window.close()
     # The shortcuts work again.
     assert not tray_shell.window.isVisible() and not tray_shell.dialog_open
+
+
+def _action(tray: QSystemTrayIcon, text: str) -> QAction:
+    menu = tray.contextMenu()
+    assert menu is not None
+    return next(action for action in menu.actions() if action.text().startswith(text))
+
+
+def test_a_pause_leaves_the_shortcuts_to_other_apps(tray_shell: Shell) -> None:
+    tray = tray_shell.findChild(TrayIcon)
+    assert tray is not None
+    normal = tray.icon().pixmap(32).toImage()
+    pause = _action(tray, "Pause shortcuts")
+    assert not tray_shell.shortcuts_blocked
+    pause.trigger()
+    assert pause.isChecked() and tray_shell.shortcuts_blocked
+    assert not tray_shell.dialog_open
+    assert "Shortcuts are paused" in tray.toolTip()
+    assert tray.icon().pixmap(32).toImage() != normal
+    # A question comes and goes without ending the pause.
+    tray_shell._ask("Delete?", "Really?", "Delete", Mock())
+    tray_shell.answer_question(False, False)
+    assert tray_shell.shortcuts_blocked
+    pause.trigger()
+    assert not tray_shell.shortcuts_blocked and "paused" not in tray.toolTip()
+    assert tray.icon().pixmap(32).toImage() == normal
+
+
+def test_the_menu_starts_a_capture_also_during_a_pause(
+    tray_shell: Shell, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = Mock()
+    monkeypatch.setattr(tray_shell.capture, "start", start)
+    tray = tray_shell.findChild(TrayIcon)
+    assert tray is not None
+    capture = _action(tray, "Translate a part of the screen")
+    tray_shell.set_capture_shortcut("Ctrl+Shift+Y")
+    assert capture.text().endswith("\tCtrl+Shift+Y")
+    tray_shell.set_capture_shortcut("")
+    assert "\t" not in capture.text()
+    tray_shell.window.close()
+    _action(tray, "Pause shortcuts").trigger()
+    capture.trigger()
+    # A second time changes nothing.
+    capture.trigger()
+    assert not tray_shell.window.isVisible()
+    # The menu must not be in the picture.
+    start.assert_not_called()
+    qtbot.waitUntil(lambda: start.called)
+    assert not tray_shell.window.isVisible() and not tray_shell.capture_waits
+    # With a question open, the window shows it instead.
+    tray_shell._ask("Delete?", "Really?", "Delete", Mock())
+    capture.trigger()
+    assert tray_shell.window.isVisible() and not tray_shell.capture_waits
+    tray_shell.answer_question(False, False)
+    start.assert_called_once()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows keyboard hook")
+def test_the_app_pauses_both_hooks_and_names_the_ignored_programs(
+    run_shell: RunShell, hotkey: SelectionHotkey, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dlx_tray.ui import _win32_hotkey as native
+    from dlx_tray.ui.capture_hotkey import CaptureHotkey
+
+    captures: list[CaptureHotkey] = []
+
+    class Recorded(CaptureHotkey):
+        def __init__(self, parent: QObject) -> None:
+            super().__init__(parent)
+            captures.append(self)
+
+    monkeypatch.setattr(app, "CaptureHotkey", Recorded)
+
+    def check(shell: Shell) -> None:
+        (capture,) = captures
+        assert hotkey._ignored == capture._ignored == {"game.exe"}
+        selection_hook = native.KeyboardHook("Ctrl+Shift+Y", Mock(), lambda: 0)
+        capture_hook = native.CaptureHook("Ctrl+Shift+X", Mock())
+        hotkey._hook, capture._hook = selection_hook, capture_hook
+        shell._pause_shortcuts(True)
+        assert selection_hook._paused and capture_hook.paused
+        shell._pause_shortcuts(False)
+        assert not selection_hook._paused and not capture_hook.paused
+        # A change in Settings counts at once.
+        shell.settings.add_app("Other.EXE")
+        shell.settings.save()
+        assert selection_hook.ignored == capture_hook.ignored == {"game.exe", "other.exe"}
+        hotkey._hook = capture._hook = None
+
+    run_shell(
+        Settings(dlx_mode="official_only", selection_hotkey="", ignored_apps=("game.exe",)), check
+    )

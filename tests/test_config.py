@@ -9,7 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from dlx_tray import APP_NAME, config
-from dlx_tray.config import PageStyle, Settings
+from dlx_tray.config import PageStyle, Settings, portable_preferences
 from dlx_tray.core.models import AnalysisTier, Formality, Language, StylisticRegister
 from dlx_tray.core.retry import RetryPolicy
 
@@ -425,3 +425,35 @@ def test_styles_of_the_other_pages_are_kept(tmp_path: Path) -> None:
     assert restarted.file_style == chosen and restarted.image_style is None
     assert chosen.options.style_context == "A contract"
     assert PageStyle.of(replace(chosen.options, analysis_tier=AnalysisTier.DEEP)) == chosen
+
+
+@pytest.mark.parametrize(
+    ("saved", "expected"),
+    [
+        (
+            ["Game.EXE", r"C:\Apps\Other.exe", "game.exe", " x.exe "],
+            ("game.exe", "other.exe", "x.exe"),
+        ),
+        (["notes.txt", ".exe", 3, None, ""], ()),
+        ("game.exe; Other.exe", ("game.exe", "other.exe")),
+        (7, ()),
+        (None, ()),
+        ([f"{number}.exe" for number in range(200)], tuple(f"{n}.exe" for n in range(100))),
+    ],
+)
+def test_a_damaged_list_of_apps_does_not_stop_the_start(
+    saved: object, expected: tuple[str, ...]
+) -> None:
+    assert Settings.model_validate({"ignored_apps": saved}).ignored_apps == expected
+
+
+def test_the_apps_and_the_second_language_are_in_a_backup() -> None:
+    data: dict[str, object] = {"ignored_apps": ["game.exe"], "second_lang": "DE"}
+    assert portable_preferences(data) == data
+
+
+def test_the_apps_can_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DLX_IGNORED_APPS", "game.exe;Other.exe")
+    settings = Settings.load()
+    assert settings.ignored_apps == ("game.exe", "other.exe")
+    assert settings.is_overridden("ignored_apps")

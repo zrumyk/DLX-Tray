@@ -6,7 +6,7 @@ from threading import Event
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import QObject, Qt
+from PySide6.QtCore import QObject, Qt, QUrl
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.fakes.fake_dlx import FakeDLXFactory
@@ -457,3 +457,69 @@ def test_limits_and_use_of_the_gemini_keys(shell: Shell, connect: Connect) -> No
     click(shell, "nav_text")
     click(shell, "nav_settings")
     assert _text(shell, "gemini_usage") == "Could not read the use of the keys."
+
+
+def test_the_ignored_apps_are_edited_in_the_list(
+    shell: Shell, connect: Connect, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    programs = Mock(return_value=["game.exe", "notepad.exe"])
+    monkeypatch.setattr("dlx_tray.ui.settings_page.open_programs", programs, raising=False)
+    monkeypatch.setattr("dlx_tray.ui.settings_page.sys.platform", "win32")
+    save = connect(Settings(ignored_apps=("game.exe",)), Credentials())
+    page = shell.settings
+    assert page.open_programs() == ["notepad.exe"]
+    page.add_app("notepad.exe")
+    page.add_app_file(QUrl.fromLocalFile("C:/Games/Second Game.EXE"))
+    # Neither twice nor something that is no program.
+    page.add_app("GAME.exe")
+    page.add_app("notes.txt")
+    assert page.ignored_apps == ["game.exe", "notepad.exe", "second game.exe"]
+    chips = item(shell, "ignored_app_add").parentItem()
+    assert chips is not None
+    first = next(part for part in chips.childItems() if part.property("text") == "game.exe")
+    first.forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Space)
+    assert page.ignored_apps == ["notepad.exe", "second game.exe"]
+    assert item(shell, "ignored_app_add").hasActiveFocus()
+    click(shell, "settings_save")
+    settings, _key = save.call_args.args
+    assert settings.ignored_apps == ("notepad.exe", "second game.exe")
+    assert not page.dirty
+
+
+def test_the_menu_offers_the_open_programs(
+    shell: Shell, connect: Connect, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "dlx_tray.ui.settings_page.open_programs", lambda: ["notepad.exe"], raising=False
+    )
+    monkeypatch.setattr("dlx_tray.ui.settings_page.sys.platform", "win32")
+    connect(Settings(), Credentials())
+    _press(shell, "ignored_app_add")
+    menu = shell.window.findChild(QObject, "ignored_app_menu")
+    assert menu is not None
+    qtbot.waitUntil(lambda: menu.property("opened"))
+    assert menu.property("count") == 2
+    QTest.keyClick(shell.window, Qt.Key.Key_Down)
+    QTest.keyClick(shell.window, Qt.Key.Key_Return)
+    qtbot.waitUntil(lambda: shell.settings.ignored_apps == ["notepad.exe"])
+
+
+def test_a_long_name_of_an_app_stays_in_its_button(shell: Shell, connect: Connect) -> None:
+    name = "a very long name of a program " * 8 + ".exe"
+    connect(
+        Settings(ignored_apps=(name, *(f"{number}.exe" for number in range(99)))), Credentials()
+    )
+    shell.window.resize(640, 480)
+    QTest.qWait(50)
+    add = item(shell, "ignored_app_add")
+    assert not add.isEnabled()
+    chips = add.parentItem()
+    assert chips is not None
+    chip = next(part for part in chips.childItems() if part.property("text") == name)
+    label = chip.property("contentItem")
+    assert chip.width() <= chips.width() and label.property("truncated")
+    assert label.x() + label.width() <= chip.width() - 30
+    chip.forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Space)
+    assert add.isEnabled() and add.hasActiveFocus()

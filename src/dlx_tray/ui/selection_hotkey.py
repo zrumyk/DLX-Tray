@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterable
 from dataclasses import replace
 from time import monotonic
 
@@ -25,6 +26,7 @@ class SelectionHotkey(QObject):
         self._first: str | None = None
         self._deadline = 0.0
         self._paused = False
+        self._ignored: frozenset[str] = frozenset()
         self._clipboard_updates = 0
         self._timer = QTimer(self)
         self._timer.setInterval(15)
@@ -45,10 +47,17 @@ class SelectionHotkey(QObject):
             lambda: self._clipboard_updates,
         )
         self._hook.set_paused(self._paused)
+        self._hook.ignored = self._ignored
         return self._hook.start()
 
+    def set_ignored(self, programs: Iterable[str]) -> None:
+        """Leave the shortcut to these programs."""
+        self._ignored = frozenset(programs)
+        if self._hook is not None:
+            self._hook.ignored = self._ignored
+
     def set_paused(self, paused: bool) -> None:
-        """Leave the shortcut to other apps while a dialog waits for an answer."""
+        """Leave the shortcut to other apps, for example while a dialog waits for an answer."""
         self._paused = paused
         if self._hook is not None:
             self._hook.set_paused(paused)
