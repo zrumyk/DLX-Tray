@@ -152,15 +152,44 @@ def _run_window(
     export: _DiagnosticsExport | None = None
     override = settings.deepl_api_key
     override_key = (override.get_secret_value().strip() or None) if override else None
-    api_key = get_deepl_api_key(override_key)
+    # The fields of Settings whose stored key Windows did not hand out.
+    unreadable: set[str] = set()
+
+    def stored(field: str, read: Callable[[], str | None]) -> str | None:
+        try:
+            key = read()
+        except KeyringError:
+            unreadable.add(field)
+            return None
+        unreadable.discard(field)
+        return key
+
+    api_key = stored("api_key", partial(get_deepl_api_key, override_key))
     official = DeepLOfficialTranslator(api_key, diagnostics=diagnostics) if api_key else None
     gemini_overrides: dict[GeminiPlan, str | None] = {
         plan: (value.get_secret_value().strip() or None) if value else None
         for plan, value in settings.gemini_keys.items()
     }
     gemini_keys: dict[GeminiPlan, str | None] = {
-        plan: get_gemini_key(plan, gemini_overrides[plan]) for plan in GEMINI_PLANS
+        plan: stored(f"gemini_{plan}_key", partial(get_gemini_key, plan, gemini_overrides[plan]))
+        for plan in GEMINI_PLANS
     }
+
+    def log_keys(when: str) -> None:
+        log.info(
+            "Keys %s: DeepL %s, free Gemini %s, paid Gemini %s",
+            when,
+            *(
+                "found" if key else "unreadable" if field in unreadable else "none"
+                for field, key in (
+                    ("api_key", api_key),
+                    ("gemini_free_key", gemini_keys["free"]),
+                    ("gemini_paid_key", gemini_keys["paid"]),
+                )
+            ),
+        )
+
+    log_keys("at the start")
 
     gemini_usage = GeminiUsage(data_dir / "gemini-usage.sqlite3")
 
@@ -349,7 +378,7 @@ def _run_window(
             provider=window.diagnostic_provider,
             dlx_status=(dlx_connection or "starting") if uses_dlx() else "disabled",
             rate_limited=window.diagnostic_rate_limited,
-            has_key=bool(api_key),
+            key_state="set" if api_key else "unreadable" if "api_key" in unreadable else "not set",
             chunk_size=settings.chunk_size,
             request_delay=settings.request_delay,
             concurrency=job.effective_concurrency if job is not None else None,
@@ -421,17 +450,29 @@ def _run_window(
     def refresh_job(*, by_switch: bool = False) -> None:
         nonlocal job
         requires_settings = False
+        key_unreadable = bool(
+            unreadable - {"api_key"} if window.ai_mode else unreadable & {"api_key"}
+        )
+        no_key = QCoreApplication.translate("Startup", "The stored key could not be read")
         if not window.ai_mode and settings.dlx_mode == "official_only":
             requires_settings = official is None
             status = (
-                QCoreApplication.translate("Startup", "Add a DeepL API key in Settings")
+                (
+                    no_key
+                    if key_unreadable
+                    else QCoreApplication.translate("Startup", "Add a DeepL API key in Settings")
+                )
                 if requires_settings
                 else QCoreApplication.translate("Startup", "Using the official DeepL API")
             )
         elif window.ai_mode:
             requires_settings = gemini is None
             status = (
-                QCoreApplication.translate("Startup", "Add a Gemini key in Settings")
+                (
+                    no_key
+                    if key_unreadable
+                    else QCoreApplication.translate("Startup", "Add a Gemini key in Settings")
+                )
                 if requires_settings
                 else QCoreApplication.translate("Startup", "AI is ready")
             )
@@ -448,11 +489,13 @@ def _run_window(
             chunk_size=settings.chunk_size,
             formality=settings.formality,
             requires_settings=requires_settings,
+            key_unreadable=key_unreadable,
             can_add_api_key=(
                 not window.ai_mode
                 and settings.dlx_mode == "dlx_with_deepl_fallback"
                 and running_dlx() is not None
                 and api_key is None
+                and not key_unreadable
             ),
             select_job=select_job,
         )
@@ -582,6 +625,7 @@ def _run_window(
         set_ignored_apps()
         if changed_keys:
             gemini_keys = new_keys
+            unreadable.difference_update(f"gemini_{plan}_key" for plan in changed_keys)
         gemini = make_gemini()
         if shortcut_changed:
             configure_hotkey()
@@ -606,6 +650,7 @@ def _run_window(
             else:
                 close_official()
                 api_key = key
+                unreadable.discard("api_key")
                 official = (
                     DeepLOfficialTranslator(key, diagnostics=diagnostics)
                     if key is not None
@@ -620,6 +665,10 @@ def _run_window(
         """Put back every earlier key that the vault takes, and return whether all are back."""
         restored = True
         for plan in plans:
+            if f"gemini_{plan}_key" in unreadable:
+                # Nobody knows the earlier key. The new one is better than none.
+                restored = False
+                continue
             try:
                 set_gemini_key(plan, gemini_keys[plan])
             except KeyringError:
@@ -635,7 +684,26 @@ def _run_window(
                 log.warning("Could not read Windows startup settings (%s)", type(exc).__name__)
         return None
 
+    def read_keys_again() -> None:
+        nonlocal api_key, official, gemini, gemini_keys
+        if not unreadable or window.operations.is_busy:
+            return
+        before = set(unreadable)
+        if "api_key" in before and (api_key := stored("api_key", get_deepl_api_key)):
+            official = DeepLOfficialTranslator(api_key, diagnostics=diagnostics)
+        gemini_keys = {
+            plan: stored(f"gemini_{plan}_key", partial(get_gemini_key, plan))
+            if f"gemini_{plan}_key" in before
+            else gemini_keys[plan]
+            for plan in GEMINI_PLANS
+        }
+        if unreadable != before:
+            log_keys("after another try")
+            gemini = make_gemini()
+            refresh_job()
+
     def make_settings(parent: QObject) -> SettingsController:
+        read_keys_again()
         return SettingsController(
             settings,
             Credentials(
@@ -645,6 +713,7 @@ def _run_window(
                 gemini_overridden=frozenset(
                     plan for plan in GEMINI_PLANS if gemini_overrides[plan] is not None
                 ),
+                unreadable=frozenset(unreadable),
             ),
             save=save_preferences,
             check_key=_check_deepl_api_key,
@@ -659,7 +728,7 @@ def _run_window(
         )
 
     window.set_settings_source(make_settings)
-    window.backups.load(lacks_key=api_key is None)
+    window.backups.load(lacks_key=api_key is None and "api_key" not in unreadable)
     window.updates.set_source(
         Updates(
             data_dir / "updates.json",

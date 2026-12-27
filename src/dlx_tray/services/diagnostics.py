@@ -44,6 +44,11 @@ _SAFE_MESSAGES = re.compile(
     r"|DeepL returned a malformed translation response"
     r"|DeepL returned invalid results for \d+ texts"
     r"|Could not read (?:deepl_api_key|gemini_(?:free|paid)_key) from Windows Credential Manager"
+    r"|(?:Stored|Removed) (?:deepl_api_key|gemini_(?:free|paid)_key)"
+    r" (?:in|from) Windows Credential Manager"
+    r"|(?:deepl_api_key|gemini_(?:free|paid)_key) was not in Windows Credential Manager any more"
+    r"|Keys (?:at the start|after another try): DeepL (?:found|unreadable|none), "
+    r"free Gemini (?:found|unreadable|none), paid Gemini (?:found|unreadable|none)"
     r"|Could not update the stored (?:DeepL API key|Gemini keys)"
     r"|Could not restore the previous Gemini keys"
     r"|Could not load the Ukrainian (?:UI|Qt) catalog"
@@ -256,7 +261,7 @@ def markdown_report(
     provider: DiagnosticProvider | None,
     dlx_status: DLXConnection,
     rate_limited: bool,
-    has_key: bool,
+    key_state: str,
     chunk_size: int,
     request_delay: float,
     concurrency: int | None,
@@ -278,7 +283,7 @@ def markdown_report(
         f"- Active provider: {provider_name}",
         f"- DLX connection: {dlx_status}",
         f"- DLX rate-limit warning shown: {'yes' if rate_limited else 'no'}",
-        f"- DeepL API key: {'set' if has_key else 'not set'}",
+        f"- DeepL API key: {key_state}",
         f"- Chunk size: {chunk_size} UTF-16 units",
         f"- Concurrency: {worker_limit} (worker limit)",
         f"- Effective request delay: {request_delay:g} s",

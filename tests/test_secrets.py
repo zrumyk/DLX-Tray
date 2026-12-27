@@ -103,7 +103,8 @@ def test_delete_key_can_be_repeated(vault: Mock) -> None:
 
 def test_unavailable_backend(vault: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(secrets.Windows.WinVaultKeyring, "viable", False)
-    assert secrets.get_deepl_api_key() is None
+    with pytest.raises(NoKeyringError):
+        secrets.get_deepl_api_key()
     with pytest.raises(NoKeyringError):
         secrets.set_deepl_api_key("test-key")
     with pytest.raises(NoKeyringError):
@@ -115,8 +116,27 @@ def test_failed_read_logs_without_backend_details(
     vault: Mock, caplog: pytest.LogCaptureFixture
 ) -> None:
     vault.get_password.side_effect = _VaultError("test-key")
-    assert secrets.get_deepl_api_key() is None
+    # A key that cannot be read is not a missing one.
+    with pytest.raises(KeyringError):
+        secrets.get_deepl_api_key()
     assert any(record.levelno == logging.WARNING for record in caplog.records)
+    assert "test-key" not in caplog.text
+
+
+def test_the_log_names_a_change_without_the_key(
+    vault: Mock, caplog: pytest.LogCaptureFixture
+) -> None:
+    vault._read_credential.return_value = None
+    caplog.set_level(logging.INFO)
+    secrets.set_gemini_key("free", "test-key")
+    secrets.set_gemini_key("free", None)
+    vault.delete_password.side_effect = PasswordDeleteError()
+    secrets.set_gemini_key("free", None)
+    assert [record.getMessage().split()[:2] for record in caplog.records] == [
+        ["Stored", "gemini_free_key"],
+        ["Removed", "gemini_free_key"],
+        ["gemini_free_key", "was"],
+    ]
     assert "test-key" not in caplog.text
 
 

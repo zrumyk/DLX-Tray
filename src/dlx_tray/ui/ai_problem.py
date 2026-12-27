@@ -77,6 +77,19 @@ def missing_key() -> Problem:
     )
 
 
+def unreadable_key() -> Problem:
+    """There can be a key, but Windows does not hand it out."""
+    translate = QCoreApplication.translate
+    return Problem(
+        translate("AiProblem", "The Gemini key could not be read"),
+        translate(
+            "AiProblem",
+            "Windows did not hand out the stored key. The app tries again when you open Settings.",
+        ),
+        ("paid_key", "standard"),
+    )
+
+
 def describe_problem(
     failure: ChunkFailure,
     *,

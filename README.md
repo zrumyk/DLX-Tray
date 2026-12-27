@@ -20,7 +20,7 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   in the title row of one window. `Ctrl+1` to `Ctrl+6` open the first six. Pages stay readable while a translation runs.
 - Turn on **Translate while typing** to translate a short text after each pause. It is off by default,
   uses only DLX, and adds nothing to the history.
-- Keep translations running in the Windows notification area when you minimize or close the window.
+- Keep translations running in the Windows notification area when you close the window.
 - Translate selected text from any Windows application in a popup using a configurable global
   shortcut (`Ctrl+C` twice by default, or `Ctrl+Shift+<letter>`).
   The popup opens beside the pointer and uses DLX. A text that is already in the target language goes to your second language.
@@ -114,7 +114,7 @@ preserves your settings, credentials, and translation history.
 
 ## Notification Area and Selection Shortcut
 
-Minimize or close the window to keep DLX Tray running in the Windows notification area. Click the
+Close the window to keep DLX Tray running in the Windows notification area. Click the
 icon or launch the app again to reopen the window. The icon's tooltip shows provider status and any
 known DLX cooldown. Choose **Exit** from the icon's menu or **About → Exit DLX Tray** to quit.
 

@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- A minimized window stays in the taskbar. Only closing it hides it beside the clock.
+
+### Fixed
+- `Win+D` and a click on the taskbar icon no longer make the window disappear.
+- Settings say when Windows does not hand out a stored key and try again when you open them. The field looked empty before, as if there were no key.
+- The log says when a key was found, stored, or removed, without the key itself.
+
 ## [4.10.0] - 2026-12-27
 
 ### Added

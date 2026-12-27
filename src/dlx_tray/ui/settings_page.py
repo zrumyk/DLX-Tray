@@ -187,6 +187,11 @@ class SettingsPage(QObject):
         """The plans whose key an environment variable sets."""
         return sorted(self.controller.credentials.gemini_overridden)
 
+    @qt_property("QStringList", notify=changed)
+    def unreadable_keys(self) -> list[str]:
+        """The fields whose stored key Windows did not hand out."""
+        return sorted(self.controller.credentials.unreadable)
+
     # State
 
     @qt_property(bool, notify=changed)

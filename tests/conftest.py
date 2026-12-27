@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from keyring.backends import Windows
 from PySide6.QtCore import QCoreApplication, QEvent
 
 from dlx_tray import config
@@ -53,6 +54,25 @@ def no_internet(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
     yield
     assert not asked, f"A test wanted to reach {asked}"
+
+
+class _EmptyVault:
+    """Windows Credential Manager without a key. A test may read it and never change it."""
+
+    CRED_TYPE_GENERIC = 1
+    CRED_PERSIST_ENTERPRISE = 3
+
+    def CredRead(self, **_target: object) -> None:
+        raise Windows.pywintypes.error(1168, "CredRead", "Not found")  # pyright: ignore[reportPrivateImportUsage]
+
+
+@pytest.fixture(autouse=True)
+def no_real_keys() -> Iterator[None]:
+    """The keys of the developer are in the vault that the app would use."""
+    # A test can undo its own patches, but not this one.
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(Windows, "win32cred", _EmptyVault(), raising=False)
+        yield
 
 
 @pytest.fixture(autouse=True)
