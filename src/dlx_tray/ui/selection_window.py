@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 _WINDOW = Path(__file__).with_name("qml") / "SelectionWindow.qml"
 # From the tip of the pointer, so that the pointer covers no text.
 _BESIDE, _BELOW = 12, 20
+_LIST_HEIGHT, _LIST_GAP = 380, 2
 _CORNER_PREFERENCE = 33
 _ROUND = 2
 
@@ -45,6 +46,16 @@ def inside(place: QPoint, size: QSize, area: QRect) -> QPoint:
         max(area.left(), min(place.x(), area.right() + 1 - size.width())),
         max(area.top(), min(place.y(), area.bottom() + 1 - size.height())),
     )
+
+
+def list_place(upper: int, lower: int, area: QRect) -> tuple[int, int]:
+    """Find the top and the greatest height of a list for a control between two heights."""
+    below = area.bottom() + 1 - lower - _LIST_GAP
+    above = upper - _LIST_GAP - area.top()
+    if below >= _LIST_HEIGHT or below >= above:
+        return lower + _LIST_GAP, min(_LIST_HEIGHT, below)
+    height = min(_LIST_HEIGHT, above)
+    return upper - _LIST_GAP - height, height
 
 
 def _round_corners(window: QQuickWindow) -> bool:
@@ -106,12 +117,23 @@ class SelectionWindow(QObject):
         if self._size is None or size == self._size:
             height = max(window.minimumHeight(), round(window.property("wantedHeight")))
             size.setHeight(min(height, area.height()))
+            if self._size is not None:
+                # This change is not the one of the user.
+                self._size = size
         place = (
             beside(self._pointer, size, area, window.property("mostHeight"))
             if self._pointer is not None
             else inside(window.position(), size, area)
         )
         window.setGeometry(QRect(place, size))
+
+    @Slot(float, float, result=QPoint)
+    def place_list(self, y: float, height: float) -> QPoint:
+        """The top of the list of a control, seen from the control, and its greatest height."""
+        upper = self.window.y() + round(y)
+        area = self.window.screen().availableGeometry()
+        top, most = list_place(upper, upper + round(height), area)
+        return QPoint(top - upper, most)
 
     @Slot()
     def move(self) -> None:

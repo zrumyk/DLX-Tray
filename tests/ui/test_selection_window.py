@@ -42,7 +42,7 @@ from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.selection_controller import SelectionController, second_language
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
-from dlx_tray.ui.selection_window import beside, inside
+from dlx_tray.ui.selection_window import beside, inside, list_place
 from dlx_tray.ui.shell import Shell
 from dlx_tray.ui.workers import SelectionWorker
 
@@ -854,6 +854,8 @@ def test_the_popup_grows_with_its_text_and_stays_on_the_screen(
     popup.document.setPlainText("Short")
     # A click without a movement changes nothing.
     qtbot.waitUntil(lambda: window.height() < 250)
+    popup.document.setPlainText("A line of a long text\n" * 60)
+    qtbot.waitUntil(lambda: window.height() == 420)
     shell._selection.resize(Qt.Edge.BottomEdge.value)
     window.setHeight(300)
     popup.document.setPlainText("A line of a long text\n" * 60)
@@ -989,6 +991,31 @@ def test_the_whole_list_of_languages_can_be_reached(
     QTest.keyClick(view.window(), Qt.Key.Key_Escape)
     qtbot.waitUntil(lambda: not choices.property("opened"))
     assert _popup(shell).isVisible() and popup._close_result is None
+    # Near the lower edge it opens upwards.
+    area = _popup(shell).screen().availableGeometry()
+    _popup(shell).setY(area.bottom() - _popup(shell).height())
+    QTest.keyClick(_popup(shell), Qt.Key.Key_Space)
+    qtbot.waitUntil(lambda: choices.property("opened"))
+    assert area.contains(view.window().geometry())
+
+
+@pytest.mark.parametrize(
+    ("control", "place"),
+    [
+        ((100, 138), (140, 380)),
+        # Above the control near the lower edge, and where there is more room.
+        ((900, 938), (518, 380)),
+        ((640, 678), (258, 380)),
+    ],
+)
+def test_the_list_of_languages_stays_on_the_screen(
+    control: tuple[int, int], place: tuple[int, int]
+) -> None:
+    assert list_place(*control, AREA) == place
+    small = QRect(0, 0, 800, 600)
+    for upper in range(0, 560, 20):
+        top, height = list_place(upper, upper + 38, small)
+        assert top >= 0 and top + height <= 600 and height >= 200
 
 
 def test_the_buttons_fit_the_narrowest_popup(
@@ -1020,6 +1047,8 @@ def test_the_focus_goes_to_the_result_after_another_try(
     qtbot.waitUntil(lambda: popup._thread is None)
     qtbot.waitUntil(_popup(shell).isActive)
     _part(shell, "selection_retry").forceActiveFocus()
+    QTest.keyClick(_popup(shell), Qt.Key.Key_Return)
+    # A second press of the key must not reach another button.
     QTest.keyClick(_popup(shell), Qt.Key.Key_Return)
     qtbot.waitUntil(lambda: popup.tone == "done")
     assert _part(shell, "selection_text").hasActiveFocus()

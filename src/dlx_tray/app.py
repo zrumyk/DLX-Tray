@@ -484,6 +484,9 @@ def _run_window(
         window.set_glossary_provider(gemini, settings.term_extraction_budget)
         window.set_ai_prices(gemini, gemini_limits())
         window.set_selection_status(dlx_status if settings.selection_hotkey else "")
+        if popup is not None:
+            # A Gemini key can have come or gone.
+            popup.changed.emit()
         window.set_dlx_returns(settings.dlx_mode != "official_only" and dlx_comes_back())
 
     window.mode_changed.connect(partial(refresh_job, by_switch=True))

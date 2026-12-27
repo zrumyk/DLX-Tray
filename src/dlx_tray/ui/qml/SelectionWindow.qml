@@ -14,6 +14,7 @@ Window {
     property bool rounded: false
     readonly property int mostHeight: 420
     readonly property real wantedHeight: Math.min(mostHeight, body.implicitHeight)
+    property Item resting: closing
     onWantedHeightChanged: if (visible) frame.fit()
 
     width: 460
@@ -42,8 +43,11 @@ Window {
         }
         function onRestarted(): void {
             // The button or the text with the focus goes away.
-            if (!languages.activeFocus)
-                closing.forceActiveFocus();
+            if (!languages.activeFocus) {
+                // No button, which a second press of the key would use.
+                body.forceActiveFocus();
+                root.resting = body;
+            }
         }
     }
     ColumnLayout {
@@ -74,6 +78,11 @@ Window {
                     // The list is higher than this window.
                     popup.popupType: Popup.Window
                     popup.objectName: "selection_languages"
+                    popup.onAboutToShow: {
+                        const place = root.frame.place_list(mapToItem(null, 0, 0).y, height);
+                        listTop = place.x;
+                        mostListHeight = place.y;
+                    }
                     label: qsTr("Target language")
                     model: root.controller.languages
                     code: root.controller.target_code
@@ -189,8 +198,8 @@ Window {
             editorName: "selection_text"
             upperMargin: Theme.gap
             readOnly: true
-            // Only from the button that has the focus at first, and never from the list of languages.
-            onVisibleChanged: if (visible && closing.focus) takeFocus()
+            // Only from the place where the focus waits for it.
+            onVisibleChanged: if (visible && root.resting.focus) takeFocus()
         }
         Item {
             visible: !pane.visible
@@ -204,22 +213,29 @@ Window {
             Layout.leftMargin: Theme.gapMedium
             Layout.rightMargin: Theme.gapMedium
         }
-        // A second line takes what does not fit, from the right.
+        // A second line takes what does not fit.
         Flow {
-            Layout.fillWidth: true
+            id: buttons
+
+            readonly property real whole: [ai, retry, copy].filter(button => button.visible).reduce((sum, button) => sum + button.width + spacing, -spacing)
+
+            Layout.alignment: Qt.AlignRight
             Layout.margins: Theme.gapMedium
             Layout.topMargin: Theme.gapSmall
-            layoutDirection: Qt.RightToLeft
+            Layout.preferredWidth: Math.min(whole, root.width - 2 * Theme.gapMedium)
             spacing: Theme.gap
 
-            CopyButton {
-                objectName: "selection_copy"
-                visible: !root.controller.has_failed || root.controller.can_copy
-                enabled: root.controller.can_copy
-                primary: !root.controller.has_failed
-                onCopyRequested: root.controller.copy()
+            ActionButton {
+                id: ai
+                objectName: "selection_ai"
+                visible: root.controller.offers_ai
+                enabled: root.controller.can_open_in_ai
+                leadsToAi: true
+                text: qsTr("Open in AI")
+                onClicked: root.controller.open_in_ai()
             }
             ActionButton {
+                id: retry
                 objectName: "selection_retry"
                 visible: root.controller.has_failed
                 enabled: root.controller.can_retry
@@ -227,13 +243,13 @@ Window {
                 text: qsTr("Try again")
                 onClicked: root.controller.retry()
             }
-            ActionButton {
-                objectName: "selection_ai"
-                visible: root.controller.offers_ai
-                enabled: root.controller.can_open_in_ai
-                leadsToAi: true
-                text: qsTr("Open in AI")
-                onClicked: root.controller.open_in_ai()
+            CopyButton {
+                id: copy
+                objectName: "selection_copy"
+                visible: !root.controller.has_failed || root.controller.can_copy
+                enabled: root.controller.can_copy
+                primary: !root.controller.has_failed
+                onCopyRequested: root.controller.copy()
             }
         }
     }
