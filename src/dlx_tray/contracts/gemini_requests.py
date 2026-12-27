@@ -1,4 +1,4 @@
-"""Prompts and response schemas for Gemini, shared by the desktop client and the proxy."""
+"""Prompts and response schemas for Gemini."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel
 
-from dlx_tray.contracts.cloud_v1 import (
+from dlx_tray.contracts.ai_models import (
     ExtractTermsRequest,
     ExtractTermsResponse,
     PolishRequest,
@@ -20,7 +20,7 @@ from dlx_tray.contracts.cloud_v1 import (
 )
 from dlx_tray.contracts.glossary_match import MatchedTerm
 from dlx_tray.core.models import Language, StylisticRegister
-from dlx_tray.core.profiles import ThinkingLevel, cloud_thinking_level
+from dlx_tray.core.profiles import ThinkingLevel, ai_thinking_level
 
 # Change this with every change of a prompt or a schema. Saved translations depend on it.
 PROMPT_SCHEMA_VERSION = "v5"
@@ -187,7 +187,6 @@ def _translation_schema(request: TranslateRequest, count: int) -> dict[str, obje
     definitions = schema["$defs"]
     segment = definitions["TranslatedSegment"]
     fields = segment["properties"]
-    del fields["cached"]
     if request.source_lang is not Language.AUTO:
         del fields["detected_source"], definitions["Language"]
     if not request.include_notes:
@@ -264,7 +263,7 @@ def translation_call(
         },
         response_model=_SpokenTranslation,
         schema=_translation_schema(request, len(segments)),
-        thinking_level=cloud_thinking_level(
+        thinking_level=ai_thinking_level(
             request.analysis_tier, request.stylistic_register, request.include_notes
         ),
         is_valid=lambda response: (

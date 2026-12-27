@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Removed
+- The self-hosted Cloud AI server is no longer in the source code. The app has not used it since AI works with your own Gemini key.
+
 ## [4.9.1] - 2026-12-27
 
 ### Added

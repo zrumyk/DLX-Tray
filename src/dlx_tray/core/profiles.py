@@ -47,11 +47,11 @@ PROVIDER_LIMITS = {
 
 DLX_PROFILE = ProviderProfile("dlx", DLX_MAX_UNITS, 2, 50)
 DEEPL_PROFILE = ProviderProfile("deepl", 5_000, 1, 20)
-CLOUD_STANDARD_PROFILE = ProviderProfile("cloud_ai", 12_000, 3, 25, 1_500)
-CLOUD_DEEP_PROFILE = ProviderProfile("cloud_ai", 8_000, 2, 12, 2_000, AnalysisTier.DEEP)
+AI_STANDARD_PROFILE = ProviderProfile("cloud_ai", 12_000, 3, 25, 1_500)
+AI_DEEP_PROFILE = ProviderProfile("cloud_ai", 8_000, 2, 12, 2_000, AnalysisTier.DEEP)
 
 
-def cloud_thinking_level(
+def ai_thinking_level(
     tier: AnalysisTier, register: StylisticRegister, include_notes: bool
 ) -> ThinkingLevel:
     """The cheapest level that kept the quality of its style in the trials of v4.9.0."""
@@ -62,5 +62,5 @@ def cloud_thinking_level(
     return "low"
 
 
-def cloud_profile(tier: AnalysisTier) -> ProviderProfile:
-    return CLOUD_DEEP_PROFILE if tier is AnalysisTier.DEEP else CLOUD_STANDARD_PROFILE
+def ai_profile(tier: AnalysisTier) -> ProviderProfile:
+    return AI_DEEP_PROFILE if tier is AnalysisTier.DEEP else AI_STANDARD_PROFILE

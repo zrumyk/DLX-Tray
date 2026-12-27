@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QThread, Signal
 
-from dlx_tray.contracts.cloud_v1 import EXTRACT_TERMS_MAX_UNITS
+from dlx_tray.contracts.ai_models import EXTRACT_TERMS_MAX_UNITS
 from dlx_tray.contracts.hyperlinks import (
     hyperlink_ids,
     plain_hyperlink_text,

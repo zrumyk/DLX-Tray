@@ -42,7 +42,6 @@ EXCEPTION_PREFIXES = {
 
 # The checker itself and its helpers end up in the isolated env; they are not shipped.
 TOOLING = {"pip_licenses", "prettytable", "wcwidth", "tomli"}
-CLOUD_ONLY = {"fastapi", "uvicorn", "google_genai", "google_cloud_firestore"}
 
 
 def normalize(name: str) -> str:
@@ -69,9 +68,7 @@ def main() -> int:
         if key in TOOLING:
             continue
         reason = next((r for p, r in EXCEPTION_PREFIXES.items() if key.startswith(p)), None)
-        if key in CLOUD_ONLY:
-            problems.append(f"{name} {version}: server dependency in the desktop runtime")
-        elif reason:
+        if reason:
             print(f"  exception  {name} {version}: {license_name} ({reason})")
         elif is_allowed(license_name):
             print(f"  ok         {name} {version}: {license_name}")

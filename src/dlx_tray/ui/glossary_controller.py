@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QObject, Qt, QThread, Signal, Slot
 
-from dlx_tray.contracts.cloud_v1 import EXTRACT_TERMS_MAX_UNITS, ExtractTermsResponse
+from dlx_tray.contracts.ai_models import EXTRACT_TERMS_MAX_UNITS, ExtractTermsResponse
 from dlx_tray.core.glossary_terms import ChosenTerms
 from dlx_tray.core.models import (
     CloudAuthError,

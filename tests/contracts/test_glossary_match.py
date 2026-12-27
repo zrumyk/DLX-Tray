@@ -2,7 +2,7 @@
 
 import pytest
 
-from dlx_tray.contracts.cloud_v1 import GlossaryTerm
+from dlx_tray.contracts.ai_models import GlossaryTerm
 from dlx_tray.contracts.glossary_match import TermFinder, canonical_term, matched_glossary
 from dlx_tray.core.models import GlossaryEntry
 from dlx_tray.services.glossary import GlossaryMatcher
@@ -112,7 +112,7 @@ def test_places_belong_to_the_original_text() -> None:
     assert TermFinder([]).places(text) == [] and finder.places("") == []
 
 
-def test_finder_agrees_with_the_cloud_matcher() -> None:
+def test_finder_agrees_with_the_matcher_for_ai() -> None:
     terms = ("Арка", "Ніч", "Ärzte", "äußere Hafen", "C++", ".NET", "Öl", "node-js")
     text = "Арки вночі. Die Ärzten, äußerer Hafen, C++ .NET Öl node-js"
     entries = [GlossaryEntry(term, "x") for term in terms]

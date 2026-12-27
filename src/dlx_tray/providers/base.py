@@ -8,7 +8,7 @@ from email.utils import parsedate_to_datetime
 from threading import Event
 from typing import Protocol, runtime_checkable
 
-from dlx_tray.contracts.cloud_v1 import ExtractTermsRequest, ExtractTermsResponse
+from dlx_tray.contracts.ai_models import ExtractTermsRequest, ExtractTermsResponse
 from dlx_tray.core.models import (
     ContextBlock,
     Formality,

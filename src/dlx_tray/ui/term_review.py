@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Signal, Slot
 
-from dlx_tray.contracts.cloud_v1 import ExtractedTerm, ExtractTermsResponse
+from dlx_tray.contracts.ai_models import ExtractedTerm, ExtractTermsResponse
 from dlx_tray.contracts.glossary_match import canonical_term
 from dlx_tray.core.models import (
     MAX_DOCUMENT_BRIEF_CHARS,

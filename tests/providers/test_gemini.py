@@ -15,7 +15,7 @@ import httpx
 import pytest
 import respx
 
-from dlx_tray.contracts.cloud_v1 import ExtractTermsRequest
+from dlx_tray.contracts.ai_models import ExtractTermsRequest
 from dlx_tray.contracts.gemini_requests import MODEL, prompt_epoch
 from dlx_tray.core.diagnostics import DiagnosticTimeline, ProviderAttempt
 from dlx_tray.core.models import (

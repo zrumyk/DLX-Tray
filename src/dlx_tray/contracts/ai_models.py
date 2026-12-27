@@ -1,10 +1,13 @@
-"""Pydantic wire schemas for the Cloud AI v1 API."""
+"""Pydantic models for the requests to Gemini and its answers.
+
+The names and the order of the fields are a part of each request, so a change needs a new prompt
+version.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from enum import StrEnum
-from typing import Annotated, ClassVar, Literal, Self
+from typing import Annotated, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
@@ -35,10 +38,6 @@ from dlx_tray.core.profiles import PROVIDER_LIMITS, ThinkingLevel
 
 EXTRACT_TERMS_MAX_UNITS = 45_000
 EXTRACT_TERMS_LEGACY_MAX_UNITS = 60_000
-EXTRACT_TERMS_FORMAT_HEADER = "X-DLX-Terms-Format"
-type ExtractTermsFormat = Literal["brief"]
-
-EXTRACT_TERMS_BRIEF_FORMAT: ExtractTermsFormat = "brief"
 EXTRACT_TERMS_MAX_SEGMENTS = 2_000
 MAX_SOURCE_TERM_CHARS = 250
 MAX_TARGET_TERM_CHARS = 500
@@ -71,41 +70,14 @@ type DocumentBrief = Annotated[
     AfterValidator(normalize_document_brief),
 ]
 type Count = Annotated[int, Field(strict=True, ge=0)]
-type CacheEpoch = Annotated[str, Field(pattern=r"^(?:v2|[0-9a-f]{12})$")]
-
-CLOUD_CACHE_EPOCH_HEADER = "X-Cloud-Cache-Epoch"
-DEFAULT_CLOUD_CACHE_EPOCH = "v2"
+DEFAULT_AI_CACHE_EPOCH = "v2"
 
 
-class CloudModel(BaseModel):
+class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True, serialize_by_alias=True)
 
 
-class ErrorCode(StrEnum):
-    INVALID_TOKEN = "invalid_token"
-    TOKEN_REVOKED = "token_revoked"
-    QUOTA_EXCEEDED = "quota_exceeded"
-    DEEP_TIER_FORBIDDEN = "deep_tier_forbidden"
-    PAYLOAD_TOO_LARGE = "payload_too_large"
-    RATE_LIMITED = "rate_limited"
-    UPSTREAM_INCOMPLETE = "upstream_incomplete"
-    UPSTREAM_UNAVAILABLE = "upstream_unavailable"
-
-
-class ErrorResponse(CloudModel):
-    code: ErrorCode
-    message: Nonblank
-
-
-class MeResponse(CloudModel):
-    label: Nonblank
-    allow_deep_tier: bool
-    daily_chars_remaining: Count
-    monthly_chars_remaining: Count
-    cache_epoch: CacheEpoch = DEFAULT_CLOUD_CACHE_EPOCH
-
-
-class SourceSegment(CloudModel):
+class SourceSegment(StrictModel):
     index: Count
     text: Nonblank
     hyperlink_markup: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
@@ -121,7 +93,7 @@ class SourceSegment(CloudModel):
         return plain_hyperlink_text(self.text) if self.hyperlink_markup else self.text
 
 
-class GlossaryTerm(CloudModel):
+class GlossaryTerm(StrictModel):
     source_term: Annotated[str, Field(max_length=MAX_SOURCE_TERM_CHARS), AfterValidator(_nonblank)]
     target_term: Annotated[str, Field(max_length=MAX_TARGET_TERM_CHARS), AfterValidator(_nonblank)]
     priority: Annotated[int, Field(strict=True)] = 0
@@ -150,12 +122,12 @@ class GlossaryTerm(CloudModel):
         )
 
 
-class Note(CloudModel):
+class Note(StrictModel):
     kind: NoteKind
     text: Annotated[str, Field(max_length=MAX_NOTE_CHARS), AfterValidator(_nonblank)]
 
 
-class _SourceRequest(CloudModel):
+class _SourceRequest(StrictModel):
     source_lang: Language = Language.AUTO
     target_lang: Language
 
@@ -192,15 +164,14 @@ class TranslateRequest(_SourceRequest):
         return self
 
 
-class TranslatedSegment(CloudModel):
+class TranslatedSegment(StrictModel):
     index: Count
     text: Nonblank
     detected_source: Language | None = None
     notes: list[Note] = Field(default_factory=list, max_length=MAX_SEGMENT_NOTES)
-    cached: bool = False
 
 
-class TranslateResponse(CloudModel):
+class TranslateResponse(StrictModel):
     segments: list[TranslatedSegment] = Field(min_length=1, max_length=25)
 
     @model_validator(mode="after")
@@ -246,13 +217,13 @@ class PolishRequest(TranslateRequest):
         return self
 
 
-class EditorialRepair(CloudModel):
+class EditorialRepair(StrictModel):
     index: Count
     text: Nonblank
     reason: Annotated[str, Field(max_length=500), AfterValidator(_nonblank)]
 
 
-class PolishResponse(CloudModel):
+class PolishResponse(StrictModel):
     repairs: list[EditorialRepair] = Field(max_length=25)
 
     @model_validator(mode="after")
@@ -282,18 +253,17 @@ class PolishResponse(CloudModel):
 
 
 class ExtractTermsRequest(_SourceRequest):
-    max_sample_units: ClassVar[int] = EXTRACT_TERMS_MAX_UNITS
     thinking_level: ThinkingLevel = Field(default="low", exclude_if=lambda level: level == "low")
     segments: list[Nonblank] = Field(min_length=1, max_length=EXTRACT_TERMS_MAX_SEGMENTS)
 
     @model_validator(mode="after")
     def _validate_budget(self) -> Self:
-        if sum(map(utf16_len, self.segments)) > self.max_sample_units:
+        if sum(map(utf16_len, self.segments)) > EXTRACT_TERMS_MAX_UNITS:
             raise ValueError("term extraction exceeds the UTF-16 budget")
         return self
 
 
-class ExtractedTerm(CloudModel):
+class ExtractedTerm(StrictModel):
     source_term: Annotated[str, Field(max_length=MAX_SOURCE_TERM_CHARS), AfterValidator(_nonblank)]
     target_term: Annotated[str, Field(max_length=MAX_TARGET_TERM_CHARS), AfterValidator(_nonblank)]
     category: Annotated[str, Field(max_length=MAX_TERM_CATEGORY_CHARS), AfterValidator(_nonblank)]
@@ -307,6 +277,6 @@ class ExtractedTerm(CloudModel):
     ) = None
 
 
-class ExtractTermsResponse(CloudModel):
+class ExtractTermsResponse(StrictModel):
     document_brief: DocumentBrief = ""
     terms: list[ExtractedTerm] = Field(max_length=MAX_EXTRACTED_TERMS)

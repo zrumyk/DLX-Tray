@@ -1,1 +1,1 @@
-"""Shared desktop and Cloud AI contracts."""
+"""Rules and models for the requests to Gemini."""

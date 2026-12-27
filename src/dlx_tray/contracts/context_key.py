@@ -1,4 +1,4 @@
-"""Shared context rules for desktop and Cloud AI segment caches."""
+"""The context of a paragraph, for requests to Gemini and the keys of the cache."""
 
 import re
 import unicodedata

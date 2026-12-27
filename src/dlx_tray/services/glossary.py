@@ -13,7 +13,7 @@ from itertools import islice
 from pathlib import Path
 from threading import Lock
 
-from dlx_tray.contracts.cloud_v1 import MAX_SOURCE_TERM_CHARS, MAX_TARGET_TERM_CHARS
+from dlx_tray.contracts.ai_models import MAX_SOURCE_TERM_CHARS, MAX_TARGET_TERM_CHARS
 from dlx_tray.contracts.glossary_match import (
     MAX_BLOCK_TERMS,
     canonical_term,
