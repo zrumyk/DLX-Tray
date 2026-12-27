@@ -52,6 +52,12 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
+      # The job "packaged-app" saves all models. The script still checks the digest of each one.
+      - uses: actions/cache/restore@v6
+        with:
+          path: vendor/tessdata
+          key: ocr-models-${{ hashFiles('scripts/ocr_models.lock.json') }}
+
       # The three models of the automatic mode are enough to test the real engine.
       - name: Fetch OCR models
         run: uv run python scripts/fetch_ocr_models.py eng deu ukr
@@ -137,6 +143,23 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
+
+      # GitHub often refuses 31 downloads in a row. The script checks the digests either way.
+      - uses: actions/cache/restore@v6
+        id: models
+        with:
+          path: vendor/tessdata
+          key: ocr-models-${{ hashFiles('scripts/ocr_models.lock.json') }}
+
+      - name: Fetch all OCR models
+        run: uv run --locked --no-dev python scripts/fetch_ocr_models.py
+
+      # Only a complete folder, and before anything else can fail.
+      - uses: actions/cache/save@v6
+        if: steps.models.outputs.cache-hit != 'true'
+        with:
+          path: vendor/tessdata
+          key: ocr-models-${{ hashFiles('scripts/ocr_models.lock.json') }}
 
       - name: Build the Windows app
         run: .\scripts\build.ps1
