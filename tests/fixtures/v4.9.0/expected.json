@@ -1,0 +1,44 @@
+{
+ "requests": [
+  "0e8b4470f41b98b965f21081ca6c825bc3a3f3bfc29792c31fba8993a2875b63",
+  "bcf1bda3be323558ad51533a888fd384ec571b0db0f43b942a2f33526023acbf",
+  "c5d109f68b1680e64de3873fc16221871bbc1965e0b846e4682caa157b2a7838",
+  "d686be6816385df8316364e34e6c726d8f2aaa0850dccd4a0b69867e3282ee08",
+  "ddbf23a50ad422f5bcd1422440fd3da0ce278c31effaa0c30a684d04837fd4b3"
+ ],
+ "texts": {
+  "plain": [
+   "T The harbour was quiet, and I waited for the ferry.",
+   "T “You are late,” she said.",
+   "T Read the <hl id=\"1\">old timetable</hl> first.",
+   "T A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. "
+  ],
+  "literary": [
+   "Repaired",
+   "T “You are late,” she said.",
+   "T Read the <hl id=\"1\">old timetable</hl> first.",
+   "T A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. ",
+   "«Harbour» is an invented note",
+   "«Harbour» is an invented note",
+   "«Harbour» is an invented note"
+  ],
+  "deep": [
+   "T The harbour was quiet, and I waited for the ferry.",
+   "T “You are late,” she said.",
+   "T Read the <hl id=\"1\">old timetable</hl> first.",
+   "T A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. A long day ends. "
+  ]
+ },
+ "cache_keys": {
+  "plain, cloud_ai": "c79ff93bd5a36f9835b8e7b170fa51533bb37c0bd538462b7ee24092b6d8170e",
+  "plain, dlx": "25faddd595be17304f2281270e2a819cef775e8556e6a2a7587042b340148a58",
+  "plain, deepl": "52649431c4444f33f08384ac103cc9765fc967de7795d872cfe6a54cda2399cc",
+  "literary, cloud_ai": "3e5a319c1f974ba0f1b5a6ab6f47c8fdc55eefb7f23534457a39c9e0caa68bfa",
+  "literary, dlx": "bd960ea417bd9bdae5a71323cb671bbc0596f75c6b1d015907300a2c9673ee3a",
+  "literary, deepl": "097b592a3cd4622a03569aa82b984a4b2702aa04df2fc10c71e02ecb708bcd0b",
+  "deep, cloud_ai": "8152aba6db91c515c946154ddf923a5e171309ecb6c4efbbf340a89f242e5a2f",
+  "deep, dlx": "de0f3f0bc4d98fe87a5bfa716a28a5be5d1419a44c2f4bddafb56955859736bd",
+  "deep, deepl": "a12c38c04700f08924cdcbec15eeed743a5b9ee04eff9187268eaced3f6bb604",
+  "terms in DLX": "f48e9f2ff7ef761cb5bf3602d91a55110d98935676df98e932caf1cefd2d512e"
+ }
+}

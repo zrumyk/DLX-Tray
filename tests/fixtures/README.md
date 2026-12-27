@@ -20,6 +20,7 @@ fixtures in `tests/conftest.py`) **and** for manual checks: paste a file into th
 | `scanned_field_notes.pdf` | One raster-only page with visible text and no extractable text layer |
 | `harbor_plan.pptx` | Three slides made in PowerPoint: a link, a table, an image, a group, notes, a comment, a chart, an animation, a transition, a section and a footer |
 | `garden.xlsx` | Three sheets made in Excel: formulas, a name, a table, a pivot table, a chart, an image, a sparkline, notes, conditional formats, a list of choices and a cell in three styles |
+| `v4.9.0/` | The digests of the requests of v4.9.0 to Gemini, its cache keys, and its databases and backup with invented data. `tests/fakes/saved_data.py` wrote them and says how |
 
 The Office files were saved by Office itself. Remove the name, the account and the paths of the author from such a file first.
 
