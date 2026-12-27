@@ -23,7 +23,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 - Keep translations running in the Windows notification area when you minimize or close the window.
 - Translate selected text from any Windows application in a popup using a configurable global
   shortcut (`Ctrl+C` twice by default, or `Ctrl+Shift+<letter>`).
-  The popup uses DLX.
+  The popup opens beside the pointer and uses DLX. A text that is already in the target language goes to your second language.
+- Pause the shortcuts from the tray icon, and choose apps in which they do nothing.
 - Translate text on the screen in its place: press `Ctrl+Shift+Y` and select an area. The language of the text is found
   among 30, and you can choose it. The recognised text goes to DLX at once, unless the app is not sure about its language. PNG, JPG, and BMP images can be opened, dropped, or pasted, and nothing is sent before **Translate**. Their
   translation appears in the image, which can be enlarged. Recognition runs on your computer. The image is never sent, and it is
@@ -398,7 +399,8 @@ and maximum are 45,000.
 | `4.7.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.7.0) | Unsaved translations survive a shutdown, all text of Word files, the language of text in images, a backup, and a new look of Setup |
 | `4.8.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.8.0) | Several files at once, and translated text in the images of Word, PowerPoint, Excel, and PDF files |
 | `4.9.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.9.0) | AI with your own Gemini keys: six styles, notes beside the translation, the price before the click, and limits for the money |
-| `4.9.1` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | DLX starts again by itself after a failure, **Start DLX** in the status bar, and words for the price of a scan |
+| `4.9.1` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.9.1) | DLX starts again by itself after a failure, **Start DLX** in the status bar, and words for the price of a scan |
+| `4.10.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | A popup beside the pointer with a choice of language, a pause for the shortcuts, and apps without shortcuts |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 

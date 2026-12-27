@@ -1,14 +1,14 @@
-<!-- v4.9.1 -->
+<!-- v4.10.0 -->
 ## English
 
-- **DLX comes back by itself:** if DLX does not start or stops, the app starts it again up to three times. What is already translated stays.
-- **Start DLX:** if that does not help, this button appears at the bottom of the window. The app no longer says "DLX ready" when DLX has stopped.
-- **Lists of files wait** while DLX starts again and then go on.
-- **The price of a scan with AI:** with only a free key the app says "Free". With a paid key it says that the price is known after the text is read.
+- **A better popup for selected text:** it opens beside the pointer, and the main window stays usable. Choose another language in it, or press the shortcut on another text.
+- **A second language:** a text that is already in the target language goes to your second language, at first English. You can change it in the popup.
+- **The menu of the tray icon** starts a translation of a part of the screen and pauses the shortcuts.
+- **Apps without shortcuts:** choose them in Settings, for example a game.
 
 ## Українська
 
-- **DLX відновлюється сам:** якщо DLX не запустився або зупинився, програма запускає його знову, до трьох разів. Уже перекладене залишається.
-- **Кнопка «Запустити DLX»:** якщо це не допомогло, вона з'явиться внизу вікна. Програма більше не пише «DLX готовий», коли DLX зупинився.
-- **Список файлів чекає,** поки DLX запускається знову, а потім перекладається далі.
-- **Ціна скану з ШІ:** якщо у вас лише безкоштовний ключ, програма пише «Безкоштовно». Із платним вона каже, що ціна буде відома після читання тексту.
+- **Краще вікно для виділеного тексту:** воно відкривається біля вказівника, а головне вікно лишається доступним. У ньому можна вибрати іншу мову або натиснути комбінацію на іншому тексті.
+- **Друга мова:** текст, який уже написаний мовою перекладу, перекладається вашою другою мовою, спершу англійською. Її можна змінити в цьому вікні.
+- **Меню значка біля годинника** запускає переклад області екрана й призупиняє комбінації клавіш.
+- **Програми без комбінацій:** виберіть їх у налаштуваннях, наприклад гру.
