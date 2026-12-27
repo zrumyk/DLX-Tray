@@ -195,7 +195,7 @@ def test_only_the_file_that_works_has_waves(
         path.write_text("Harbour", encoding="utf-8")
     shell.open_files([QUrl.fromLocalFile(str(path)) for path in paths])
     queue = shell.files.queue
-    qtbot.waitUntil(lambda: [entry.state for entry in queue.entries] == ["waiting"] * 3)
+    qtbot.waitUntil(lambda: queue.waiting == 3 and not shell.is_busy)
     click(shell, "list_translate")
     qtbot.waitUntil(lambda: queue.entries[0].state == "working")
     QTest.qWait(30)
