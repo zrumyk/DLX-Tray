@@ -137,6 +137,11 @@ def test_report_names_every_project_error(tmp_path: Path) -> None:
         "Could not read deepl_api_key from Windows Credential Manager",
         "Could not update the stored Gemini keys",
         "Could not initialize single-instance control: OSError",
+        "Stored gemini_free_key in Windows Credential Manager",
+        "Removed deepl_api_key from Windows Credential Manager",
+        "gemini_paid_key was not in Windows Credential Manager any more",
+        "Keys at the start: DeepL none, free Gemini found, paid Gemini unreadable",
+        "Keys after another try: DeepL found, free Gemini none, paid Gemini none",
     ],
 )
 def test_report_keeps_fixed_application_messages(tmp_path: Path, message: str) -> None:
