@@ -971,8 +971,13 @@ class Shell(QObject):
         self._capture_waits = True
         self.dialog_changed.emit()
         # Hiding the window would play an animation and lose its place in front.
-        self.window.setOpacity(0)
+        self._show_windows(False)
         self._capture_timer.start()
+
+    def _show_windows(self, shown: bool) -> None:
+        self.window.setOpacity(shown)
+        if self._selection is not None:
+            self._selection.window.setOpacity(shown)
 
     @qt_property(bool, notify=dialog_changed)
     def capture_waits(self) -> bool:
@@ -1005,7 +1010,7 @@ class Shell(QObject):
             self._capture_waits = self._repeats_region = False
             self._repeated_pair = None
             self._capture_timer.stop()
-            self.window.setOpacity(1)
+            self._show_windows(True)
             self.dialog_changed.emit()
         self.capture.cancel()
         self.screen_translation.dismiss()
@@ -1022,7 +1027,7 @@ class Shell(QObject):
             else:
                 self.capture.start()
         finally:
-            self.window.setOpacity(1)
+            self._show_windows(True)
             self.dialog_changed.emit()
 
     @Slot()
@@ -2240,7 +2245,9 @@ class Shell(QObject):
     def _update_selection(self) -> None:
         if self._selection is not None:
             # A text sent to the AI mode now would have no place to go.
-            self._selection.controller.set_can_continue(not self.is_busy and not self._has_question)
+            self._selection.controller.set_can_continue(
+                not self.is_busy and not self.dialog_open and not self.is_closing
+            )
 
     @Slot()
     def _close_selection(self) -> None:

@@ -128,9 +128,9 @@ the pointer, and the main window stays usable.
 
 - The language of the text is detected. The translation goes into the target language of the main window. Choose another
   one at the top of the popup to translate the same text again.
-- A text that is already in the target language goes to your second language. At first that is English. Choose another one
-  in the popup, and it stays.
-- Press the shortcut again on another text, and the popup shows that one.
+- A text that is already in the target language goes to your second language, which takes two requests to DLX. At first
+  that is English, or Ukrainian if English is the target. Choose another one in the popup, and it stays.
+- Press the shortcut again on another text, and the popup shows that one. Inside the popup it only copies.
 - **Esc** closes the popup. Drag its first row to move it and its edges to resize it.
 
 In **Settings → General**, set **Selection hotkey** to `Ctrl+Shift` plus a Latin letter (for example,

@@ -289,7 +289,7 @@ def test_exit_closes_the_popup(shell: Shell, qtbot: QtBot) -> None:
         shell.target_languages,
         shell,
         cooldown_deadline=lambda: 0.0,
-        can_open_in_ai=False,
+        can_open_in_ai=lambda: False,
     )
     popup.translate("Text", Language.UK, Language.EN_US)
     shell.show_selection(popup)

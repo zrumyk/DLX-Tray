@@ -307,7 +307,7 @@ def _run_window(
             window.target_languages,
             window,
             cooldown_deadline=cooldown_deadline,
-            can_open_in_ai=gemini is not None,
+            can_open_in_ai=lambda: gemini is not None,
         )
         popup.second_chosen.connect(partial(save_language, "second_lang"))
         popup.translate(text, target, second)

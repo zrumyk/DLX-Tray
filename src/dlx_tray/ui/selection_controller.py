@@ -46,6 +46,8 @@ class SelectionController(QObject):
     changed = Signal()
     # A new message, without every second of a countdown.
     announced = Signal(str)
+    # A translation begins, so the last one goes away.
+    restarted = Signal()
     # The user chose another language for texts that are already in the target language.
     second_chosen = Signal(object)
     # Emitted once nothing runs any more. The value says whether to continue in AI mode.
@@ -59,7 +61,7 @@ class SelectionController(QObject):
         parent: QObject | None = None,
         *,
         cooldown_deadline: Callable[[], float],
-        can_open_in_ai: bool,
+        can_open_in_ai: Callable[[], bool],
     ) -> None:
         super().__init__(parent)
         self.document = QTextDocument(self)
@@ -143,13 +145,13 @@ class SelectionController(QObject):
     def term_hint(self) -> QObject:
         return self.hint
 
-    @qt_property(bool)
+    @qt_property(bool, notify=changed)
     def offers_ai(self) -> bool:
-        return self._can_open_in_ai
+        return self._can_open_in_ai()
 
     @qt_property(bool, notify=changed)
     def can_open_in_ai(self) -> bool:
-        return self._can_open_in_ai and self._can_continue and self._close_result is None
+        return self._can_open_in_ai() and self._can_continue and self._close_result is None
 
     @Slot()
     def copy(self) -> None:
@@ -206,6 +208,7 @@ class SelectionController(QObject):
         self._cooldown_timer.stop()
         self.document.clear()
         self.hint.show(())
+        self.restarted.emit()
         if self._thread is not None:
             # One request after the other, as DLX wants it.
             self._starts_again = True
@@ -318,6 +321,8 @@ class SelectionController(QObject):
 
     def _close(self, open_in_ai: bool) -> None:
         if self._close_result is not None:
+            # The end of the app counts more than the way to the AI mode.
+            self._close_result = self._close_result and open_in_ai
             return
         self._close_result = open_in_ai
         self._starts_again = False
@@ -335,7 +340,14 @@ class SelectionController(QObject):
         self._thread.wait()
         self._thread.deleteLater()
         self._thread = self._worker = None
-        if self._close_result is not None:
+        if self._close_result and not self._can_continue:
+            # The main window has begun something else. The text must not get lost.
+            self._close_result = None
+            self._translation_error = True
+            self._show(
+                self.tr("The main window is busy now. Open the text in AI later."), "problem"
+            )
+        elif self._close_result is not None:
             self.finished.emit(self._close_result)
         elif self._starts_again:
             self._starts_again = False

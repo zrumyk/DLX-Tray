@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
 // The translation of a selected text, above other apps and beside the pointer.
@@ -17,7 +18,8 @@ Window {
 
     width: 460
     height: 160
-    minimumWidth: 360
+    // The buttons of every state fit in both languages.
+    minimumWidth: 420
     minimumHeight: 110
     title: qsTr("Selection translation")
     color: Theme.surface
@@ -37,6 +39,11 @@ Window {
 
         function onAnnounced(message: string): void {
             body.Accessible.announce(message);
+        }
+        function onRestarted(): void {
+            // The button or the text with the focus goes away.
+            if (!languages.activeFocus)
+                closing.forceActiveFocus();
         }
     }
     ColumnLayout {
@@ -62,7 +69,11 @@ Window {
                 spacing: Theme.gap
 
                 LanguageHeading {
+                    id: languages
                     objectName: "selection_target"
+                    // The list is higher than this window.
+                    popup.popupType: Popup.Window
+                    popup.objectName: "selection_languages"
                     label: qsTr("Target language")
                     model: root.controller.languages
                     code: root.controller.target_code
@@ -193,21 +204,20 @@ Window {
             Layout.leftMargin: Theme.gapMedium
             Layout.rightMargin: Theme.gapMedium
         }
-        RowLayout {
+        // A second line takes what does not fit, from the right.
+        Flow {
+            Layout.fillWidth: true
             Layout.margins: Theme.gapMedium
             Layout.topMargin: Theme.gapSmall
+            layoutDirection: Qt.RightToLeft
             spacing: Theme.gap
 
-            Item {
-                Layout.fillWidth: true
-            }
-            ActionButton {
-                objectName: "selection_ai"
-                visible: root.controller.offers_ai
-                enabled: root.controller.can_open_in_ai
-                leadsToAi: true
-                text: qsTr("Open in AI")
-                onClicked: root.controller.open_in_ai()
+            CopyButton {
+                objectName: "selection_copy"
+                visible: !root.controller.has_failed || root.controller.can_copy
+                enabled: root.controller.can_copy
+                primary: !root.controller.has_failed
+                onCopyRequested: root.controller.copy()
             }
             ActionButton {
                 objectName: "selection_retry"
@@ -217,12 +227,13 @@ Window {
                 text: qsTr("Try again")
                 onClicked: root.controller.retry()
             }
-            CopyButton {
-                objectName: "selection_copy"
-                visible: !root.controller.has_failed || root.controller.can_copy
-                enabled: root.controller.can_copy
-                primary: !root.controller.has_failed
-                onCopyRequested: root.controller.copy()
+            ActionButton {
+                objectName: "selection_ai"
+                visible: root.controller.offers_ai
+                enabled: root.controller.can_open_in_ai
+                leadsToAi: true
+                text: qsTr("Open in AI")
+                onClicked: root.controller.open_in_ai()
             }
         }
     }
