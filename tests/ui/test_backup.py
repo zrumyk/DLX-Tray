@@ -541,10 +541,14 @@ def test_a_failed_restore_opens_the_window_of_a_start_in_the_tray(
         shell.exit_application()
 
     QTimer.singleShot(0, look)
-    QTimer.singleShot(20_000, qapp.quit)
+    # Left alone, it would end the loops of a later test.
+    timeout = QTimer(singleShot=True, interval=20_000)
+    timeout.timeout.connect(qapp.quit)
+    timeout.start()
     settings = Settings(dlx_mode="official_only", selection_hotkey="")
     with app.ExitStack() as stack:
         app._run_window(qapp, settings, stack, start_in_tray=True)
+    timeout.stop()
     assert seen == [True]
 
 
