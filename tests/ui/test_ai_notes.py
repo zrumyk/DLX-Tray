@@ -413,7 +413,7 @@ def test_a_file_and_a_list_show_their_notes(
     shell.close_file()
     shell.open_files(urls)
     queue = shell.files.queue
-    qtbot.waitUntil(lambda: [entry.state for entry in queue.entries] == ["waiting"] * 2)
+    qtbot.waitUntil(lambda: queue.waiting == 2 and not shell.is_busy)
     click(shell, "list_translate")
     qtbot.waitUntil(lambda: [entry.state for entry in queue.entries] == ["done"] * 2)
     first, second = (entry.key for entry in queue.entries)
