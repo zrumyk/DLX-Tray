@@ -3313,6 +3313,10 @@
         <translation>Скасування…</translation>
     </message>
     <message>
+        <source>The main window is busy now. Open the text in AI later.</source>
+        <translation>Головне вікно зараз зайняте. Відкрийте текст у ШІ пізніше.</translation>
+    </message>
+    <message>
         <source>Translation complete.</source>
         <translation>Переклад завершено.</translation>
     </message>
@@ -3328,12 +3332,28 @@
         <translation>Переклад виділеного тексту</translation>
     </message>
     <message>
+        <source>Target language</source>
+        <translation>Мова перекладу</translation>
+    </message>
+    <message>
+        <source>Detected: %1</source>
+        <translation>Визначено мову: %1</translation>
+    </message>
+    <message>
+        <source>The text is already in the target language, so it goes to your second one.</source>
+        <translation>Текст уже мовою перекладу, тому перекладено вашою другою мовою.</translation>
+    </message>
+    <message>
         <source>Translation</source>
         <translation>Переклад</translation>
     </message>
     <message>
         <source>Open in AI</source>
         <translation>Відкрити в ШІ</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Повторити</translation>
     </message>
     <message>
         <source>Close</source>

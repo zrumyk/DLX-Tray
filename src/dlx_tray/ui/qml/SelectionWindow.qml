@@ -1,19 +1,30 @@
+pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
+// The translation of a selected text, above other apps and beside the pointer.
 Window {
     id: root
 
     required property var controller
+    // Places, moves and resizes the window.
+    required property var frame
+    // Windows 11 cuts the corners.
+    property bool rounded: false
+    readonly property int mostHeight: 420
+    readonly property real wantedHeight: Math.min(mostHeight, body.implicitHeight)
+    property Item resting: closeButton
+    onWantedHeightChanged: if (visible) frame.fit()
 
-    width: controller.offers_ai ? 580 : 480
-    height: 280
-    minimumWidth: 480
-    minimumHeight: 220
+    width: 460
+    height: 160
+    // The buttons of every state fit in both languages.
+    minimumWidth: 420
+    minimumHeight: 110
     title: qsTr("Selection translation")
     color: Theme.surface
-    flags: Qt.Dialog | Qt.WindowStaysOnTopHint
-    modality: Qt.ApplicationModal
+    flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
     // The owner hides the window when the translation has stopped.
     onClosing: close => {
         close.accepted = false;
@@ -30,6 +41,14 @@ Window {
         function onAnnounced(message: string): void {
             body.Accessible.announce(message);
         }
+        function onRestarted(): void {
+            // The button or the text with the focus goes away.
+            if (!languages.activeFocus) {
+                // No button, which a second press of the key would use.
+                body.forceActiveFocus();
+                root.resting = body;
+            }
+        }
     }
     ColumnLayout {
         id: body
@@ -38,10 +57,91 @@ Window {
         Accessible.role: Accessible.Dialog
         Accessible.name: root.title
 
+        Item {
+            Layout.fillWidth: true
+            implicitHeight: head.implicitHeight + Theme.gap
+
+            DragHandler {
+                target: null
+                onActiveChanged: if (active) root.frame.move()
+            }
+            RowLayout {
+                id: head
+                x: Theme.gap
+                y: Theme.gap
+                width: parent.width - 2 * x
+                spacing: Theme.gap
+
+                LanguageHeading {
+                    id: languages
+                    objectName: "selection_target"
+                    // The list is higher than this window.
+                    popup.popupType: Popup.Window
+                    popup.objectName: "selection_languages"
+                    popup.onAboutToShow: {
+                        const place = root.frame.place_list(mapToItem(null, 0, 0).y, height);
+                        listTop = place.x;
+                        mostListHeight = place.y;
+                    }
+                    label: qsTr("Target language")
+                    model: root.controller.languages
+                    code: root.controller.target_code
+                    most: root.width * 0.6
+                    onChosen: code => root.controller.choose_language(code)
+                }
+                ElidedText {
+                    objectName: "selection_source"
+                    Layout.fillWidth: true
+                    text: root.controller.detected_name && !root.controller.is_redirected ? qsTr("Detected: %1").arg(root.controller.detected_name) : ""
+                    color: Theme.muted
+                    font.pixelSize: Theme.noteText
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
+                ActionButton {
+                    id: closeButton
+                    objectName: "selection_close"
+                    quiet: true
+                    implicitWidth: 34
+                    hint: qsTr("Close")
+                    focus: true
+                    onClicked: root.controller.close()
+
+                    Icon {
+                        anchors.centerIn: parent
+                        size: 11
+                        text: "\uE8BB"
+                    }
+                }
+            }
+        }
+        RowLayout {
+            visible: root.controller.is_redirected
+            Layout.leftMargin: Theme.gapLarge
+            Layout.rightMargin: Theme.gapLarge
+            spacing: Theme.gap
+
+            Icon {
+                size: 13
+                text: "\uE946"
+                color: Theme.muted
+            }
+            ThemedText {
+                objectName: "selection_redirected"
+                Layout.fillWidth: true
+                text: qsTr("The text is already in the target language, so it goes to your second one.")
+                color: Theme.muted
+                font.pixelSize: Theme.noteText
+                wrapMode: Text.Wrap
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+        }
         RowLayout {
             visible: root.controller.tone === "problem"
             Layout.margins: Theme.gapLarge
-            Layout.bottomMargin: 0
+            Layout.topMargin: Theme.gap
+            Layout.bottomMargin: Theme.gap
             spacing: Theme.gap
 
             Icon {
@@ -55,46 +155,55 @@ Window {
                 Layout.fillWidth: true
                 text: root.controller.message
                 wrapMode: Text.Wrap
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
             }
         }
-        ElidedText {
-            objectName: "selection_language"
-            visible: root.controller.translates && text
+        ColumnLayout {
+            visible: root.controller.tone === "wait"
             Layout.fillWidth: true
             Layout.margins: Theme.gapLarge
-            Layout.bottomMargin: 0
-            text: root.controller.target_name
-            font.family: Theme.displayFont
-            font.pixelSize: Theme.readingText
-            font.weight: Font.DemiBold
-            Accessible.role: Accessible.StaticText
-            Accessible.name: text
+            Layout.topMargin: Theme.gap
+            spacing: Theme.gapMedium
+
+            ThemedText {
+                objectName: "selection_status"
+                Layout.fillWidth: true
+                text: root.controller.message
+                color: Theme.muted
+                elide: Text.ElideRight
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+            ProgressLine {
+                Layout.fillWidth: true
+                visible: root.controller.is_running
+                // A selection is one request, so nothing can be counted.
+                operations: ({
+                        value: 0,
+                        maximum: 0
+                    })
+            }
         }
         TextPane {
+            id: pane
             objectName: "selection_pane"
-            visible: root.controller.translates
+            visible: root.controller.can_copy
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: 40
+            Layout.preferredHeight: textHeight
             label: qsTr("Translation")
             placeholder: ""
             editorName: "selection_text"
+            upperMargin: Theme.gap
             readOnly: true
-            Component.onCompleted: if (visible) takeFocus()
+            // Only from the place where the focus waits for it.
+            onVisibleChanged: if (visible && root.resting.focus) takeFocus()
         }
         Item {
-            visible: !root.controller.translates
+            visible: !pane.visible
             Layout.fillHeight: true
-        }
-        ProgressLine {
-            visible: root.controller.is_running
-            Layout.fillWidth: true
-            Layout.leftMargin: Theme.gapLarge
-            Layout.rightMargin: Theme.gapLarge
-            // A selection is one request, so nothing can be counted.
-            operations: ({
-                    value: 0,
-                    maximum: 0
-                })
         }
         TermHint {
             hint: root.controller.term_hint
@@ -104,26 +213,20 @@ Window {
             Layout.leftMargin: Theme.gapMedium
             Layout.rightMargin: Theme.gapMedium
         }
-        RowLayout {
+        // A second line takes what does not fit.
+        Flow {
+            id: buttons
+
+            readonly property real whole: [ai, retry, copy].filter(button => button.visible).reduce((sum, button) => sum + button.width + spacing, -spacing)
+
+            Layout.alignment: Qt.AlignRight
             Layout.margins: Theme.gapMedium
-            Layout.leftMargin: Theme.gapLarge
+            Layout.topMargin: Theme.gapSmall
+            Layout.preferredWidth: Math.min(whole, root.width - 2 * Theme.gapMedium)
             spacing: Theme.gap
 
-            Icon {
-                visible: status.text
-                size: 13
-                text: root.controller.tone === "done" ? "\uE73E" : "\uE916"
-                color: root.controller.tone === "done" ? Theme.accent : Theme.warn
-            }
-            ElidedText {
-                id: status
-                objectName: "selection_status"
-                Layout.fillWidth: true
-                text: root.controller.tone === "problem" ? "" : root.controller.message
-                color: Theme.muted
-                font.pixelSize: Theme.noteText
-            }
             ActionButton {
+                id: ai
                 objectName: "selection_ai"
                 visible: root.controller.offers_ai
                 enabled: root.controller.can_open_in_ai
@@ -132,18 +235,69 @@ Window {
                 onClicked: root.controller.open_in_ai()
             }
             ActionButton {
-                objectName: "selection_close"
-                text: qsTr("Close")
-                focus: !root.controller.translates
-                onClicked: root.controller.close()
+                id: retry
+                objectName: "selection_retry"
+                visible: root.controller.has_failed
+                enabled: root.controller.can_retry
+                primary: true
+                text: qsTr("Try again")
+                onClicked: root.controller.retry()
             }
             CopyButton {
+                id: copy
                 objectName: "selection_copy"
-                visible: root.controller.translates
+                visible: !root.controller.has_failed || root.controller.can_copy
                 enabled: root.controller.can_copy
-                primary: true
+                primary: !root.controller.has_failed
                 onCopyRequested: root.controller.copy()
             }
         }
+    }
+    Rectangle {
+        anchors.fill: parent
+        color: "transparent"
+        radius: root.rounded ? 8 : 0
+        border.color: Theme.control
+    }
+
+    // The edges, which a window without the frame of Windows does not have.
+    component Edge: MouseArea {
+        required property int edges
+        acceptedButtons: Qt.LeftButton
+        onPressed: root.frame.resize(edges)
+    }
+    Edge {
+        width: 5
+        height: parent.height
+        edges: Qt.LeftEdge
+        cursorShape: Qt.SizeHorCursor
+    }
+    Edge {
+        anchors.right: parent.right
+        width: 5
+        height: parent.height
+        edges: Qt.RightEdge
+        cursorShape: Qt.SizeHorCursor
+    }
+    Edge {
+        width: parent.width
+        height: 5
+        edges: Qt.TopEdge
+        cursorShape: Qt.SizeVerCursor
+    }
+    Edge {
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: 5
+        edges: Qt.BottomEdge
+        cursorShape: Qt.SizeVerCursor
+    }
+    Edge {
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        width: 12
+        height: 12
+        edges: Qt.RightEdge | Qt.BottomEdge
+        cursorShape: Qt.SizeFDiagCursor
     }
 }

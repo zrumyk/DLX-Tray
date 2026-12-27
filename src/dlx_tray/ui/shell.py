@@ -969,8 +969,13 @@ class Shell(QObject):
         self._capture_waits = True
         self.dialog_changed.emit()
         # Hiding the window would play an animation and lose its place in front.
-        self.window.setOpacity(0)
+        self._show_windows(False)
         self._capture_timer.start()
+
+    def _show_windows(self, shown: bool) -> None:
+        self.window.setOpacity(shown)
+        if self._selection is not None:
+            self._selection.window.setOpacity(shown)
 
     @qt_property(bool, notify=dialog_changed)
     def capture_waits(self) -> bool:
@@ -1003,7 +1008,7 @@ class Shell(QObject):
             self._capture_waits = self._repeats_region = False
             self._repeated_pair = None
             self._capture_timer.stop()
-            self.window.setOpacity(1)
+            self._show_windows(True)
             self.dialog_changed.emit()
         self.capture.cancel()
         self.screen_translation.dismiss()
@@ -1020,7 +1025,7 @@ class Shell(QObject):
             else:
                 self.capture.start()
         finally:
-            self.window.setOpacity(1)
+            self._show_windows(True)
             self.dialog_changed.emit()
 
     @Slot()
@@ -1288,11 +1293,6 @@ class Shell(QObject):
     @qt_property(QObject)
     def image_term_changes(self) -> QObject:
         return self._image_term_changes
-
-    @property
-    def target_name(self) -> str:
-        """The language that a selection is translated into."""
-        return self._language_names[self.selected_languages[1]]
 
     @qt_property(str, notify=file_changed)
     def file_target(self) -> str:
@@ -1592,7 +1592,6 @@ class Shell(QObject):
             self._has_question
             or bool(self.updates.stage)
             or bool(self.backups.stage)
-            or self._selection is not None
             or self._capture_waits
             or self.capture.is_active
             or self._left_shown
@@ -2213,14 +2212,25 @@ class Shell(QObject):
         self._selection.window.installEventFilter(self._focus_frames)
         # The signal can come from a handler of the window that is to be deleted.
         controller.finished.connect(self._close_selection, Qt.ConnectionType.QueuedConnection)
+        self._update_selection()
         self._selection.show()
-        self.dialog_changed.emit()
+
+    @property
+    def selection_active(self) -> bool:
+        """Whether the user works in the popup."""
+        return self._selection is not None and self._selection.is_active
+
+    def raise_selection(self) -> None:
+        if self._selection is not None:
+            self._selection.activate()
 
     @Slot()
     def _update_selection(self) -> None:
         if self._selection is not None:
             # A text sent to the AI mode now would have no place to go.
-            self._selection.controller.set_can_continue(not self.is_busy and not self._has_question)
+            self._selection.controller.set_can_continue(
+                not self.is_busy and not self.dialog_open and not self.is_closing
+            )
 
     @Slot()
     def _close_selection(self) -> None:
@@ -2228,7 +2238,6 @@ class Shell(QObject):
         if selection is not None:
             selection.release()
             selection.controller.deleteLater()
-        self.dialog_changed.emit()
         proceed, self._after_selection = self._after_selection, None
         if proceed is not None:
             proceed()
@@ -2283,11 +2292,8 @@ class Shell(QObject):
         window = self.window
         window.setWindowStates(window.windowStates() & ~Qt.WindowState.WindowMinimized)
         window.setVisible(True)
-        if self._selection is not None:
-            self._selection.activate()
-        else:
-            window.raise_()
-            window.requestActivate()
+        window.raise_()
+        window.requestActivate()
 
     @Slot()
     def exit_application(self) -> None:

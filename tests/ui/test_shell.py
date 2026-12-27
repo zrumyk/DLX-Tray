@@ -284,10 +284,16 @@ def test_tray_hides_restores_and_exits(
 
 def test_exit_closes_the_popup(shell: Shell, qtbot: QtBot) -> None:
     popup = SelectionController(
-        None, "Starting DLX…", shell, cooldown_deadline=lambda: 0.0, can_open_in_ai=False
+        lambda _text, _target, _second: None,
+        lambda: "Starting DLX…",
+        shell.target_languages,
+        shell,
+        cooldown_deadline=lambda: 0.0,
+        can_open_in_ai=lambda: False,
     )
+    popup.translate("Text", Language.UK, Language.EN_US)
     shell.show_selection(popup)
-    assert QGuiApplication.modalWindow() is not None
+    assert shell._selection is not None and shell._selection.window.isVisible()
     with qtbot.waitSignal(shell.closed):
         shell.exit_application()
 

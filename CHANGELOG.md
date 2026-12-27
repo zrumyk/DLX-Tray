@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **A better popup for selected text.** It opens beside the pointer, always wholly on that screen, and grows with the text. The main window stays usable.
+  Choose another language in the popup to translate the same text again, press the shortcut on another text to replace it, and use **Try again** after a problem.
+- A selected text that is already in the target language goes to your second language: the last one you chose for this in the popup, at first English. That takes two requests to DLX.
+
+### Changed
+- The popup detects the language of the text and no longer uses the source language of the main window.
+
 ### Removed
 - The self-hosted Cloud AI server is no longer in the source code. The app has not used it since AI works with your own Gemini key.
 

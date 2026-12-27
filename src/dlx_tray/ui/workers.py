@@ -426,3 +426,44 @@ class TranslationWorker(QObject):
 
 
 type Worker = TranslationWorker | FileIOWorker | TermExtractionWorker
+
+
+class SelectionWorker(TranslationWorker):
+    """Translate a selected text, into the second language if it needs no translation."""
+
+    redirected = Signal()
+
+    def __init__(
+        self,
+        job: TranslationJob,
+        text: str,
+        target: Language,
+        second: Language | None,
+        open_history: Callable[[], HistoryStore] | None = None,
+    ) -> None:
+        super().__init__(job, text, Language.AUTO, target, Formality.DEFAULT, open_history)
+        self._second = second
+
+    def _translate_text(self, text: str, on_progress: ProgressCallback) -> JobResult:
+        result = super()._translate_text(text, on_progress)
+        if (
+            self._second is None
+            or result.cancelled
+            or result.error is not None
+            or not _is_already_in(self._target, text, result)
+        ):
+            return result
+        # The history gets only the translation that the user sees.
+        self._target = self._second
+        self.redirected.emit()
+        return super()._translate_text(text, on_progress)
+
+
+def _is_already_in(target: Language, text: str, result: JobResult) -> bool:
+    unchanged = result.text.split() == text.split()
+    detected = result.detected_source
+    if detected is None:
+        return unchanged
+    # The scripts of Chinese and the two kinds of Portuguese differ, so such a text can need one.
+    differs = target.is_regional and target.base in (Language.ZH, Language.PT)
+    return detected.base is target.base and (unchanged or not differs)
