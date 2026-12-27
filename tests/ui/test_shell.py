@@ -262,9 +262,14 @@ def test_tray_hides_restores_and_exits(
     # Windows reports both states for a minimized window that was maximized.
     window.showMaximized()
     window.setWindowStates(window.windowStates() | Qt.WindowState.WindowMinimized)
-    qtbot.waitUntil(lambda: not window.isVisible())
+    QTest.qWait(50)
+    # Only a visible window has its place in the taskbar.
+    assert window.isVisible() and not shell.is_closed
+    assert not window.close()
+    assert not window.isVisible() and not shell.is_closed
     shell.restore_from_tray()
     assert window.isVisible() and shell.isMaximized()
+    assert not window.windowStates() & Qt.WindowState.WindowMinimized
     assert not window.close()
     assert not window.isVisible() and not shell.is_closed
     tray = shell.findChild(QSystemTrayIcon)
@@ -280,6 +285,13 @@ def test_tray_hides_restores_and_exits(
     finally:
         timeout.stop()
     assert shell.is_closed and not tray.isVisible()
+
+
+def test_a_question_brings_a_minimized_window_back(shell: Shell) -> None:
+    shell.window.showMinimized()
+    shell._ask("Question", "Text", "Accept", lambda _accepted, _option: None)
+    assert not shell.window.windowStates() & Qt.WindowState.WindowMinimized
+    shell.answer_question(False, False)
 
 
 def test_exit_closes_the_popup(shell: Shell, qtbot: QtBot) -> None:
