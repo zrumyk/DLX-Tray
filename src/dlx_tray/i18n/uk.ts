@@ -4082,6 +4082,10 @@
         <translation>DLX зупинився. Запускаю знову…</translation>
     </message>
     <message>
+        <source>DLX did not start. Trying again…</source>
+        <translation>DLX не запустився. Пробую знову…</translation>
+    </message>
+    <message>
         <source>DLX did not start</source>
         <translation>DLX не запустився</translation>
     </message>

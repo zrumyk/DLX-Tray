@@ -420,6 +420,7 @@ class Shell(QObject):
         self.exit_action.triggered.connect(self.exit_application)
         self._tray: TrayIcon | None = None
         self._selection_status = ""
+        self._dlx_returns = False
         self._close_pending = False
         self._exit_requested = False
         # A closing window waits for the work of a page.
@@ -665,6 +666,7 @@ class Shell(QObject):
         self.files.queue.start(
             make_worker,
             self.translation.languages,
+            (lambda: False) if self.ai_mode else lambda: self._dlx_returns,
         )
 
     @Slot()
@@ -2167,6 +2169,11 @@ class Shell(QObject):
             can_add_api_key=can_add_api_key,
             select_job=select_job,
         )
+
+    def set_dlx_returns(self, returns: bool) -> None:
+        """Say whether DLX is about to answer, so that a list of files waits for it."""
+        self._dlx_returns = returns
+        self.files.queue.service_changed()
 
     def set_ai_prices(self, translator: GeminiTranslator | None, limits: GeminiLimits) -> None:
         self.prices.set_source(translator, limits)

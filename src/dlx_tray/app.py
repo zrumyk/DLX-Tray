@@ -371,8 +371,8 @@ def _run_window(
         elif settings.dlx_mode == "official_only":
             translator = official
         elif dlx_comes_back():
-            # Only a queue that already runs asks now. Its retries meet the new server.
-            translator = dlx
+            # A short failure of DLX must not use the quota of the user's key.
+            translator = None
         elif settings.dlx_mode == "dlx_only":
             translator = running_dlx()
         elif (server := running_dlx()) is not None and official is not None:
@@ -403,7 +403,7 @@ def _run_window(
 
     def refresh_job(*, by_switch: bool = False) -> None:
         nonlocal job
-        requires_settings = waits = False
+        requires_settings = False
         if not window.ai_mode and settings.dlx_mode == "official_only":
             requires_settings = official is None
             status = (
@@ -420,8 +420,7 @@ def _run_window(
             )
         else:
             status = dlx_status
-            waits = dlx_comes_back()
-        job = None if waits else select_job(DEFAULT_TRANSLATION_OPTIONS, window.ai_mode)
+        job = select_job(DEFAULT_TRANSLATION_OPTIONS, window.ai_mode)
         window.translation.set_dlx_status(dlx_status)
         window.status.offer_dlx_start(
             dlx_connection == "unavailable" and uses_dlx() and not window.ai_mode
@@ -468,6 +467,7 @@ def _run_window(
         window.set_glossary_provider(gemini, settings.term_extraction_budget)
         window.set_ai_prices(gemini, gemini_limits())
         window.set_selection_status(dlx_status if settings.selection_hotkey else "")
+        window.set_dlx_returns(settings.dlx_mode != "official_only" and dlx_comes_back())
 
     window.mode_changed.connect(partial(refresh_job, by_switch=True))
 
@@ -689,7 +689,9 @@ def _run_window(
         dlx_status = {
             "starting": QCoreApplication.translate("Startup", "Starting DLX…"),
             "ready": QCoreApplication.translate("Startup", "DLX ready"),
-            "restarting": QCoreApplication.translate("Startup", "DLX stopped. Starting it again…"),
+            "restarting": QCoreApplication.translate("Startup", "DLX stopped. Starting it again…")
+            if dlx is not None
+            else QCoreApplication.translate("Startup", "DLX did not start. Trying again…"),
         }.get(state, QCoreApplication.translate("Startup", "DLX did not start"))
         refresh_job()
 

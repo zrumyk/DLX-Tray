@@ -41,6 +41,7 @@ from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.settings_page import SettingsPage
 from dlx_tray.ui.shell import Shell
 
+TRYING = "DLX did not start. Trying again…"
 STOPPED = "DLX stopped. Starting it again…"
 GONE = "DLX did not start"
 
@@ -203,7 +204,9 @@ def test_a_server_that_keeps_ending_is_given_up(
     server.wait()
 
 
-def test_a_server_that_nobody_needs_stays_off_until_it_is_needed(qtbot: QtBot) -> None:
+def test_a_server_that_nobody_needs_stays_off_until_it_is_needed(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
     needed = True
     process = Mock(spec=DLXProcess)
     server = DlxServer(process, lambda: needed)
@@ -218,6 +221,7 @@ def test_a_server_that_nobody_needs_stays_off_until_it_is_needed(qtbot: QtBot) -
     server.start()
     qtbot.waitUntil(lambda: server.state == "ready")
     # The mode can also change during the pause.
+    monkeypatch.setattr(dlx_server, "RESTART_PAUSES", (0.5,))
     process.is_running.return_value = False
     qtbot.waitUntil(lambda: server.state == "restarting")
     needed = False
@@ -252,7 +256,7 @@ def test_a_failed_start_is_repeated_and_the_button_helps_after_the_last_one(
         write(shell, "Hello")
         button = item(shell, "start_dlx")
         assert _status(shell) == "Starting DLX…" and not button.isVisible()
-        _wait_for(shell, qtbot, STOPPED)
+        _wait_for(shell, qtbot, TRYING)
         assert not button.isVisible() and not item(shell, "translate").isEnabled()
         _wait_for(shell, qtbot, GONE)
         assert process.starts == 4 and button.isVisible()
@@ -358,6 +362,15 @@ def test_the_popup_names_the_way_to_start_dlx(
     run_shell(Settings(), check)
 
 
+def _official(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    answer = requests.Response()
+    answer.status_code = 200
+    answer._content = b'{"translations":[{"text":"Official","detected_source_language":"en"}]}'
+    official = Mock(return_value=answer)
+    monkeypatch.setattr(requests.Session, "send", official)
+    return official
+
+
 def _lose(marker: str) -> Callable[[list[str], str], str]:
     """Lose the first request with ``marker``. The test ends the server then."""
     lost = count()
@@ -441,6 +454,87 @@ def test_a_list_of_files_goes_on_with_the_new_server(
     ]
 
 
+@pytest.mark.parametrize("returns", [True, False], ids=["returns", "gone"])
+def test_the_next_file_waits_for_dlx_and_then_takes_the_official_api(
+    run_shell: RunShell,
+    qtbot: QtBot,
+    process: ScriptedProcess,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    returns: bool,
+) -> None:
+    """DLX never ran, the list uses the key, and the user presses Start DLX meanwhile."""
+    paths = [tmp_path / f"{name}.txt" for name in ("one", "two")]
+    for path in paths:
+        path.write_text(f"Text {path.stem}", encoding="utf-8")
+    process.failures = 4
+    official = _official(monkeypatch)
+    release, asked = Event(), Event()
+    answer = official.return_value
+
+    def send(*_args: object, **_options: object) -> requests.Response:
+        asked.set()
+        assert release.wait(10)
+        return answer
+
+    official.side_effect = send
+
+    def check(shell: Shell) -> None:
+        _wait_for(shell, qtbot, GONE)
+        open_page(shell, "files")
+        shell.files.open_all(paths)
+        queue = shell.files.queue
+        qtbot.waitUntil(lambda: [entry.state for entry in queue.entries] == ["waiting"] * 2)
+        qtbot.waitUntil(lambda: shell.translation.can_start)
+        shell._translate_queue()
+        qtbot.waitUntil(asked.is_set)
+        process.gate.clear()
+        process.failures = 0 if returns else 99
+        click(shell, "start_dlx")
+        release.set()
+        qtbot.waitUntil(lambda: queue.entries[0].state == "done")
+        qtbot.wait(150)
+        assert queue.running and queue.entries[1].state == "waiting"
+        process.gate.set()
+        qtbot.waitUntil(lambda: not queue.running)
+        assert [entry.state for entry in queue.entries] == ["done"] * 2
+        queue.discard(None)
+
+    run_shell(Settings.model_validate({"deepl_api_key": "invented:fx"}), check)
+    assert official.call_count == (1 if returns else 2)
+    assert process.sent == ([(5, ["Text two"])] if returns else [])
+
+
+def test_a_list_without_another_service_stops_with_the_last_start(
+    run_shell: RunShell, qtbot: QtBot, process: ScriptedProcess, tmp_path: Path
+) -> None:
+    paths = [tmp_path / f"{name}.txt" for name in ("one", "two")]
+    for path in paths:
+        path.write_text(f"Text {path.stem}", encoding="utf-8")
+
+    def check(shell: Shell) -> None:
+        _wait_for(shell, qtbot, "DLX ready")
+        process.gate.clear()
+        process.failures = 99
+        open_page(shell, "files")
+        shell.files.open_all(paths)
+        queue = shell.files.queue
+        qtbot.waitUntil(lambda: [entry.state for entry in queue.entries] == ["waiting"] * 2)
+        qtbot.waitUntil(lambda: shell.translation.can_start)
+        process.crash()
+        _wait_for(shell, qtbot, STOPPED)
+        shell.files.queue.start(
+            lambda _source: None, shell.translation.languages, lambda: shell._dlx_returns
+        )
+        assert queue.running
+        process.gate.set()
+        qtbot.waitUntil(lambda: not queue.running)
+        assert _status(shell) == GONE and queue.note_warns
+        assert [entry.state for entry in queue.entries] == ["waiting"] * 2
+
+    run_shell(Settings(), check)
+
+
 def test_a_cooldown_survives_the_restart(
     run_shell: RunShell, qtbot: QtBot, process: ScriptedProcess
 ) -> None:
@@ -469,11 +563,7 @@ def test_the_key_of_the_user_is_not_spent_while_dlx_comes_back(
     process: ScriptedProcess,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    answer = requests.Response()
-    answer.status_code = 200
-    answer._content = b'{"translations":[{"text":"Official","detected_source_language":"en"}]}'
-    official = Mock(return_value=answer)
-    monkeypatch.setattr(requests.Session, "send", official)
+    official = _official(monkeypatch)
 
     def check(shell: Shell) -> None:
         _wait_for(shell, qtbot, "DLX ready")

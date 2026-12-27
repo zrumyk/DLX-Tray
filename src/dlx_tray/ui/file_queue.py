@@ -192,6 +192,9 @@ class FileQueue(QObject):
         # The file that is read or translated now.
         self._current: _Entry | None = None
         self._runs = False
+        # Whether the service of the queue comes back soon, and whether the next file waits for it.
+        self._service_returns: Callable[[], bool] = lambda: False
+        self._holds = False
         # What becomes of the present file if its worker ends without a translation.
         self._outcome: State = "cancelled"
         self._pauses = 0
@@ -544,11 +547,17 @@ class FileQueue(QObject):
 
     # Work
 
-    def start(self, make_worker: MakeWorker, languages: Languages) -> None:
+    def start(
+        self,
+        make_worker: MakeWorker,
+        languages: Languages,
+        service_returns: Callable[[], bool] = lambda: False,
+    ) -> None:
         """Translate every waiting file with the languages and the glossaries of now."""
         if self._operations.is_busy or not self.waiting:
             return
         self._make_worker, self._languages = make_worker, languages
+        self._service_returns = service_returns
         self._runs = True
         self._stopped_by_limit = False
         self._silent = 0
@@ -599,6 +608,11 @@ class FileQueue(QObject):
         if not self._cancels_one:
             self.halt()
 
+    def service_changed(self) -> None:
+        """Begin with the file that waited for the service."""
+        if self._holds:
+            self._go_on(None)
+
     @Slot(object)
     def _go_on(self, worker: object) -> None:
         """Begin with the next file as soon as the one before is over."""
@@ -616,7 +630,9 @@ class FileQueue(QObject):
         if self._runs:
             entry = next((entry for entry in self.entries if entry.state == "waiting"), None)
             if entry is not None:
-                self._translate(entry)
+                self._holds = self._service_returns()
+                if not self._holds:
+                    self._translate(entry)
                 return
             self._runs = False
         self.changed.emit()
