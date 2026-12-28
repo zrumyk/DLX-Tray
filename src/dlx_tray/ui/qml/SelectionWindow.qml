@@ -171,7 +171,7 @@ Window {
                 Layout.fillWidth: true
                 text: root.controller.message
                 color: Theme.muted
-                elide: Text.ElideRight
+                wrapMode: Text.Wrap
                 Accessible.role: Accessible.StaticText
                 Accessible.name: text
             }

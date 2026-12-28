@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **The popup waits for DLX.** A text that you select while DLX starts or comes back is translated by itself as soon as DLX is ready. Meanwhile you can select another text, choose another language, or close the popup.
+
 ### Fixed
 - **DLX that hangs is started again.** If a translation gets no answer, the app asks DLX on your computer for a sign of life. If there is none within 5 seconds, it starts DLX again, and the translation goes on after its finished part while it has retries left. If only DeepL is slow, DLX is left alone.
 

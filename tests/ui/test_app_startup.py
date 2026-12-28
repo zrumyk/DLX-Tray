@@ -969,7 +969,7 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
             hotkey.selection_ready.emit("Selection")
             assert shell._selection is not None
             popup = shell._selection.controller
-            assert popup.message == "Starting DLX…" and not popup.can_copy
+            assert popup.message.startswith("Waiting for DLX.") and not popup.can_copy
             popup.close()
             qtbot.waitUntil(lambda: shell._selection is None)
             assert not release_startup.is_set()

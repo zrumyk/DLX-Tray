@@ -3320,6 +3320,10 @@
         <translation>Переклад через DLX…</translation>
     </message>
     <message>
+        <source>Waiting for DLX. The translation starts when it is ready.</source>
+        <translation>Чекаю на DLX. Перекладу, щойно він буде готовий.</translation>
+    </message>
+    <message>
         <source>DLX is unavailable. Check the connection and try again.</source>
         <translation>DLX недоступний. Перевірте підключення й повторіть спробу.</translation>
     </message>

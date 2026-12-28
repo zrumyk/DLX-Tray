@@ -131,6 +131,7 @@ the pointer, and the main window stays usable.
   one at the top of the popup to translate the same text again.
 - A text that is already in the target language goes to your second language, which takes two requests to DLX. At first
   that is English, or Ukrainian if English is the target. Choose another one in the popup, and it stays.
+- While DLX starts or comes back, the text waits in the popup and is translated by itself when DLX is ready.
 - Press the shortcut again on another text, and the popup shows that one. Inside the popup it only copies.
 - **Esc** closes the popup. Drag its first row to move it and its edges to resize it.
 
