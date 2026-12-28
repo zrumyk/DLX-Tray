@@ -763,6 +763,24 @@ def test_a_closed_popup_sends_nothing_later(
     assert not process.sent
 
 
+def test_a_waiting_text_can_go_to_ai_instead(
+    run_shell: RunShell, hotkey: SelectionHotkey, qtbot: QtBot, process: ScriptedProcess
+) -> None:
+    process.gate.clear()
+
+    def check(shell: Shell) -> None:
+        popup = _select(shell, hotkey, "For AI")
+        assert popup.message == WAITING and popup.can_open_in_ai
+        popup.open_in_ai()
+        qtbot.waitUntil(lambda: shell._selection is None and shell.ai_mode)
+        process.gate.set()
+        qtbot.waitUntil(lambda: process.is_running())
+        qtbot.wait(200)
+
+    run_shell(Settings.model_validate({"gemini_paid_key": "x"}), check)
+    assert not process.sent
+
+
 def test_an_exit_with_a_waiting_popup_sends_nothing(
     run_shell: RunShell, hotkey: SelectionHotkey, qtbot: QtBot, process: ScriptedProcess
 ) -> None:
