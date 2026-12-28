@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import QObject, Qt, QUrl
+from PySide6.QtCore import QObject, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QSystemTrayIcon
+from pytestqt.logging import _QtMessageCapture
 from pytestqt.qtbot import QtBot
 from tests.fakes.fake_github import FakeGitHub
 from tests.ui.conftest import RunShell
@@ -21,6 +23,7 @@ from tests.ui.qml_view import click, edit_settings, item, open_page, write
 
 from dlx_tray.config import Settings
 from dlx_tray.services.updates import Problem, UpdateError, Updates
+from dlx_tray.ui import shell as shell_module
 from dlx_tray.ui import update_controller
 from dlx_tray.ui.settings_controller import Credentials, SettingsController
 from dlx_tray.ui.shell import Shell
@@ -364,32 +367,40 @@ def _loader(shell: Shell) -> QObject:
 
 
 def test_a_dialog_that_cannot_load_does_not_block_the_app(
-    shell: Shell,
+    request: pytest.FixtureRequest,
     qtbot: QtBot,
-    connect: Connect,
+    qtlog: _QtMessageCapture,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    folder = tmp_path / "qml"
+    shutil.copytree(shell_module._MAIN.parent, folder)
+    monkeypatch.setattr(shell_module, "_MAIN", folder / "Main.qml")
     monkeypatch.setattr(update_controller, "DIALOG_MS", 50)
+    shell: Shell = request.getfixturevalue("shell")
+    connect: Connect = request.getfixturevalue("connect")
     connect()
     qtbot.waitUntil(item(shell, "nav_update").isVisible)
     _idle(shell, qtbot)
     open_page(shell, "about")
-    _loader(shell).setProperty("source", QUrl.fromLocalFile(str(tmp_path / "missing")))
-    click(shell, "about_update")
+    dialog = folder / "UpdateDialog.qml"
+    source = dialog.read_text(encoding="utf-8")
+    dialog.write_text("import QtQuick\nItem { broken", encoding="utf-8")
+    with qtlog.disabled():
+        click(shell, "about_update")
     assert shell.updates.stage == "offer" and not shell.updates.can_check
     qtbot.waitUntil(lambda: not shell.updates.stage)
     assert not shell.dialog_open and item(shell, "check_updates_now").isEnabled()
     assert "Could not show the update window" in shell.status.message
-    (message,) = [record.getMessage() for record in caplog.records if "dialog" in record.message]
-    assert message.startswith(
-        "The update dialog did not appear (stage offer, dialog failed, window shown, QML missing:"
-    )
-    # The next click loads the dialog again.
+    assert "(stage offer, dialog failed, window shown, QML UpdateDialog.qml:2)" in caplog.text
+    # The same file is loaded again, in the look of the window.
+    dialog.write_text(source, encoding="utf-8")
     _offer(shell, qtbot)
     qtbot.wait(150)
     assert shell.updates.stage == "offer"
+    theme = shell.window.property("theme")
+    assert item(shell, "update_details").property("color") == theme.property("muted")
 
 
 @pytest.mark.parametrize("stage", ["offer", "download"])
@@ -399,6 +410,7 @@ def test_a_dialog_that_gets_out_of_sight_ends_its_stage(
     connect: Connect,
     fake_github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
     stage: str,
 ) -> None:
     monkeypatch.setattr(update_controller, "DIALOG_MS", 50)
@@ -413,7 +425,7 @@ def test_a_dialog_that_gets_out_of_sight_ends_its_stage(
     qtbot.waitUntil(lambda: not shell.updates.stage)
     fake_github.gate.set()
     _idle(shell, qtbot)
-    assert not shell.dialog_open
+    assert not shell.dialog_open and f"stage {stage}, dialog closed" in caplog.text
     assert isinstance(updates.start_setup, Mock)
     updates.start_setup.assert_not_called()
     _offer(shell, qtbot)
@@ -442,10 +454,13 @@ def test_the_start_of_setup_goes_on_without_the_dialog(
     shell: Shell, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(update_controller, "DIALOG_MS", 50)
+    missing = Mock()
+    shell.updates.dialog_missing.connect(missing)
     shell.updates._set_stage("starting")
     shell.updates.set_dialog_shown(False)
     qtbot.wait(150)
     assert shell.updates.stage == "starting"
+    missing.assert_not_called()
     shell.updates._set_stage("")
 
 

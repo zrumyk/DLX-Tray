@@ -114,13 +114,15 @@ ApplicationWindow {
     Loader {
         id: updateDialog
         objectName: "update_dialog"
+        // The engine remembers a file that failed, so each new try has its own address.
+        property int attempt: 0
         anchors.fill: parent
     }
     Connections {
         target: root.shell.update_controller
         function onChanged(): void {
             if (root.shell.update_controller.stage && !updateDialog.source.toString())
-                updateDialog.setSource("UpdateDialog.qml", {
+                updateDialog.setSource("UpdateDialog.qml" + (updateDialog.attempt ? "?" + updateDialog.attempt : ""), {
                     parent: updateDialog,
                     shell: root.shell
                 });

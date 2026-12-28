@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -124,6 +125,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 _MAIN = Path(__file__).with_name("qml") / "Main.qml"
+_QML = re.compile(r"[A-Za-z]+\.qml")
 _ICON = Path(__file__).parents[1] / "resources" / "dlx-tray.ico"
 _PLACEMENT_DELAY_MS = 100
 # How many file names a question has room for.
@@ -1450,6 +1452,7 @@ class Shell(QObject):
     @Slot()
     def show_update(self) -> None:
         if not self.dialog_open:
+            self._qml_problems.clear()
             self.updates.offer(text_waits=bool(document_text(self._source_text).strip()))
 
     @qt_property(bool, notify=can_update_changed)
@@ -1485,14 +1488,19 @@ class Shell(QObject):
 
     def _keep_qml_problems(self, problems: list[QQmlError]) -> None:
         # Only the places, because a description can quote a text.
-        self._qml_problems.extend(f"{error.url().fileName()}:{error.line()}" for error in problems)
+        for problem in problems:
+            name = problem.url().fileName()
+            self._qml_problems.append(
+                f"{name}:{problem.line()}" if _QML.fullmatch(name) else "other"
+            )
 
     @Slot()
     def _report_missing_update_dialog(self) -> None:
         loader = self.window.findChild(QObject, "update_dialog")
         assert loader is not None
-        if loader.property("item") is not None:
-            dialog = "loaded"
+        item = loader.property("item")
+        if item is not None:
+            dialog = "without content" if item.property("visible") else "closed"
         else:
             dialog = "failed" if loader.property("source").toString() else "never asked for"
         log.warning(
@@ -1503,6 +1511,7 @@ class Shell(QObject):
             " ".join(self._qml_problems) or "fine",
         )
         # The next click loads it again.
+        loader.setProperty("attempt", loader.property("attempt") + 1)
         loader.setProperty("source", QUrl())
         self.status.show_message(
             self.tr(
