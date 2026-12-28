@@ -239,6 +239,8 @@ class Offer:
         # Nobody gets the text before this names the programs.
         self.find_takers: Callable[[], set[int]] | None = None
         self.taken_at: float | None = None
+        # The reader has opened the clipboard without a window, so nobody can see how long it reads.
+        self.has_hidden_reader = False
         self.sequence = 0
         self._window = _user32.CreateWindowExW(
             0, _class_name(), None, 0, 0, 0, 0, 0, clipboard.MESSAGE_ONLY, None, None, None
@@ -257,7 +259,7 @@ class Offer:
             result = self._fill(((_TEXT, self._data),), None)
             if result is clipboard.GiveBack.DONE:
                 return True
-            if monotonic() >= limit:
+            if result is clipboard.GiveBack.FAILED or monotonic() >= limit:
                 log.warning("Could not copy the translation")
                 return False
             self.wait(0.01)
@@ -265,6 +267,8 @@ class Offer:
     def _fill(
         self, formats: tuple[tuple[int, bytes], ...], sequence: int | None, promise: bool = False
     ) -> clipboard.GiveBack:
+        if not self._window:
+            return clipboard.GiveBack.FAILED
         with clipboard.opened(self._window) as opened:
             if not opened:
                 return clipboard.GiveBack.BUSY
@@ -301,6 +305,7 @@ class Offer:
             return
         if _user32.SetClipboardData(_TEXT, handle):
             self.taken_at = monotonic()
+            self.has_hidden_reader = not clipboard_is_open()
         else:
             clipboard.free(_TEXT, handle)
 

@@ -5,11 +5,13 @@ from __future__ import annotations
 import logging
 import sys
 from enum import Enum, auto
-from threading import Thread
+from threading import Thread, current_thread
 from time import monotonic
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
+
+from dlx_tray.ui import app_clipboard
 
 if sys.platform == "win32":
     from dlx_tray.ui import _win32_clipboard as clipboard
@@ -28,8 +30,10 @@ _FRONT_SECONDS = 1.5
 # content are refused before the keys are sent.
 _SETTLE_SECONDS = 0.1
 _TAKE_SECONDS = 3.0
-# An app can read the text more than once.
+# An app can read the text more than once. A browser does not even show when it reads.
 _QUIET_SECONDS = 0.5
+_HIDDEN_QUIET_SECONDS = 1.5
+_MOST_QUIET_SECONDS = 5.0
 _BUSY_SECONDS = 2.0
 _STOP_SECONDS = 4.0
 
@@ -41,7 +45,7 @@ class Insertion(Enum):
     PROTECTED = auto()
     NOT_IN_FRONT = auto()
     NOT_TAKEN = auto()
-    # Another program keeps the clipboard, so the translation is nowhere.
+    # Another program keeps the clipboard, so the translation is not in it.
     NOT_COPIED = auto()
 
 
@@ -52,7 +56,7 @@ class TextInsertion(QObject):
     ended = Signal(object)
     # The clipboard is left alone from now on.
     finished = Signal()
-    _done = Signal()
+    _done = Signal(object)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -68,62 +72,79 @@ class TextInsertion(QObject):
         if self._thread is not None:
             return
         self._is_cancelled = False
+        app_clipboard.finish_first(self.stop)
         self._thread = Thread(
             target=self._run, args=(text, source), name="DLX insertion", daemon=True
         )
         self._thread.start()
 
     @Slot()
-    def stop(self) -> None:
-        """Leave the clipboard in a good state, because the app ends."""
-        if self._thread is None:
-            return
+    def cancel(self) -> None:
+        """Send no keys any more and leave the translation in the clipboard."""
         self._is_cancelled = True
-        self._thread.join(_STOP_SECONDS)
-        if self._thread.is_alive():
-            log.warning("Could not finish the insertion")
 
     @Slot()
-    def _finish(self) -> None:
-        self._thread = None
-        self.finished.emit()
+    def stop(self) -> None:
+        """End now, because the app itself needs the clipboard or ends."""
+        thread = self._thread
+        if thread is None:
+            return
+        self._is_cancelled = True
+        thread.join(_STOP_SECONDS)
+        if thread.is_alive():
+            log.warning("Could not finish the insertion")
+        else:
+            self._finish(thread)
+
+    @Slot(object)
+    def _finish(self, thread: Thread) -> None:
+        # stop() may have been faster than the signal.
+        if thread is self._thread:
+            self._thread = None
+            app_clipboard.finished(self.stop)
+            self.finished.emit()
 
     def _run(self, text: str, source: Source) -> None:
-        offer = Offer(text)
+        offer = None
         try:
-            self._insert(offer, source)
-        finally:
-            offer.close()
-            self._done.emit()
-
-    def _insert(self, offer: Offer, source: Source) -> None:
-        started = monotonic()
-        problem = self._obstacle(source)
-        earlier = None
-        if problem is None:
-            earlier = self._offer_instead(offer)
-            if offer.sequence:
-                problem = self._paste(offer, source, started + _START_SECONDS)
-            else:
-                problem = Insertion.NOT_COPIED
-        if problem is not None:
-            if not offer.leave_text():
-                problem = Insertion.NOT_COPIED
-            log.info("The translation was not inserted: %s", problem.name)
+            offer = Offer(text)
+            problem, earlier = self._insert(offer, source)
+            log.info("Insertion: %s", problem.name)
             self.ended.emit(problem)
-            return
-        log.info("The translation was taken")
-        self.ended.emit(Insertion.TAKEN)
-        if earlier is None or earlier.is_unreadable:
-            log.warning("Could not keep the earlier content of the clipboard")
-        else:
-            self._give_back(offer, earlier)
+            if problem is Insertion.TAKEN:
+                self._give_back(offer, earlier)
+        except Exception as error:
+            log.error("The insertion failed: %s", type(error).__name__)
+            self.ended.emit(Insertion.NOT_COPIED)
+        finally:
+            if offer is not None:
+                offer.close()
+            self._done.emit(current_thread())
+
+    def _insert(
+        self, offer: Offer, source: Source
+    ) -> tuple[Insertion, clipboard.ClipboardContent | None]:
+        started = monotonic()
+        result = self._obstacle(source)
+        earlier = None
+        if result is None:
+            earlier = self._offer_instead(offer)
+            if not offer.sequence:
+                # The earlier content is still there.
+                return Insertion.NOT_COPIED, None
+            result = self._paste(offer, source, started + _START_SECONDS)
+        if result is not Insertion.TAKEN and not offer.leave_text():
+            if earlier is not None and offer.sequence:
+                clipboard.give_back(earlier, offer.sequence)
+            result = Insertion.NOT_COPIED
+        return result, earlier
 
     def _obstacle(self, source: Source) -> Insertion | None:
         if not source.is_open:
             return Insertion.CLOSED
         if not native.takes_keys(source.process):
-            return Insertion.PROTECTED
+            # The program can have ended meanwhile.
+            return Insertion.PROTECTED if source.is_open else Insertion.CLOSED
         return None
 
     def _offer_instead(self, offer: Offer) -> clipboard.ClipboardContent | None:
@@ -131,16 +152,20 @@ class TextInsertion(QObject):
         limit = monotonic() + _BUSY_SECONDS
         while not self._is_cancelled:
             earlier = clipboard.read_clipboard(lambda: self._is_cancelled)
+            is_late = monotonic() >= limit
+            if earlier is None and not is_late:
+                offer.wait(0.02)
+                continue
             sequence = earlier.sequence if earlier is not None else native.clipboard_sequence()
             result = offer.put(sequence)
             if result is clipboard.GiveBack.DONE:
                 return earlier
-            if result is clipboard.GiveBack.FAILED or monotonic() >= limit:
+            if result is clipboard.GiveBack.FAILED or is_late:
                 break
             offer.wait(0.02)
         return None
 
-    def _paste(self, offer: Offer, source: Source, start_limit: float) -> Insertion | None:
+    def _paste(self, offer: Offer, source: Source, start_limit: float) -> Insertion:
         # A key that is still down would repeat in the other window and replace the selection.
         while not native.keys_released():
             if self._gives_up(start_limit):
@@ -172,22 +197,30 @@ class TextInsertion(QObject):
             if self._gives_up(limit) or offer.is_lost:
                 return Insertion.NOT_TAKEN
             offer.wait(0.01)
-        return None
+        return Insertion.TAKEN
 
     def _gives_up(self, limit: float) -> bool:
         return self._is_cancelled or monotonic() >= limit
 
-    def _give_back(self, offer: Offer, earlier: clipboard.ClipboardContent) -> None:
-        """Give the earlier content back once the app has surely finished reading."""
+    def _give_back(self, offer: Offer, earlier: clipboard.ClipboardContent | None) -> None:
+        """Give the earlier content back after a while in which nobody was seen reading."""
+        if earlier is None or earlier.is_unreadable:
+            log.warning("Could not keep the earlier content of the clipboard")
+            return
+        quiet = _HIDDEN_QUIET_SECONDS if offer.has_hidden_reader else _QUIET_SECONDS
         quiet_since = monotonic()
-        while monotonic() < quiet_since + _QUIET_SECONDS:
+        limit = quiet_since + _MOST_QUIET_SECONDS
+        while monotonic() < quiet_since + quiet:
+            if self._gives_up(limit):
+                # The app may still read, so the translation stays.
+                return
             offer.wait(0.005)
             if clipboard_is_open():
                 quiet_since = monotonic()
         limit = monotonic() + _BUSY_SECONDS
         while True:
             result, _number = clipboard.give_back(earlier, offer.sequence)
-            if result is not clipboard.GiveBack.BUSY or monotonic() >= limit:
+            if result is not clipboard.GiveBack.BUSY or self._gives_up(limit):
                 break
             offer.wait(0.02)
         if result in (clipboard.GiveBack.BUSY, clipboard.GiveBack.FAILED):

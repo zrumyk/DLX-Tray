@@ -202,15 +202,11 @@ def open_programs() -> list[str]:
     return sorted({_program(process) for process in processes - {0, getpid()}} - {""})
 
 
-def clipboard_belongs_to(window: int) -> bool:
-    owner = _process_id(_user32.GetClipboardOwner())
-    return bool(owner and owner == _process_id(window))
-
-
 def clipboard_comes_from(window: int) -> bool:
     """Whether the program of the window or of a part of it has filled the clipboard.
 
-    The frame of an app from the Microsoft Store belongs to another program than its content.
+    The frame of an app from the Microsoft Store belongs to another program than its content, and
+    an app can show its content with the processes of a browser.
     """
     owner = _process_id(_user32.GetClipboardOwner())
     return bool(owner) and (owner == _process_id(window) or owner in processes_in(window))

@@ -17,7 +17,7 @@ if sys.platform != "win32":
 
 from dlx_tray.ui import _win32_clipboard as clipboard
 from dlx_tray.ui import _win32_hotkey as native
-from dlx_tray.ui import text_insertion
+from dlx_tray.ui import app_clipboard, text_insertion
 from dlx_tray.ui.text_insertion import Insertion, TextInsertion
 
 EDITOR, POPUP, OTHER = 10, 20, 30
@@ -95,6 +95,7 @@ class FakeOffer:
         self.text = text
         self.find_takers: Callable[[], set[int]] | None = None
         self.taken_at: float | None = None
+        self.has_hidden_reader = False
         self.sequence = 0
 
     def put(self, sequence: int) -> clipboard.GiveBack:
@@ -147,6 +148,8 @@ def windows(monkeypatch: pytest.MonkeyPatch) -> Windows:
     for name, seconds in (("START", 0.3), ("FRONT", 0.3), ("SETTLE", 0.03), ("TAKE", 0.2)):
         monkeypatch.setattr(text_insertion, f"_{name}_SECONDS", seconds)
     monkeypatch.setattr(text_insertion, "_QUIET_SECONDS", 0.05)
+    monkeypatch.setattr(text_insertion, "_HIDDEN_QUIET_SECONDS", 0.05)
+    monkeypatch.setattr(text_insertion, "_MOST_QUIET_SECONDS", 1.0)
     monkeypatch.setattr(text_insertion, "_BUSY_SECONDS", 0.1)
     return windows
 
@@ -292,6 +295,85 @@ def test_the_end_of_the_app_leaves_the_translation(
     assert pasted.wait(5)
     insertion.stop()
     assert windows.content == TEXT and windows.events[-1] == "closed"
+
+
+def test_a_clipboard_that_never_closes_keeps_the_translation(
+    windows: Windows,
+    insertion: TextInsertion,
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(text_insertion, "_MOST_QUIET_SECONDS", 0.1)
+    windows.is_open = True
+    assert _run(insertion, qtbot) is Insertion.TAKEN
+    assert windows.content == "promise"
+
+
+def test_this_app_uses_the_clipboard_only_after_the_insertion(
+    windows: Windows, insertion: TextInsertion, qtbot: QtBot
+) -> None:
+    results: list[Insertion] = []
+    insertion.ended.connect(results.append)
+    pasted = Event()
+    windows.takes_text = False
+    windows.on_paste = pasted.set
+    insertion.start(TEXT, SOURCE)
+    assert pasted.wait(5)
+    # Qt and the thread would wait for each other otherwise.
+    app_clipboard.app_clipboard()
+    assert not insertion.is_running and windows.events[-1] == "closed"
+    windows.takes_text = True
+    # The late signal of the first thread does not end the second one.
+    insertion.start(TEXT, SOURCE)
+    qtbot.waitUntil(lambda: not insertion.is_running)
+    assert results == [Insertion.NOT_TAKEN, Insertion.TAKEN]
+    assert not app_clipboard._finishers
+
+
+def test_a_cancelled_insertion_sends_no_keys(
+    windows: Windows, insertion: TextInsertion, qtbot: QtBot
+) -> None:
+    windows.held_keys = True
+    with qtbot.waitSignal(insertion.finished, timeout=5000):
+        insertion.start(TEXT, SOURCE)
+        insertion.cancel()
+    assert not windows.pasted and windows.front == POPUP
+
+
+def test_the_clipboard_becomes_free_too_late(
+    windows: Windows, insertion: TextInsertion, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def put(_offer: FakeOffer, _sequence: int) -> clipboard.GiveBack:
+        return clipboard.GiveBack.BUSY
+
+    monkeypatch.setattr(FakeOffer, "put", put)
+    assert _run(insertion, qtbot) is Insertion.NOT_COPIED
+    # The words are true: nothing was copied.
+    assert windows.content == "Earlier"
+
+
+def test_the_earlier_content_returns_if_the_translation_cannot_stay(
+    windows: Windows, insertion: TextInsertion, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    windows.takes_text = False
+    monkeypatch.setattr(FakeOffer, "leave_text", lambda _offer: False)
+    assert _run(insertion, qtbot) is Insertion.NOT_COPIED
+    assert windows.content == "Earlier"
+
+
+def test_an_unexpected_error_still_ends_the_insertion(
+    windows: Windows,
+    insertion: TextInsertion,
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def fail(text: str) -> None:
+        raise RuntimeError(text)
+
+    monkeypatch.setattr(text_insertion, "Offer", fail)
+    assert _run(insertion, qtbot) is Insertion.NOT_COPIED
+    assert "RuntimeError" in caplog.text and TEXT not in caplog.text
 
 
 def test_this_program_takes_its_own_keys_and_the_kernel_does_not() -> None:

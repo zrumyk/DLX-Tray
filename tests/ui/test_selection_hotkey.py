@@ -61,7 +61,7 @@ def test_requires_matching_fresh_copies_from_foreground_application(
     sequence = Mock(return_value=30)
     owner_matches = Mock(return_value=False)
     monkeypatch.setattr(native, "clipboard_sequence", sequence)
-    monkeypatch.setattr(native, "clipboard_belongs_to", owner_matches)
+    monkeypatch.setattr(native, "clipboard_comes_from", owner_matches)
     clipboard = QApplication.clipboard()
     assert clipboard is not None
     clipboard.setText("Old clipboard contents")
@@ -100,7 +100,7 @@ def test_delayed_rendering_reads_text_after_update(
     hotkey = SelectionHotkey()
     hotkey._hook = native.KeyboardHook(DEFAULT_SELECTION_HOTKEY, Mock(), lambda: 0)
     monkeypatch.setattr(native, "foreground", lambda: 10)
-    monkeypatch.setattr(native, "clipboard_belongs_to", lambda _window: True)
+    monkeypatch.setattr(native, "clipboard_comes_from", lambda _window: True)
     monkeypatch.setattr(native, "pointer_buttons_down", lambda: False)
     sequence = Mock(return_value=30)
     monkeypatch.setattr(native, "clipboard_sequence", sequence)

@@ -19,6 +19,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - If the detected language does not fit into the first row of the popup, it stands in a line below.
 
 ### Fixed
+- The selection hotkey also accepts a copy from a part of the window that belongs to another process, as in apps that show their content with a built-in browser.
 - **The app no longer gets stuck when the update window does not appear.** Before, the update buttons did nothing then, and the app could not be closed. Now the app says so after 2 seconds, the buttons work again, and the log records what is known about the cause.
 
 ## [4.10.2] - 2026-12-28

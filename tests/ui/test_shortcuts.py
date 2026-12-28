@@ -18,6 +18,7 @@ from dlx_tray.ui.capture_hotkey import CaptureHotkey
 from dlx_tray.ui.screen_capture import ScreenCapture
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.shell import Shell
+from dlx_tray.ui.text_insertion import TextInsertion
 
 # A selection needs DLX in every mode.
 pytestmark = pytest.mark.usefixtures("dlx_process")
@@ -246,5 +247,34 @@ def test_a_system_dialog_keeps_the_popup_away(
         assert shell.popup.view is None
         dialog.close()
         dialog.deleteLater()
+
+    run_shell(_settings(), check)
+
+
+def test_an_insertion_ends_the_keeper_first_and_pauses_the_shortcut(
+    run_shell: RunShell, hooks: Hooks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order: list[str] = []
+    monkeypatch.setattr(
+        SelectionHotkey, "finish_clipboard", lambda _self: order.append("clipboard given back")
+    )
+
+    def start(insertion: TextInsertion, text: str, _source: object) -> None:
+        order.append(text)
+        insertion._thread = Mock()
+
+    monkeypatch.setattr(TextInsertion, "start", start)
+
+    def check(shell: Shell) -> None:
+        pauses: list[bool] = []
+        monkeypatch.setattr(hooks.selection, "set_paused", pauses.append)
+        shell.popup.insert_requested.emit("Translation", object())
+        assert order == ["clipboard given back", "Translation"]
+        assert pauses == [True]
+        insertion = shell.findChild(TextInsertion)
+        assert isinstance(insertion, TextInsertion)
+        insertion._thread = None
+        insertion.finished.emit()
+        assert pauses == [True, False]
 
     run_shell(_settings(), check)

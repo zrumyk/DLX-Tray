@@ -74,6 +74,7 @@ from dlx_tray.ui.ai_problem import (
 )
 from dlx_tray.ui.ai_tools import AiTools
 from dlx_tray.ui.ai_work import AiWork
+from dlx_tray.ui.app_clipboard import app_clipboard
 from dlx_tray.ui.automatic_translation import AutomaticTranslation
 from dlx_tray.ui.backup_controller import Backups
 from dlx_tray.ui.failure_text import describe_failure
@@ -616,7 +617,7 @@ class Shell(QObject):
     def paste_text(self, start: int, end: int) -> bool:
         if self.paste_only_image():
             return True
-        return self.insert_text(start, end, QGuiApplication.clipboard().text())
+        return self.insert_text(start, end, app_clipboard().text())
 
     @Slot()
     def translate(self) -> None:
@@ -703,7 +704,7 @@ class Shell(QObject):
 
     @Slot()
     def copy_result(self) -> None:
-        QGuiApplication.clipboard().setText(document_text(self._result_text))
+        app_clipboard().setText(document_text(self._result_text))
 
     # Files
 
@@ -966,18 +967,18 @@ class Shell(QObject):
     @Slot(result=bool)
     def paste_only_image(self) -> bool:
         """Open the image in the clipboard, unless the clipboard also has a text."""
-        content = QGuiApplication.clipboard().mimeData()
+        content = app_clipboard().mimeData()
         # An app like Word offers its text also as a picture.
         if content.hasFormat("text/plain"):
             return False
         return self._open_clipboard_image()
 
     def _open_clipboard_image(self) -> bool:
-        content = QGuiApplication.clipboard().mimeData()
+        content = app_clipboard().mimeData()
         if self.are_images(content.urls()):
             self.open_images(content.urls())
             return True
-        image = QGuiApplication.clipboard().image() if content.hasImage() else QImage()
+        image = app_clipboard().image() if content.hasImage() else QImage()
         if image.isNull():
             return False
         self.page_requested.emit("images")

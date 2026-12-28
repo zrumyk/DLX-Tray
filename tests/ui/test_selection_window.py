@@ -1635,6 +1635,15 @@ def test_insert_closes_the_popup_only_when_the_text_was_taken(
     shell.popup.insertion_ended(Insertion.NOT_TAKEN)
 
 
+def test_closing_the_popup_cancels_the_insertion(
+    shell: Shell, insertable: tuple[SelectionController, list[tuple[str, object]]], qtbot: QtBot
+) -> None:
+    popup, _requests = insertable
+    popup.insert()
+    with qtbot.waitSignal(shell.popup.insert_cancelled, timeout=1000):
+        popup.close()
+
+
 def test_an_insertion_says_nothing_about_a_later_translation(
     shell: Shell, insertable: tuple[SelectionController, list[tuple[str, object]]], qtbot: QtBot
 ) -> None:

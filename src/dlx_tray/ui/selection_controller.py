@@ -8,7 +8,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Literal
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
-from PySide6.QtGui import QGuiApplication, QTextDocument
+from PySide6.QtGui import QTextDocument
 
 from dlx_tray.core.models import (
     Language,
@@ -21,6 +21,7 @@ from dlx_tray.core.pipeline import FailureAction, JobResult
 from dlx_tray.core.retry import whole_seconds
 from dlx_tray.core.second_language import second_language
 from dlx_tray.services.history import Translation
+from dlx_tray.ui.app_clipboard import app_clipboard
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.saved_controller import SavedTranslations
 from dlx_tray.ui.term_hint import TermHint
@@ -299,7 +300,7 @@ class SelectionController(QObject):
 
     @Slot()
     def copy(self) -> None:
-        QGuiApplication.clipboard().setText(document_text(self.document))
+        app_clipboard().setText(document_text(self.document))
 
     @Slot(str)
     def choose_language(self, code: str) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Iterable
 from dataclasses import replace
+from os import getpid
 from time import monotonic
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
@@ -146,7 +147,7 @@ class SelectionHotkey(QObject):
             return
 
         sequence = native.clipboard_sequence()
-        if not sequence or not native.clipboard_belongs_to(capture.window):
+        if not sequence or not native.clipboard_comes_from(capture.window):
             return
         # A clipboard update can arrive before Windows renders the selected text.
         if sequence == capture.sequence and self._clipboard_updates == capture.clipboard_updates:
@@ -155,7 +156,7 @@ class SelectionHotkey(QObject):
         if (
             sequence != capture.sequence
             and native.clipboard_sequence() == sequence
-            and native.clipboard_belongs_to(capture.window)
+            and native.clipboard_comes_from(capture.window)
             and self._is_current(capture)
             and text.strip()
         ):
@@ -185,7 +186,9 @@ class SelectionHotkey(QObject):
             matches = text == self._first
             self._clear()
             if matches:
-                self.selection_ready.emit(text, native.source_of(capture.window))
+                source = native.source_of(capture.window)
+                # A text of this app has no other program to go back to.
+                self.selection_ready.emit(text, source if source.process != getpid() else None)
         else:
             self._first = text
             self._capture = replace(capture, copy=True)

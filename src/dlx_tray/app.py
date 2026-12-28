@@ -52,6 +52,7 @@ from dlx_tray.services.diagnostics import markdown_report
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.services.restore import MixedDataError, carry_out
 from dlx_tray.services.updates import Updates
+from dlx_tray.ui.app_clipboard import app_clipboard
 from dlx_tray.ui.dlx_server import DlxServer
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.screen_translation import ScreenTranslator
@@ -328,7 +329,7 @@ def _run_window(
             if export.report is None:
                 message = QCoreApplication.translate("Diagnostics", "Could not copy diagnostics.")
             else:
-                app.clipboard().setText(export.report)
+                app_clipboard().setText(export.report)
                 message = QCoreApplication.translate("Diagnostics", "Diagnostics copied.")
             window.diagnostics_finished.emit(message)
             export.deleteLater()

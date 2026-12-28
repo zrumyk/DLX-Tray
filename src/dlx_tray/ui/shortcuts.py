@@ -32,6 +32,7 @@ class Shortcuts(QObject):
         self._insertion.ended.connect(window.popup.insertion_ended)
         self._insertion.finished.connect(self._window_changed)
         window.popup.insert_requested.connect(self._insert)
+        window.popup.insert_cancelled.connect(self._insertion.cancel)
         self._capture = capture = CaptureHotkey(self)
         capture.requested.connect(window.capture_from_hotkey)
         capture.cancelled.connect(window.escape_pressed)
@@ -78,6 +79,8 @@ class Shortcuts(QObject):
 
     @Slot(str, object)
     def _insert(self, text: str, source: Source) -> None:
+        # The last one may still wait before it gives the clipboard back.
+        self._insertion.stop()
         # Otherwise the selection would count as the earlier content of the clipboard.
         self._selection.finish_clipboard()
         self._insertion.start(text, source)

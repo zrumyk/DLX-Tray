@@ -54,6 +54,8 @@ class SelectionPopup(QObject):
     # The translation is to replace the text in the window that it came from. Whoever does that
     # calls insertion_ended() then.
     insert_requested = Signal(str, object)
+    # The popup has closed before the translation was taken.
+    insert_cancelled = Signal()
 
     def __init__(
         self,
@@ -198,6 +200,8 @@ class SelectionPopup(QObject):
     @Slot(bool)
     def _finished(self, open_in_ai: bool) -> None:
         view, self.view = self.view, None
+        if self._inserting is not None:
+            self.insert_cancelled.emit()
         text = ""
         if view is not None:
             text = view.controller.text
