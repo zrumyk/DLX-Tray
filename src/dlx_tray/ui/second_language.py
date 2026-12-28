@@ -18,6 +18,8 @@ class SecondLanguage(QObject):
     """Say that a text needs no translation. Nothing is sent before the user asks for it."""
 
     changed = Signal()
+    # The status may say something about an earlier text.
+    _outdated = Signal()
 
     def __init__(
         self,
@@ -36,11 +38,11 @@ class SecondLanguage(QObject):
         self._translate = translate
         self._chosen: Callable[[], Language | None] = lambda: None
         automatic.translated.connect(self._show_outcome)
+        self._shown = (self.is_offered, self.name)
+        translation.state_changed.connect(self._update)
+        automatic.changed.connect(self._check_outcome)
         # An edit first changes the text and then starts the pause of the translation while typing.
-        later = Qt.ConnectionType.QueuedConnection
-        translation.state_changed.connect(self._drop_outcome, later)
-        automatic.changed.connect(self._drop_outcome, later)
-        translation.state_changed.connect(self.changed)
+        self._outdated.connect(self._drop_outcome, Qt.ConnectionType.QueuedConnection)
 
     def set_choice(self, chosen: Callable[[], Language | None]) -> None:
         """Take the language that the user chose for such texts in the popup."""
@@ -69,6 +71,20 @@ class SecondLanguage(QObject):
         if not translation.requires_settings:
             translation.choose_target(self._language.value)
         self._translate()
+
+    @Slot()
+    def _update(self) -> None:
+        """The state changes with every key, but the page must not follow each time."""
+        shown = (self.is_offered, self.name)
+        if shown != self._shown:
+            self._shown = shown
+            self.changed.emit()
+        self._check_outcome()
+
+    @Slot()
+    def _check_outcome(self) -> None:
+        if self._status.message and not self.is_offered:
+            self._outdated.emit()
 
     @Slot()
     def _show_outcome(self) -> None:

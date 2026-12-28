@@ -188,6 +188,7 @@ class AutomaticTranslation(QObject):
         """Whether a translation of the present text comes without the user."""
         return (
             self.enabled
+            and self._shown
             and self._make_request is not None
             and self._state in ("", "translating")
             and (self._typing.isActive() or self._waiting or self._request is not None)
@@ -346,6 +347,7 @@ class AutomaticTranslation(QObject):
         if not text.strip():
             self._result.clear()
             self._set_state("")
+            self.changed.emit()
         elif not self._make_request.fits(text):
             self._set_state("too_long")
         elif (last := self._last) and (last.content, last.glossaries) == (

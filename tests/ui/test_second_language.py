@@ -242,7 +242,9 @@ def test_translation_while_typing_asks_only_after_the_click(
     qtbot.waitUntil(lambda: shell.status.text == "DLX ready")
 
 
-@pytest.mark.parametrize("end", ["failed", "too_long", "stopped", "off", "disconnected"])
+@pytest.mark.parametrize(
+    "end", ["failed", "too_long", "stopped", "off", "disconnected", "blank", "hidden"]
+)
 def test_the_words_go_if_no_answer_to_the_new_text_comes(
     shell: Shell, qtbot: QtBot, translate: Translate, end: str
 ) -> None:
@@ -263,7 +265,13 @@ def test_the_words_go_if_no_answer_to_the_new_text_comes(
         assert shell.status.text == ALREADY
     elif end == "off":
         shell.automatic._typing.setInterval(60_000)
-    write(shell, "The harbour is empty." * (1_000 if end == "too_long" else 1))
+    if end == "hidden":
+        open_page(shell, "files")
+        shell.translation.choose_target("DE")
+    elif end == "blank":
+        write(shell, "   ")
+    else:
+        write(shell, "The harbour is empty." * (1_000 if end == "too_long" else 1))
     if end == "off":
         qtbot.wait(20)
         assert shell.status.message == ALREADY
