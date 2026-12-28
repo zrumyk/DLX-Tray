@@ -21,6 +21,7 @@ from dlx_tray.core.models import (
     PartialTranslationError,
     TranslationCancelledError,
     TranslationResult,
+    translated_languages,
 )
 from dlx_tray.core.profiles import DLX_PROFILE
 from dlx_tray.core.retry import RequestDispatch, event_sleep
@@ -132,6 +133,7 @@ class SingleRequest:
             ),
             next((item.detected_source for item in known.values() if item.detected_source), None),
             self.translator.name,
+            translated_from=translated_languages(known.items()),
         )
 
     def _request(

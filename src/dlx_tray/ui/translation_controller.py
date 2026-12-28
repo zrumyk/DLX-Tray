@@ -30,6 +30,7 @@ from dlx_tray.core.models import (
 )
 from dlx_tray.core.pipeline import FailureAction, JobResult, TranslationJob
 from dlx_tray.core.retry import whole_seconds
+from dlx_tray.core.second_language import is_already_in
 from dlx_tray.fileio.translation import SourceFile
 from dlx_tray.providers.deepl_official import PROVIDER_NAME as DEEPL_NAME
 from dlx_tray.providers.deeplx import PROVIDER_NAME as DLX_NAME
@@ -114,6 +115,7 @@ class _Sheet:
     # Whether a part of the source has no translation.
     is_partly: bool
     detected: Language | None
+    is_already_in: bool
 
 
 class TranslationController(QObject):
@@ -216,6 +218,8 @@ class TranslationController(QObject):
         self._partly: dict[QTextDocument, tuple[Language, Language]] = {}
         # The choices for AI behind each translation.
         self._chosen: dict[QTextDocument, TranslationOptions | None] = {}
+        # Whether the source of each translation was in the target language already.
+        self._already_in: dict[QTextDocument, bool] = {}
         self.running_options: TranslationOptions | None = None
         # The sheets of the Text page for AI and for the standard translation.
         self._sheets: dict[bool, _Sheet] = {}
@@ -278,6 +282,23 @@ class TranslationController(QObject):
     def is_current(self) -> bool:
         """Whether the result translates the present source with the chosen languages."""
         return self._current(self.source_document) is not None
+
+    @qt_property(bool, notify=state_changed)
+    def is_already_in_target(self) -> bool:
+        """Whether the present text of the Text page needed no translation."""
+        document = self._text_document
+        return self._current(document) is not None and self._already_in.get(document, False)
+
+    @property
+    def already_text(self) -> str:
+        return self.tr("The text is already in the target language.")
+
+    @property
+    def outcome_text(self) -> str:
+        """What the status says about a finished translation of the Text page."""
+        if self.is_already_in_target:
+            return self.already_text
+        return self.tr("Translation complete.")
 
     @property
     def savable(self) -> Translation | None:
@@ -522,6 +543,8 @@ class TranslationController(QObject):
         made_with: MadeWith | None = None,
         cost: JobCost | None = None,
         options: TranslationOptions | None = None,
+        detected: Language | None = None,
+        translated_from: frozenset[Language] = frozenset(),
     ) -> None:
         source, target = self.languages
         document = self.source_document if document is None else document
@@ -530,6 +553,13 @@ class TranslationController(QObject):
         self._partly.pop(document, None)
         self._costs[document] = cost
         self._chosen[document] = options
+        if source is not Language.AUTO:
+            # The user has named the language of the text.
+            detected = source
+        # A text without words went to no service.
+        self._already_in[document] = bool(provider) and is_already_in(
+            target, source_text, target_text, detected, translated_from
+        )
         self._hinted[document] = made_with.glossaries if made_with is not None else ()
         self._translated[document] = Translation(
             source_lang=source,
@@ -562,6 +592,8 @@ class TranslationController(QObject):
             document=source_document,
             missing_terms=missing_terms,
             made_with=MadeWith(glossaries, typing=True),
+            detected=result.detected_source,
+            translated_from=result.translated_from,
         )
         detected = result.detected_source
         if self.source_language != Language.AUTO or detected is None or not detected.can_be_target:
@@ -621,6 +653,7 @@ class TranslationController(QObject):
                 self._chosen.get(source),
                 self._is_partly(source),
                 self.detected_source,
+                self._already_in.get(source, False),
             )
         self.sheet_changed.emit()
         kept = self._sheets.pop(of_ai, None)
@@ -635,7 +668,7 @@ class TranslationController(QObject):
             self._translated[source] = kept.translation
         self._missing_terms[source], self._hinted[source] = kept.missing_terms, kept.hinted
         self._made_with[source], self._costs[source] = kept.made_with, kept.cost
-        self._chosen[source] = kept.options
+        self._chosen[source], self._already_in[source] = kept.options, kept.is_already_in
         if kept.is_partly:
             self._partly[source] = self.languages
         self.detected_source = kept.detected
@@ -989,6 +1022,8 @@ class TranslationController(QObject):
                 made_with=MadeWith.by(result, glossaries) if options is None else None,
                 cost=cost,
                 options=options,
+                detected=result.detected_source,
+                translated_from=result.translated_from,
             )
         elif cost is not None:
             self._partly[self.source_document] = self.languages
@@ -996,7 +1031,7 @@ class TranslationController(QObject):
         if result.annotations is not None:
             self.annotated.emit(result.annotations, shown.source_text, shown.target_text, False)
         self.state_changed.emit()
-        self.message_changed.emit(self.tr("Translation complete."))
+        self.message_changed.emit(self.outcome_text)
 
     @Slot(int, int, str)
     def _show_progress_apart(self, processed: int, total: int, _text: str) -> None:
@@ -1052,11 +1087,13 @@ class TranslationController(QObject):
             self.state_changed.emit()
         if file_result is not None:
             self.file_finished.emit(file_result)
-        self.message_changed.emit(
-            self.cancelled_text(self.job_cost)
-            if result.cancelled
-            else self.tr("Translation complete.")
-        )
+        if result.cancelled:
+            message = self.cancelled_text(self.job_cost)
+        elif file_result is not None:
+            message = self.tr("Translation complete.")
+        else:
+            message = self.outcome_text
+        self.message_changed.emit(message)
 
     def cancelled_text(self, cost: JobCost | None) -> str:
         text = self.tr("Translation cancelled.")
@@ -1089,6 +1126,8 @@ class TranslationController(QObject):
                 made_with=self.glossaries_of(result),
                 cost=self.job_cost,
                 options=self.running_options,
+                detected=result.detected_source,
+                translated_from=result.translated_from,
             )
 
     def glossaries_of(self, result: JobResult) -> MadeWith | None:

@@ -41,7 +41,7 @@ from dlx_tray.providers.gemini_usage import GeminiLimits
 from dlx_tray.services.deeplx_process import DLXProcess
 from dlx_tray.services.history import HistoryStore, SavedStore
 from dlx_tray.ui.localization import interface_language
-from dlx_tray.ui.selection_controller import SelectionController, second_language
+from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.selection_window import beside, inside, list_place
 from dlx_tray.ui.shell import Shell
@@ -816,22 +816,6 @@ def test_the_narrowest_head_has_room_for_every_part(
     window.setWidth(1000)
     qtbot.waitUntil(lambda: not below.isVisible())
     assert parts[2].property("text") == "Detected: English"
-
-
-@pytest.mark.parametrize(
-    ("target", "chosen", "expected"),
-    [
-        (Language.UK, None, Language.EN_US),
-        (Language.EN_GB, None, Language.UK),
-        (Language.UK, Language.DE, Language.DE),
-        (Language.DE, Language.DE, Language.EN_US),
-        (Language.EN, Language.EN_US, Language.UK),
-    ],
-)
-def test_the_second_language_is_never_the_target(
-    target: Language, chosen: Language | None, expected: Language
-) -> None:
-    assert second_language(target, chosen) is expected
 
 
 @pytest.mark.parametrize(

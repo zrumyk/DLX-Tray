@@ -35,6 +35,7 @@ from dlx_tray.core.pipeline import (
     TranslationJob,
 )
 from dlx_tray.core.profiles import ThinkingLevel
+from dlx_tray.core.second_language import is_already_in
 from dlx_tray.fileio.translation import SourceFile
 from dlx_tray.providers.base import AiTranslator, BlockTranslator
 from dlx_tray.providers.deeplx import PROVIDER_NAME as DLX_NAME
@@ -455,20 +456,10 @@ class SelectionWorker(TranslationWorker):
             self._second is None
             or result.cancelled
             or result.error is not None
-            or not _is_already_in(self._target, text, result)
+            or not is_already_in(self._target, text, result.text, result.detected_source)
         ):
             return result
         # The history gets only the translation that the user sees.
         self._target = self._second
         self.redirected.emit()
         return super()._translate_text(text, on_progress)
-
-
-def _is_already_in(target: Language, text: str, result: JobResult) -> bool:
-    unchanged = result.text.split() == text.split()
-    detected = result.detected_source
-    if detected is None:
-        return unchanged
-    # The scripts of Chinese and the two kinds of Portuguese differ, so such a text can need one.
-    differs = target.is_regional and target.base in (Language.ZH, Language.PT)
-    return detected.base is target.base and (unchanged or not differs)

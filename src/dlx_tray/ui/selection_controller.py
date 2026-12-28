@@ -19,6 +19,7 @@ from dlx_tray.core.models import (
 )
 from dlx_tray.core.pipeline import FailureAction, JobResult
 from dlx_tray.core.retry import whole_seconds
+from dlx_tray.core.second_language import second_language
 from dlx_tray.services.history import Translation
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.saved_controller import SavedTranslations
@@ -32,16 +33,6 @@ Tone = Literal["done", "wait", "problem"]
 # Prepares a translation into a language, or into the second one if the text needs none.
 # Without a service there is nothing to prepare.
 type MakeWorker = Callable[[str, Language, Language | None], SelectionWorker | None]
-
-
-def second_language(target: Language, chosen: Language | None) -> Language:
-    """Where a text goes that is already in the target language."""
-    candidates = (chosen, Language.EN_US, Language.UK)
-    return next(
-        language
-        for language in candidates
-        if language is not None and language.base is not target.base
-    )
 
 
 @dataclass(frozen=True, slots=True, eq=False)

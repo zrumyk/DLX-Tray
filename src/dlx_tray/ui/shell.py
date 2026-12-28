@@ -93,6 +93,7 @@ from dlx_tray.ui.recovery_controller import Recovery
 from dlx_tray.ui.saved_controller import SavedTranslations
 from dlx_tray.ui.screen_capture import ScreenCapture
 from dlx_tray.ui.screen_translation import ScreenTranslation, ScreenTranslator
+from dlx_tray.ui.second_language import SecondLanguage
 from dlx_tray.ui.selection_controller import FinishedSelection
 from dlx_tray.ui.selection_popup import SelectionPopup
 from dlx_tray.ui.settings_page import MakeController, SettingsPage
@@ -253,7 +254,6 @@ class Shell(QObject):
         self.glossary = GlossaryController(self.operations, glossary_path, self)
         self.status = StatusController(self.translation, self)
         self.automatic.pause_changed.connect(self.status.show_pause)
-        self.automatic.translated.connect(self.status.drop_outcome)
         self.files.message_changed.connect(self.status.show_message)
         self.files.queue.changed.connect(self._show_queue_status)
         self.translation.languages_changed.connect(self._tell_queue_languages)
@@ -291,6 +291,14 @@ class Shell(QObject):
         self._diagnostics_message = ""
         names = language_names(ui_language)
         self._language_names = dict(names)
+        self.second = SecondLanguage(
+            self.translation,
+            self.automatic,
+            self.status,
+            self._language_names,
+            self.translate,
+            self,
+        )
         self._animated = motion.animations_enabled()
         self.saved = SavedTranslations(self)
         self.saved.message_changed.connect(self.status.show_message)
@@ -559,6 +567,10 @@ class Shell(QObject):
     @qt_property(QObject)
     def automatic_translation(self) -> QObject:
         return self.automatic
+
+    @qt_property(QObject)
+    def second_language(self) -> QObject:
+        return self.second
 
     @qt_property(QObject)
     def status_controller(self) -> QObject:

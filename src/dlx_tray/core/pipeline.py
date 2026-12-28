@@ -46,6 +46,7 @@ from dlx_tray.core.models import (
     TranslationFailure,
     TranslationOptions,
     TranslationResult,
+    translated_languages,
 )
 from dlx_tray.core.parallel import SharedAttempt, Work, ordered_attempts
 from dlx_tray.core.profiles import (
@@ -105,6 +106,8 @@ class JobResult:
     annotations: TranslationAnnotations | None = None
     # Chosen glossary terms that the text has in no known form.
     missing_terms: tuple[MissingTerm, ...] = ()
+    # The languages of the parts that the answer changed.
+    translated_from: frozenset[Language] = field(default=frozenset(), compare=False)
 
 
 @dataclass(slots=True)
@@ -330,6 +333,7 @@ class TranslationJob:
         annotations: list[SegmentAnnotation] = []
         source_start = target_start = 0
         detected_source: Language | None = None
+        translated_from: set[Language] = set()
 
         def shared_result(provider: str) -> None:
             if diagnostics is not None:
@@ -346,6 +350,7 @@ class TranslationJob:
                 parts.append(result.text + chunk.separator)
                 providers.append(result.provider)
                 detected_source = detected_source or result.detected_source
+                translated_from.update(translated_languages([(chunk.text, result)]))
 
         def request(
             pieces: Sequence[_Piece], attempt: RequestDispatch, *, plain: bool = False
@@ -839,6 +844,7 @@ class TranslationJob:
             terms.missing((segment.text for segment in segments), translated_text, detected_source)
             if terms and failure is None and not cancelled
             else (),
+            frozenset(translated_from),
         )
 
     def _serial_attempt(
