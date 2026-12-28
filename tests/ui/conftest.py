@@ -12,7 +12,7 @@ from tests.fakes.dlx_process import ScriptedProcess
 from dlx_tray import app, config, secrets
 from dlx_tray.config import Settings
 from dlx_tray.core.models import Language
-from dlx_tray.ui import motion
+from dlx_tray.ui import motion, shortcuts
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.shell import Shell
 
@@ -33,7 +33,7 @@ def shell(qtbot: QtBot, qtlog: pytest.LogCaptureFixture, tmp_path: Path) -> Iter
     shell.show()
     qtbot.waitUntil(shell.window.isExposed)
     yield shell
-    shell.hide_tray()
+    shell.tray.stop()
     shell.stop_translation()
     shell.release()
     # A binding error or an unknown name only prints a warning.
@@ -51,7 +51,7 @@ def vault(monkeypatch: pytest.MonkeyPatch) -> Mock:
 @pytest.fixture
 def hotkey(monkeypatch: pytest.MonkeyPatch) -> SelectionHotkey:
     hotkey = SelectionHotkey()
-    monkeypatch.setattr(app, "SelectionHotkey", lambda _window: hotkey)
+    monkeypatch.setattr(shortcuts, "SelectionHotkey", lambda _window: hotkey)
     return hotkey
 
 

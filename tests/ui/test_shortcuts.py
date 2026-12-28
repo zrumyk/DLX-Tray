@@ -12,9 +12,9 @@ from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 from tests.ui.conftest import RunShell
 
-from dlx_tray import app
 from dlx_tray.config import Settings
 from dlx_tray.core.models import Language
+from dlx_tray.ui import shortcuts
 from dlx_tray.ui.capture_hotkey import CaptureHotkey
 from dlx_tray.ui.screen_capture import ScreenCapture
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
@@ -69,8 +69,8 @@ def hooks(monkeypatch: pytest.MonkeyPatch, qapp: QApplication) -> Hooks:
             hooks.stopped.append("capture")
             super().stop()
 
-    monkeypatch.setattr(app, "SelectionHotkey", Selection)
-    monkeypatch.setattr(app, "CaptureHotkey", Capture)
+    monkeypatch.setattr(shortcuts, "SelectionHotkey", Selection)
+    monkeypatch.setattr(shortcuts, "CaptureHotkey", Capture)
     monkeypatch.setattr(qapp, "platformName", lambda: "windows", raising=False)
     return hooks
 
@@ -188,8 +188,8 @@ def test_a_selected_text_goes_into_the_open_popup(
         shell.translation.set_target_language(Language.PL)
         select: Callable[[str], None] = hooks.selection.selection_ready.emit
         select("First")
-        assert shell._selection is not None
-        view = shell._selection
+        assert shell.popup.view is not None
+        view = shell.popup.view
         assert view.controller.text == "First" and view.controller.target_code == "PL"
         qtbot.waitUntil(view.window.isActive)
         # The user works in the popup, so Ctrl+C twice there only copies.
@@ -198,7 +198,7 @@ def test_a_selected_text_goes_into_the_open_popup(
         shell.window.requestActivate()
         qtbot.waitUntil(shell.window.isActive)
         select("Second")
-        assert shell._selection is view and view.controller.text == "Second"
+        assert shell.popup.view is view and view.controller.text == "Second"
         qtbot.waitUntil(view.window.isActive)
 
     run_shell(_settings(), check)
@@ -213,7 +213,7 @@ def test_a_system_dialog_keeps_the_popup_away(
         dialog.show()
         qtbot.waitUntil(lambda: QGuiApplication.modalWindow() is not None)
         hooks.selection.selection_ready.emit("Selected")
-        assert shell._selection is None
+        assert shell.popup.view is None
         dialog.close()
         dialog.deleteLater()
 

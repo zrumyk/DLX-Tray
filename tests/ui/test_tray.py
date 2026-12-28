@@ -16,6 +16,7 @@ from tests.ui.qml_view import item, use_ai, write
 
 from dlx_tray import app, config
 from dlx_tray.config import Settings
+from dlx_tray.ui import shortcuts
 from dlx_tray.ui import tray as tray_module
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.shell import Shell
@@ -153,7 +154,7 @@ def tray_shell(shell: Shell, monkeypatch: pytest.MonkeyPatch) -> Shell:
     monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
     icon = QPixmap(16, 16)
     icon.fill(Qt.GlobalColor.blue)
-    assert shell.enable_tray(QIcon(icon), lambda: 110.0)
+    assert shell.tray.enable(QIcon(icon), lambda: 110.0)
     return shell
 
 
@@ -182,7 +183,7 @@ def test_tooltip_reuses_provider_state_until_cooldown_expires(
     shell = tray_shell
     use_ai(shell)
     shell.set_dlx_connection("AI is ready")
-    shell.set_selection_status("Using external DLX server")
+    shell.tray.selection_status = "Using external DLX server"
     shell.translation._show_provider("deepl")
     shell.window.close()
     now = 100.0
@@ -256,9 +257,9 @@ def test_the_menu_starts_a_capture_also_during_a_pause(
     tray = tray_shell.findChild(TrayIcon)
     assert tray is not None
     capture = _action(tray, "Translate a part of the screen")
-    tray_shell.set_capture_shortcut("Ctrl+Shift+Y")
+    tray_shell.tray.set_capture_shortcut("Ctrl+Shift+Y")
     assert capture.text().endswith("\tCtrl+Shift+Y")
-    tray_shell.set_capture_shortcut("")
+    tray_shell.tray.set_capture_shortcut("")
     assert "\t" not in capture.text()
     tray_shell.window.close()
     _action(tray, "Pause shortcuts").trigger()
@@ -292,7 +293,7 @@ def test_the_app_pauses_both_hooks_and_names_the_ignored_programs(
             super().__init__(parent)
             captures.append(self)
 
-    monkeypatch.setattr(app, "CaptureHotkey", Recorded)
+    monkeypatch.setattr(shortcuts, "CaptureHotkey", Recorded)
 
     def check(shell: Shell) -> None:
         (capture,) = captures
@@ -300,9 +301,9 @@ def test_the_app_pauses_both_hooks_and_names_the_ignored_programs(
         selection_hook = native.KeyboardHook("Ctrl+Shift+Y", Mock(), lambda: 0)
         capture_hook = native.CaptureHook("Ctrl+Shift+X", Mock())
         hotkey._hook, capture._hook = selection_hook, capture_hook
-        shell._pause_shortcuts(True)
+        shell.tray.pause(True)
         assert selection_hook._paused and capture_hook.paused
-        shell._pause_shortcuts(False)
+        shell.tray.pause(False)
         assert not selection_hook._paused and not capture_hook.paused
         # A change in Settings counts at once.
         shell.settings.add_app("Other.EXE")
@@ -313,3 +314,22 @@ def test_the_app_pauses_both_hooks_and_names_the_ignored_programs(
     run_shell(
         Settings(dlx_mode="official_only", selection_hotkey="", ignored_apps=("game.exe",)), check
     )
+
+
+def test_without_a_place_for_the_icon_the_window_cannot_hide(
+    shell: Shell, qapp: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    place = Mock(return_value=False)
+    monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", place)
+    icon = QPixmap(16, 16)
+    icon.fill(Qt.GlobalColor.blue)
+    tray = shell.tray
+    assert not tray.enable(QIcon(icon), lambda: 0.0) and not tray.is_available
+    tray.set_capture_shortcut("Ctrl+Shift+Y")
+    tray.stop()
+    place.return_value = True
+    assert not tray.enable(QIcon(), lambda: 0.0) and not tray.is_available
+    assert tray.enable(QIcon(icon), lambda: 0.0) and tray.is_available
+    # Explorer has ended and took the tray with it.
+    place.return_value = False
+    assert not tray.is_available

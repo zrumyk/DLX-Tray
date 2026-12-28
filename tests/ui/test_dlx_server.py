@@ -260,10 +260,10 @@ def test_everything_uses_the_new_address(
         write(shell, "After")
         assert not item(shell, "translate").isEnabled()
         hotkey.selection_ready.emit("Too early")
-        assert shell._selection is not None
-        assert shell._selection.controller.message == WAITING
-        shell._selection.controller.close()
-        qtbot.waitUntil(lambda: shell._selection is None)
+        assert shell.popup.view is not None
+        assert shell.popup.view.controller.message == WAITING
+        shell.popup.view.controller.close()
+        qtbot.waitUntil(lambda: shell.popup.view is None)
         screen = shell.screen_translation.translator
         assert screen is not None and screen.status() == STOPPED
         assert screen.make_worker("Too early", Language.EN, Language.UK) is None
@@ -272,10 +272,10 @@ def test_everything_uses_the_new_address(
         translate(shell, qtbot)
         assert result(shell) == "[UK] After"
         hotkey.selection_ready.emit("Popup")
-        popup = shell._selection.controller
+        popup = shell.popup.view.controller
         qtbot.waitUntil(lambda: popup.tone == "done")
         popup.close()
-        qtbot.waitUntil(lambda: shell._selection is None)
+        qtbot.waitUntil(lambda: shell.popup.view is None)
         worker = screen.make_worker("Screen", Language.EN, Language.UK)
         assert worker is not None
         worker.run()
@@ -301,11 +301,11 @@ def test_the_popup_names_the_way_to_start_dlx(
     def check(shell: Shell) -> None:
         _wait_for(shell, qtbot, GONE)
         hotkey.selection_ready.emit("Selected")
-        assert shell._selection is not None
-        popup = shell._selection.controller
+        assert shell.popup.view is not None
+        popup = shell.popup.view.controller
         assert popup.message == "DLX did not start. Start it in the main window."
         popup.close()
-        qtbot.waitUntil(lambda: shell._selection is None)
+        qtbot.waitUntil(lambda: shell.popup.view is None)
 
     run_shell(Settings(), check)
 
@@ -686,13 +686,13 @@ def test_an_external_server_is_never_restarted(
 
 def _select(shell: Shell, hotkey: SelectionHotkey, text: str) -> SelectionController:
     hotkey.selection_ready.emit(text)
-    assert shell._selection is not None
-    return shell._selection.controller
+    assert shell.popup.view is not None
+    return shell.popup.view.controller
 
 
 def _close(shell: Shell, qtbot: QtBot, popup: SelectionController) -> None:
     popup.close()
-    qtbot.waitUntil(lambda: shell._selection is None)
+    qtbot.waitUntil(lambda: shell.popup.view is None)
 
 
 @pytest.mark.parametrize("first_start", [True, False])
@@ -772,7 +772,7 @@ def test_a_waiting_text_can_go_to_ai_instead(
         popup = _select(shell, hotkey, "For AI")
         assert popup.message == WAITING and popup.can_open_in_ai
         popup.open_in_ai()
-        qtbot.waitUntil(lambda: shell._selection is None and shell.ai_mode)
+        qtbot.waitUntil(lambda: shell.popup.view is None and shell.ai_mode)
         process.gate.set()
         qtbot.waitUntil(lambda: process.is_running())
         qtbot.wait(200)

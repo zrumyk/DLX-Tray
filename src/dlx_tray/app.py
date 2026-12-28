@@ -12,7 +12,7 @@ from pathlib import Path
 from keyring.errors import KeyringError
 from pydantic_settings import SettingsError
 from PySide6.QtCore import QByteArray, QCoreApplication, QObject, QRect, Qt, QThread
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtGui import QIcon
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication
 
@@ -52,19 +52,18 @@ from dlx_tray.services.diagnostics import markdown_report
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.services.restore import MixedDataError, carry_out
 from dlx_tray.services.updates import Updates
-from dlx_tray.ui.capture_hotkey import CaptureHotkey
 from dlx_tray.ui.dlx_server import DlxServer
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.screen_translation import ScreenTranslator
-from dlx_tray.ui.selection_controller import SelectionController, second_language
-from dlx_tray.ui.selection_hotkey import SelectionHotkey
+from dlx_tray.ui.selection_popup import PopupService
 from dlx_tray.ui.settings_controller import Credentials, SettingsController
 from dlx_tray.ui.shell import Shell
+from dlx_tray.ui.shortcuts import Shortcuts
 from dlx_tray.ui.single_instance import single_instance
 from dlx_tray.ui.system_message import show_error, show_warning
 from dlx_tray.ui.theme import apply_theme
 from dlx_tray.ui.translation_controller import WorkPage
-from dlx_tray.ui.workers import SelectionWorker, TranslationWorker
+from dlx_tray.ui.workers import TranslationWorker
 
 log = logging.getLogger(__name__)
 
@@ -238,66 +237,26 @@ def _run_window(
             )
         return dlx_status
 
-    tray_available = window.enable_tray(app.windowIcon(), cooldown_deadline)
-    hotkey = SelectionHotkey(window)
-    window.dialog_changed.connect(lambda: hotkey.set_paused(window.shortcuts_blocked))
-    capture_hotkey = CaptureHotkey(window)
-    capture_hotkey.requested.connect(window.capture_from_hotkey)
-    capture_hotkey.cancelled.connect(window.escape_pressed)
-    capture_hotkey.repeated.connect(window.capture.select_last)
-    capture_hotkey.accepted.connect(window.capture.select_monitor)
-    window.dialog_changed.connect(lambda: capture_hotkey.set_paused(window.shortcuts_blocked))
-    window.dialog_changed.connect(
-        lambda: capture_hotkey.set_capturing(window.capture_waits or window.capture.is_active)
-    )
-    window.screen_translation.active_changed.connect(
-        lambda: capture_hotkey.set_showing(window.screen_translation.is_active)
-    )
-    window.closed.connect(capture_hotkey.stop)
+    tray_available = window.tray.enable(app.windowIcon(), cooldown_deadline)
+    shortcuts = Shortcuts(window, supported=app.platformName() == "windows")
     window.files.queue.set_cooldown(cooldown_deadline)
     app.commitDataRequest.connect(window.end_session, Qt.ConnectionType.DirectConnection)
     window.recovery.load()
-    popup: SelectionController | None = None
 
-    def configure_hotkey() -> None:
-        if app.platformName() == "windows" and not hotkey.configure(settings.selection_hotkey):
-            window.show_message(
-                QCoreApplication.translate("Startup", "Could not enable the selection hotkey.")
-            )
+    def make_popup_job() -> TranslationJob | None:
+        """Prepare DLX for a short text outside the pages of the window."""
+        translator = running_dlx()
+        return make_job(translator, window.term_options) if translator is not None else None
 
-    def configure_capture_hotkey() -> None:
-        shortcut = settings.usable_capture_hotkey
-        if app.platformName() == "windows" and not capture_hotkey.configure(shortcut):
-            shortcut = ""
-            window.show_message(
-                QCoreApplication.translate("Startup", "Could not enable the screen capture hotkey.")
-            )
-        window.set_capture_shortcut(shortcut)
-
-    def set_ignored_apps() -> None:
-        hotkey.set_ignored(settings.ignored_apps)
-        capture_hotkey.set_ignored(settings.ignored_apps)
-
-    def make_popup_worker(
+    def make_screen_worker(
         text: str, source: Language, target: Language, *, attempts: int | None = None
     ) -> TranslationWorker | None:
-        """Translate a short text with DLX, outside the pages of the window."""
-        translator = running_dlx()
-        if translator is None:
+        job = make_popup_job()
+        if job is None:
             return None
-        job = make_job(translator, window.term_options)
         if attempts is not None:
             job = replace(job, retry_policy=RetryPolicy(max_attempts=attempts))
         return TranslationWorker(job, text, source, target, Formality.DEFAULT, open_history())
-
-    def make_selection_worker(
-        text: str, target: Language, second: Language | None
-    ) -> SelectionWorker | None:
-        translator = running_dlx()
-        if translator is None:
-            return None
-        job = make_job(translator, window.term_options)
-        return SelectionWorker(job, text, target, second, open_history())
 
     def open_history() -> Callable[[], HistoryStore] | None:
         if not settings.history_enabled:
@@ -309,7 +268,7 @@ def _run_window(
         window.set_screen_translator(
             ScreenTranslator(
                 # A rate limit is waited for once. Then the user decides.
-                partial(make_popup_worker, attempts=2),
+                partial(make_screen_worker, attempts=2),
                 status_outside_window,
                 cooldown_deadline,
                 lambda: window.operations.is_busy,
@@ -318,42 +277,17 @@ def _run_window(
             else None
         )
 
-    def translate_selection(text: str) -> None:
-        nonlocal popup
-        if window.is_closing or window.dialog_open or window.selection_active:
-            return
-        if QGuiApplication.modalWindow() is not None:
-            return
-        target = window.selected_languages[1]
-        second = second_language(target, settings.second_lang)
-        if popup is not None:
-            if popup.translate(text, target, second):
-                window.raise_selection()
-            return
-        popup = SelectionController(
-            make_selection_worker,
-            status_outside_window,
-            window.target_languages,
-            window,
+    window.popup.set_service(
+        PopupService(
+            make_job=make_popup_job,
+            open_history=open_history,
+            status=status_outside_window,
             cooldown_deadline=cooldown_deadline,
             can_open_in_ai=lambda: gemini is not None,
             dlx_comes_back=dlx_comes_back,
+            second_language=lambda: settings.second_lang,
         )
-        popup.second_chosen.connect(partial(save_language, "second_lang"))
-        popup.translate(text, target, second)
-        window.show_selection(popup)
-        # The shell closes its window first.
-        popup.finished.connect(popup_closed, Qt.ConnectionType.QueuedConnection)
-
-    def popup_closed(open_in_ai: bool) -> None:
-        nonlocal popup
-        assert popup is not None
-        text, popup = popup.text, None
-        if open_in_ai:
-            window.open_selection_in_ai(text)
-
-    hotkey.selection_ready.connect(translate_selection)
-    window.closed.connect(hotkey.stop)
+    )
 
     def activate_window() -> None:
         assert server is not None
@@ -527,9 +461,8 @@ def _run_window(
         )
         window.set_glossary_provider(gemini, settings.term_extraction_budget)
         window.set_ai_prices(gemini, gemini_limits())
-        window.set_selection_status(dlx_status if settings.selection_hotkey else "")
-        if popup is not None:
-            popup.service_changed()
+        window.tray.selection_status = dlx_status if settings.selection_hotkey else ""
+        window.popup.service_changed()
         window.set_dlx_returns(settings.dlx_mode != "official_only" and dlx_comes_back())
 
     window.mode_changed.connect(partial(refresh_job, by_switch=True))
@@ -572,6 +505,7 @@ def _run_window(
             window.show_message(QCoreApplication.translate("Startup", "Could not save settings."))
         setattr(settings, name, language)
 
+    window.popup.second_chosen.connect(partial(save_language, "second_lang"))
     window.screen_translation.target_chosen.connect(partial(save_language, "screen_lang"))
     window.screen_translation.source_chosen.connect(partial(save_language, "screen_source_lang"))
     window.glossary.restore(settings.chosen_glossaries, paused=settings.glossaries_paused)
@@ -619,18 +553,12 @@ def _run_window(
 
         if updated.theme != settings.theme:
             apply_theme(app, updated.theme)
-        shortcut_changed = updated.selection_hotkey != settings.selection_hotkey
-        capture_changed = updated.usable_capture_hotkey != settings.usable_capture_hotkey
         settings = updated
-        set_ignored_apps()
+        shortcuts.apply(settings)
         if changed_keys:
             gemini_keys = new_keys
             unreadable.difference_update(f"gemini_{plan}_key" for plan in changed_keys)
         gemini = make_gemini()
-        if shortcut_changed:
-            configure_hotkey()
-        if capture_changed:
-            configure_capture_hotkey()
         configure_screen_translation()
         window.set_history(
             history_path, enabled=settings.history_enabled, limit=settings.history_limit
@@ -797,20 +725,16 @@ def _run_window(
         elif window.backups.stage:
             # Its message would turn the shortcuts off without a word.
             window.restore_from_tray()
-        set_ignored_apps()
-        configure_hotkey()
-        configure_capture_hotkey()
+        shortcuts.apply(settings)
         configure_screen_translation()
         initial_placement = _window_placement(window)
         if server is not None and server.hasPendingConnections():
             activate_window()
         result = app.exec()
     finally:
-        hotkey.stop()
-        capture_hotkey.stop()
-        if popup is not None:
-            popup.stop_workers()
-        window.hide_tray()
+        shortcuts.stop()
+        window.popup.stop_workers()
+        window.tray.stop()
         if server is not None:
             server.close()
             server.newConnection.disconnect(activate_window)

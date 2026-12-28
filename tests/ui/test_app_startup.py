@@ -967,11 +967,11 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
             assert result(shell) == "AI: Short file segment"
 
             hotkey.selection_ready.emit("Selection")
-            assert shell._selection is not None
-            popup = shell._selection.controller
+            assert shell.popup.view is not None
+            popup = shell.popup.view.controller
             assert popup.message.startswith("Waiting for DLX.") and not popup.can_copy
             popup.close()
-            qtbot.waitUntil(lambda: shell._selection is None)
+            qtbot.waitUntil(lambda: shell.popup.view is None)
             assert not release_startup.is_set()
         finally:
             release_startup.set()
@@ -1054,7 +1054,7 @@ def test_the_switch_sends_nothing_while_typing_is_on(
         return step
 
     def check(shell: Shell) -> None:
-        qtbot.waitUntil(lambda: shell._selection_status == "DLX ready")
+        qtbot.waitUntil(lambda: shell.tray.selection_status == "DLX ready")
         use_ai(shell)
         write(shell, "Draft")
         use_ai(shell, False)
@@ -1153,12 +1153,12 @@ def test_disabled_ai_sends_nothing_and_keeps_saved_data(
         assert ai_is_disabled()
 
         hotkey.selection_ready.emit("Selected text")
-        assert shell._selection is not None
-        popup = shell._selection.controller
+        assert shell.popup.view is not None
+        popup = shell.popup.view.controller
         assert not popup.offers_ai
         qtbot.waitUntil(lambda: popup.can_copy)
         popup.close()
-        qtbot.waitUntil(lambda: shell._selection is None)
+        qtbot.waitUntil(lambda: shell.popup.view is None)
 
         edit_settings(shell, edit)
         assert ai_is_disabled()

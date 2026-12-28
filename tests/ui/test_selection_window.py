@@ -51,8 +51,8 @@ if sys.platform == "win32":
 
 
 def _popup(shell: Shell) -> QQuickWindow:
-    assert shell._selection is not None
-    return shell._selection.window
+    assert shell.popup.view is not None
+    return shell.popup.view.window
 
 
 def _part(shell: Shell, name: str) -> QQuickItem:
@@ -104,7 +104,7 @@ def show(shell: Shell, qtbot: QtBot) -> Callable[..., SelectionController]:
             dlx_comes_back=dlx_comes_back,
         )
         assert popup.translate(text, Language.UK, Language.EN_US)
-        shell.show_selection(popup)
+        shell.popup.show(popup)
         return popup
 
     return show
@@ -142,7 +142,7 @@ def test_popup_translates_and_keeps_the_text_page(
     def check(shell: Shell) -> None:
         shell.translation.replace_text(shell.translation.source_document, "Main window draft")
         hotkey.selection_ready.emit("Text from another application")
-        popup = shell._selection
+        popup = shell.popup.view
         assert popup is not None and popup.window.isVisible()
         # The main window stays usable.
         assert QGuiApplication.modalWindow() is None and not shell.dialog_open
@@ -160,7 +160,7 @@ def test_popup_translates_and_keeps_the_text_page(
         qtbot.waitUntil(shell.window.isActive)
         place = popup.window.position()
         hotkey.selection_ready.emit("Another text")
-        assert shell._selection is popup and not popup.controller.can_copy
+        assert shell.popup.view is popup and not popup.controller.can_copy
         qtbot.waitUntil(lambda: popup.controller.tone == "done")
         assert _part(shell, "selection_text").property("text") == "[UK] Another text"
         assert popup.window.position() == place
@@ -172,7 +172,7 @@ def test_popup_translates_and_keeps_the_text_page(
         assert not item(shell, "result_text").property("text")
         assert HistoryStore(tmp_path / "history.sqlite3", 500).search("another application")
         _press(shell, "selection_close")
-        qtbot.waitUntil(lambda: shell._selection is None)
+        qtbot.waitUntil(lambda: shell.popup.view is None)
         assert not shell.is_closed
         hotkey.selection_ready.emit("A third text")
         qtbot.waitUntil(lambda: _part(shell, "selection_copy").isEnabled())
@@ -216,10 +216,10 @@ def test_popup_in_ai_mode_uses_only_dlx(
             qtbot.waitUntil(lambda: process.start.called)
             shell.tools.set_ai_mode(True)
             shell.translation.replace_text(shell.translation.source_document, "Keep this draft")
-            qtbot.waitUntil(lambda: shell._selection_status == "DLX ready")
+            qtbot.waitUntil(lambda: shell.tray.selection_status == "DLX ready")
             hotkey.selection_ready.emit(captured)
-            assert shell._selection is not None
-            popup = shell._selection.controller
+            assert shell.popup.view is not None
+            popup = shell.popup.view.controller
             if step == "ok":
                 qtbot.waitUntil(lambda: popup.tone == "done")
                 text = _part(shell, "selection_text").property("text")
@@ -272,7 +272,7 @@ def test_open_in_ai_waits_for_translate(
             hotkey.selection_ready.emit("Selected source")
             _press(shell, "selection_ai")
             qtbot.waitUntil(lambda: shell.ai_mode)
-            assert shell._selection is None and not shell.tools.include_notes
+            assert shell.popup.view is None and not shell.tools.include_notes
             assert item(shell, "source_text").property("text") == "Selected source"
             assert not item(shell, "result_text").property("text")
             assert item(shell, "translate").hasActiveFocus() and not cloud.called
@@ -306,7 +306,7 @@ def test_popup_without_dlx_shows_why(
     assert _part(shell, "selection_close").hasFocus()
     qtbot.waitUntil(_popup(shell).isActive)
     QTest.keyClick(_popup(shell), Qt.Key.Key_Escape)
-    qtbot.waitUntil(lambda: shell._selection is None)
+    qtbot.waitUntil(lambda: shell.popup.view is None)
 
 
 @pytest.mark.parametrize(
@@ -408,7 +408,7 @@ def test_closing_waits_for_the_running_request(
     with qtbot.waitSignal(popup.finished) as finished:
         pass
     assert finished.args == [False]
-    qtbot.waitUntil(lambda: shell._selection is None)
+    qtbot.waitUntil(lambda: shell.popup.view is None)
 
 
 def test_exit_with_a_popup_over_a_question_stops_at_the_question(
@@ -417,7 +417,7 @@ def test_exit_with_a_popup_over_a_question_stops_at_the_question(
     show(None)
     shell._ask("Delete?", "Really?", "Delete", Mock())
     shell.exit_application()
-    qtbot.waitUntil(lambda: shell._selection is None)
+    qtbot.waitUntil(lambda: shell.popup.view is None)
     QTest.qWait(20)
     assert not shell.is_closed and shell.question
     # A later close is an ordinary one again.
@@ -435,7 +435,7 @@ def test_popup_over_a_hidden_window_does_not_end_the_app(
     QTimer.singleShot(50, lambda: _popup(shell).close())
     QTimer.singleShot(300, lambda: qapp.exit(7))
     assert qapp.exec() == 7
-    assert shell._selection is None and not shell.is_closed
+    assert shell.popup.view is None and not shell.is_closed
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows keyboard hook")
@@ -448,17 +448,17 @@ def test_open_questions_pause_the_shortcut(
         shell._ask("Delete?", "Really?", "Delete", Mock())
         assert hook._paused and hotkey._is_blocked()
         hotkey.selection_ready.emit("Selected")
-        assert shell._selection is None
+        assert shell.popup.view is None
         shell.answer_question(False, False)
         assert not hook._paused and not hotkey._is_blocked()
         hotkey.selection_ready.emit("Selected")
-        assert shell._selection is not None and not hook._paused
+        assert shell.popup.view is not None and not hook._paused
         shell._ask("Delete?", "Really?", "Delete", Mock())
         assert hook._paused
         shell.answer_question(False, False)
         assert not hook._paused
         _press(shell, "selection_close")
-        qtbot.waitUntil(lambda: shell._selection is None)
+        qtbot.waitUntil(lambda: shell.popup.view is None)
         hotkey._hook = None
 
     run_shell(Settings(dlx_mode="official_only", selection_hotkey=""), check)
@@ -481,7 +481,7 @@ def test_no_popup_opens_while_the_app_closes(
             qtbot.waitUntil(started.is_set)
             assert not shell.window.close()
             hotkey.selection_ready.emit("Selection")
-            assert shell._selection is None
+            assert shell.popup.view is None
         finally:
             release.set()
         qtbot.waitUntil(lambda: shell.is_closed)
@@ -591,7 +591,7 @@ def test_a_close_right_after_the_popup_is_not_lost(
     qtbot.waitUntil(lambda: popup.can_copy)
     popup.close()
     # The shell has not removed the popup yet.
-    assert shell._selection is not None
+    assert shell.popup.view is not None
     assert not shell.window.close()
     qtbot.waitUntil(lambda: shell.is_closed)
 
@@ -777,7 +777,7 @@ def test_a_waiting_popup_shows_what_it_waits_for(
     assert _part(shell, "selection_ai").isEnabled()
     qtbot.waitUntil(_popup(shell).isActive)
     QTest.keyClick(_popup(shell), Qt.Key.Key_Escape)
-    qtbot.waitUntil(lambda: shell._selection is None)
+    qtbot.waitUntil(lambda: shell.popup.view is None)
 
 
 def test_a_failed_text_can_be_tried_again(
@@ -872,15 +872,15 @@ def test_the_popup_grows_with_its_text_and_stays_on_the_screen(
     assert short < 250
     assert window.screen().availableGeometry().contains(window.geometry())
     # A size that the user chose stays.
-    assert shell._selection is not None
+    assert shell.popup.view is not None
     monkeypatch.setattr(QQuickWindow, "startSystemResize", Mock())
-    shell._selection.resize(Qt.Edge.BottomEdge.value)
+    shell.popup.view.resize(Qt.Edge.BottomEdge.value)
     popup.document.setPlainText("Short")
     # A click without a movement changes nothing.
     qtbot.waitUntil(lambda: window.height() < 250)
     popup.document.setPlainText("A line of a long text\n" * 60)
     qtbot.waitUntil(lambda: window.height() == 420)
-    shell._selection.resize(Qt.Edge.BottomEdge.value)
+    shell.popup.view.resize(Qt.Edge.BottomEdge.value)
     window.setHeight(300)
     popup.document.setPlainText("A line of a long text\n" * 60)
     QTest.qWait(30)
@@ -909,8 +909,8 @@ def test_the_second_language_is_chosen_in_the_popup_and_kept(
 
     def check(shell: Shell) -> None:
         hotkey.selection_ready.emit("Гавань")
-        assert shell._selection is not None
-        popup = shell._selection.controller
+        assert shell.popup.view is not None
+        popup = shell.popup.view.controller
         qtbot.waitUntil(lambda: popup._thread is None)
         targets.append(popup.target_code)
         picker = _part(shell, "selection_target")

@@ -1,0 +1,160 @@
+"""Keep the popup of a selected text from its first text until it is gone."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+from PySide6.QtCore import QObject, Qt, Signal, Slot
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlEngine
+
+from dlx_tray.core.models import Language
+from dlx_tray.core.pipeline import TranslationJob
+from dlx_tray.services.history import HistoryStore
+from dlx_tray.ui.selection_controller import SelectionController, second_language
+from dlx_tray.ui.selection_window import SelectionWindow
+from dlx_tray.ui.workers import SelectionWorker
+
+
+@dataclass(frozen=True)
+class PopupService:
+    """What the app knows about the translation of a selected text."""
+
+    # Nothing while DLX is away.
+    make_job: Callable[[], TranslationJob | None]
+    # Nothing while the user keeps no history.
+    open_history: Callable[[], Callable[[], HistoryStore] | None]
+    status: Callable[[], str]
+    cooldown_deadline: Callable[[], float]
+    can_open_in_ai: Callable[[], bool]
+    dlx_comes_back: Callable[[], bool]
+    second_language: Callable[[], Language | None]
+
+
+class SelectionPopup(QObject):
+    """One popup at a time. A new text goes into the open one."""
+
+    # The user chose another language for texts that are already in the target language.
+    second_chosen = Signal(object)
+    # The popup is gone, and its text goes on in AI mode.
+    ai_requested = Signal(str)
+
+    def __init__(
+        self,
+        engine: QQmlEngine,
+        event_filter: QObject,
+        languages: Sequence[dict[str, str]],
+        can_continue: Callable[[], bool],
+        parent: QObject,
+    ) -> None:
+        super().__init__(parent)
+        self.view: SelectionWindow | None = None
+        self._engine = engine
+        self._event_filter = event_filter
+        self._languages = languages
+        # Whether the main window could take the text now.
+        self._can_continue = can_continue
+        self._service: PopupService | None = None
+        # Continues a close or an exit once the popup is gone.
+        self._after: Callable[[], None] | None = None
+
+    def set_service(self, service: PopupService) -> None:
+        self._service = service
+
+    def translate(self, text: str, target: Language) -> None:
+        """Translate a selected text, unless the user works in the popup or in a system dialog."""
+        service = self._service
+        if service is None or (self.view is not None and self.view.is_active):
+            return
+        if QGuiApplication.modalWindow() is not None:
+            return
+        second = second_language(target, service.second_language())
+        if self.view is not None:
+            if self.view.controller.translate(text, target, second):
+                self.view.activate()
+            return
+        controller = SelectionController(
+            self._make_worker,
+            service.status,
+            self._languages,
+            self,
+            cooldown_deadline=service.cooldown_deadline,
+            can_open_in_ai=service.can_open_in_ai,
+            dlx_comes_back=service.dlx_comes_back,
+        )
+        controller.second_chosen.connect(self.second_chosen)
+        controller.translate(text, target, second)
+        self.show(controller)
+
+    def _make_worker(
+        self, text: str, target: Language, second: Language | None
+    ) -> SelectionWorker | None:
+        assert self._service is not None
+        job = self._service.make_job()
+        if job is None:
+            return None
+        return SelectionWorker(job, text, target, second, self._service.open_history())
+
+    def show(self, controller: SelectionController) -> None:
+        """Show the translation of a selected text until it is finished."""
+        self.view = SelectionWindow(self._engine, controller)
+        self.view.window.installEventFilter(self._event_filter)
+        # The signal can come from a handler of the window that is to be deleted.
+        controller.finished.connect(self._finished, Qt.ConnectionType.QueuedConnection)
+        self.update_continuation()
+        self.view.show()
+
+    def service_changed(self) -> None:
+        """DLX or a key has come or gone."""
+        if self.view is not None:
+            self.view.controller.service_changed()
+
+    @Slot()
+    def update_continuation(self) -> None:
+        if self.view is not None:
+            # A text sent to the AI mode now would have no place to go.
+            self.view.controller.set_can_continue(self._can_continue())
+
+    def set_shown(self, shown: bool) -> None:
+        """Make the popup invisible for a moment, without an animation."""
+        if self.view is not None:
+            self.view.window.setOpacity(shown)
+
+    # The end
+
+    def close_before(self, proceed: Callable[[], None], *, replace: bool = False) -> bool:
+        """Close an open popup and then go on. Return False if there is none to wait for.
+
+        The first one that waits goes on, unless a later one replaces it.
+        """
+        if self.view is None:
+            return False
+        if self._after is None or replace:
+            self._after = proceed
+        self.view.controller.close()
+        return True
+
+    @Slot(bool)
+    def _finished(self, open_in_ai: bool) -> None:
+        view, self.view = self.view, None
+        text = ""
+        if view is not None:
+            text = view.controller.text
+            view.release()
+            view.controller.deleteLater()
+        proceed, self._after = self._after, None
+        if proceed is not None:
+            proceed()
+        if open_in_ai and view is not None:
+            self.ai_requested.emit(text)
+
+    def stop_workers(self) -> None:
+        if self.view is not None:
+            self.view.controller.stop_workers()
+
+    def release(self) -> None:
+        """Destroy the QML objects before the engine."""
+        if self.view is not None:
+            self.view.release()
+            self.view = None

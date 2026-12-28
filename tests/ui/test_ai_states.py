@@ -15,6 +15,7 @@ import respx
 from PySide6.QtCore import QUrl
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QSystemTrayIcon
 from pytestqt.qtbot import QtBot
 from tests.core.test_pipeline import FakeTranslator
 from tests.fakes.fake_gemini import gemini_answer, gemini_client, gemini_route, translate_all
@@ -32,7 +33,6 @@ from dlx_tray.core.retry import RetryPolicy
 from dlx_tray.providers.gemini_usage import GeminiLimits
 from dlx_tray.services.glossary import Glossary
 from dlx_tray.ui import ai_work
-from dlx_tray.ui import shell as shell_module
 from dlx_tray.ui.shell import Shell
 
 DAY = "limit: 20 requests per day. Please retry in 2h."
@@ -254,8 +254,8 @@ def test_a_waiting_problem_stays_in_sight(
     use_ai(shell)
     connect(paid="b")
     _ask(shell, qtbot)
-    monkeypatch.setattr(shell, "_tray", Mock())
-    monkeypatch.setattr(shell_module.QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
+    monkeypatch.setattr(shell.tray, "_icon", Mock())
+    monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
     assert not shell.close_requested() and shell.window.isVisible()
     shell.answer_problem("cancel")
     qtbot.waitUntil(lambda: not shell.is_busy)

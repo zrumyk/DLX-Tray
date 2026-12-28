@@ -417,7 +417,7 @@ def test_question_is_never_hidden_in_the_tray(
     monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
     icon = QPixmap(16, 16)
     icon.fill(Qt.GlobalColor.blue)
-    assert shell.enable_tray(QIcon(icon), lambda: 0.0)
+    assert shell.tray.enable(QIcon(icon), lambda: 0.0)
     with (
         fake_dlx(["503"]) as server,
         DeeplxTranslator(server.url, server.token) as translator,
