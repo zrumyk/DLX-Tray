@@ -45,7 +45,7 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 - Translate in side-by-side editors with a movable border using **Translate** or **Ctrl+Enter**,
   stream chunks in order as they complete, swap languages/texts (including after **Auto-detect**),
   and cancel at any point while keeping completed work.
-- Start and stop the bundled DLX server automatically on a free localhost port, start it again if it stops, with live startup
+- Start and stop the bundled DLX server automatically on a free localhost port, start it again if it stops or hangs, with live startup
   and active-provider status in the status bar.
 - In Settings, choose **DLX with DeepL API fallback**, **DLX only**, or **Official DeepL API
   only** as the backend for **DLX** mode.
@@ -296,7 +296,7 @@ The selection popup shows the DLX cooldown.
 
 ### What should I do if DLX does not start?
 
-DLX Tray tries three more times by itself, after 2, 10 and 30 seconds. Then **Start DLX** appears in the status bar
+DLX Tray tries three more times by itself, after 2, 10 and 30 seconds, also if DLX stops or hangs later. Then **Start DLX** appears in the status bar
 of every page without AI. If the button does not help, check whether an antivirus blocks or has quarantined `deeplx.exe`, or install DLX Tray again over the present installation.
 Your settings and history stay.
 
@@ -402,7 +402,8 @@ and maximum are 45,000.
 | `4.9.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.9.0) | AI with your own Gemini keys: six styles, notes beside the translation, the price before the click, and limits for the money |
 | `4.9.1` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.9.1) | DLX starts again by itself after a failure, **Start DLX** in the status bar, and words for the price of a scan |
 | `4.10.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.10.0) | A popup beside the pointer with a choice of language, a pause for the shortcuts, and apps without shortcuts |
-| `4.10.1` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | A minimized window stays in the taskbar, and the app says when a stored key cannot be read |
+| `4.10.1` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.10.1) | A minimized window stays in the taskbar, and the app says when a stored key cannot be read |
+| `4.10.2` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | DLX that hangs is started again, and the popup waits until DLX is ready |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 
