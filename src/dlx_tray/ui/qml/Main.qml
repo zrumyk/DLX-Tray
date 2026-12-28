@@ -113,6 +113,7 @@ ApplicationWindow {
     // Most starts never need it, so it is compiled and created with the first offer.
     Loader {
         id: updateDialog
+        objectName: "update_dialog"
         anchors.fill: parent
     }
     Connections {

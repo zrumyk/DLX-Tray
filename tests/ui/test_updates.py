@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -355,6 +355,98 @@ def test_a_copy_without_setup_only_links_to_the_release(
     assert url == "https://github.com/zrumyk/DLX-Tray/releases/tag/v9.8.7"
     shell.updates.request()
     assert shell.updates.stage == "offer"
+
+
+def _loader(shell: Shell) -> QObject:
+    loader = shell.window.findChild(QObject, "update_dialog")
+    assert loader is not None
+    return loader
+
+
+def test_a_dialog_that_cannot_load_does_not_block_the_app(
+    shell: Shell,
+    qtbot: QtBot,
+    connect: Connect,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(update_controller, "DIALOG_MS", 50)
+    connect()
+    qtbot.waitUntil(item(shell, "nav_update").isVisible)
+    _idle(shell, qtbot)
+    open_page(shell, "about")
+    _loader(shell).setProperty("source", QUrl.fromLocalFile(str(tmp_path / "missing")))
+    click(shell, "about_update")
+    assert shell.updates.stage == "offer" and not shell.updates.can_check
+    qtbot.waitUntil(lambda: not shell.updates.stage)
+    assert not shell.dialog_open and item(shell, "check_updates_now").isEnabled()
+    assert "Could not show the update window" in shell.status.message
+    (message,) = [record.getMessage() for record in caplog.records if "dialog" in record.message]
+    assert message.startswith(
+        "The update dialog did not appear (stage offer, dialog failed, window shown, QML missing:"
+    )
+    # The next click loads the dialog again.
+    _offer(shell, qtbot)
+    qtbot.wait(150)
+    assert shell.updates.stage == "offer"
+
+
+@pytest.mark.parametrize("stage", ["offer", "download"])
+def test_a_dialog_that_gets_out_of_sight_ends_its_stage(
+    shell: Shell,
+    qtbot: QtBot,
+    connect: Connect,
+    fake_github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    stage: str,
+) -> None:
+    monkeypatch.setattr(update_controller, "DIALOG_MS", 50)
+    updates = connect()
+    _offer(shell, qtbot)
+    if stage == "download":
+        fake_github.gate.clear()
+        click(shell, "update_start")
+        qtbot.waitUntil(lambda: shell.updates.progress > 0)
+    assert shell.updates.stage == stage
+    _loader(shell).property("item").setProperty("visible", False)
+    qtbot.waitUntil(lambda: not shell.updates.stage)
+    fake_github.gate.set()
+    _idle(shell, qtbot)
+    assert not shell.dialog_open
+    assert isinstance(updates.start_setup, Mock)
+    updates.start_setup.assert_not_called()
+    _offer(shell, qtbot)
+
+
+def test_a_dialog_that_nobody_asked_for_is_named(
+    shell: Shell, caplog: pytest.LogCaptureFixture
+) -> None:
+    shell.updates.dialog_missing.emit()
+    assert "dialog never asked for" in caplog.text
+
+
+def test_a_hidden_window_keeps_the_offer(
+    shell: Shell, qtbot: QtBot, connect: Connect, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(update_controller, "DIALOG_MS", 50)
+    connect()
+    _offer(shell, qtbot)
+    for change in (shell.window.hide, shell.window.showMinimized, shell.window.showNormal):
+        change()
+        qtbot.wait(150)
+        assert shell.updates.stage == "offer"
+
+
+def test_the_start_of_setup_goes_on_without_the_dialog(
+    shell: Shell, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(update_controller, "DIALOG_MS", 50)
+    shell.updates._set_stage("starting")
+    shell.updates.set_dialog_shown(False)
+    qtbot.wait(150)
+    assert shell.updates.stage == "starting"
+    shell.updates._set_stage("")
 
 
 @pytest.mark.usefixtures("dlx_process")

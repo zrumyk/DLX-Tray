@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **The app no longer gets stuck when the update window does not appear.** Before, the update buttons did nothing then, and the app could not be closed. Now the app says so after 2 seconds, the buttons work again, and the log records what is known about the cause.
+
 ## [4.10.2] - 2026-12-28
 
 ### Changed

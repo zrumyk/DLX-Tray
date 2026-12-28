@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections import deque
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, replace
@@ -37,7 +38,7 @@ from PySide6.QtGui import (
     QTextDocument,
     QWindow,
 )
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQml import QQmlApplicationEngine, QQmlError
 from PySide6.QtQuick import QQuickItem, QQuickTextDocument, QQuickWindow
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
@@ -381,6 +382,7 @@ class Shell(QObject):
         self.updates.requested.connect(self._prepare_update)
         self.updates.dismissed.connect(self._update_dismissed)
         self.updates.setup_started.connect(self._exit_for_update)
+        self.updates.dialog_missing.connect(self._report_missing_update_dialog)
         self.dialog_changed.connect(self._update_selection)
         self.busy_changed.connect(self._update_selection)
         self.notes = NotesController(self)
@@ -438,6 +440,8 @@ class Shell(QObject):
 
         self._focus_frames = FocusFrames(self)
         self._engine = QQmlApplicationEngine()
+        self._qml_problems: deque[str] = deque(maxlen=5)
+        self._engine.warnings.connect(self._keep_qml_problems)
         self._engine.addImageProvider("pictures", self._pictures)
         self.capture = ScreenCapture(self._engine, self._pictures, self)
         self.capture.changed.connect(self.dialog_changed)
@@ -1478,6 +1482,34 @@ class Shell(QObject):
     @Slot()
     def _update_dismissed(self) -> None:
         self._update_discards = False
+
+    def _keep_qml_problems(self, problems: list[QQmlError]) -> None:
+        # Only the places, because a description can quote a text.
+        self._qml_problems.extend(f"{error.url().fileName()}:{error.line()}" for error in problems)
+
+    @Slot()
+    def _report_missing_update_dialog(self) -> None:
+        loader = self.window.findChild(QObject, "update_dialog")
+        assert loader is not None
+        if loader.property("item") is not None:
+            dialog = "loaded"
+        else:
+            dialog = "failed" if loader.property("source").toString() else "never asked for"
+        log.warning(
+            "The update dialog did not appear (stage %s, dialog %s, window %s, QML %s)",
+            self.updates.stage,
+            dialog,
+            "shown" if self.window.isVisible() else "hidden",
+            " ".join(self._qml_problems) or "fine",
+        )
+        # The next click loads it again.
+        loader.setProperty("source", QUrl())
+        self.status.show_message(
+            self.tr(
+                "Could not show the update window. Try again. If it does not help, "
+                "restart DLX Tray."
+            )
+        )
 
     @Slot()
     def _exit_for_update(self) -> None:
