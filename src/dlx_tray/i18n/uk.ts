@@ -3314,6 +3314,21 @@
     </message>
 </context>
 <context>
+    <name>SecondNote</name>
+    <message>
+        <source>Translate into %1</source>
+        <translation>Перекласти: %1</translation>
+    </message>
+    <message>
+        <source>Already in the target language.</source>
+        <translation>Текст уже мовою перекладу.</translation>
+    </message>
+    <message>
+        <source>Already in the target language. Translate into:</source>
+        <translation>Уже мовою перекладу. Перекласти:</translation>
+    </message>
+</context>
+<context>
     <name>SelectionController</name>
     <message>
         <source>Translating with DLX…</source>
@@ -4533,6 +4548,10 @@
     <message>
         <source>Retrying in {seconds} s.</source>
         <translation>Повторна спроба через {seconds} с.</translation>
+    </message>
+    <message>
+        <source>The text is already in the target language.</source>
+        <translation>Текст уже мовою перекладу.</translation>
     </message>
     <message>
         <source>Opened translation from history.</source>

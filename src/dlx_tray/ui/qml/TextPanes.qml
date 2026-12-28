@@ -22,6 +22,8 @@ Item {
     readonly property var termHint: shell.text_hint
     // Whether other glossaries than those of the translation are in use now.
     readonly property bool termsDiffer: shell.term_changes.differs
+    // The text needed no translation. This counts more than other terms or choices.
+    readonly property bool alreadyThere: shell.second_language.is_offered
     // The part of the width that the source takes. The user can drag the border.
     property real share: 0.5
     readonly property real sourceWidth: allowedWidth((width - Theme.sheetGap) * share)
@@ -349,7 +351,7 @@ Item {
             // It replaces the hint, which belonged to the other terms.
             PageNote {
                 objectName: "terms_differ"
-                visible: panes.termsDiffer && !panes.working
+                visible: panes.termsDiffer && !panes.working && !panes.alreadyThere
                 Layout.fillWidth: true
                 Layout.leftMargin: 14
                 Layout.rightMargin: 14
@@ -362,7 +364,7 @@ Item {
             }
             PageNote {
                 objectName: "text_made_differently"
-                visible: panes.shell.text_made_differently && !panes.working
+                visible: panes.shell.text_made_differently && !panes.working && !panes.alreadyThere
                 Layout.fillWidth: true
                 Layout.leftMargin: 14
                 Layout.rightMargin: 14
@@ -372,6 +374,22 @@ Item {
                 actionName: "translate_with_choices"
                 actionEnabled: panes.translation.can_translate
                 onTriggered: panes.shell.translate()
+            }
+            SecondNote {
+                objectName: "second_note"
+                visible: panes.alreadyThere && !panes.working
+                Layout.fillWidth: true
+                Layout.leftMargin: 14
+                Layout.rightMargin: 14
+                second: panes.shell.second_language
+                ai: panes.ai
+                usable: panes.active && panes.translation.can_translate
+                unavailable: panes.translation.unavailable_text
+                onTriggered: {
+                    // The button goes away. The focus waits where the next translation begins.
+                    translate.forceActiveFocus(Qt.OtherFocusReason);
+                    second.translate();
+                }
             }
             // The progress takes the place of the buttons, so nothing jumps.
             ProgressRow {

@@ -508,6 +508,9 @@ def _run_window(
 
     window.popup.own_chosen.connect(partial(save_language, "popup_lang"))
     window.popup.second_chosen.connect(partial(save_language, "second_lang"))
+    window.second.set_choice(lambda: settings.second_lang)
+    # The button of the Text page names the new one.
+    window.popup.second_chosen.connect(lambda _language: window.second.changed.emit())
     window.screen_translation.target_chosen.connect(partial(save_language, "screen_lang"))
     window.screen_translation.source_chosen.connect(partial(save_language, "screen_source_lang"))
     window.glossary.restore(settings.chosen_glossaries, paused=settings.glossaries_paused)
