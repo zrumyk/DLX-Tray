@@ -18,11 +18,10 @@ log = logging.getLogger(__name__)
 
 # An app can write a copy in several steps.
 _QUIET_SECONDS = 0.1
-# How long after its request a copy can still come, before and after the first one came.
-_FIRST_COPY_SECONDS = 5.0
-_NEXT_COPY_SECONDS = 1.0
+# How long after its request a copy can still come.
+_COPY_SECONDS = 5.0
 _BUSY_SECONDS = 2.0
-_STOP_ATTEMPTS = 10
+_STOP_SECONDS = 0.5
 
 
 class _Reading:
@@ -30,18 +29,33 @@ class _Reading:
 
     def __init__(self) -> None:
         self.is_done = False
+        self.is_cancelled = False
         self.content: clipboard.ClipboardContent | None = None
         Thread(target=self._run, name="DLX clipboard", daemon=True).start()
 
     def _run(self) -> None:
         try:
-            self.content = clipboard.read_clipboard()
+            self.content = clipboard.read_clipboard(lambda: self.is_cancelled)
         finally:
             self.is_done = True
 
 
+class _Return:
+    """Gives the content back in a thread that may hang with the app of the selection."""
+
+    def __init__(self, content: clipboard.ClipboardContent, sequence: int) -> None:
+        self._content = content
+        self._sequence = sequence
+        self.result = clipboard.GiveBack.FAILED, sequence
+        self.thread = Thread(target=self._run, name="DLX clipboard", daemon=True)
+        self.thread.start()
+
+    def _run(self) -> None:
+        self.result = clipboard.give_back(self._content, self._sequence)
+
+
 class ClipboardKeeper(QObject):
-    """Holds the content from before the first copy until the last copy has come.
+    """Holds the content from before the first copy until the last requested copy has come.
 
     Only a change that surely comes from a requested copy is undone: the app of the selection owns
     the clipboard and no key and no mouse button was pressed since. Everything else stays.
@@ -54,11 +68,15 @@ class ClipboardKeeper(QObject):
         self._window = 0
         self._touched = False
         self._reading: _Reading | None = None
+        self._return: _Return | None = None
         self._content: clipboard.ClipboardContent | None = None
-        # The number of the clipboard after the last change that is known to be a requested copy.
+        # The number of the clipboard after the last change that is known to be a requested copy
+        # or the content that was given back.
         self._sequence = 0
+        # A copy is in the clipboard instead of the content.
         self._has_copy = False
-        self._is_pending = False
+        # Copies that were requested and have not come yet.
+        self._awaited = 0
         self._asked_at = self._changed_at = 0.0
         self._timer = QTimer(self)
         self._timer.setInterval(15)
@@ -68,7 +86,8 @@ class ClipboardKeeper(QObject):
         """Keep what is in the clipboard now, or what an unfinished capture has kept."""
         self._timer.stop()
         # The shortcut itself is one key.
-        self._serial += 1
+        self.expect_input()
+        self._end_return()
         self.observe()
         if self._content is None or window != self._window or self.is_touched:
             self.stop()
@@ -77,6 +96,10 @@ class ClipboardKeeper(QObject):
             self._serial = input_serial
             native.pointer_used()
             self._reading = _Reading()
+
+    def expect_input(self) -> None:
+        """The hook counts one more input that is not from the user."""
+        self._serial += 1
 
     def is_ready(self) -> bool:
         """Whether a copy may be requested now without losing anything."""
@@ -89,6 +112,8 @@ class ClipboardKeeper(QObject):
         else:
             self.observe()
         if self._content is not None and native.clipboard_sequence() == self._sequence:
+            if self._content.missing:
+                log.warning("Could not keep %s formats of the clipboard", self._content.missing)
             return True
         # Something new came before the first copy, so this is what has to be kept.
         self._forget()
@@ -96,7 +121,7 @@ class ClipboardKeeper(QObject):
         return False
 
     def copy_requested(self) -> None:
-        self._is_pending = True
+        self._awaited += 1
         self._asked_at = monotonic()
 
     @property
@@ -110,7 +135,7 @@ class ClipboardKeeper(QObject):
         """Follow the changes of the clipboard and let go if one is not from a requested copy."""
         # Always ask, because Windows reports a short click only once.
         touched = self.is_touched
-        if self._content is None or not (self._is_pending or self._has_copy):
+        if self._content is None or not (self._awaited or self._has_copy):
             return
         sequence = native.clipboard_sequence()
         if sequence == self._sequence:
@@ -120,60 +145,78 @@ class ClipboardKeeper(QObject):
             return
         self._sequence = sequence
         self._has_copy = True
-        self._is_pending = False
+        self._awaited = max(self._awaited - 1, 0)
         self._changed_at = monotonic()
 
     def release(self) -> None:
         """The capture has ended, so the earlier content can come back."""
-        self._reading = None
+        if self._reading is not None:
+            self._reading.is_cancelled = True
+            self._reading = None
         if self._content is not None:
             self._timer.start()
 
     @Slot()
     def stop(self) -> None:
         """Give the content back at once, for example because the app ends."""
+        limit = monotonic() + _STOP_SECONDS
+        self._end_return()
         self.observe()
-        for _attempt in range(_STOP_ATTEMPTS):
-            if self._content is None or not self._has_copy:
-                break
-            if self._give_back() is not clipboard.GiveBack.BUSY:
-                break
+        while self._content is not None and self._has_copy and monotonic() < limit:
+            self._begin_return()
+            self._end_return()
             sleep(0.01)
         self._forget()
 
     def _forget(self) -> None:
         self._timer.stop()
-        self._reading = self._content = None
-        self._has_copy = self._is_pending = False
+        if self._reading is not None:
+            self._reading.is_cancelled = True
+        self._reading = self._content = self._return = None
+        self._has_copy = False
+        self._awaited = 0
 
     @Slot()
     def _step(self) -> None:
+        if self._return is not None:
+            if self._return.thread.is_alive():
+                return
+            self._end_return()
         self.observe()
         if self._content is None:
             return
         now = monotonic()
-        if self._is_pending:
-            wait = _NEXT_COPY_SECONDS if self._has_copy else _FIRST_COPY_SECONDS
-            if now < self._asked_at + wait:
-                return
-            self._is_pending = False
-            self._changed_at = now
-        if not self._has_copy:
+        if self._has_copy:
+            if now >= self._changed_at + _QUIET_SECONDS:
+                self._begin_return()
+        elif not self._awaited or self._touched or now >= self._asked_at + _COPY_SECONDS:
+            # What comes now would not be surely a requested copy.
             self._forget()
-        elif now >= self._changed_at + _QUIET_SECONDS:
-            result = self._give_back()
-            if result is clipboard.GiveBack.BUSY and now < self._changed_at + _BUSY_SECONDS:
-                return
-            # A new number is looked at in the next step.
-            if result is not clipboard.GiveBack.CHANGED:
-                self._forget()
 
-    def _give_back(self) -> clipboard.GiveBack:
+    def _begin_return(self) -> None:
         assert self._content is not None
         if self._content.is_unreadable:
-            result = clipboard.GiveBack.FAILED
+            log.warning("Could not keep the earlier content of the clipboard")
+            self._forget()
         else:
-            result = clipboard.give_back(self._content, self._sequence)
-        if result is clipboard.GiveBack.FAILED:
+            self._return = _Return(self._content, self._sequence)
+
+    def _end_return(self) -> None:
+        """Take the result, and wait a moment for it if it is not there yet."""
+        if self._return is None:
+            return
+        self._return.thread.join(_STOP_SECONDS)
+        if self._return.thread.is_alive():
+            # It still ends by itself, but nobody can say when.
+            self._forget()
+            return
+        (result, sequence), self._return = self._return.result, None
+        if result is clipboard.GiveBack.DONE:
+            self._sequence = sequence
+            self._has_copy = False
+        elif result is clipboard.GiveBack.FAILED or (
+            result is clipboard.GiveBack.BUSY and monotonic() >= self._changed_at + _BUSY_SECONDS
+        ):
             log.warning("Could not give the clipboard its earlier content back")
-        return result
+            self._forget()
+        # Otherwise the next look at the number decides.

@@ -6,6 +6,7 @@ import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Event
 from unittest.mock import Mock
 
 import pytest
@@ -65,19 +66,21 @@ class Desk:
             self.copy("Selection", EDITOR)
         return True
 
-    def read(self) -> "clipboard.ClipboardContent | None":
+    def read(self, _is_cancelled: object) -> "clipboard.ClipboardContent | None":
         if self.is_open:
             return None
         return clipboard.ClipboardContent(((13, self.text.encode()),), self.number)
 
-    def give_back(self, content: "clipboard.ClipboardContent", number: int) -> object:
+    def give_back(
+        self, content: "clipboard.ClipboardContent", number: int
+    ) -> "tuple[clipboard.GiveBack, int]":
         if self.is_open:
-            return clipboard.GiveBack.BUSY
+            return clipboard.GiveBack.BUSY, number
         if number != self.number:
-            return clipboard.GiveBack.CHANGED
+            return clipboard.GiveBack.CHANGED, number
         self.copy(content.formats[0][1].decode(), 0)
         self.returned.append(self.text)
-        return clipboard.GiveBack.DONE
+        return clipboard.GiveBack.DONE, self.number
 
     def click(self) -> bool:
         clicked, self.pointer = self.pointer, False
@@ -132,6 +135,8 @@ def run(hotkey: SelectionHotkey, desk: Desk, seconds: float) -> None:
             hotkey._poll()
         elif hotkey._keeper._timer.isActive():
             hotkey._keeper._step()
+            if hotkey._keeper._return is not None:
+                hotkey._keeper._return.thread.join()
         reading = hotkey._keeper._reading
         while reading is not None and not reading.is_done:
             pass
@@ -201,7 +206,8 @@ def test_a_cancelled_capture_gives_back(hotkey: SelectionHotkey, desk: Desk, rea
     press(hotkey)
     poll_until_copied(hotkey, desk)
     # The copy is seen, and then the user does something else.
-    hotkey._keeper.observe()
+    if reason != "pause":
+        hotkey._keeper.observe()
     assert hotkey._hook is not None
     if reason == "key":
         hotkey._hook.input_serial += 1
@@ -256,7 +262,9 @@ def test_a_copy_of_the_user_in_the_same_app_stays(
 def test_a_copy_just_before_giving_back_stays(
     hotkey: SelectionHotkey, desk: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def give_back(content: "clipboard.ClipboardContent", number: int) -> object:
+    def give_back(
+        content: "clipboard.ClipboardContent", number: int
+    ) -> "tuple[clipboard.GiveBack, int]":
         # Another app is faster than the app that looked at the number.
         if desk.text == "Selection":
             desk.copy("Copied by the user", OTHER_APP)
@@ -308,6 +316,102 @@ def test_a_second_shortcut_keeps_the_first_content(hotkey: SelectionHotkey, desk
     assert desk.returned == ["Earlier"] and desk.text == "Earlier"
 
 
+def test_a_late_second_copy_is_undone_too(hotkey: SelectionHotkey, desk: Desk) -> None:
+    press(hotkey)
+    poll_until_copied(hotkey, desk)
+    desk.answers = False
+    run(hotkey, desk, 2)
+    assert desk.requests == 2 and desk.text == "Earlier"
+    desk.copy("Selection", EDITOR)
+    run(hotkey, desk, 1)
+    assert desk.text == "Earlier" and desk.returned == ["Earlier"] * 2
+    assert hotkey._keeper._content is None
+
+
+def test_a_slow_app_and_an_impatient_user(hotkey: SelectionHotkey, desk: Desk) -> None:
+    desk.answers = False
+    press(hotkey)
+    run(hotkey, desk, 1.2)
+    press(hotkey)
+    run(hotkey, desk, 0.3)
+    for _answer in range(3):
+        desk.copy("Selection", EDITOR)
+        run(hotkey, desk, 0.4)
+    assert desk.requests == 3
+    assert desk.text == "Earlier" and hotkey._keeper._content is None
+
+
+def test_a_click_ends_the_wait_for_a_late_copy(hotkey: SelectionHotkey, desk: Desk) -> None:
+    desk.answers = False
+    press(hotkey)
+    run(hotkey, desk, 2)
+    desk.pointer = True
+    run(hotkey, desk, 0.03)
+    assert hotkey._keeper._content is None
+    desk.copy("Copied by the user", EDITOR)
+    run(hotkey, desk, 7)
+    assert desk.text == "Copied by the user" and not desk.returned
+
+
+def test_an_app_that_hangs_does_not_stop_the_window(
+    hotkey: SelectionHotkey, desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    goes_on = Event()
+
+    def give_back(content: "clipboard.ClipboardContent", number: int) -> object:
+        goes_on.wait(10)
+        return desk.give_back(content, number)
+
+    monkeypatch.setattr(clipboard, "give_back", give_back)
+    monkeypatch.setattr(clipboard_keeper, "_STOP_SECONDS", 0.05)
+    press(hotkey)
+    poll_until_copied(hotkey, desk, 2)
+    keeper = hotkey._keeper
+    hotkey._poll()
+    desk.now += 1
+    keeper._step()
+    waiting = keeper._return
+    assert waiting is not None
+    # These return although the other app still holds the thread.
+    keeper._step()
+    hotkey._hook = None
+    hotkey.stop()
+    assert waiting.thread.is_alive() and keeper._content is None
+    goes_on.set()
+    waiting.thread.join()
+    assert desk.text == "Earlier"
+
+
+def test_a_given_up_capture_ends_the_reading(
+    hotkey: SelectionHotkey, desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(clipboard_keeper, "_Reading", Mock(return_value=Mock(is_done=False)))
+    monkeypatch.setattr(native, "copy_selection", Mock(side_effect=AssertionError))
+    assert hotkey._hook is not None
+    hotkey._begin(hotkey._generation, native.Capture(EDITOR, 0, 0, 0, copy=True))
+    hotkey._timer.stop()
+    reading = hotkey._keeper._reading
+    assert reading is not None
+    desk.now += 3
+    hotkey._poll()
+    assert hotkey._capture is None and reading.is_cancelled is True
+
+
+def test_a_format_that_cannot_be_kept_is_logged(
+    hotkey: SelectionHotkey,
+    desk: Desk,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    content = clipboard.ClipboardContent(((16, b"1"),), 1, missing=1)
+    monkeypatch.setattr(clipboard, "read_clipboard", lambda _cancelled: content)
+    press(hotkey)
+    poll_until_copied(hotkey, desk)
+    assert [record.getMessage() for record in caplog.records] == [
+        "Could not keep 1 formats of the clipboard"
+    ]
+
+
 def test_a_shortcut_elsewhere_first_ends_the_earlier_one(
     hotkey: SelectionHotkey, desk: Desk
 ) -> None:
@@ -329,7 +433,7 @@ def test_the_log_names_no_content(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    monkeypatch.setattr(clipboard, "give_back", lambda *_: clipboard.GiveBack.FAILED)
+    monkeypatch.setattr(clipboard, "give_back", lambda *_: (clipboard.GiveBack.FAILED, 0))
     press(hotkey)
     run(hotkey, desk, 2)
     assert [record.message for record in caplog.records] == [

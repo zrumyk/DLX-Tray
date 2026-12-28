@@ -7,6 +7,7 @@ tests start it as a program.
 import ctypes
 import sys
 from ctypes import wintypes
+from threading import Thread
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 user32.CreateWindowStationW.restype = wintypes.HANDLE
@@ -66,7 +67,7 @@ def fill(*formats: tuple[int, bytes | None]) -> None:
 
 
 def content() -> clipboard.ClipboardContent:
-    kept = clipboard.read_clipboard()
+    kept = clipboard.read_clipboard(lambda: False)
     assert kept is not None
     return kept
 
@@ -100,9 +101,11 @@ check("no text form", "invented" not in repr(kept) + str(kept))
 
 fill((UNICODE, text("Selection")))
 before = number()
-check("another number", clipboard.give_back(kept, before - 1) is clipboard.GiveBack.CHANGED)
+check("another number", clipboard.give_back(kept, before - 1)[0] is clipboard.GiveBack.CHANGED)
 check("nothing happened", number() == before)
-check("given back", clipboard.give_back(kept, before) is clipboard.GiveBack.DONE)
+result, given = clipboard.give_back(kept, before)
+check("given back", result is clipboard.GiveBack.DONE)
+check("the new number is known", given == number() != before)
 again = content()
 check("the same content", starts(again, **expect(*kept.formats)))
 check("a bitmap is there again", bool(user32.IsClipboardFormatAvailable(BITMAP)))
@@ -123,6 +126,35 @@ check("an empty clipboard is known", not empty.formats and not empty.is_unreadab
 fill((UNICODE, text("Selection")))
 clipboard.give_back(empty, number())
 check("empty again", user32.CountClipboardFormats() == 0)
+
+fill((UNICODE, None), (OTHER, b"other"))
+check("a missing text is counted", content().missing > 0)
+
+
+def opened_by_another() -> bool:
+    """Whether another program without a window can open the clipboard now."""
+    answers: list[bool] = []
+
+    def ask() -> None:
+        user32.SetThreadDesktop(desktop)
+        answers.append(bool(user32.OpenClipboard(None)))
+        if answers[0]:
+            user32.CloseClipboard()
+
+    thread = Thread(target=ask)
+    thread.start()
+    thread.join()
+    return answers[0]
+
+
+taken: list[bool] = []
+fill(*wanted)
+check("free before", opened_by_another())
+# The question comes between two formats.
+clipboard.read_clipboard(lambda: bool(taken.append(opened_by_another())))
+check("nobody else gets in while it is read", bool(taken) and not any(taken))
+check("a cancelled read ends", clipboard.read_clipboard(lambda: True) is None)
+check("it is closed again", opened_by_another())
 
 fill((OLE, b"pointer"))
 check("nothing to give back is known", content().is_unreadable)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import ctypes
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -21,6 +21,7 @@ _user32.GetClipboardData.argtypes = (wintypes.UINT,)
 _user32.GetClipboardData.restype = wintypes.HANDLE
 _user32.SetClipboardData.argtypes = (wintypes.UINT, wintypes.HANDLE)
 _user32.SetClipboardData.restype = wintypes.HANDLE
+_user32.GetClipboardOwner.restype = wintypes.HWND
 _user32.GetClipboardSequenceNumber.restype = wintypes.DWORD
 _user32.RegisterClipboardFormatW.argtypes = (wintypes.LPCWSTR,)
 _user32.RegisterClipboardFormatW.restype = wintypes.UINT
@@ -84,6 +85,7 @@ _NOT_AGAIN = _registered("CanIncludeInClipboardHistory", "CanUploadToCloudClipbo
 _ZERO = bytes(4)
 
 _OPEN_SECONDS = 0.5
+_MAIN_SECONDS = 2.0
 # Formats other than the main ones only while there is time and room for them.
 _OTHER_SECONDS = 0.5
 _OTHER_BYTES = 256 * 1024 * 1024
@@ -106,11 +108,30 @@ class ClipboardContent:
     sequence: int
     # There was something, but nothing that can be put back.
     is_unreadable: bool = False
+    # How many of the main formats the app promised and did not hand out.
+    missing: int = 0
+
+
+@contextmanager
+def _own_window() -> Iterator[int | None]:
+    """A window of this thread to open the clipboard with.
+
+    Without a window another program could open it too and change it in the middle, and Windows
+    takes data only from a window. The data stays when the window goes.
+    """
+    window = _user32.CreateWindowExW(
+        0, "STATIC", None, 0, 0, 0, 0, 0, _MESSAGE_ONLY, None, None, None
+    )
+    try:
+        yield window
+    finally:
+        if window:
+            _user32.DestroyWindow(window)
 
 
 @contextmanager
 def _opened(window: int | None) -> Iterator[bool]:
-    opened = bool(_user32.OpenClipboard(window))
+    opened = bool(window and _user32.OpenClipboard(window))
     try:
         yield opened
     finally:
@@ -118,44 +139,53 @@ def _opened(window: int | None) -> Iterator[bool]:
             _user32.CloseClipboard()
 
 
-def read_clipboard() -> ClipboardContent | None:
-    """Copy every format that can be put back, or return nothing if the clipboard stays busy.
+def read_clipboard(is_cancelled: Callable[[], bool]) -> ClipboardContent | None:
+    """Copy every format that can be put back, or return nothing if that takes too long.
 
     The app that owns the content may have to produce it first, so call this in another thread.
     """
     limit = monotonic() + _OPEN_SECONDS
-    while True:
-        with _opened(None) as opened:
-            if opened:
-                return _read()
-        if monotonic() >= limit:
-            return None
-        sleep(0.01)
+    with _own_window() as window:
+        while True:
+            with _opened(window) as opened:
+                if opened:
+                    return _read(is_cancelled)
+            if monotonic() >= limit or is_cancelled():
+                return None
+            sleep(0.01)
 
 
-def _read() -> ClipboardContent:
+def _read(is_cancelled: Callable[[], bool]) -> ClipboardContent | None:
     present: list[int] = []
     kind = 0
     while kind := _user32.EnumClipboardFormats(kind):
         present.append(kind)
     data: dict[int, bytes] = {}
-    size = 0
-    limit = monotonic() + _OTHER_SECONDS
+    size = missing = 0
+    started = monotonic()
     for kind in sorted(present, key=lambda kind: kind not in _MAIN):
         if kind in _NO_MEMORY or kind in _OLE_INTERNAL or kind in _NOT_AGAIN:
             continue
+        # Everybody else has to wait while the clipboard is open.
+        seconds = monotonic() - started
+        if is_cancelled() or (kind in _MAIN and seconds > _MAIN_SECONDS):
+            return None
         if kind in _PRIVATE:
             data[kind] = _format_data(kind) or _ZERO
             continue
-        may_read = kind in _MAIN or (monotonic() < limit and size < _OTHER_BYTES)
-        if may_read and (content := _format_data(kind)):
+        if kind not in _MAIN and (seconds > _OTHER_SECONDS or size > _OTHER_BYTES):
+            continue
+        if content := _format_data(kind):
             data[kind] = content
             size += len(content)
+        elif kind in _MAIN:
+            missing += 1
     return ClipboardContent(
         # The first format is the one that its app likes best.
         tuple((kind, data[kind]) for kind in present if kind in data),
         _user32.GetClipboardSequenceNumber(),
         is_unreadable=bool(present) and not data.keys() - _PRIVATE,
+        missing=missing,
     )
 
 
@@ -199,42 +229,44 @@ def _free(kind: int, handle: int) -> None:
         _kernel32.GlobalFree(handle)
 
 
-def give_back(content: ClipboardContent, sequence: int) -> GiveBack:
-    """Put the content back if the clipboard still has this number.
+def give_back(content: ClipboardContent, sequence: int) -> tuple[GiveBack, int]:
+    """Put the content back if the clipboard still has this number, and return its new number.
 
-    The histories have seen the content once, so they are asked not to take it again.
+    The app that owns the present content is asked to let go and can hang for seconds, so call this
+    in another thread. The histories have seen the content once and are asked not to take it again.
     """
     formats = content.formats
     if formats:
         formats += tuple((kind, _ZERO) for kind in _NOT_AGAIN)
-    # Windows takes data only from a window. The data stays when the window goes.
-    window = _user32.CreateWindowExW(
-        0, "STATIC", None, 0, 0, 0, 0, 0, _MESSAGE_ONLY, None, None, None
-    )
-    if not window:
-        return GiveBack.FAILED
+    with _own_window() as window:
+        with _opened(window) as opened:
+            result = _replace(formats, sequence) if opened else GiveBack.BUSY
+        if result is GiveBack.DONE:
+            # Windows counts once more when the clipboard is closed. If somebody else has filled it
+            # by now, the number from before cannot match, and that is right.
+            number = _user32.GetClipboardSequenceNumber()
+            if _user32.GetClipboardOwner() == window:
+                sequence = number
+        return result, sequence
+
+
+def _replace(formats: tuple[tuple[int, bytes], ...], sequence: int) -> GiveBack:
+    if _user32.GetClipboardSequenceNumber() != sequence:
+        return GiveBack.CHANGED
     handles: list[tuple[int, int]] = []
     try:
-        with _opened(window) as opened:
-            if not opened:
-                return GiveBack.BUSY
-            if _user32.GetClipboardSequenceNumber() != sequence:
-                return GiveBack.CHANGED
-            for kind, data in formats:
-                handle = _handle(kind, data)
-                if handle is None:
-                    return GiveBack.FAILED
-                handles.append((kind, handle))
-            if not _user32.EmptyClipboard():
+        for kind, data in formats:
+            handle = _handle(kind, data)
+            if handle is None:
                 return GiveBack.FAILED
-            # Windows owns every handle that it has taken.
-            handles = [
-                (kind, handle)
-                for kind, handle in handles
-                if not _user32.SetClipboardData(kind, handle)
-            ]
-            return GiveBack.FAILED if handles else GiveBack.DONE
+            handles.append((kind, handle))
+        if not _user32.EmptyClipboard():
+            return GiveBack.FAILED
+        # Windows owns every handle that it has taken.
+        handles = [
+            (kind, handle) for kind, handle in handles if not _user32.SetClipboardData(kind, handle)
+        ]
+        return GiveBack.FAILED if handles else GiveBack.DONE
     finally:
         for kind, handle in handles:
             _free(kind, handle)
-        _user32.DestroyWindow(window)

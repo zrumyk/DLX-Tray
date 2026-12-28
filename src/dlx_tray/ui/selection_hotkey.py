@@ -66,6 +66,9 @@ class SelectionHotkey(QObject):
         self._paused = paused
         if self._hook is not None:
             self._hook.set_paused(paused)
+            if paused:
+                # The hook counts the pause as input, but the user copies nothing with it.
+                self._keeper.expect_input()
         if paused:
             self._clear()
 
