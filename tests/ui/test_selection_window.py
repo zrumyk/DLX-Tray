@@ -80,6 +80,7 @@ def show(shell: Shell, qtbot: QtBot) -> Callable[..., SelectionController]:
         *,
         deadline: Callable[[], float] = lambda: 0.0,
         can_open_in_ai: bool = False,
+        dlx_comes_back: Callable[[], bool] = lambda: False,
         history: Callable[[], HistoryStore] | None = None,
         text: str = "Hello",
     ) -> SelectionController:
@@ -100,6 +101,7 @@ def show(shell: Shell, qtbot: QtBot) -> Callable[..., SelectionController]:
             shell,
             cooldown_deadline=deadline,
             can_open_in_ai=lambda: can_open_in_ai,
+            dlx_comes_back=dlx_comes_back,
         )
         assert popup.translate(text, Language.UK, Language.EN_US)
         shell.show_selection(popup)
@@ -754,6 +756,28 @@ def test_a_new_text_waits_for_the_running_request(
     # Only the last text is translated.
     assert asked == ["Hello", "Third"]
     assert _part(shell, "selection_text").property("text") == "[UK] Third"
+
+
+def test_a_waiting_popup_shows_what_it_waits_for(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    popup = show(None, dlx_comes_back=lambda: True, can_open_in_ai=True)
+    assert popup.tone == "wait" and popup.is_running and not popup.has_failed
+    status = _part(shell, "selection_status")
+    assert status.isVisible()
+    assert status.property("text") == "Waiting for DLX. The translation starts when it is ready."
+    assert not _part(shell, "selection_problem").isVisible()
+    assert not _part(shell, "selection_retry").isVisible()
+    announced = Mock()
+    popup.announced.connect(announced)
+    # Another state of DLX that still means waiting.
+    popup.service_changed()
+    assert popup.tone == "wait"
+    announced.assert_not_called()
+    assert _part(shell, "selection_ai").isEnabled()
+    qtbot.waitUntil(_popup(shell).isActive)
+    QTest.keyClick(_popup(shell), Qt.Key.Key_Escape)
+    qtbot.waitUntil(lambda: shell._selection is None)
 
 
 def test_a_failed_text_can_be_tried_again(

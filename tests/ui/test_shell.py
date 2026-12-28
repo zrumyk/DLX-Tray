@@ -302,6 +302,7 @@ def test_exit_closes_the_popup(shell: Shell, qtbot: QtBot) -> None:
         shell,
         cooldown_deadline=lambda: 0.0,
         can_open_in_ai=lambda: False,
+        dlx_comes_back=lambda: False,
     )
     popup.translate("Text", Language.UK, Language.EN_US)
     shell.show_selection(popup)

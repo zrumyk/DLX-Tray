@@ -40,6 +40,7 @@ from dlx_tray.services.deeplx_process import DLXProcess
 from dlx_tray.ui import dlx_server
 from dlx_tray.ui.dlx_server import DlxServer
 from dlx_tray.ui.file_queue import FileQueue
+from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.settings_page import SettingsPage
 from dlx_tray.ui.shell import Shell
@@ -49,6 +50,7 @@ STOPPED = "DLX stopped. Starting it again…"
 GONE = "DLX did not start"
 CHECKING = "DLX does not answer. Checking it…"
 HUNG = "DLX hung. Starting it again…"
+WAITING = "Waiting for DLX. The translation starts when it is ready."
 
 
 @pytest.fixture(autouse=True)
@@ -259,7 +261,7 @@ def test_everything_uses_the_new_address(
         assert not item(shell, "translate").isEnabled()
         hotkey.selection_ready.emit("Too early")
         assert shell._selection is not None
-        assert shell._selection.controller.message == STOPPED
+        assert shell._selection.controller.message == WAITING
         shell._selection.controller.close()
         qtbot.waitUntil(lambda: shell._selection is None)
         screen = shell.screen_translation.translator
@@ -677,6 +679,126 @@ def test_an_external_server_is_never_restarted(
 
     run_shell(settings, check)
     factory.assert_not_called()
+
+
+# ------------------------------------------------------------------ a popup that waits
+
+
+def _select(shell: Shell, hotkey: SelectionHotkey, text: str) -> SelectionController:
+    hotkey.selection_ready.emit(text)
+    assert shell._selection is not None
+    return shell._selection.controller
+
+
+def _close(shell: Shell, qtbot: QtBot, popup: SelectionController) -> None:
+    popup.close()
+    qtbot.waitUntil(lambda: shell._selection is None)
+
+
+@pytest.mark.parametrize("first_start", [True, False])
+def test_a_waiting_text_is_translated_once_by_itself(
+    run_shell: RunShell,
+    hotkey: SelectionHotkey,
+    qtbot: QtBot,
+    process: ScriptedProcess,
+    first_start: bool,
+) -> None:
+    if first_start:
+        # The status changes during the wait, from the start to another try.
+        process.failures = 1
+        process.gate.clear()
+
+    def check(shell: Shell) -> None:
+        if not first_start:
+            _wait_for(shell, qtbot, "DLX ready")
+            process.gate.clear()
+            process.crash()
+            _wait_for(shell, qtbot, STOPPED)
+        popup = _select(shell, hotkey, "Selected")
+        assert popup.message == WAITING and popup.tone == "wait"
+        process.gate.set()
+        qtbot.waitUntil(lambda: popup.tone == "done")
+        assert popup.document.toPlainText() == "[UK] Selected"
+        # Later news about DLX sends nothing again.
+        _crash_and_return(shell, qtbot, process)
+        qtbot.wait(200)
+        assert popup.tone == "done"
+        _close(shell, qtbot, popup)
+
+    run_shell(Settings(), check)
+    assert [texts for _, texts in process.sent] == [["Selected"]]
+
+
+def test_a_waiting_popup_takes_another_text_and_language(
+    run_shell: RunShell, hotkey: SelectionHotkey, qtbot: QtBot, process: ScriptedProcess
+) -> None:
+    process.gate.clear()
+
+    def check(shell: Shell) -> None:
+        popup = _select(shell, hotkey, "First")
+        assert _select(shell, hotkey, "Second") is popup
+        popup.choose_language("DE")
+        assert popup.message == WAITING and popup.target_code == "DE"
+        process.gate.set()
+        qtbot.waitUntil(lambda: popup.tone == "done")
+        assert popup.document.toPlainText() == "[DE] Second"
+        _close(shell, qtbot, popup)
+
+    run_shell(Settings(), check)
+    assert process.sent == [(1, ["Second"])]
+
+
+def test_a_closed_popup_sends_nothing_later(
+    run_shell: RunShell, hotkey: SelectionHotkey, qtbot: QtBot, process: ScriptedProcess
+) -> None:
+    process.gate.clear()
+
+    def check(shell: Shell) -> None:
+        _close(shell, qtbot, _select(shell, hotkey, "Closed"))
+        process.gate.set()
+        _wait_for(shell, qtbot, "DLX ready")
+        qtbot.wait(200)
+
+    run_shell(Settings(), check)
+    assert not process.sent
+
+
+def test_an_exit_with_a_waiting_popup_sends_nothing(
+    run_shell: RunShell, hotkey: SelectionHotkey, qtbot: QtBot, process: ScriptedProcess
+) -> None:
+    process.gate.clear()
+
+    def check(shell: Shell) -> None:
+        assert _select(shell, hotkey, "Left").message == WAITING
+        shell.closed.connect(process.gate.set)
+
+    run_shell(Settings(), check)
+    assert not process.sent
+
+
+def test_a_waiting_popup_says_that_dlx_is_given_up(
+    run_shell: RunShell, hotkey: SelectionHotkey, qtbot: QtBot, process: ScriptedProcess
+) -> None:
+    process.failures = 4
+    process.gate.clear()
+
+    def check(shell: Shell) -> None:
+        popup = _select(shell, hotkey, "Selected")
+        process.gate.set()
+        qtbot.waitUntil(lambda: popup.tone == "problem")
+        assert popup.message == "DLX did not start. Start it in the main window."
+        assert popup.can_retry and not process.sent
+        # The button in the main window starts it, and the popup waits again.
+        process.gate.clear()
+        click(shell, "start_dlx")
+        popup.retry()
+        assert popup.message == WAITING
+        process.gate.set()
+        qtbot.waitUntil(lambda: popup.tone == "done")
+        _close(shell, qtbot, popup)
+
+    run_shell(Settings(), check)
+    assert [texts for _, texts in process.sent] == [["Selected"]]
 
 
 # ------------------------------------------------------------------ a server that hangs

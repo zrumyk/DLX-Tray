@@ -62,6 +62,7 @@ class SelectionController(QObject):
         *,
         cooldown_deadline: Callable[[], float],
         can_open_in_ai: Callable[[], bool],
+        dlx_comes_back: Callable[[], bool],
     ) -> None:
         super().__init__(parent)
         self.document = QTextDocument(self)
@@ -80,6 +81,9 @@ class SelectionController(QObject):
         self._redirected = False
         self._worker: SelectionWorker | None = None
         self._thread: QThread | None = None
+        self._dlx_comes_back = dlx_comes_back
+        # The text is translated as soon as DLX is ready.
+        self._waits_for_dlx = False
         # Another translation starts as soon as the thread has stopped.
         self._starts_again = False
         self._cooldown_deadline = cooldown_deadline
@@ -114,7 +118,7 @@ class SelectionController(QObject):
 
     @qt_property(bool, notify=changed)
     def is_running(self) -> bool:
-        return self._thread is not None and self._tone == "wait"
+        return (self._thread is not None or self._waits_for_dlx) and self._tone == "wait"
 
     @qt_property(str, notify=changed)
     def message(self) -> str:
@@ -190,6 +194,13 @@ class SelectionController(QObject):
         self._can_continue = allowed
         self.changed.emit()
 
+    def service_changed(self) -> None:
+        """DLX or a key has come or gone. A waiting text goes on, or it learns why it cannot."""
+        if self._waits_for_dlx and not self._dlx_comes_back():
+            self._begin()
+        else:
+            self.changed.emit()
+
     def translate(self, text: str, target: Language, second: Language) -> bool:
         """Show another text instead of the present one. A popup that closes takes none."""
         if self._close_result is not None:
@@ -205,6 +216,7 @@ class SelectionController(QObject):
         self._next_second = second
         self._detected = None
         self._translation_error = False
+        self._waits_for_dlx = False
         self._cooldown_timer.stop()
         self.document.clear()
         self.hint.show(())
@@ -216,7 +228,15 @@ class SelectionController(QObject):
             self._worker.cancel()
             self._show(self.tr("Translating with DLX…"), "wait")
             return
-        self._worker = worker = self._make_worker(self.text, target, second)
+        self._begin()
+
+    def _begin(self) -> None:
+        self._worker = worker = self._make_worker(self.text, self._shown, self._next_second)
+        self._waits_for_dlx = worker is None and self._dlx_comes_back()
+        if self._waits_for_dlx:
+            message = self.tr("Waiting for DLX. The translation starts when it is ready.")
+            self._show(message, "wait")
+            return
         if worker is None:
             self._translation_error = True
             self._show(self._status(), "problem")
@@ -325,7 +345,7 @@ class SelectionController(QObject):
             self._close_result = self._close_result and open_in_ai
             return
         self._close_result = open_in_ai
-        self._starts_again = False
+        self._starts_again = self._waits_for_dlx = False
         self._cooldown_timer.stop()
         if self._thread is None:
             self.finished.emit(open_in_ai)
