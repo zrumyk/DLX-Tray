@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **The popup has its own language.** The language you choose in the popup stays for the next texts and after a restart. Until you choose one, the popup follows the **Text** page, and an arrow beside the language takes it back there.
+
+### Changed
+- If the detected language does not fit into the first row of the popup, it stands in a line below.
+
 ### Fixed
 - **The app no longer gets stuck when the update window does not appear.** Before, the update buttons did nothing then, and the app could not be closed. Now the app says so after 2 seconds, the buttons work again, and the log records what is known about the cause.
 

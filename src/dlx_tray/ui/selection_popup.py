@@ -12,7 +12,7 @@ from PySide6.QtQml import QQmlEngine
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.services.history import HistoryStore
-from dlx_tray.ui.selection_controller import SelectionController, second_language
+from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_window import SelectionWindow
 from dlx_tray.ui.workers import SelectionWorker
 
@@ -29,12 +29,16 @@ class PopupService:
     cooldown_deadline: Callable[[], float]
     can_open_in_ai: Callable[[], bool]
     dlx_comes_back: Callable[[], bool]
+    # The language that the user chose in the popup. Nothing while it follows the Text page.
+    own_language: Callable[[], Language | None]
     second_language: Callable[[], Language | None]
 
 
 class SelectionPopup(QObject):
     """One popup at a time. A new text goes into the open one."""
 
+    # The user chose a language for the popup, or none to follow the Text page again.
+    own_chosen = Signal(object)
     # The user chose another language for texts that are already in the target language.
     second_chosen = Signal(object)
     # The popup is gone, and its text goes on in AI mode.
@@ -45,6 +49,7 @@ class SelectionPopup(QObject):
         engine: QQmlEngine,
         event_filter: QObject,
         languages: Sequence[dict[str, str]],
+        page_language: Callable[[], Language],
         can_continue: Callable[[], bool],
         parent: QObject,
     ) -> None:
@@ -53,6 +58,8 @@ class SelectionPopup(QObject):
         self._engine = engine
         self._event_filter = event_filter
         self._languages = languages
+        # The target language of the Text page.
+        self._page_language = page_language
         # Whether the main window could take the text now.
         self._can_continue = can_continue
         self._service: PopupService | None = None
@@ -62,16 +69,16 @@ class SelectionPopup(QObject):
     def set_service(self, service: PopupService) -> None:
         self._service = service
 
-    def translate(self, text: str, target: Language) -> None:
+    def translate(self, text: str) -> None:
         """Translate a selected text, unless the user works in the popup or in a system dialog."""
         service = self._service
         if service is None or (self.view is not None and self.view.is_active):
             return
         if QGuiApplication.modalWindow() is not None:
             return
-        second = second_language(target, service.second_language())
+        own, second = service.own_language(), service.second_language()
         if self.view is not None:
-            if self.view.controller.translate(text, target, second):
+            if self.view.controller.translate(text, own, second):
                 self.view.activate()
             return
         controller = SelectionController(
@@ -79,12 +86,14 @@ class SelectionPopup(QObject):
             service.status,
             self._languages,
             self,
+            page_language=self._page_language,
             cooldown_deadline=service.cooldown_deadline,
             can_open_in_ai=service.can_open_in_ai,
             dlx_comes_back=service.dlx_comes_back,
         )
+        controller.own_chosen.connect(self.own_chosen)
         controller.second_chosen.connect(self.second_chosen)
-        controller.translate(text, target, second)
+        controller.translate(text, own, second)
         self.show(controller)
 
     def _make_worker(
@@ -109,6 +118,12 @@ class SelectionPopup(QObject):
         """DLX or a key has come or gone."""
         if self.view is not None:
             self.view.controller.service_changed()
+
+    @Slot()
+    def page_language_changed(self) -> None:
+        """The button back to the Text page names its language."""
+        if self.view is not None:
+            self.view.controller.changed.emit()
 
     @Slot()
     def update_continuation(self) -> None:

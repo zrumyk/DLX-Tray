@@ -48,6 +48,8 @@ class SelectionController(QObject):
     announced = Signal(str)
     # A translation begins, so the last one goes away.
     restarted = Signal()
+    # The user chose a language for the popup, or none to follow the Text page again.
+    own_chosen = Signal(object)
     # The user chose another language for texts that are already in the target language.
     second_chosen = Signal(object)
     # Emitted once nothing runs any more. The value says whether to continue in AI mode.
@@ -60,6 +62,7 @@ class SelectionController(QObject):
         languages: Sequence[dict[str, str]],
         parent: QObject | None = None,
         *,
+        page_language: Callable[[], Language],
         cooldown_deadline: Callable[[], float],
         can_open_in_ai: Callable[[], bool],
         dlx_comes_back: Callable[[], bool],
@@ -73,6 +76,11 @@ class SelectionController(QObject):
         self._languages = list(languages)
         self._names = {language["code"]: language["name"] for language in languages}
         self._target = self._shown = Language.UK
+        # The target language of the Text page.
+        self._page_language = page_language
+        # Whether the target is the choice of the user here, and not the one of the Text page.
+        self._has_own = False
+        # The choice of the user, which can be the target.
         self._second: Language | None = None
         # The second language while the present translation may still need it.
         self._next_second: Language | None = None
@@ -115,6 +123,14 @@ class SelectionController(QObject):
     @qt_property(bool, notify=changed)
     def is_redirected(self) -> bool:
         return self._redirected and self._shown is not self._target
+
+    @qt_property(bool, notify=changed)
+    def has_own_language(self) -> bool:
+        return self._has_own
+
+    @qt_property(str, notify=changed)
+    def page_language_name(self) -> str:
+        return self._names.get(self._page_language().value, "")
 
     @qt_property(bool, notify=changed)
     def is_running(self) -> bool:
@@ -163,14 +179,30 @@ class SelectionController(QObject):
 
     @Slot(str)
     def choose_language(self, code: str) -> None:
-        """Translate the same text into another language."""
+        """Translate the same text into another language, and keep it for the next ones."""
         language = Language.from_code(code)
         if self._close_result is not None or language is self._shown:
             return
-        if self._redirected and language.base is not self._target.base:
+        if not self._redirected:
+            self._target, self._has_own = language, True
+            self.own_chosen.emit(language)
+        elif language.base is not self._target.base:
             self._second = language
             self.second_chosen.emit(language)
         self._start(language, None)
+
+    @Slot()
+    def follow_page(self) -> None:
+        """Give up the language of the popup and use the one of the Text page again."""
+        if self._close_result is not None or not self._has_own:
+            return
+        self._has_own = False
+        self.own_chosen.emit(None)
+        if self._page_language() is self._target:
+            # The same translation, so nothing has to be sent.
+            self.changed.emit()
+        else:
+            self._translate_into(self._page_language())
 
     @Slot()
     def retry(self) -> None:
@@ -201,15 +233,23 @@ class SelectionController(QObject):
         else:
             self.changed.emit()
 
-    def translate(self, text: str, target: Language, second: Language) -> bool:
-        """Show another text instead of the present one. A popup that closes takes none."""
+    def translate(self, text: str, own: Language | None, second: Language | None) -> bool:
+        """Show another text instead of the present one. A popup that closes takes none.
+
+        Without a language of its own the popup uses the one of the Text page.
+        """
         if self._close_result is not None:
             return False
         self.text = text
-        self._target, self._second = target, second
-        self._redirected = False
-        self._start(target, second)
+        self._second = second
+        self._has_own = own is not None
+        self._translate_into(own or self._page_language())
         return True
+
+    def _translate_into(self, target: Language) -> None:
+        self._target = target
+        self._redirected = False
+        self._start(target, second_language(target, self._second))
 
     def _start(self, target: Language, second: Language | None) -> None:
         self._shown = target
@@ -268,9 +308,9 @@ class SelectionController(QObject):
     def _redirect(self) -> None:
         if self._ignores_worker:
             return
-        assert self._second is not None
+        assert self._next_second is not None
         self._redirected = True
-        self._shown = self._second
+        self._shown = self._next_second
         self._next_second = None
         self.changed.emit()
 

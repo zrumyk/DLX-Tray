@@ -46,7 +46,9 @@ def translator() -> Iterator[_Translator]:
 def popup(qtbot: QtBot, translator: _Translator) -> Iterator[SelectionPopup]:
     parent = QObject()
     engine = QQmlEngine(parent)
-    popup = SelectionPopup(engine, QObject(parent), LANGUAGES, lambda: True, parent)
+    popup = SelectionPopup(
+        engine, QObject(parent), LANGUAGES, lambda: Language.UK, lambda: True, parent
+    )
     popup.set_service(
         PopupService(
             make_job=lambda: TranslationJob(
@@ -57,6 +59,7 @@ def popup(qtbot: QtBot, translator: _Translator) -> Iterator[SelectionPopup]:
             cooldown_deadline=lambda: 0.0,
             can_open_in_ai=lambda: True,
             dlx_comes_back=lambda: False,
+            own_language=lambda: None,
             second_language=lambda: None,
         )
     )
@@ -72,8 +75,10 @@ def _record(order: list[str], name: str) -> Callable[[], None]:
 
 def test_nothing_opens_before_the_app_is_ready(qtbot: QtBot) -> None:
     parent = QObject()
-    popup = SelectionPopup(QQmlEngine(parent), parent, LANGUAGES, lambda: True, parent)
-    popup.translate("Text", Language.UK)
+    popup = SelectionPopup(
+        QQmlEngine(parent), parent, LANGUAGES, lambda: Language.UK, lambda: True, parent
+    )
+    popup.translate("Text")
     assert popup.view is None
     # Without a popup all of this does nothing.
     popup.service_changed()
@@ -89,7 +94,7 @@ def test_a_close_waits_for_the_popup_and_the_first_one_goes_on(
     order: list[str] = []
     assert not popup.close_before(_record(order, "too early"))
     translator.gate.clear()
-    popup.translate("Text", Language.UK)
+    popup.translate("Text")
     assert popup.close_before(_record(order, "close"))
     assert popup.close_before(_record(order, "end of Windows"))
     # The request still runs.
@@ -98,7 +103,7 @@ def test_a_close_waits_for_the_popup_and_the_first_one_goes_on(
     qtbot.waitUntil(lambda: popup.view is None)
     assert order == ["close"]
     # The next popup starts without it.
-    popup.translate("Text", Language.UK)
+    popup.translate("Text")
     assert popup.view is not None
     popup.view.controller.close()
     qtbot.waitUntil(lambda: popup.view is None)
@@ -107,7 +112,7 @@ def test_a_close_waits_for_the_popup_and_the_first_one_goes_on(
 
 def test_an_exit_replaces_an_ordinary_close(popup: SelectionPopup, qtbot: QtBot) -> None:
     order: list[str] = []
-    popup.translate("Text", Language.UK)
+    popup.translate("Text")
     popup.close_before(_record(order, "close"))
     popup.close_before(_record(order, "exit"), replace=True)
     qtbot.waitUntil(lambda: bool(order))
@@ -117,7 +122,7 @@ def test_an_exit_replaces_an_ordinary_close(popup: SelectionPopup, qtbot: QtBot)
 def test_the_text_goes_to_ai_after_the_popup_is_gone(popup: SelectionPopup, qtbot: QtBot) -> None:
     seen: list[tuple[str, bool]] = []
     popup.ai_requested.connect(lambda text: seen.append((text, popup.view is None)))
-    popup.translate("Text", Language.UK)
+    popup.translate("Text")
     assert popup.view is not None
     controller = popup.view.controller
     qtbot.waitUntil(lambda: controller.tone == "done")
@@ -127,10 +132,14 @@ def test_the_text_goes_to_ai_after_the_popup_is_gone(popup: SelectionPopup, qtbo
     assert seen == [("Text", True)]
 
 
-def test_a_chosen_second_language_is_passed_on(popup: SelectionPopup) -> None:
-    chosen = Mock()
+def test_the_chosen_languages_are_passed_on(popup: SelectionPopup) -> None:
+    own, chosen = Mock(), Mock()
+    popup.own_chosen.connect(own)
     popup.second_chosen.connect(chosen)
-    popup.translate("Text", Language.UK)
+    popup.translate("Text")
     assert popup.view is not None
     popup.view.controller.second_chosen.emit(Language.DE)
     chosen.assert_called_once_with(Language.DE)
+    own.assert_not_called()
+    popup.view.controller.choose_language("EN-US")
+    own.assert_called_once_with(Language.EN_US)

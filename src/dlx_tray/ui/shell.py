@@ -439,8 +439,14 @@ class Shell(QObject):
         self._engine.warnings.connect(self._keep_qml_problems)
         self._engine.addImageProvider("pictures", self._pictures)
         self.popup = SelectionPopup(
-            self._engine, self._focus_frames, self._target_languages, self._takes_text, self
+            self._engine,
+            self._focus_frames,
+            self._target_languages,
+            lambda: self.translation.target_language,
+            self._takes_text,
+            self,
         )
+        self.translation.languages_changed.connect(self.popup.page_language_changed)
         self.popup.ai_requested.connect(self.open_selection_in_ai)
         self.dialog_changed.connect(self.popup.update_continuation)
         self.busy_changed.connect(self.popup.update_continuation)
@@ -2249,7 +2255,7 @@ class Shell(QObject):
     def translate_selection(self, text: str) -> None:
         """Show the translation of a selected text in the popup."""
         if not self.is_closing and not self.dialog_open:
-            self.popup.translate(text, self.selected_languages[1])
+            self.popup.translate(text)
 
     def _takes_text(self) -> bool:
         """Whether a text of the popup has a place to go now."""

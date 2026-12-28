@@ -83,6 +83,8 @@ def show(shell: Shell, qtbot: QtBot) -> Callable[..., SelectionController]:
         dlx_comes_back: Callable[[], bool] = lambda: False,
         history: Callable[[], HistoryStore] | None = None,
         text: str = "Hello",
+        own: Language | None = None,
+        second: Language | None = None,
     ) -> SelectionController:
         def make_worker(
             text: str, target: Language, second: Language | None
@@ -99,11 +101,12 @@ def show(shell: Shell, qtbot: QtBot) -> Callable[..., SelectionController]:
             lambda: "Starting DLX…",
             shell.target_languages,
             shell,
+            page_language=lambda: shell.translation.target_language,
             cooldown_deadline=deadline,
             can_open_in_ai=lambda: can_open_in_ai,
             dlx_comes_back=dlx_comes_back,
         )
-        assert popup.translate(text, Language.UK, Language.EN_US)
+        assert popup.translate(text, own, second)
         shell.popup.show(popup)
         return popup
 
@@ -632,7 +635,8 @@ def test_a_text_in_the_target_language_goes_to_the_second_one(
     store = HistoryStore(tmp_path / "popup.sqlite3", 10)
     translator = _Languages(detected)
     popup = show(translator, text="Гавань", history=lambda: store)
-    chosen = Mock()
+    own, chosen = Mock(), Mock()
+    popup.own_chosen.connect(own)
     popup.second_chosen.connect(chosen)
     qtbot.waitUntil(lambda: popup._thread is None)
     assert translator.targets == [Language.UK, Language.EN_US]
@@ -652,31 +656,160 @@ def test_a_text_in_the_target_language_goes_to_the_second_one(
     qtbot.waitUntil(lambda: popup._thread is None)
     assert translator.targets[3:] == [Language.UK] and not popup.is_redirected
     chosen.assert_called_once()
-    # The next text begins with the language of the main window again.
-    assert popup.translate("Порт", Language.UK, Language.DE)
+    # The text is still one in the target language, so this is the second one again.
+    popup.choose_language("FR")
+    qtbot.waitUntil(lambda: popup._thread is None)
+    assert chosen.call_args.args == (Language.FR,)
+    del translator.targets[4:]
+    # No choice gave the popup a language of its own.
+    own.assert_not_called()
+    assert not popup.has_own_language
+    assert popup.translate("Порт", None, Language.DE)
     qtbot.waitUntil(lambda: popup._thread is None)
     assert translator.targets[4:] == ([Language.UK, Language.DE] if detected else [Language.UK])
 
 
-def test_another_language_counts_only_for_this_text(
+def test_a_chosen_language_becomes_the_one_of_the_popup(
     shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
 ) -> None:
     translator = _Languages(Language.EN)
     popup = show(translator)
-    chosen = Mock()
-    popup.second_chosen.connect(chosen)
+    own, second = Mock(), Mock()
+    popup.own_chosen.connect(own)
+    popup.second_chosen.connect(second)
     qtbot.waitUntil(lambda: popup._thread is None)
-    assert _part(shell, "selection_source").property("text") == "Detected: English"
+    # The font of the tests can be wider than the one of Windows.
+    sources = [_part(shell, name) for name in ("selection_source", "selection_source_below")]
+    texts = [part.property("text") for part in sources if part.isVisible()]
+    assert "Detected: English" in texts
     assert not _part(shell, "selection_redirected").isVisible()
+    assert not _part(shell, "selection_follow").isVisible()
     popup.choose_language("UK")
     assert popup._thread is None
+    own.assert_not_called()
     # English into English is what the user asked for now.
     popup.choose_language("EN-GB")
     qtbot.waitUntil(lambda: popup._thread is None)
     assert translator.targets == [Language.UK, Language.EN_GB]
     assert _part(shell, "selection_text").property("text") == "[EN-GB] Hello"
-    chosen.assert_not_called()
-    assert shell.selected_languages[1] is not Language.EN_GB
+    own.assert_called_once_with(Language.EN_GB)
+    second.assert_not_called()
+    assert _part(shell, "selection_follow").isVisible()
+    assert shell.selected_languages[1] is Language.UK
+    # The next text follows the rule of the second language again.
+    assert popup.translate("Harbour", Language.EN_GB, None)
+    qtbot.waitUntil(lambda: popup._thread is None)
+    assert translator.targets[2:] == [Language.EN_GB, Language.UK]
+    # Now a choice changes the second language and not the one of the popup.
+    popup.choose_language("DE")
+    qtbot.waitUntil(lambda: popup._thread is None)
+    second.assert_called_once_with(Language.DE)
+    own.assert_called_once()
+    assert popup.has_own_language and popup.is_redirected
+
+
+@pytest.mark.parametrize("by_key", [True, False])
+def test_the_arrow_brings_the_language_of_the_text_page_back(
+    by_key: bool, shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    translator = _Languages(Language.UK)
+    # The own language is also the second one, which counts again without it.
+    popup = show(translator, text="Гавань", own=Language.DE, second=Language.DE)
+    own = Mock()
+    popup.own_chosen.connect(own)
+    qtbot.waitUntil(lambda: popup.tone == "done")
+    assert translator.targets == [Language.DE]
+    arrow = _part(shell, "selection_follow")
+    hint = "Back to the language of the Text page: {}"
+    assert arrow.property("hint") == hint.format("Ukrainian")
+    # The open popup keeps its translation when the page gets another language.
+    shell.translation.choose_target("PL")
+    assert arrow.property("hint") == hint.format("Polish")
+    shell.translation.choose_target("UK")
+    assert translator.targets == [Language.DE]
+    if by_key:
+        arrow.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+        qtbot.waitUntil(_popup(shell).isActive)
+        QTest.keyClick(_popup(shell), Qt.Key.Key_Return)
+    else:
+        _press(shell, "selection_follow")
+    own.assert_called_once_with(None)
+    qtbot.waitUntil(lambda: popup.tone == "done")
+    assert translator.targets == [Language.DE, Language.UK, Language.DE]
+    assert popup.is_redirected and not popup.has_own_language
+    assert not arrow.isVisible() and not arrow.hasActiveFocus()
+    assert _part(shell, "selection_text").hasActiveFocus()
+    popup.follow_page()
+    own.assert_called_once()
+
+
+def test_the_arrow_sends_nothing_for_the_same_language(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    translator = _Languages(Language.EN)
+    # The user has chosen the language that the page has too, and it stays when the page changes.
+    popup = show(translator, own=Language.UK)
+    qtbot.waitUntil(lambda: popup._thread is None)
+    _press(shell, "selection_follow")
+    assert not popup.has_own_language and popup.tone == "done"
+    assert translator.targets == [Language.UK]
+    assert _part(shell, "selection_text").hasActiveFocus()
+
+
+def test_the_focus_waits_for_the_text_after_the_arrow(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    release = Event()
+
+    def answer() -> str:
+        assert release.wait(5)
+        return "Done"
+
+    popup = show(_Scripted(answer), own=Language.UK)
+    try:
+        _press(shell, "selection_follow")
+        assert not popup.has_own_language and popup.tone == "wait"
+    finally:
+        release.set()
+    qtbot.waitUntil(lambda: popup.tone == "done")
+    assert _part(shell, "selection_text").hasActiveFocus()
+
+
+def test_the_arrow_gives_the_waiting_text_the_language_of_the_page(
+    shell: Shell, show: Callable[..., SelectionController]
+) -> None:
+    popup = show(None, dlx_comes_back=lambda: True, own=Language.DE)
+    _press(shell, "selection_follow")
+    assert popup.target_code == "UK" and popup.tone == "wait"
+    popup.choose_language("PL")
+    popup.close()
+    popup.follow_page()
+    assert popup.has_own_language
+
+
+def test_the_narrowest_head_has_room_for_every_part(
+    show: Callable[..., SelectionController], shell: Shell, qtbot: QtBot
+) -> None:
+    popup = show(_Languages(Language.EN), own=Language.PT_BR)
+    qtbot.waitUntil(lambda: popup._thread is None)
+    window = _popup(shell)
+    window.setWidth(420)
+    QTest.qWait(50)
+    names = ("selection_target", "selection_follow", "selection_source", "selection_close")
+    parts = [_part(shell, name) for name in names]
+    ends = [part.mapToScene(QPointF(part.width(), 0)).x() for part in parts]
+    starts = [part.mapToScene(QPointF(0, 0)).x() for part in parts]
+    assert all(end <= start for end, start in zip(ends, starts[1:], strict=False))
+    assert starts[0] >= 0 and ends[-1] <= 420
+    # The next version of the head gets the star, a button of 34 px and a gap.
+    assert parts[2].width() >= 34 + 8
+    # What does not fit there goes into a line of its own.
+    below = _part(shell, "selection_source_below")
+    assert below.isVisible() and below.property("text") == "Detected: English"
+    assert not parts[2].property("text")
+    window.setWidth(1000)
+    qtbot.waitUntil(lambda: not below.isVisible())
+    assert parts[2].property("text") == "Detected: English"
 
 
 @pytest.mark.parametrize(
@@ -747,8 +880,8 @@ def test_a_new_text_waits_for_the_running_request(
     popup = show(Slow(Language.EN))
     try:
         qtbot.waitUntil(started.is_set)
-        assert popup.translate("Second", Language.UK, Language.EN_US)
-        assert popup.translate("Third", Language.UK, Language.EN_US)
+        assert popup.translate("Second", None, None)
+        assert popup.translate("Third", None, None)
         assert popup.tone == "wait" and asked == ["Hello"]
     finally:
         release.set()
@@ -810,7 +943,7 @@ def test_a_closing_popup_takes_no_other_text(
     popup = show(_Scripted(answer))
     popup.close()
     try:
-        assert not popup.translate("Another", Language.UK, Language.EN_US)
+        assert not popup.translate("Another", None, None)
         popup.choose_language("DE")
         assert popup.text == "Hello" and popup.target_code == "UK"
     finally:
@@ -934,6 +1067,54 @@ def test_the_second_language_is_chosen_in_the_popup_and_kept(
             Settings.model_validate({"deeplx_url": server.url, "deeplx_token": server.token}),
             check,
         )
+
+
+def test_the_language_of_the_popup_survives_a_restart(
+    run_shell: RunShell,
+    hotkey: SelectionHotkey,
+    fake_dlx: FakeDLXFactory,
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "settings.json"
+
+    def saved() -> Language | None:
+        return Settings.load(path, env_file=None).popup_lang
+
+    def translate(shell: Shell, text: str) -> SelectionController:
+        if shell.popup.view is not None:
+            shell.window.requestActivate()
+            qtbot.waitUntil(shell.window.isActive)
+        hotkey.selection_ready.emit(text)
+        assert shell.popup.view is not None
+        popup = shell.popup.view.controller
+        qtbot.waitUntil(lambda: popup.tone == "done")
+        return popup
+
+    def first(shell: Shell) -> None:
+        assert translate(shell, "One").target_code == "UK"
+        shell.translation.choose_target("PL")
+        # Without a choice the popup follows the page.
+        popup = translate(shell, "Two")
+        assert popup.target_code == "PL" and not popup.has_own_language
+        popup.choose_language("DE")
+        assert saved() is Language.DE
+        assert translate(shell, "Three").target_code == "DE"
+        assert shell.selected_languages[1] is Language.PL
+
+    def second(shell: Shell) -> None:
+        popup = translate(shell, "Four")
+        assert popup.target_code == "DE" and popup.has_own_language
+        popup.follow_page()
+        assert saved() is None
+        assert translate(shell, "Five").target_code == "UK"
+
+    with fake_dlx(["ok"] * 8) as server:
+        server.detected = "EN"
+        values = {"deeplx_url": server.url, "deeplx_token": server.token}
+        run_shell(Settings.model_validate(values), first)
+        run_shell(Settings.model_validate(values | {"popup_lang": saved()}), second)
+    assert saved() is None
 
 
 def test_the_popup_opens_beside_the_pointer(
