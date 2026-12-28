@@ -75,3 +75,5 @@ def test_workflows_have_few_rights_and_a_fixed_uv() -> None:
     assert "permissions:\n  contents: read" in ci_yml
     release_yml = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert re.search(r"uses:\s+astral-sh/setup-uv@[0-9a-f]{40}\b", release_yml)
+    # The owner approves this environment before anything is published.
+    assert "\n    environment: release\n" in release_yml.partition("\n  publish:\n")[2]

@@ -1,0 +1,43 @@
+name: Problem / Помилка
+description: Something does not work. / Щось не працює.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This page is public. Do not add API keys or private texts.
+        Ця сторінка публічна. Не додавайте ключів і приватних текстів.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened? / Що сталося?
+      description: What did you do, what did you expect, and what happened instead? / Що ви робили, чого чекали й що сталося натомість?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of DLX Tray / Версія DLX Tray
+      description: On the About page. / На сторінці «Про програму».
+      placeholder: 4.10.1
+    validations:
+      required: true
+  - type: dropdown
+    id: service
+    attributes:
+      label: Translation service / Служба перекладу
+      options:
+        - DLX
+        - DeepL API
+        - Gemini AI
+        - Not about a translation / Не про переклад
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics / Діагностика
+      description: >-
+        About → Copy diagnostics. They contain versions, service states and recent log entries, without your texts or keys. /
+        «Про програму» → «Копіювати діагностику». Там версії, стан служб і останні записи журналу, без ваших текстів і ключів.
+      render: markdown

@@ -81,10 +81,14 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           overwrite: true
+          # The release keeps the installer. This copy only has to wait for the approval.
+          retention-days: 14
 
   publish:
     needs: build
     runs-on: ubuntu-latest
+    # The owner approves each release on GitHub before it is published.
+    environment: release
     timeout-minutes: 10
     permissions:
       contents: write
