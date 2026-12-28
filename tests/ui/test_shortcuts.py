@@ -136,6 +136,34 @@ def test_settings_change_only_the_edited_shortcut(run_shell: RunShell, hooks: Ho
     run_shell(_settings(), check)
 
 
+def test_a_refused_shortcut_is_not_tried_with_every_save(run_shell: RunShell, hooks: Hooks) -> None:
+    hooks.refused.update({"selection", "capture"})
+
+    def check(shell: Shell) -> None:
+        hooks.configured.clear()
+        shell.status.show_message("")
+        shell.settings.edit("history_limit", "70")
+        shell.settings.save()
+        assert hooks.configured == [] and "Could not enable" not in shell.status.message
+
+    run_shell(_settings(), check)
+
+
+def test_a_new_selection_shortcut_frees_the_same_one_for_the_capture(
+    run_shell: RunShell, hooks: Hooks
+) -> None:
+    def check(shell: Shell) -> None:
+        # Both have the same keys, so only the selection has them.
+        assert hooks.configured == [("selection", "Ctrl+Shift+K"), ("capture", "")]
+        hooks.configured.clear()
+        shell.settings.edit("selection_hotkey", "Ctrl+Shift+M")
+        shell.settings.save()
+        assert hooks.configured == [("selection", "Ctrl+Shift+M"), ("capture", "Ctrl+Shift+K")]
+        assert shell.images.shortcut == "Ctrl+Shift+K"
+
+    run_shell(_settings(capture_hotkey="Ctrl+Shift+K"), check)
+
+
 def test_the_keys_of_a_capture_reach_the_window(
     run_shell: RunShell, hooks: Hooks, monkeypatch: pytest.MonkeyPatch
 ) -> None:
