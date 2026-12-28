@@ -275,7 +275,7 @@ class SelectionController(QObject):
 
     def _describe(self, result: Insertion) -> str:
         match result:
-            case Insertion.TAKEN:
+            case Insertion.TAKEN | Insertion.CANCELLED:
                 return ""
             case Insertion.NOT_COPIED:
                 return self.tr(

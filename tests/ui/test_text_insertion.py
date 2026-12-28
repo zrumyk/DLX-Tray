@@ -326,8 +326,17 @@ def test_this_app_uses_the_clipboard_only_after_the_insertion(
     # The late signal of the first thread does not end the second one.
     insertion.start(TEXT, SOURCE)
     qtbot.waitUntil(lambda: not insertion.is_running)
-    assert results == [Insertion.NOT_TAKEN, Insertion.TAKEN]
+    assert results == [Insertion.CANCELLED, Insertion.TAKEN]
     assert not app_clipboard._finishers
+
+
+def test_every_use_of_the_clipboard_ends_the_insertion() -> None:
+    """A direct use of Qt's clipboard hangs while a text is promised. The hotkey pauses then."""
+    source = Path(text_insertion.__file__).parents[1]
+    users = {
+        path.name for path in source.rglob("*.py") if ".clipboard()" in path.read_text("utf-8")
+    }
+    assert users == {"app_clipboard.py", "selection_hotkey.py"}
 
 
 def test_a_cancelled_insertion_sends_no_keys(

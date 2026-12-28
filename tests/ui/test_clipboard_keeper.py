@@ -98,7 +98,6 @@ def desk(monkeypatch: pytest.MonkeyPatch, qapp: QApplication) -> Desk:
     monkeypatch.setattr(native, "copy_selection", desk.request)
     monkeypatch.setattr(native, "clipboard_sequence", lambda: desk.number)
     monkeypatch.setattr(native, "clipboard_comes_from", lambda window: desk.owner == window)
-    monkeypatch.setattr(native, "clipboard_comes_from", lambda window: desk.owner == window)
     monkeypatch.setattr(clipboard, "read_clipboard", desk.read)
     monkeypatch.setattr(clipboard, "give_back", desk.give_back)
     monkeypatch.setattr(clipboard_keeper, "monotonic", lambda: desk.now)

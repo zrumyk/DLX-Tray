@@ -1628,7 +1628,10 @@ def test_insert_closes_the_popup_only_when_the_text_was_taken(
     assert "closed" in announced[-1] and "Ctrl+V" in announced[-1]
     # The user can try again, and the old reason goes away.
     _press(shell, "selection_insert")
-    assert len(requests) == 2 and not problem.isVisible()
+    shell.popup.insertion_ended(Insertion.CANCELLED)
+    assert popup.can_insert and not problem.isVisible()
+    _press(shell, "selection_insert")
+    assert len(requests) == 3 and not problem.isVisible()
     shell.popup.insertion_ended(Insertion.TAKEN)
     qtbot.waitUntil(lambda: shell.popup.view is None)
     # A late answer finds no popup.
@@ -1657,7 +1660,9 @@ def test_an_insertion_says_nothing_about_a_later_translation(
         assert popup.can_insert
 
 
-@pytest.mark.parametrize("result", [result for result in Insertion if result.name != "TAKEN"])
+@pytest.mark.parametrize(
+    "result", [result for result in Insertion if result.name not in ("TAKEN", "CANCELLED")]
+)
 def test_every_obstacle_has_its_words(
     result: Insertion,
     insertable: tuple[SelectionController, list[tuple[str, object]]],

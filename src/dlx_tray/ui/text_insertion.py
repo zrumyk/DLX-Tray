@@ -40,6 +40,8 @@ _STOP_SECONDS = 4.0
 
 class Insertion(Enum):
     TAKEN = auto()
+    # The popup has closed, or this app needs the clipboard for something else.
+    CANCELLED = auto()
     # In all of these the translation is in the clipboard.
     CLOSED = auto()
     PROTECTED = auto()
@@ -130,13 +132,15 @@ class TextInsertion(QObject):
         if result is None:
             earlier = self._offer_instead(offer)
             if not offer.sequence:
-                # The earlier content is still there.
-                return Insertion.NOT_COPIED, None
+                # Nothing was replaced, so the earlier content is still there.
+                return (Insertion.CANCELLED if self._is_cancelled else Insertion.NOT_COPIED), None
             result = self._paste(offer, source, started + _START_SECONDS)
         if result is not Insertion.TAKEN and not offer.leave_text():
             if earlier is not None and offer.sequence:
-                clipboard.give_back(earlier, offer.sequence)
+                self._return(offer, earlier)
             result = Insertion.NOT_COPIED
+        if self._is_cancelled and result is not Insertion.TAKEN:
+            result = Insertion.CANCELLED
         return result, earlier
 
     def _obstacle(self, source: Source) -> Insertion | None:
@@ -217,6 +221,9 @@ class TextInsertion(QObject):
             offer.wait(0.005)
             if clipboard_is_open():
                 quiet_since = monotonic()
+        self._return(offer, earlier)
+
+    def _return(self, offer: Offer, earlier: clipboard.ClipboardContent) -> None:
         limit = monotonic() + _BUSY_SECONDS
         while True:
             result, _number = clipboard.give_back(earlier, offer.sequence)
