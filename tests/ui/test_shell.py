@@ -257,7 +257,7 @@ def test_tray_hides_restores_and_exits(
     monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
     icon = QPixmap(16, 16)
     icon.fill(Qt.GlobalColor.blue)
-    assert shell.enable_tray(QIcon(icon), lambda: 0.0)
+    assert shell.tray.enable(QIcon(icon), lambda: 0.0)
     window = shell.window
     # Windows reports both states for a minimized window that was maximized.
     window.showMaximized()
@@ -305,8 +305,8 @@ def test_exit_closes_the_popup(shell: Shell, qtbot: QtBot) -> None:
         dlx_comes_back=lambda: False,
     )
     popup.translate("Text", Language.UK, Language.EN_US)
-    shell.show_selection(popup)
-    assert shell._selection is not None and shell._selection.window.isVisible()
+    shell.popup.show(popup)
+    assert shell.popup.view is not None and shell.popup.view.window.isVisible()
     with qtbot.waitSignal(shell.closed):
         shell.exit_application()
 

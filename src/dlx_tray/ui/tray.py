@@ -1,4 +1,4 @@
-"""Show the tray icon with its menu and a status tooltip."""
+"""Show the tray icon with its menu and a status tooltip, and keep the pause of the shortcuts."""
 
 from __future__ import annotations
 
@@ -12,6 +12,64 @@ from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 from dlx_tray import APP_NAME
 from dlx_tray.core.retry import whole_seconds
 from dlx_tray.ui.translation_controller import TranslationController
+
+
+class Tray(QObject):
+    """What the app keeps in the tray. Windows can have no place for the icon."""
+
+    restore_requested = Signal()
+    capture_requested = Signal()
+    pause_changed = Signal()
+
+    def __init__(
+        self, translation: TranslationController, exit_action: QAction, parent: QObject
+    ) -> None:
+        super().__init__(parent)
+        self._translation = translation
+        self._exit_action = exit_action
+        self._icon: TrayIcon | None = None
+        # What the tooltip says about DLX, which the shortcut for a selection needs.
+        self.selection_status = ""
+        # Until the user takes the pause away or the app ends.
+        self.paused = False
+
+    def enable(self, icon: QIcon, cooldown_deadline: Callable[[], float]) -> bool:
+        """Show the icon and return whether there is one."""
+        if not QSystemTrayIcon.isSystemTrayAvailable() or icon.isNull():
+            return False
+        self._icon = TrayIcon(
+            icon,
+            self._translation,
+            self._exit_action,
+            cooldown_deadline,
+            lambda: self.selection_status,
+            self,
+        )
+        self._icon.restore_requested.connect(self.restore_requested)
+        self._icon.capture_requested.connect(self.capture_requested)
+        self._icon.pause_requested.connect(self.pause)
+        self._icon.update_tooltip()
+        self._icon.show()
+        return True
+
+    @property
+    def is_available(self) -> bool:
+        """Whether the window can hide, because the icon brings it back."""
+        return self._icon is not None and QSystemTrayIcon.isSystemTrayAvailable()
+
+    def set_capture_shortcut(self, shortcut: str) -> None:
+        if self._icon is not None:
+            self._icon.set_capture_shortcut(shortcut)
+
+    @Slot(bool)
+    def pause(self, paused: bool) -> None:
+        """Leave the shortcuts to other apps, or take them back."""
+        self.paused = paused
+        self.pause_changed.emit()
+
+    def stop(self) -> None:
+        if self._icon is not None:
+            self._icon.stop()
 
 
 class TrayIcon(QSystemTrayIcon):

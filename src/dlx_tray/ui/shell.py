@@ -30,7 +30,6 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QAction,
     QGuiApplication,
-    QIcon,
     QImage,
     QKeyEvent,
     QScreen,
@@ -41,7 +40,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtQml import QQmlApplicationEngine, QQmlError
 from PySide6.QtQuick import QQuickItem, QQuickTextDocument, QQuickWindow
-from PySide6.QtWidgets import QApplication, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication
 
 from dlx_tray import __version__, config
 from dlx_tray.contracts.ai_models import ExtractTermsResponse
@@ -94,8 +93,7 @@ from dlx_tray.ui.recovery_controller import Recovery
 from dlx_tray.ui.saved_controller import SavedTranslations
 from dlx_tray.ui.screen_capture import ScreenCapture
 from dlx_tray.ui.screen_translation import ScreenTranslation, ScreenTranslator
-from dlx_tray.ui.selection_controller import SelectionController
-from dlx_tray.ui.selection_window import SelectionWindow
+from dlx_tray.ui.selection_popup import SelectionPopup
 from dlx_tray.ui.settings_page import MakeController, SettingsPage
 from dlx_tray.ui.status_controller import StatusController
 from dlx_tray.ui.term_changes import Shown, TermChanges
@@ -110,7 +108,7 @@ from dlx_tray.ui.translation_controller import (
     WorkPage,
     document_text,
 )
-from dlx_tray.ui.tray import TrayIcon
+from dlx_tray.ui.tray import Tray
 from dlx_tray.ui.update_controller import UpdateController
 from dlx_tray.ui.window_placement import (
     Placement,
@@ -375,7 +373,6 @@ class Shell(QObject):
         self.glossary.terms_extracted.connect(self._review_terms)
         self._review: TermReview | None = None
         self._waiting_review: Callable[[], None] | None = None
-        self._selection: SelectionWindow | None = None
         self.review_changed.connect(self.dialog_changed)
         self.updates = UpdateController(self)
         self.updates.changed.connect(self.dialog_changed)
@@ -385,8 +382,6 @@ class Shell(QObject):
         self.updates.dismissed.connect(self._update_dismissed)
         self.updates.setup_started.connect(self._exit_for_update)
         self.updates.dialog_missing.connect(self._report_missing_update_dialog)
-        self.dialog_changed.connect(self._update_selection)
-        self.busy_changed.connect(self._update_selection)
         self.notes = NotesController(self)
         self._source_text.contentsChanged.connect(self._source_changed)
         self.translation.annotated.connect(self._show_notes)
@@ -423,10 +418,10 @@ class Shell(QObject):
         )
         self.exit_action = QAction(self.tr("E&xit"), self)
         self.exit_action.triggered.connect(self.exit_application)
-        self._tray: TrayIcon | None = None
-        self._selection_status = ""
-        # Until the user takes the pause away or the app ends.
-        self.shortcuts_paused = False
+        self.tray = Tray(self.translation, self.exit_action, self)
+        self.tray.restore_requested.connect(self.restore_from_tray)
+        self.tray.capture_requested.connect(self.capture_from_tray)
+        self.tray.pause_changed.connect(self.dialog_changed)
         self._dlx_returns = False
         self._close_pending = False
         self._exit_requested = False
@@ -436,8 +431,6 @@ class Shell(QObject):
         self._end_pending = False
         # Saving is the first step of an exit.
         self._exit_after_save = False
-        # Continues a close or an exit once the popup is gone.
-        self._after_selection: Callable[[], None] | None = None
         self._closed = False
 
         self._focus_frames = FocusFrames(self)
@@ -445,6 +438,12 @@ class Shell(QObject):
         self._qml_problems: deque[str] = deque(maxlen=5)
         self._engine.warnings.connect(self._keep_qml_problems)
         self._engine.addImageProvider("pictures", self._pictures)
+        self.popup = SelectionPopup(
+            self._engine, self._focus_frames, self._target_languages, self._takes_text, self
+        )
+        self.popup.ai_requested.connect(self.open_selection_in_ai)
+        self.dialog_changed.connect(self.popup.update_continuation)
+        self.busy_changed.connect(self.popup.update_continuation)
         self.capture = ScreenCapture(self._engine, self._pictures, self)
         self.capture.changed.connect(self.dialog_changed)
         self.capture.captured.connect(self._show_capture)
@@ -982,8 +981,7 @@ class Shell(QObject):
 
     def _show_windows(self, shown: bool) -> None:
         self.window.setOpacity(shown)
-        if self._selection is not None:
-            self._selection.window.setOpacity(shown)
+        self.popup.set_shown(shown)
 
     @qt_property(bool, notify=dialog_changed)
     def capture_waits(self) -> bool:
@@ -1940,11 +1938,7 @@ class Shell(QObject):
                 self._close_pending = False
                 self._abandon_exit()
             return False
-        if (
-            not self._exit_requested
-            and self._tray is not None
-            and QSystemTrayIcon.isSystemTrayAvailable()
-        ):
+        if not self._exit_requested and self.tray.is_available:
             # A question that waits for an answer must stay in sight.
             if not self._failure and self._problem is None:
                 # In the tray nobody could close the list, and it turns the shortcuts off.
@@ -1958,11 +1952,8 @@ class Shell(QObject):
             self.operations.cancel()
             return False
         self._close_pending = False
-        if self._selection is not None:
-            # The app would keep running without any window.
-            if self._after_selection is None:
-                self._after_selection = self._close_again
-            self._selection.controller.close()
+        # With a popup the app would keep running without any window.
+        if self.popup.close_before(self._close_again):
             return False
         if self.files.unsaved and not (self._discard_confirmed or self._update_discards):
             self._ask_to_save(self.tr("Save the translation before you exit?"))
@@ -1986,7 +1977,7 @@ class Shell(QObject):
         self._closed = True
         self.closed.emit()
         if self._exit_requested:
-            self.hide_tray()
+            self.tray.stop()
             if not self.window.isVisible():
                 QApplication.quit()
         return True
@@ -2123,10 +2114,7 @@ class Shell(QObject):
             self._end_pending = True
             self.operations.cancel()
             return
-        if self._selection is not None:
-            if self._after_selection is None:
-                self._after_selection = self._ask_before_end
-            self._selection.controller.close()
+        if self.popup.close_before(self._ask_before_end):
             return
         self.restore_from_tray()
         if self._has_question or self._exit_after_save:
@@ -2257,45 +2245,17 @@ class Shell(QObject):
     def set_glossary_provider(self, cloud: AiTranslator | None, budget: int) -> None:
         self.glossary.set_provider(cloud, budget)
 
-    def set_selection_status(self, status: str) -> None:
-        self._selection_status = status
+    @Slot(str)
+    def translate_selection(self, text: str) -> None:
+        """Show the translation of a selected text in the popup."""
+        if not self.is_closing and not self.dialog_open:
+            self.popup.translate(text, self.selected_languages[1])
 
-    def show_selection(self, controller: SelectionController) -> None:
-        """Show the translation of a selected text until it is finished."""
-        self._selection = SelectionWindow(self._engine, controller)
-        self._selection.window.installEventFilter(self._focus_frames)
-        # The signal can come from a handler of the window that is to be deleted.
-        controller.finished.connect(self._close_selection, Qt.ConnectionType.QueuedConnection)
-        self._update_selection()
-        self._selection.show()
+    def _takes_text(self) -> bool:
+        """Whether a text of the popup has a place to go now."""
+        return not self.is_busy and not self.dialog_open and not self.is_closing
 
-    @property
-    def selection_active(self) -> bool:
-        """Whether the user works in the popup."""
-        return self._selection is not None and self._selection.is_active
-
-    def raise_selection(self) -> None:
-        if self._selection is not None:
-            self._selection.activate()
-
-    @Slot()
-    def _update_selection(self) -> None:
-        if self._selection is not None:
-            # A text sent to the AI mode now would have no place to go.
-            self._selection.controller.set_can_continue(
-                not self.is_busy and not self.dialog_open and not self.is_closing
-            )
-
-    @Slot()
-    def _close_selection(self) -> None:
-        selection, self._selection = self._selection, None
-        if selection is not None:
-            selection.release()
-            selection.controller.deleteLater()
-        proceed, self._after_selection = self._after_selection, None
-        if proceed is not None:
-            proceed()
-
+    @Slot(str)
     def open_selection_in_ai(self, text: str) -> None:
         """Put a selected text on the Text page in AI mode, ready to be translated."""
         if self._closed or self.is_busy:
@@ -2315,42 +2275,10 @@ class Shell(QObject):
         self.translation.clear_status()
         self.status.show_message("")
 
-    def enable_tray(self, icon: QIcon, cooldown_deadline: Callable[[], float]) -> bool:
-        if not QSystemTrayIcon.isSystemTrayAvailable() or icon.isNull():
-            return False
-        self._tray = TrayIcon(
-            icon,
-            self.translation,
-            self.exit_action,
-            cooldown_deadline,
-            lambda: self._selection_status,
-            self,
-        )
-        self._tray.restore_requested.connect(self.restore_from_tray)
-        self._tray.capture_requested.connect(self.capture_from_tray)
-        self._tray.pause_requested.connect(self._pause_shortcuts)
-        self._tray.update_tooltip()
-        self._tray.show()
-        return True
-
-    def set_capture_shortcut(self, shortcut: str) -> None:
-        self.images.set_shortcut(shortcut)
-        if self._tray is not None:
-            self._tray.set_capture_shortcut(shortcut)
-
-    @Slot(bool)
-    def _pause_shortcuts(self, paused: bool) -> None:
-        self.shortcuts_paused = paused
-        self.dialog_changed.emit()
-
     @property
     def shortcuts_blocked(self) -> bool:
         """Whether the shortcuts belong to other apps now."""
-        return self.shortcuts_paused or self.dialog_open
-
-    def hide_tray(self) -> None:
-        if self._tray is not None:
-            self._tray.stop()
+        return self.tray.paused or self.dialog_open
 
     def show(self) -> None:
         # QWindow.show() would drop a restored maximized or full-screen state.
@@ -2377,11 +2305,10 @@ class Shell(QObject):
 
     @Slot()
     def exit_application(self) -> None:
-        if self._selection is not None:
+        if self.popup.view is not None:
             if not self._exit_requested:
                 self._exit_requested = True
-                self._after_selection = self._exit_again
-                self._selection.controller.close()
+                self.popup.close_before(self._exit_again, replace=True)
             return
         if self._waits_for_answer:
             self._discard_confirmed = False
@@ -2469,9 +2396,7 @@ class Shell(QObject):
 
     def release(self) -> None:
         """Destroy the QML objects before the controllers they read."""
-        if self._selection is not None:
-            self._selection.release()
-            self._selection = None
+        self.popup.release()
         self._placement_timer.stop()
         self.capture.release()
         self.screen_translation.release()

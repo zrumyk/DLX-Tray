@@ -177,7 +177,7 @@ def test_update_downloads_starts_setup_and_closes(
 ) -> None:
     # The window would only hide in the tray if this were a usual close.
     monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
-    shell._tray = Mock()
+    shell.tray._icon = Mock()
     updates = connect()
     _offer(shell, qtbot)
     fake_github.gate.clear()

@@ -695,7 +695,7 @@ def test_images_use_dlx_while_ai_is_on(
 
     def check(shell: Shell) -> None:
         use_ai(shell)
-        qtbot.waitUntil(lambda: shell._selection_status == "DLX ready")
+        qtbot.waitUntil(lambda: shell.tray.selection_status == "DLX ready")
         write(shell, "Draft")
         open_page(shell, "images")
         assert shell.translation.connection_status == "DLX ready"

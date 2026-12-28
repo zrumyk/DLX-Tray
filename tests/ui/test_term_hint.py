@@ -82,14 +82,14 @@ def test_every_route_uses_the_glossary(
             )
             # The selection
             hotkey.selection_ready.emit(TEXT)
-            popup = shell._selection
+            popup = shell.popup.view
             assert popup is not None
             qtbot.waitUntil(lambda: popup.controller.tone == "done")
             assert popup.controller.document.toPlainText() == "Елінг біля пірсів."
             shown = popup.window.findChild(QQuickItem, "selection_hint_text")
             assert shown is not None and shown.isVisible()
             popup.controller.close()
-            qtbot.waitUntil(lambda: shell._selection is None)
+            qtbot.waitUntil(lambda: shell.popup.view is None)
             # A file
             open_page(shell, "files")
             choose_file(shell, "open_dialog", document)
@@ -162,14 +162,14 @@ def test_no_route_uses_a_paused_glossary(
             assert result(shell) == plain and not shell._text_hint.terms
             # The selection
             hotkey.selection_ready.emit(TEXT)
-            popup = shell._selection
+            popup = shell.popup.view
             assert popup is not None
             qtbot.waitUntil(lambda: popup.controller.tone == "done")
             assert popup.controller.document.toPlainText() == plain
             shown = popup.window.findChild(QQuickItem, "selection_hint_text")
             assert shown is None or not shown.isVisible()
             popup.controller.close()
-            qtbot.waitUntil(lambda: shell._selection is None)
+            qtbot.waitUntil(lambda: shell.popup.view is None)
             # A file
             open_page(shell, "files")
             choose_file(shell, "open_dialog", document)

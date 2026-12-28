@@ -205,7 +205,7 @@ def test_unsaved_translation_is_protected(
     monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
     icon = QPixmap(16, 16)
     icon.fill(Qt.GlobalColor.blue)
-    assert shell.enable_tray(QIcon(icon), lambda: 0.0)
+    assert shell.tray.enable(QIcon(icon), lambda: 0.0)
     shell.window.close()
     assert not shell.window.isVisible() and not shell.dialog_open
     refuse(shell.exit_application)
