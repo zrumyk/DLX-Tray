@@ -2,8 +2,8 @@
 
 Takes DLX's flags (``-ip``, ``-port``) and reads ``TOKEN`` from the environment (or ``-token``).
 ``FAKE_DLX_MODE`` picks the behaviour: ``ok`` (default) serves ``GET /`` with the flags it got,
-``exit`` exits with code 3 at once, ``hang`` never listens. ``FAKE_DLX_PIDFILE`` makes it write
-its pid there first.
+``exit`` exits with code 3 at once, ``hang`` never listens, ``hang-later`` answers only once.
+``FAKE_DLX_PIDFILE`` makes it write its pid there first.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Event
 
 
 def main() -> None:
@@ -52,8 +53,13 @@ def main() -> None:
         }
     ).encode()
 
+    answered = Event()
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            if mode == "hang-later" and answered.is_set():
+                time.sleep(60)
+            answered.set()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(banner)))

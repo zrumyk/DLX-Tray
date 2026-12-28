@@ -28,6 +28,10 @@ _SAFE_MESSAGES = re.compile(
     r"Starting DLX Tray \d+\.\d+\.\d+"
     r"|DLX started on http://127\.0\.0\.1:\d+ \(pid \d+, attempt \d+\)"
     r"|DLX stopped \(pid \d+\)"
+    r"|DLX ended by itself"
+    r"|DLX does not answer any more"
+    r"|DLX answers, so only the translation is slow"
+    r"|DLX starts again in \d+(?:\.\d+)? s \(\d+\)"
     r"|DLX exited with code -?\d+ during startup \(attempt \d+\)"
     r"|DLX startup failed: (?:Bundled DLX failed SHA-256 verification"
     r"|DLX exited with code -?\d+ on startup \(\d+ attempts\)"
@@ -75,6 +79,7 @@ _SAFE_MESSAGES = re.compile(
 # These messages name an exception type. A type outside _ERROR_NAMES is redacted on its own.
 _ERROR_MESSAGES = re.compile(
     r"(?:DLX unreachable: "
+    r"|Could not end DLX: "
     r"|Could not initialize single-instance control: "
     r"|(?:Translation provider (?:dlx|deepl|cloud_ai) failed"
     r"|Translation failed for chunk \d+"

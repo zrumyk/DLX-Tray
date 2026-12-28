@@ -4153,6 +4153,14 @@
         <translation>DLX готовий</translation>
     </message>
     <message>
+        <source>DLX does not answer. Checking it…</source>
+        <translation>DLX не відповідає. Перевіряю…</translation>
+    </message>
+    <message>
+        <source>DLX hung. Starting it again…</source>
+        <translation>DLX завис. Запускаю знову…</translation>
+    </message>
+    <message>
         <source>DLX stopped. Starting it again…</source>
         <translation>DLX зупинився. Запускаю знову…</translation>
     </message>

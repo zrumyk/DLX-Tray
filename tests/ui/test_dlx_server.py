@@ -8,12 +8,13 @@ from collections.abc import Callable
 from itertools import count, pairwise
 from pathlib import Path
 from threading import Event
-from time import monotonic
+from time import monotonic, sleep
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
 import requests
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QThread, QUrl
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from tests.fakes.dlx_process import ScriptedProcess
@@ -46,6 +47,8 @@ from dlx_tray.ui.shell import Shell
 TRYING = "DLX did not start. Trying again…"
 STOPPED = "DLX stopped. Starting it again…"
 GONE = "DLX did not start"
+CHECKING = "DLX does not answer. Checking it…"
+HUNG = "DLX hung. Starting it again…"
 
 
 @pytest.fixture(autouse=True)
@@ -673,6 +676,240 @@ def test_an_external_server_is_never_restarted(
         assert shell.translation.connection_status == "Using external DLX server"
 
     run_shell(settings, check)
+    factory.assert_not_called()
+
+
+# ------------------------------------------------------------------ a server that hangs
+
+
+class _Impatient(DeeplxTranslator):
+    """Gives up a request after a second instead of 30."""
+
+    def __init__(self, base_url: str, token: str, **options: Any) -> None:
+        super().__init__(base_url, token, timeout=1, **options)
+
+
+@pytest.fixture
+def impatient(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(app, "DeeplxTranslator", _Impatient)
+    monkeypatch.setattr(dlx_server, "ANSWER_SECONDS", 0.5)
+    monkeypatch.setattr(dlx_server, "DOUBT_MS", 100)
+
+
+def test_a_real_process_that_hangs_is_replaced_without_a_frozen_window(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_DLX_MODE", "hang-later")
+    monkeypatch.setattr(dlx_server, "ANSWER_SECONDS", 1)
+    monkeypatch.setattr(dlx_server, "DOUBT_MS", 100)
+    process = DLXProcess(FAKE_COMMAND, startup_timeout=15)
+    real_stop = process.stop
+    stopped_in: list[bool] = []
+
+    def slow_stop() -> None:
+        stopped_in.append(QThread.currentThread() is server.thread())
+        sleep(0.5)
+        real_stop()
+
+    monkeypatch.setattr(process, "stop", slow_stop)
+    server = DlxServer(process, lambda: True)
+    states: list[str] = []
+    server.changed.connect(lambda: states.append(server.state))
+    server.start()
+    qtbot.waitUntil(lambda: server.state == "ready", timeout=15_000)
+    first, pid = process.base_url, process.pid
+    assert pid is not None
+    server.no_answer.emit(first)
+    qtbot.waitUntil(lambda: states[-2:] == ["hung", "ready"], timeout=15_000)
+    assert states == ["starting", "ready", "checking", "hung", "ready"]
+    assert stopped_in == [False]
+    assert process.pid != pid and wait_until(lambda: not pid_alive(pid))
+    # A request to the earlier server gives up only now.
+    server.no_answer.emit(first)
+    qtbot.wait(300)
+    assert states[-1] == "ready" and stopped_in == [False]
+    last = process.pid
+    server.wait()
+    real_stop()
+    assert last is not None and wait_until(lambda: not pid_alive(last))
+
+
+@pytest.mark.parametrize("answers_late", [False, True])
+def test_a_healthy_server_is_asked_once_and_left_alone(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, answers_late: bool
+) -> None:
+    monkeypatch.setattr(dlx_server, "DOUBT_MS", 50)
+    gate = Event()
+    process = Mock(spec=DLXProcess)
+    process.base_url = "http://127.0.0.1:1"
+    process.is_answering.side_effect = lambda _timeout: gate.wait(10)
+    server = DlxServer(process, lambda: True)
+    states: list[str] = []
+    server.changed.connect(lambda: states.append(server.state))
+    server.start()
+    qtbot.waitUntil(lambda: server.state == "ready")
+    if not answers_late:
+        gate.set()
+    for _ in range(4):
+        server.no_answer.emit(process.base_url)
+    if answers_late:
+        qtbot.waitUntil(lambda: server.state == "checking")
+        server.no_answer.emit(process.base_url)
+        gate.set()
+    qtbot.waitUntil(lambda: server._question is None)
+    assert server.state == "ready"
+    assert states == ["starting", "ready"] + ["checking", "ready"] * answers_late
+    process.is_answering.assert_called_once()
+    process.stop.assert_not_called()
+    # Its end is still noticed.
+    process.is_running.return_value = False
+    qtbot.waitUntil(lambda: server.state == "restarting")
+    server.wait()
+
+
+def test_a_process_that_ended_is_not_asked(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(dlx_server, "CHECK_INTERVAL_MS", 60_000)
+    process = Mock(spec=DLXProcess)
+    process.base_url = "http://127.0.0.1:1"
+    server = DlxServer(process, lambda: True)
+    server.start()
+    qtbot.waitUntil(lambda: server.state == "ready")
+    process.is_running.return_value = False
+    server.no_answer.emit(process.base_url)
+    assert server.state == "restarting"
+    process.is_answering.assert_not_called()
+    server.wait()
+
+
+def test_a_process_that_ends_during_the_question_has_not_hung(qtbot: QtBot) -> None:
+    process = Mock(spec=DLXProcess)
+    process.base_url = "http://127.0.0.1:1"
+
+    def end(_timeout: float) -> bool:
+        process.is_running.return_value = False
+        return False
+
+    process.is_answering.side_effect = end
+    server = DlxServer(process, lambda: True)
+    states: list[str] = []
+    server.changed.connect(lambda: states.append(server.state))
+    server.start()
+    qtbot.waitUntil(lambda: server.state == "ready")
+    server.no_answer.emit(process.base_url)
+    qtbot.waitUntil(lambda: "restarting" in states)
+    assert "hung" not in states
+    server.wait()
+
+
+def test_a_server_that_keeps_hanging_is_given_up(qtbot: QtBot) -> None:
+    process = Mock(spec=DLXProcess)
+    process.base_url = "http://127.0.0.1:1"
+    process.is_answering.return_value = False
+    server = DlxServer(process, lambda: True)
+    server.changed.connect(
+        lambda: server.no_answer.emit(process.base_url) if server.state == "ready" else None
+    )
+    server.start()
+    qtbot.waitUntil(lambda: server.state == "unavailable")
+    assert process.start.call_count == 4 and process.stop.call_count == 4
+    server.wait()
+
+
+def test_a_translation_goes_on_after_dlx_has_hung(
+    run_shell: RunShell, qtbot: QtBot, process: ScriptedProcess, impatient: None
+) -> None:
+    first, second = "First " + "a" * 1400, "Second " + "b" * 1400
+
+    def hang(texts: list[str], step: str) -> str:
+        if process.starts == 1 and "Second" in texts[0]:
+            process.server.hangs = True
+        return step
+
+    process.steps = hang
+
+    def check(shell: Shell) -> None:
+        _wait_for(shell, qtbot, "DLX ready")
+        seen: list[str] = []
+        shell.translation.status_changed.connect(lambda: seen.append(_status(shell)))
+        write(shell, f"{first}\n\n{second}")
+        click(shell, "translate")
+        qtbot.waitUntil(lambda: HUNG in seen, timeout=10_000)
+        assert "DLX ready" not in seen[seen.index(CHECKING) : seen.index(HUNG)]
+        qtbot.waitUntil(lambda: not shell.is_busy, timeout=15_000)
+        assert result(shell) == f"[UK] {first}\n\n[UK] {second}"
+        assert _status(shell) == "DLX ready"
+
+    run_shell(Settings(retries=3, dlx_concurrency=1, request_delay=0), check)
+    assert process.starts == 2
+    # The finished part was not sent again.
+    assert [number for number, texts in process.sent if "First" in texts[0]] == [1]
+    assert [number for number, texts in process.sent if "Second" in texts[0]][-1] == 2
+
+
+def test_a_slow_deepl_does_not_end_dlx(
+    run_shell: RunShell,
+    qtbot: QtBot,
+    process: ScriptedProcess,
+    impatient: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A busy computer must not look like a server that hangs.
+    monkeypatch.setattr(dlx_server, "ANSWER_SECONDS", 10)
+    monkeypatch.setattr(dlx_server, "DOUBT_MS", 10_000)
+    process.steps = lambda _texts, _step: "slow"
+
+    def check(shell: Shell) -> None:
+        _wait_for(shell, qtbot, "DLX ready")
+        write(shell, "Hello")
+        click(shell, "translate")
+        qtbot.waitUntil(lambda: bool(shell.failure), timeout=10_000)
+        qtbot.waitUntil(lambda: process.server.questions == 1)
+        qtbot.wait(200)
+        assert _status(shell) == "DLX ready"
+        shell.answer_failure("cancel")
+        qtbot.waitUntil(lambda: not shell.is_busy)
+
+    run_shell(Settings(retries=0), check)
+    assert process.starts == 1
+
+
+def test_an_exit_while_dlx_hangs_leaves_no_server(
+    run_shell: RunShell, qtbot: QtBot, process: ScriptedProcess, impatient: None
+) -> None:
+    def check(shell: Shell) -> None:
+        _wait_for(shell, qtbot, "DLX ready")
+        process.server.hangs = True
+        write(shell, "Hello")
+        click(shell, "translate")
+        _wait_for(shell, qtbot, CHECKING)
+        shell.answer_failure("cancel")
+        qtbot.waitUntil(lambda: not shell.is_busy)
+
+    run_shell(Settings(retries=0), check)
+    assert process.starts == 1
+
+
+def test_a_silent_external_server_is_asked_nothing(
+    run_shell: RunShell, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, impatient: None
+) -> None:
+    factory = Mock()
+    monkeypatch.setattr(app, "DLXProcess", factory)
+    with running_fake_dlx([]) as server:
+        server.hangs = True
+        settings = Settings.model_validate(
+            {"deeplx_url": server.url, "deeplx_token": server.token, "retries": 0}
+        )
+
+        def check(shell: Shell) -> None:
+            write(shell, "Hello")
+            click(shell, "translate")
+            qtbot.waitUntil(lambda: bool(shell.failure), timeout=10_000)
+            shell.answer_failure("cancel")
+            qtbot.waitUntil(lambda: not shell.is_busy)
+            assert shell.translation.connection_status == "Using external DLX server"
+
+        run_shell(settings, check)
+        assert server.questions == 0
     factory.assert_not_called()
 
 

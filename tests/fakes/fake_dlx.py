@@ -54,6 +54,9 @@ class FakeDLX(ThreadingHTTPServer):
         self.token = token
         self.slow_seconds = slow_seconds
         self.stopping = Event()
+        # Takes requests without an answer until the end, also the question for a sign of life.
+        self.hangs = False
+        self.questions = 0
         self._steps = deque(script)
         self.on_request: Callable[[list[str], str], str] | None = None
         # What to answer instead of the marked text, and the language that detection finds.
@@ -102,7 +105,17 @@ class _Handler(BaseHTTPRequestHandler):
     def _error(self, status: int, message: str, *, retry_after: str | None = None) -> None:
         self._json(status, {"code": status, "message": message}, retry_after=retry_after)
 
+    def _hang(self) -> bool:
+        server = cast(FakeDLX, self.server)
+        if server.hangs:
+            server.stopping.wait(server.slow_seconds)
+            self.close_connection = True
+        return server.hangs
+
     def do_GET(self) -> None:
+        cast(FakeDLX, self.server).questions += 1
+        if self._hang():
+            return
         if urlsplit(self.path).path == "/":
             self._json(200, {"code": 200, "message": "DLX Translation API, test server"})
         else:
@@ -159,6 +172,8 @@ class _Handler(BaseHTTPRequestHandler):
         step = server.next_step()
         if server.on_request is not None:
             step = server.on_request(texts, step)
+        if self._hang():
+            return
         if step in ERRORS:
             status, message = ERRORS[step]
             self._error(status, message, retry_after=RETRY_AFTER.get(step))

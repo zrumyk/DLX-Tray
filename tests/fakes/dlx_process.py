@@ -62,6 +62,11 @@ class ScriptedProcess(DLXProcess):
         self._server = self._context.__enter__()
         self._server.on_request = record
 
+    @property
+    def server(self) -> FakeDLX:
+        assert self._server is not None
+        return self._server
+
     def crash(self) -> None:
         context, self._context = self._context, None
         assert context is not None

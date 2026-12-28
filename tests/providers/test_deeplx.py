@@ -255,6 +255,26 @@ def test_timeouts_are_unavailable(
         translate(dlx, "Hello")
 
 
+def test_only_a_missing_answer_names_the_server_that_was_asked(mock: respx.MockRouter) -> None:
+    silent: list[str] = []
+    with DeeplxTranslator(BASE, "", on_no_answer=silent.append) as dlx:
+
+        def lose(_request: httpx.Request) -> httpx.Response:
+            # The app can have a new server before the old request gives up.
+            dlx.use_server("http://127.0.0.1:2", "")
+            raise httpx.ReadTimeout("t")
+
+        mock.post(URL).mock(return_value=httpx.Response(503))
+        with pytest.raises(ProviderUnavailableError):
+            translate(dlx, "Hello")
+        assert not silent
+        for effect in (httpx.ReadError("reset"), lose):
+            mock.post(URL).mock(side_effect=effect)
+            with pytest.raises(ProviderUnavailableError):
+                translate(dlx, "Hello")
+    assert silent == [BASE, BASE]
+
+
 @pytest.mark.parametrize(
     "response",
     [

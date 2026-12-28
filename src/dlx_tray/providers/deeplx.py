@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from threading import Condition, Event
 from time import monotonic
@@ -55,6 +55,8 @@ class DeeplxTranslator:
     DLX has no formality support, so ``formality`` is ignored. Pass an empty token for a
     server without authentication. Pass ``client`` to share or mock the ``httpx.Client``;
     otherwise the translator owns one and ``close()`` closes it.
+    ``on_no_answer`` gets the base URL of a server that left a request without an answer, in the
+    thread of the request.
     """
 
     def __init__(
@@ -65,7 +67,9 @@ class DeeplxTranslator:
         timeout: float = DEFAULT_TIMEOUT,
         client: httpx.Client | None = None,
         diagnostics: DiagnosticTimeline | None = None,
+        on_no_answer: Callable[[str], None] = lambda _base_url: None,
     ) -> None:
+        self._on_no_answer = on_no_answer
         self.use_server(base_url, token)
         self._timeout = timeout
         self._diagnostics = diagnostics
@@ -103,7 +107,7 @@ class DeeplxTranslator:
         )
         headers = {"Authorization": f"Bearer {clean_token}"} if clean_token else {}
         # One assignment, because a request can start in another thread.
-        self._server = address, headers
+        self._server = address, headers, base_url
 
     @property
     def cooldown_deadline(self) -> float:
@@ -223,14 +227,16 @@ class DeeplxTranslator:
     ) -> list[TranslationResult]:
         started = monotonic()
         response = None
-        url, headers = self._server
+        url, headers, base_url = self._server
         try:
             response = self._client.post(url, json=payload, headers=headers, timeout=self._timeout)
         except httpx.TimeoutException as exc:
             log.warning("DLX request timed out after %.0f s", self._timeout)
+            self._on_no_answer(base_url)
             raise ProviderUnavailableError("DLX did not answer in time") from exc
         except httpx.TransportError as exc:
             log.warning("DLX unreachable: %s", type(exc).__name__)
+            self._on_no_answer(base_url)
             raise ProviderUnavailableError("DLX is unreachable") from exc
         finally:
             if self._diagnostics is not None:
