@@ -136,6 +136,15 @@ class DLXProcess:
     def is_running(self) -> bool:
         return self._process is not None and self._process.poll() is None
 
+    def is_answering(self, timeout: float) -> bool:
+        """Ask the server itself for a sign of life. This sends nothing to DeepL."""
+        with httpx.Client(trust_env=False) as client:  # trust_env: see ADR-017
+            try:
+                client.get(self.base_url + "/", timeout=timeout)
+            except httpx.TransportError:
+                return False
+        return True
+
     def start(self) -> None:
         """Spawn DLX and wait until ``GET /`` answers 200.
 

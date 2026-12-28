@@ -228,7 +228,7 @@ def _run_window(
         return dlx if dlx_connection in ("ready", "external") else None
 
     def dlx_comes_back() -> bool:
-        return dlx_connection in ("starting", "restarting")
+        return dlx_connection in ("starting", "checking", "hung", "restarting")
 
     def status_outside_window() -> str:
         """The status for a popup, which has no button to start DLX."""
@@ -769,7 +769,11 @@ def _run_window(
         if state == "ready":
             address = bundled.process.base_url, bundled.process.token
             if dlx is None:
-                dlx = stack.enter_context(DeeplxTranslator(*address, diagnostics=diagnostics))
+                dlx = stack.enter_context(
+                    DeeplxTranslator(
+                        *address, diagnostics=diagnostics, on_no_answer=bundled.no_answer.emit
+                    )
+                )
             else:
                 # Everything that keeps the translator goes on with the new server.
                 dlx.use_server(*address)
@@ -777,6 +781,8 @@ def _run_window(
         dlx_status = {
             "starting": QCoreApplication.translate("Startup", "Starting DLX…"),
             "ready": QCoreApplication.translate("Startup", "DLX ready"),
+            "checking": QCoreApplication.translate("Startup", "DLX does not answer. Checking it…"),
+            "hung": QCoreApplication.translate("Startup", "DLX hung. Starting it again…"),
             "restarting": QCoreApplication.translate("Startup", "DLX stopped. Starting it again…")
             if dlx is not None
             else QCoreApplication.translate("Startup", "DLX did not start. Trying again…"),

@@ -11,6 +11,7 @@ import socket
 import sys
 import time
 from pathlib import Path
+from time import monotonic
 
 import httpx
 import pytest
@@ -23,7 +24,7 @@ from dlx_tray.services.deeplx_process import (
     resolve_binary,
     resolve_lock_file,
 )
-from tests.fakes.dlx_process import no_real_dlx
+from tests.fakes.dlx_process import ScriptedProcess, no_real_dlx
 from tests.services.procs import (
     FAKE_COMMAND,
     answers,
@@ -249,6 +250,20 @@ def test_no_answer_times_out_and_kills_the_child(
     assert pidfile.is_file()
     # The fake's own pid may be a grandchild (venv launcher); the Job Object kills it too.
     assert wait_until(lambda: not pid_alive(int(pidfile.read_text(encoding="ascii"))))
+
+
+def test_a_sign_of_life_needs_a_server_that_answers() -> None:
+    process = ScriptedProcess()
+    process.start()
+    try:
+        assert process.is_answering(5)
+        process.server.hangs = True
+        begin = monotonic()
+        assert not process.is_answering(0.2)
+        assert monotonic() - begin < 3
+    finally:
+        process.stop()
+    assert not process.is_answering(0.2)
 
 
 def test_token_is_never_logged(

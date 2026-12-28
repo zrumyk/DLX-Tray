@@ -12,7 +12,7 @@ from dlx_tray.core.retry import Sleeper
 
 type DiagnosticProvider = Literal["dlx", "deepl", "cloud_ai"]
 type DLXConnection = Literal[
-    "starting", "ready", "restarting", "unavailable", "external", "disabled"
+    "starting", "ready", "checking", "hung", "restarting", "unavailable", "external", "disabled"
 ]
 type WaitKind = Literal["pacing", "retry"]
 
