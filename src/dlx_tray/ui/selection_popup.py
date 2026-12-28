@@ -12,7 +12,8 @@ from PySide6.QtQml import QQmlEngine
 from dlx_tray.core.models import Language
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.services.history import HistoryStore
-from dlx_tray.ui.selection_controller import SelectionController
+from dlx_tray.ui.saved_controller import SavedTranslations
+from dlx_tray.ui.selection_controller import FinishedSelection, SelectionController
 from dlx_tray.ui.selection_window import SelectionWindow
 from dlx_tray.ui.workers import SelectionWorker
 
@@ -43,12 +44,15 @@ class SelectionPopup(QObject):
     second_chosen = Signal(object)
     # The popup is gone, and its text goes on in AI mode.
     ai_requested = Signal(str)
+    # The Text page is to take a finished translation, and then calls taken().
+    text_requested = Signal(object)
 
     def __init__(
         self,
         engine: QQmlEngine,
         event_filter: QObject,
         languages: Sequence[dict[str, str]],
+        saved: SavedTranslations,
         page_language: Callable[[], Language],
         can_continue: Callable[[], bool],
         parent: QObject,
@@ -58,6 +62,7 @@ class SelectionPopup(QObject):
         self._engine = engine
         self._event_filter = event_filter
         self._languages = languages
+        self._saved = saved
         # The target language of the Text page.
         self._page_language = page_language
         # Whether the main window could take the text now.
@@ -86,6 +91,7 @@ class SelectionPopup(QObject):
             service.status,
             self._languages,
             self,
+            saved=self._saved,
             page_language=self._page_language,
             cooldown_deadline=service.cooldown_deadline,
             can_open_in_ai=service.can_open_in_ai,
@@ -109,6 +115,7 @@ class SelectionPopup(QObject):
         """Show the translation of a selected text until it is finished."""
         self.view = SelectionWindow(self._engine, controller)
         self.view.window.installEventFilter(self._event_filter)
+        controller.text_requested.connect(self.text_requested)
         # The signal can come from a handler of the window that is to be deleted.
         controller.finished.connect(self._finished, Qt.ConnectionType.QueuedConnection)
         self.update_continuation()
@@ -137,6 +144,11 @@ class SelectionPopup(QObject):
             self.view.window.setOpacity(shown)
 
     # The end
+
+    def taken(self, selection: FinishedSelection) -> None:
+        """The Text page shows the translation now. A popup that shows another one stays."""
+        if self.view is not None and self.view.controller.selection is selection:
+            self.view.controller.close()
 
     def close_before(self, proceed: Callable[[], None], *, replace: bool = False) -> bool:
         """Close an open popup and then go on. Return False if there is none to wait for.

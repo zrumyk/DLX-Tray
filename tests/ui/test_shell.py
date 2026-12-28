@@ -300,6 +300,7 @@ def test_exit_closes_the_popup(shell: Shell, qtbot: QtBot) -> None:
         lambda: "Starting DLX…",
         shell.target_languages,
         shell,
+        saved=shell.saved,
         page_language=lambda: Language.UK,
         cooldown_deadline=lambda: 0.0,
         can_open_in_ai=lambda: False,

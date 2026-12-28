@@ -128,6 +128,17 @@ Window {
                         text: root.detected
                     }
                 }
+                StarButton {
+                    objectName: "selection_star"
+                    visible: !root.controller.has_failed
+                    enabled: root.controller.can_star
+                    bare: true
+                    quiet: true
+                    implicitWidth: 34
+                    horizontalPadding: 9
+                    saved: root.controller.is_starred
+                    onClicked: root.controller.toggle_star()
+                }
                 ActionButton {
                     id: closeButton
                     objectName: "selection_close"
@@ -256,43 +267,70 @@ Window {
             Layout.leftMargin: Theme.gapMedium
             Layout.rightMargin: Theme.gapMedium
         }
-        // A second line takes what does not fit.
-        Flow {
-            id: buttons
+        // On the left where the text can go on, on the right what to do with the translation.
+        // Two rows take what does not fit into one.
+        GridLayout {
+            readonly property real room: root.width - 2 * Theme.gapMedium
 
-            readonly property real whole: [ai, retry, copy].filter(button => button.visible).reduce((sum, button) => sum + button.width + spacing, -spacing)
-
-            Layout.alignment: Qt.AlignRight
+            Layout.fillWidth: true
             Layout.margins: Theme.gapMedium
             Layout.topMargin: Theme.gapSmall
-            Layout.preferredWidth: Math.min(whole, root.width - 2 * Theme.gapMedium)
-            spacing: Theme.gap
+            columns: openers.whole + columnSpacing + actions.implicitWidth <= room ? 2 : 1
+            rowSpacing: Theme.gapSmall
+            columnSpacing: Theme.gap
 
-            ActionButton {
-                id: ai
-                objectName: "selection_ai"
-                visible: root.controller.offers_ai
-                enabled: root.controller.can_open_in_ai
-                leadsToAi: true
-                text: qsTr("Open in AI")
-                onClicked: root.controller.open_in_ai()
+            Flow {
+                id: openers
+
+                readonly property real whole: [openText, ai].filter(button => button.visible).reduce((sum, button) => sum + button.width + spacing, -spacing)
+
+                visible: openText.visible || ai.visible
+                Layout.preferredWidth: Math.min(whole, parent.room)
+                spacing: Theme.gapSmall
+
+                ActionButton {
+                    id: openText
+                    objectName: "selection_open_text"
+                    visible: !root.controller.has_failed
+                    enabled: root.controller.can_open_in_text
+                    quiet: true
+                    text: qsTr("Open in Text")
+                    onClicked: root.controller.open_in_text()
+                }
+                ActionButton {
+                    id: ai
+                    objectName: "selection_ai"
+                    visible: root.controller.offers_ai
+                    enabled: root.controller.can_open_in_ai
+                    leadsToAi: true
+                    quiet: true
+                    text: qsTr("Open in AI")
+                    onClicked: root.controller.open_in_ai()
+                }
             }
-            ActionButton {
-                id: retry
-                objectName: "selection_retry"
-                visible: root.controller.has_failed
-                enabled: root.controller.can_retry
-                primary: true
-                text: qsTr("Try again")
-                onClicked: root.controller.retry()
-            }
-            CopyButton {
-                id: copy
-                objectName: "selection_copy"
-                visible: !root.controller.has_failed || root.controller.can_copy
-                enabled: root.controller.can_copy
-                primary: !root.controller.has_failed
-                onCopyRequested: root.controller.copy()
+            RowLayout {
+                id: actions
+                Layout.fillWidth: true
+                spacing: Theme.gap
+
+                Item {
+                    Layout.fillWidth: true
+                }
+                ActionButton {
+                    objectName: "selection_retry"
+                    visible: root.controller.has_failed
+                    enabled: root.controller.can_retry
+                    primary: true
+                    text: qsTr("Try again")
+                    onClicked: root.controller.retry()
+                }
+                CopyButton {
+                    objectName: "selection_copy"
+                    visible: !root.controller.has_failed || root.controller.can_copy
+                    enabled: root.controller.can_copy
+                    primary: !root.controller.has_failed
+                    onCopyRequested: root.controller.copy()
+                }
             }
         }
     }

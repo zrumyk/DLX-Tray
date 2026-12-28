@@ -8,6 +8,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 - **The popup has its own language.** The language you choose in the popup stays for the next texts and after a restart. Until you choose one, the popup follows the **Text** page, and an arrow beside the language takes it back there.
+- **Save a translation in the popup.** The star at the top of the popup keeps the translation in **Saved** and removes it again, also when the history is off.
+- **Open in Text.** The popup hands its text, translation, and languages over to the **Text** page. Nothing is sent again, and no Gemini key is needed. **Ctrl+Z** there brings back the text you were working on.
 
 ### Changed
 - If the detected language does not fit into the first row of the popup, it stands in a line below.

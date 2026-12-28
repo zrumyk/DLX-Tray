@@ -11,15 +11,15 @@ from unittest.mock import Mock
 import pytest
 import requests
 import respx
-from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QSize, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer
+from PySide6.QtGui import QAccessible, QGuiApplication
 from PySide6.QtQml import QQmlExpression, qmlContext
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 from tests.conftest import FakeDLXFactory
-from tests.fakes.fake_gemini import gemini_answer, gemini_input, gemini_route
+from tests.fakes.fake_gemini import gemini_answer, gemini_client, gemini_input, gemini_route
 from tests.ui.conftest import RunShell
 from tests.ui.qml_view import click, item
 
@@ -37,8 +37,9 @@ from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RetryPolicy
 from dlx_tray.providers.base import Translator
 from dlx_tray.providers.deeplx import DeeplxTranslator
+from dlx_tray.providers.gemini_usage import GeminiLimits
 from dlx_tray.services.deeplx_process import DLXProcess
-from dlx_tray.services.history import HistoryStore
+from dlx_tray.services.history import HistoryStore, SavedStore
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.selection_controller import SelectionController, second_language
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
@@ -101,6 +102,7 @@ def show(shell: Shell, qtbot: QtBot) -> Callable[..., SelectionController]:
             lambda: "Starting DLX…",
             shell.target_languages,
             shell,
+            saved=shell.saved,
             page_language=lambda: shell.translation.target_language,
             cooldown_deadline=deadline,
             can_open_in_ai=lambda: can_open_in_ai,
@@ -795,14 +797,18 @@ def test_the_narrowest_head_has_room_for_every_part(
     window = _popup(shell)
     window.setWidth(420)
     QTest.qWait(50)
-    names = ("selection_target", "selection_follow", "selection_source", "selection_close")
+    names = (
+        "selection_target",
+        "selection_follow",
+        "selection_source",
+        "selection_star",
+        "selection_close",
+    )
     parts = [_part(shell, name) for name in names]
     ends = [part.mapToScene(QPointF(part.width(), 0)).x() for part in parts]
     starts = [part.mapToScene(QPointF(0, 0)).x() for part in parts]
     assert all(end <= start for end, start in zip(ends, starts[1:], strict=False))
     assert starts[0] >= 0 and ends[-1] <= 420
-    # The next version of the head gets the star, a button of 34 px and a gap.
-    assert parts[2].width() >= 34 + 8
     # What does not fit there goes into a line of its own.
     below = _part(shell, "selection_source_below")
     assert below.isVisible() and below.property("text") == "Detected: English"
@@ -1311,3 +1317,292 @@ def test_a_capture_from_the_button_does_not_show_the_popup(
     shell.capture_screen()
     shell.cancel_capture()
     assert window.opacity() == 1
+
+
+@pytest.fixture
+def saved(shell: Shell, qtbot: QtBot, tmp_path: Path) -> SavedStore:
+    """Let the stars work without the app. The history stays off."""
+    path = tmp_path / "saved.sqlite3"
+    shell.saved.set_path(path)
+    qtbot.waitUntil(lambda: shell.saved._worker is None)
+    return SavedStore(path)
+
+
+def _finish(shell: Shell, popup: SelectionController, qtbot: QtBot) -> None:
+    qtbot.waitUntil(lambda: popup._thread is None and popup.tone == "done")
+    qtbot.waitUntil(_popup(shell).isActive)
+
+
+def _accessible_name(part: QQuickItem) -> str:
+    interface = QAccessible.queryAccessibleInterface(part)
+    assert interface is not None
+    return interface.text(QAccessible.Text.Name)
+
+
+def _wait_for_star(shell: Shell, qtbot: QtBot) -> None:
+    qtbot.waitUntil(lambda: shell.saved.can_change)
+
+
+def test_the_star_saves_and_removes_with_the_keyboard(
+    shell: Shell, show: Callable[..., SelectionController], saved: SavedStore, qtbot: QtBot
+) -> None:
+    popup = show(_Scripted(lambda: "Привіт"))
+    said: list[str] = []
+    _finish(shell, popup, qtbot)
+    popup.announced.connect(said.append)
+    star = _part(shell, "selection_star")
+    assert star.isEnabled() and not star.property("checked")
+    assert _accessible_name(star) == "Keep this translation in Saved"
+    star.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    QTest.keyClick(_popup(shell), Qt.Key.Key_Return)
+    _wait_for_star(shell, qtbot)
+    (entry,) = saved.search("")
+    assert (entry.source_lang, entry.target_lang) == (Language.AUTO, Language.UK)
+    assert (entry.source_text, entry.target_text) == ("Hello", "Привіт")
+    assert entry.provider == "dlx"
+    assert star.property("checked") and star.hasActiveFocus()
+    assert _accessible_name(star) == "Remove from saved translations"
+    QTest.keyClick(_popup(shell), Qt.Key.Key_Space)
+    _wait_for_star(shell, qtbot)
+    assert not saved.search("") and not star.property("checked")
+    assert said == ["Translation added to Saved.", "Removed from saved translations."]
+
+
+def test_the_star_takes_the_second_language(
+    shell: Shell, show: Callable[..., SelectionController], saved: SavedStore, qtbot: QtBot
+) -> None:
+    popup = show(_Languages(Language.UK), second=Language.DE)
+    _finish(shell, popup, qtbot)
+    assert popup.is_redirected
+    _press(shell, "selection_star")
+    _wait_for_star(shell, qtbot)
+    assert [entry.target_lang for entry in saved.search("")] == [Language.DE]
+
+
+def test_the_popup_and_the_text_page_share_one_entry(
+    shell: Shell, show: Callable[..., SelectionController], saved: SavedStore, qtbot: QtBot
+) -> None:
+    # Windows ends its lines in another way than the Text page.
+    text = "One\r\nTwo\u00a0words\r\n"
+    translator = _Languages(Language.EN)
+    popup = show(translator, text=text)
+    _finish(shell, popup, qtbot)
+    _press(shell, "selection_star")
+    _wait_for_star(shell, qtbot)
+    # The Text page translates the same text itself.
+    page = shell.translation
+    shell.set_dlx_connection("DLX ready", TranslationJob(translator=translator, request_delay=0))
+    page.replace_text(page.source_document, text)
+    shell.translate()
+    qtbot.waitUntil(lambda: page.savable is not None)
+    assert shell.is_starred and popup.is_starred
+    # A star taken away there goes out here too.
+    shell.toggle_star()
+    _wait_for_star(shell, qtbot)
+    assert not saved.search("") and not popup.is_starred
+
+
+def test_a_star_that_cannot_be_stored_says_so(
+    shell: Shell,
+    show: Callable[..., SelectionController],
+    saved: SavedStore,
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    popup = show(_Scripted(lambda: "Привіт"))
+    _finish(shell, popup, qtbot)
+    problems: list[str] = []
+    popup.announced.connect(problems.append)
+    with monkeypatch.context() as patch:
+        patch.setattr(SavedStore, "add", Mock(side_effect=OSError("disk")))
+        for _ in range(2):
+            _press(shell, "selection_star")
+            _wait_for_star(shell, qtbot)
+    problem = "Could not change the saved translations."
+    assert _part(shell, "selection_problem").property("text") == problem
+    assert problems == [problem] * 2
+    assert not popup.is_starred and popup.can_open_in_text
+    _press(shell, "selection_star")
+    _wait_for_star(shell, qtbot)
+    assert popup.is_starred and popup.tone == "done" and len(saved.search("")) == 1
+    # What a star of the main window says does not belong here.
+    said = Mock()
+    popup.announced.connect(said)
+    shell.saved.message_changed.emit("Another star")
+    said.assert_not_called()
+
+
+def test_the_new_buttons_wait_and_go_after_an_error(
+    shell: Shell, show: Callable[..., SelectionController], saved: SavedStore, qtbot: QtBot
+) -> None:
+    release = Event()
+
+    def answer() -> str:
+        assert release.wait(5)
+        raise TranslationError("bad")
+
+    popup = show(_Scripted(answer))
+    parts = [_part(shell, name) for name in ("selection_star", "selection_open_text")]
+    try:
+        assert all(part.isVisible() and not part.isEnabled() for part in parts)
+        popup.toggle_star()
+        popup.open_in_text()
+    finally:
+        release.set()
+    qtbot.waitUntil(lambda: popup.has_failed)
+    assert not any(part.isVisible() for part in parts)
+    assert not saved.search("") and popup.selection is None
+
+
+def test_open_in_text_sends_nothing_and_undo_brings_the_draft_back(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    page = shell.translation
+    translator = Mock(wraps=_Languages(Language.EN))
+    translator.name = "dlx"
+    shell.set_dlx_connection("DLX ready", TranslationJob(translator=translator, request_delay=0))
+    page.replace_text(page.source_document, "Draft")
+    source = item(shell, "source_text")
+    source.forceActiveFocus()
+    for key in (Qt.Key.Key_A, Qt.Key.Key_B):
+        QTest.keyClick(shell.window, key)
+    draft = page.source_document.toPlainText()
+    click(shell, "nav_settings")
+    page.choose_source("DE")
+    popup = show(translator, own=Language.PL)
+    _finish(shell, popup, qtbot)
+    sent = translator.translate.call_count
+    shown = popup.document.toPlainText()
+    button = _part(shell, "selection_open_text")
+    assert _accessible_name(button) == "Open in Text"
+    button.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    QTest.keyClick(_popup(shell), Qt.Key.Key_Return)
+    qtbot.waitUntil(lambda: shell.popup.view is None)
+    assert source.isVisible() and source.property("text") == "Hello"
+    assert item(shell, "result_text").property("text") == shown
+    assert page.languages == (Language.AUTO, Language.PL)
+    assert page.detected_source is Language.EN and page.is_current
+    QTest.qWait(50)
+    assert translator.translate.call_count == sent
+    qtbot.waitUntil(shell.window.isActive)
+    assert source.hasActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert source.property("text") == draft
+
+
+def test_open_in_text_sends_nothing_while_typing_translates(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    request = Mock()
+    request.fits.return_value = True
+    shell.automatic.set_connection(request)
+    shell.automatic.set_enabled(True)
+    popup = show(_Languages(Language.EN))
+    _finish(shell, popup, qtbot)
+    _press(shell, "selection_open_text")
+    qtbot.waitUntil(lambda: shell.popup.view is None)
+    qtbot.waitUntil(lambda: not shell.automatic._typing.isActive())
+    assert shell.automatic.state == "current"
+    request.translate.assert_not_called()
+    assert shell.automatic._request is None
+
+
+def test_open_in_text_leaves_the_ai_mode(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot, tmp_path: Path
+) -> None:
+    client = gemini_client(tmp_path, free="invented")
+    shell.set_ai_prices(client, GeminiLimits())
+    shell.set_dlx_connection("Ready", TranslationJob(translator=client))
+    shell.tools.set_ai_mode(True)
+    assert shell.ai_mode
+    page = shell.translation
+    page.replace_text(page.source_document, "Draft for AI")
+    popup = show(_Languages(Language.EN), can_open_in_ai=True)
+    _finish(shell, popup, qtbot)
+    _press(shell, "selection_open_text")
+    qtbot.waitUntil(lambda: shell.popup.view is None)
+    assert not shell.ai_mode
+    assert item(shell, "source_text").property("text") == "Hello"
+    assert page.savable is not None and page.savable.provider == "dlx"
+    page.source_document.undo()
+    assert page.source_document.toPlainText() == "Draft for AI"
+
+
+def test_open_in_text_keeps_the_translation_while_the_settings_ask(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    popup = show(_Languages(Language.EN))
+    _finish(shell, popup, qtbot)
+    click(shell, "nav_settings")
+    shell.settings.edit("retries", 1)
+    popup.open_in_text()
+    assert shell.question["title"] == "Discard changes?"
+    assert not _part(shell, "selection_open_text").isEnabled()
+    shell.answer_question(False, False)
+    QTest.qWait(20)
+    assert shell.settings.dirty and popup.can_open_in_text
+    assert not item(shell, "source_text").property("text")
+    popup.open_in_text()
+    shell.answer_question(True, False)
+    qtbot.waitUntil(lambda: shell.popup.view is None)
+    assert item(shell, "source_text").property("text") == "Hello"
+
+
+def test_open_in_text_waits_for_a_long_text_and_undo_brings_it_back(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    page = shell.translation
+    long = "A line of a long text.\n" * 3_000
+    popup = show(_Languages(Language.EN), text=long)
+    _finish(shell, popup, qtbot)
+    draft = "Draft of a long text.\n" * 60_000
+    page.replace_text(page.source_document, draft)
+    # A half of the draft could not come back.
+    assert page.is_loading and not popup.can_open_in_text
+    assert popup.selection is not None
+    shell.open_selection_in_text(popup.selection)
+    assert shell.popup.view is not None
+    qtbot.waitUntil(lambda: popup.can_open_in_text, timeout=20_000)
+    popup.open_in_text()
+    qtbot.waitUntil(lambda: not page.is_loading, timeout=20_000)
+    assert page.source_document.toPlainText() == long and page.is_current
+    page.source_document.undo()
+    assert page.source_document.toPlainText() == draft
+
+
+@pytest.mark.parametrize("ai", [False, True])
+@pytest.mark.parametrize("language", ["en", "uk"])
+def test_every_button_fits_the_narrowest_popup(
+    qapp: QApplication,
+    shell: Shell,
+    show: Callable[..., SelectionController],
+    saved: SavedStore,
+    qtbot: QtBot,
+    language: UiLanguage,
+    ai: bool,
+) -> None:
+    with interface_language(qapp, language):
+        popup = show(_Languages(Language.EN), can_open_in_ai=ai)
+        _finish(shell, popup, qtbot)
+        window = _popup(shell)
+        window.setWidth(window.minimumWidth())
+        QTest.qWait(50)
+        names = ["selection_star", "selection_close", "selection_open_text", "selection_copy"]
+        parts = [_part(shell, name) for name in names + ["selection_ai"] * ai]
+        places = [
+            QRectF(part.mapToScene(QPointF(0, 0)), QSizeF(part.width(), part.height()))
+            for part in parts
+        ]
+        whole = QRectF(0, 0, window.width(), window.height())
+        assert window.width() == 420
+        for index, place in enumerate(places):
+            assert parts[index].isVisible() and whole.contains(place), names[index]
+            assert not any(place.intersects(other) for other in places[index + 1 :])
+        # The main button stands on the right, the ways out of the popup on the left.
+        assert places[3].right() == window.width() - 12 and places[2].left() == 12
+        # The keyboard alone reaches every one of them.
+        reached = set()
+        for _ in range(12):
+            QTest.keyClick(window, Qt.Key.Key_Tab)
+            reached.add(window.activeFocusItem())
+        assert reached.issuperset(parts)
