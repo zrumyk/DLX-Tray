@@ -656,7 +656,12 @@ def test_a_text_in_the_target_language_goes_to_the_second_one(
     qtbot.waitUntil(lambda: popup._thread is None)
     assert translator.targets[3:] == [Language.UK] and not popup.is_redirected
     chosen.assert_called_once()
-    # Neither choice gave the popup a language of its own.
+    # The text is still one in the target language, so this is the second one again.
+    popup.choose_language("FR")
+    qtbot.waitUntil(lambda: popup._thread is None)
+    assert chosen.call_args.args == (Language.FR,)
+    del translator.targets[4:]
+    # No choice gave the popup a language of its own.
     own.assert_not_called()
     assert not popup.has_own_language
     assert popup.translate("Порт", None, Language.DE)
@@ -751,6 +756,25 @@ def test_the_arrow_sends_nothing_for_the_same_language(
     assert _part(shell, "selection_text").hasActiveFocus()
 
 
+def test_the_focus_waits_for_the_text_after_the_arrow(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> None:
+    release = Event()
+
+    def answer() -> str:
+        assert release.wait(5)
+        return "Done"
+
+    popup = show(_Scripted(answer), own=Language.UK)
+    try:
+        _press(shell, "selection_follow")
+        assert not popup.has_own_language and popup.tone == "wait"
+    finally:
+        release.set()
+    qtbot.waitUntil(lambda: popup.tone == "done")
+    assert _part(shell, "selection_text").hasActiveFocus()
+
+
 def test_the_arrow_gives_the_waiting_text_the_language_of_the_page(
     shell: Shell, show: Callable[..., SelectionController]
 ) -> None:
@@ -779,7 +803,7 @@ def test_the_narrowest_head_has_room_for_every_part(
     assert starts[0] >= 0 and ends[-1] <= 420
     # The next version of the head gets the star, a button of 34 px and a gap.
     assert parts[2].width() >= 34 + 8
-    # The name of the found language is never cut. It goes into a line of its own.
+    # What does not fit there goes into a line of its own.
     below = _part(shell, "selection_source_below")
     assert below.isVisible() and below.property("text") == "Detected: English"
     assert not parts[2].property("text")

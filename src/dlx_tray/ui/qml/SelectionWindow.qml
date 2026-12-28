@@ -101,8 +101,9 @@ Window {
                     glyphColor: Theme.accent
                     hint: qsTr("Back to the language of the Text page: %1").arg(root.controller.page_language_name)
                     onClicked: {
-                        // The button goes away, so the focus must not stay in it.
+                        // The button goes away, so the focus waits elsewhere for the translation.
                         body.forceActiveFocus();
+                        root.resting = body;
                         root.controller.follow_page();
                         if (pane.visible)
                             pane.takeFocus();
