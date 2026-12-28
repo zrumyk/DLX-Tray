@@ -20,6 +20,7 @@ _hook_proc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM,
 _CTRL, _SHIFT, _ALT = 0x11, 0x10, 0x12
 _LEFT_WIN, _RIGHT_WIN = 0x5B, 0x5C
 _MODIFIER_KEYS = {_CTRL, _SHIFT, 0xA0, 0xA1, 0xA2, 0xA3}
+_POINTER_BUTTONS = (0x01, 0x02, 0x04, 0x05, 0x06)
 _KEY_UP, _INJECTED = 0x80, 0x10
 _COPY_MARKER = id(_user32)
 _QUIT = 0x12
@@ -125,6 +126,7 @@ _kernel32.QueryFullProcessImageNameW.argtypes = (
 )
 _enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 _user32.EnumWindows.argtypes = (_enum_proc, wintypes.LPARAM)
+_user32.EnumChildWindows.argtypes = (wintypes.HWND, _enum_proc, wintypes.LPARAM)
 _user32.IsWindowVisible.argtypes = (wintypes.HWND,)
 _user32.GetWindowTextLengthW.argtypes = (wintypes.HWND,)
 _LIMITED_INFORMATION = 0x1000
@@ -182,6 +184,24 @@ def clipboard_belongs_to(window: int) -> bool:
     return bool(owner and owner == _process_id(window))
 
 
+def clipboard_comes_from(window: int) -> bool:
+    """Whether the program of the window or of a part of it has filled the clipboard.
+
+    The frame of an app from the Microsoft Store belongs to another program than its content.
+    """
+    owner = _process_id(_user32.GetClipboardOwner())
+    processes = {_process_id(window)}
+
+    @_enum_proc
+    def add(child: int, _data: int) -> bool:
+        processes.add(_process_id(child))
+        return True
+
+    if owner and owner not in processes:
+        _user32.EnumChildWindows(window, add, 0)
+    return bool(owner) and owner in processes
+
+
 def _down(key: int) -> bool:
     return bool(_user32.GetAsyncKeyState(key) & 0x8000)
 
@@ -191,7 +211,14 @@ def modifiers_down() -> bool:
 
 
 def pointer_buttons_down() -> bool:
-    return any(_down(key) for key in (0x01, 0x02, 0x04, 0x05, 0x06))
+    return any(_down(key) for key in _POINTER_BUTTONS)
+
+
+def pointer_used() -> bool:
+    """Whether a mouse button is down or was pressed since the last question."""
+    # Every button has to be asked, because the question clears its answer.
+    states = [_user32.GetAsyncKeyState(key) for key in _POINTER_BUTTONS]
+    return any(state & 0x8001 for state in states)
 
 
 def copy_selection() -> bool:

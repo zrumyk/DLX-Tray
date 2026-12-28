@@ -13,6 +13,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A second language on the Text page.** If your text is already in the target language, the page says so instead of only "Translation complete." One button translates it into your second language, the same one as in the popup, and makes that the target language. Nothing is sent before you press it. This also works with AI and while you type.
 
 ### Changed
+- **The shortcut no longer takes your clipboard.** With `Ctrl+Shift` plus a letter as the selection hotkey, the clipboard gets its earlier content back, for example a text, a picture, or files, also if nothing could be translated. Something you copy meanwhile stays, and the clipboard history of Windows is asked not to keep the returned content a second time. `Ctrl+C` twice still leaves the copied text in the clipboard.
 - If the detected language does not fit into the first row of the popup, it stands in a line below.
 
 ### Fixed

@@ -10,6 +10,8 @@ from time import monotonic
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
+from dlx_tray.ui.clipboard_keeper import ClipboardKeeper
+
 if sys.platform == "win32":
     from dlx_tray.ui import _win32_hotkey as native
 
@@ -24,6 +26,9 @@ class SelectionHotkey(QObject):
         self._generation = object()
         self._capture: native.Capture | None = None
         self._first: str | None = None
+        # Ctrl+C twice is a copy of the user and stays in the clipboard.
+        self._keeps_clipboard = False
+        self._keeper = ClipboardKeeper(self._input_serial, self)
         self._deadline = 0.0
         self._paused = False
         self._ignored: frozenset[str] = frozenset()
@@ -68,11 +73,18 @@ class SelectionHotkey(QObject):
     def stop(self) -> None:
         self._generation = object()
         self._clear()
+        self._keeper.stop()
         if self._hook is not None:
             self._hook.stop()
             self._hook = None
 
+    def _input_serial(self) -> int:
+        return self._hook.input_serial if self._hook is not None else -1
+
     def _clear(self) -> None:
+        if self._keeps_clipboard:
+            self._keeps_clipboard = False
+            self._keeper.release()
         self._timer.stop()
         self._capture = None
         self._first = None
@@ -88,11 +100,18 @@ class SelectionHotkey(QObject):
         self._clear()
         self._capture = capture
         self._deadline = monotonic() + 1.0
+        if capture.copy:
+            self._keeps_clipboard = True
+            self._keeper.begin(capture.window, capture.input_serial)
+            # The app of the earlier content may need time to hand it over.
+            self._deadline += 1.0
         self._timer.start()
 
     @Slot()
     def _poll(self) -> None:
         capture = self._capture
+        if self._keeps_clipboard:
+            self._keeper.observe()
         if monotonic() >= self._deadline:
             self._clear()
             return
@@ -102,13 +121,15 @@ class SelectionHotkey(QObject):
             self._clear()
             return
         if capture.copy:
-            if not native.modifiers_down():
+            if not native.modifiers_down() and self._may_copy():
                 self._capture = replace(
                     capture,
                     sequence=native.clipboard_sequence(),
                     clipboard_updates=self._clipboard_updates,
                     copy=False,
                 )
+                if self._keeps_clipboard:
+                    self._keeper.copy_requested()
                 if native.copy_selection():
                     self._deadline = monotonic() + 1.0
                 else:
@@ -136,9 +157,16 @@ class SelectionHotkey(QObject):
             self._hook is not None
             and self._hook.input_serial == capture.input_serial
             and native.foreground() == capture.window
-            and not native.pointer_buttons_down()
+            and not self._pointer_pressed()
             and not self._is_blocked()
         )
+
+    def _pointer_pressed(self) -> bool:
+        # A short click between two looks can copy too.
+        return self._keeper.is_touched if self._keeps_clipboard else native.pointer_buttons_down()
+
+    def _may_copy(self) -> bool:
+        return not self._keeps_clipboard or self._keeper.is_ready()
 
     def _is_blocked(self) -> bool:
         return self._paused or QGuiApplication.modalWindow() is not None

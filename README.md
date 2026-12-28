@@ -140,7 +140,8 @@ the pointer, and the main window stays usable.
 - **Esc** closes the popup. Drag its first row to move it and its edges to resize it.
 
 In **Settings → General**, set **Selection hotkey** to `Ctrl+Shift` plus a Latin letter (for example,
-`Ctrl+Shift+K`), or clear the field to disable it.
+`Ctrl+Shift+K`), or clear the field to disable it. With such a shortcut the clipboard gets its earlier content back,
+for example a text, a picture or files. **Ctrl+C** twice leaves the copied text there. Something that you copy meanwhile always stays.
 
 ## Text from the Screen and Images
 
