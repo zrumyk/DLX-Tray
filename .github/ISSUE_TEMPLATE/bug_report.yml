@@ -25,7 +25,7 @@ body:
   - type: dropdown
     id: service
     attributes:
-      label: Translation service / Служба перекладу
+      label: Translation service / Сервіс перекладу
       options:
         - DLX
         - DeepL API
@@ -39,5 +39,5 @@ body:
       label: Diagnostics / Діагностика
       description: >-
         About → Copy diagnostics. They contain versions, service states and recent log entries, without your texts or keys. /
-        «Про програму» → «Копіювати діагностику». Там версії, стан служб і останні записи журналу, без ваших текстів і ключів.
+        «Про програму» → «Копіювати діагностику». Там версії, стан сервісів і останні записи журналу, без ваших текстів і ключів.
       render: markdown
