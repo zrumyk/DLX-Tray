@@ -28,6 +28,8 @@ log = logging.getLogger(__name__)
 FIRST_TICK_MS = 10_000
 # Also the pause after an attempt without a connection.
 TICK_MS = 60 * 60 * 1000
+# A stage without its dialog would keep the app from closing.
+DIALOG_MS = 2000
 _MEGABYTE = 1024 * 1024
 
 
@@ -69,6 +71,8 @@ class UpdateController(QObject):
     requested = Signal()
     dismissed = Signal()
     setup_started = Signal()
+    # The dialog of a stage is not in sight. The stage ends right after this.
+    dialog_missing = Signal()
 
     def __init__(self, parent: QObject) -> None:
         super().__init__(parent)
@@ -90,6 +94,10 @@ class UpdateController(QObject):
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.TimerType.VeryCoarseTimer)
         self._timer.timeout.connect(self._tick)
+        self._dialog_shown = False
+        self._dialog_timer = QTimer(self)
+        self._dialog_timer.setSingleShot(True)
+        self._dialog_timer.timeout.connect(self._give_up_dialog)
 
     # Setup by app.py
 
@@ -123,6 +131,7 @@ class UpdateController(QObject):
         """End the work soon. `wait` must follow."""
         self._stopped = True
         self._timer.stop()
+        self._dialog_timer.stop()
         if self._worker is not None:
             self._worker.cancel.set()
 
@@ -255,7 +264,26 @@ class UpdateController(QObject):
 
     def _set_stage(self, stage: str) -> None:
         self._stage = stage
+        # This shows the dialog.
         self.changed.emit()
+        self._watch_dialog()
+
+    @Slot(bool)
+    def set_dialog_shown(self, shown: bool) -> None:
+        self._dialog_shown = shown
+        self._watch_dialog()
+
+    def _watch_dialog(self) -> None:
+        # Once Setup starts, the app closes without an answer.
+        if self._stopped or self._dialog_shown or self._stage in ("", "starting"):
+            self._dialog_timer.stop()
+        elif not self._dialog_timer.isActive():
+            self._dialog_timer.start(DIALOG_MS)
+
+    @Slot()
+    def _give_up_dialog(self) -> None:
+        self.dialog_missing.emit()
+        self.dismiss()
 
     @qt_property(str, notify=changed)
     def stage(self) -> str:

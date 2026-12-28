@@ -95,6 +95,10 @@ def test_report_names_every_project_error(tmp_path: Path) -> None:
         "Update download failed (mismatch)",
         "Could not start the installer (system error 225)",
         "The installer did not start its work",
+        "The update dialog did not appear "
+        "(stage offer, dialog without content, window shown, QML fine)",
+        "The update dialog did not appear "
+        "(stage offer, dialog failed, window hidden, QML other UpdateDialog.qml:-1)",
         "Could not save the update state (PermissionError)",
         "Could not install the capture hotkey (Windows error 5)",
         "Could not stop the selection hotkey thread",

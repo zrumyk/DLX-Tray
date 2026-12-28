@@ -3819,6 +3819,10 @@
 <context>
     <name>Shell</name>
     <message>
+        <source>Could not show the update window. Try again. If it does not help, restart DLX Tray.</source>
+        <translation>Не вдалося показати вікно оновлення. Спробуйте ще раз. Якщо не допоможе, перезапустіть DLX Tray.</translation>
+    </message>
+    <message>
         <source>E&amp;xit</source>
         <translation>Ви&amp;йти</translation>
     </message>

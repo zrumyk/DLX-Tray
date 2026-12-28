@@ -73,7 +73,10 @@ _SAFE_MESSAGES = re.compile(
     r"|Could not read the downloaded installer"
     r"|The downloaded installer has changed"
     r"|Could not start the installer \(system error (?:\d+|None)\)"
-    r"|The installer did not start its work",
+    r"|The installer did not start its work"
+    r"|The update dialog did not appear \(stage (?:offer|download|error), "
+    r"dialog (?:closed|without content|failed|never asked for), window (?:shown|hidden), "
+    r"QML (?:fine|(?:other|[A-Za-z]+\.qml:-?\d+)(?: other| [A-Za-z]+\.qml:-?\d+){0,4})\)",
     re.ASCII,
 )
 # These messages name an exception type. A type outside _ERROR_NAMES is redacted on its own.

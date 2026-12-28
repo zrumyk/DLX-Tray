@@ -12,6 +12,8 @@ ModalDialog {
     readonly property var texts: updates.dialog
     readonly property string stage: updates.stage
     readonly property bool running: stage === "download" || stage === "starting"
+    // The button also knows whether the content of the dialog is in the window.
+    readonly property bool shown: visible && close.visible
 
     visible: stage
     title: texts.title ?? ""
@@ -21,6 +23,7 @@ ModalDialog {
     // Enter must not start a download.
     safeControl: close
     onEscaped: updates.dismiss()
+    onShownChanged: updates.set_dialog_shown(shown)
     onStageChanged: if (stage && opened) Qt.callLater(focusSafeControl)
 
     ScrollView {
