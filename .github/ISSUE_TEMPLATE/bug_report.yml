@@ -19,7 +19,7 @@ body:
     attributes:
       label: Version of DLX Tray / Версія DLX Tray
       description: On the About page. / На сторінці «Про програму».
-      placeholder: 4.10.1
+      placeholder: 4.10.2
     validations:
       required: true
   - type: dropdown

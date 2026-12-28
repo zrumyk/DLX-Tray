@@ -1,12 +1,12 @@
-<!-- v4.10.1 -->
+<!-- v4.10.2 -->
 ## English
 
-- **Minimize works as in other apps:** the window stays in the taskbar after `Win+D`, a click on its icon or the minimize button. Only closing hides it beside the clock.
-- **Stored keys:** if Windows does not hand out a key, the app says so and tries again when you open Settings. Before, it looked as if there were no key.
-- **Safer saving:** a newly entered Gemini key is no longer lost when settings cannot be saved and the earlier key could not be read.
+- **DLX that hangs is started again.** If a translation gets no answer, the app checks DLX on your computer and starts it again, usually about 40 seconds after the request. The finished part of the translation stays.
+- **A slow DeepL is no reason for a restart.** As long as DLX itself answers, the app leaves it alone.
+- **The popup waits for DLX.** A text that you select while DLX starts is translated by itself as soon as DLX is ready.
 
 ## Українська
 
-- **Згортання працює, як в інших програмах:** після `Win+D`, натискання на іконку чи на кнопку згортання вікно лишається на панелі завдань. До значка біля годинника його ховає лише закриття.
-- **Збережені ключі:** якщо Windows не видає ключ, програма каже про це й пробує ще раз, коли ви відкриваєте налаштування. Раніше здавалося, що ключа немає.
-- **Надійніше збереження:** новий ключ Gemini більше не губиться, якщо налаштування не вдалося зберегти, а попередній ключ не вдалося прочитати.
+- **Завислий DLX запускається знову.** Якщо переклад лишається без відповіді, програма перевіряє DLX на вашому комп'ютері й запускає його знову, зазвичай приблизно через 40 секунд після запиту. Готова частина перекладу лишається.
+- **Повільний DeepL не є причиною для перезапуску.** Поки сам DLX відповідає, програма його не чіпає.
+- **Спливне вікно чекає на DLX.** Текст, виділений під час запуску DLX, перекладається сам, щойно DLX буде готовий.
