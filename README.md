@@ -134,6 +134,9 @@ the pointer, and the main window stays usable.
   that is English, or Ukrainian if English is the target. Choose another one in the popup, and it stays.
 - While DLX starts or comes back, the text waits in the popup and is translated by itself when DLX is ready.
 - The star keeps the translation in **Saved**, also when the history is off. Press it again to remove the translation.
+- **Insert** replaces the selected text in the window it came from with the translation, without formatting. **Ctrl+Z** there brings the
+  original back. If that does not work, for example because the window is closed or its program runs as administrator, the popup says why, and the
+  translation is in the clipboard.
 - **Open in Text** shows the text and its translation on the **Text** page and sends nothing. **Ctrl+Z** there brings back
   the text that was on the page.
 - Press the shortcut again on another text, and the popup shows that one. Inside the popup it only copies.

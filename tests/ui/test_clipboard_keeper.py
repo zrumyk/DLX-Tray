@@ -153,7 +153,7 @@ def test_a_capture_gives_the_clipboard_back(
     with qtbot.waitSignal(hotkey.selection_ready, timeout=100) as ready:
         press(hotkey)
         run(hotkey, desk, 1)
-    assert ready.args == ["Selection"]
+    assert ready.args == ["Selection", native.Source(EDITOR, 0)]
     assert desk.requests == 2
     assert desk.returned == ["Earlier"] and desk.text == "Earlier"
     # Nothing is held any more.

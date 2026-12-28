@@ -87,7 +87,7 @@ def test_requires_matching_fresh_copies_from_foreground_application(
     if second_text == "New selection" and not intervening_input:
         with qtbot.waitSignal(hotkey.selection_ready, timeout=500) as ready:
             hotkey._poll()
-        assert ready.args == ["New selection"]
+        assert ready.args == ["New selection", native.Source(10, 0)]
     else:
         with qtbot.assertNotEmitted(hotkey.selection_ready):
             hotkey._poll()

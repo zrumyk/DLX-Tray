@@ -1,6 +1,5 @@
 """Follow the global shortcuts from their hooks to the window, the popup and Settings."""
 
-from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -214,7 +213,10 @@ def test_a_selected_text_goes_into_the_open_popup(
 ) -> None:
     def check(shell: Shell) -> None:
         shell.translation.set_target_language(Language.PL)
-        select: Callable[[str], None] = hooks.selection.selection_ready.emit
+
+        def select(text: str) -> None:
+            hooks.selection.selection_ready.emit(text, None)
+
         select("First")
         assert shell.popup.view is not None
         view = shell.popup.view
@@ -240,7 +242,7 @@ def test_a_system_dialog_keeps_the_popup_away(
         dialog.setModality(Qt.WindowModality.ApplicationModal)
         dialog.show()
         qtbot.waitUntil(lambda: QGuiApplication.modalWindow() is not None)
-        hooks.selection.selection_ready.emit("Selected")
+        hooks.selection.selection_ready.emit("Selected", None)
         assert shell.popup.view is None
         dialog.close()
         dialog.deleteLater()

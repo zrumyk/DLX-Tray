@@ -16,6 +16,7 @@ from dlx_tray.config import DEFAULT_SELECTION_HOTKEY
 log = logging.getLogger(__name__)
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
 _hook_proc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
 _CTRL, _SHIFT, _ALT = 0x11, 0x10, 0x12
 _LEFT_WIN, _RIGHT_WIN = 0x5B, 0x5C
@@ -25,8 +26,8 @@ _KEY_UP, _INJECTED = 0x80, 0x10
 _COPY_MARKER = id(_user32)
 _QUIT = 0x12
 _NO_KEY = 0xE8
-_ESCAPE = 0x1B
-_CAPTURE_ACTIONS = {_ESCAPE: "cancel", 0x0D: "accept", ord("R"): "repeat"}
+_ESCAPE, _RETURN, _SPACE = 0x1B, 0x0D, 0x20
+_CAPTURE_ACTIONS = {_ESCAPE: "cancel", _RETURN: "accept", ord("R"): "repeat"}
 _DOUBLE_COPY_MS = 650
 
 
@@ -129,7 +130,29 @@ _user32.EnumWindows.argtypes = (_enum_proc, wintypes.LPARAM)
 _user32.EnumChildWindows.argtypes = (wintypes.HWND, _enum_proc, wintypes.LPARAM)
 _user32.IsWindowVisible.argtypes = (wintypes.HWND,)
 _user32.GetWindowTextLengthW.argtypes = (wintypes.HWND,)
+_user32.IsIconic.argtypes = (wintypes.HWND,)
+_user32.ShowWindowAsync.argtypes = (wintypes.HWND, ctypes.c_int)
+_user32.SetForegroundWindow.argtypes = (wintypes.HWND,)
+_kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+_advapi32.OpenProcessToken.argtypes = (
+    wintypes.HANDLE,
+    wintypes.DWORD,
+    ctypes.POINTER(wintypes.HANDLE),
+)
+_advapi32.GetTokenInformation.argtypes = (
+    wintypes.HANDLE,
+    ctypes.c_int,
+    wintypes.LPVOID,
+    wintypes.DWORD,
+    ctypes.POINTER(wintypes.DWORD),
+)
+_advapi32.GetSidSubAuthorityCount.argtypes = (wintypes.LPVOID,)
+_advapi32.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
+_advapi32.GetSidSubAuthority.argtypes = (wintypes.LPVOID, wintypes.DWORD)
+_advapi32.GetSidSubAuthority.restype = ctypes.POINTER(wintypes.DWORD)
 _LIMITED_INFORMATION = 0x1000
+_TOKEN_QUERY, _TOKEN_INTEGRITY = 0x0008, 25
+_RESTORE = 9
 
 
 def foreground() -> int | None:
@@ -190,6 +213,11 @@ def clipboard_comes_from(window: int) -> bool:
     The frame of an app from the Microsoft Store belongs to another program than its content.
     """
     owner = _process_id(_user32.GetClipboardOwner())
+    return bool(owner) and (owner == _process_id(window) or owner in processes_in(window))
+
+
+def processes_in(window: int) -> set[int]:
+    """The processes of a window and of its parts."""
     processes = {_process_id(window)}
 
     @_enum_proc
@@ -197,9 +225,65 @@ def clipboard_comes_from(window: int) -> bool:
         processes.add(_process_id(child))
         return True
 
-    if owner and owner not in processes:
-        _user32.EnumChildWindows(window, add, 0)
-    return bool(owner) and owner in processes
+    _user32.EnumChildWindows(window, add, 0)
+    return processes - {0}
+
+
+@dataclass(frozen=True, slots=True)
+class Source:
+    """The window that a selected text came from."""
+
+    window: int
+    process: int
+
+    @property
+    def is_open(self) -> bool:
+        # Windows gives the number of a closed window to another one.
+        return bool(self.process) and _process_id(self.window) == self.process
+
+
+def source_of(window: int) -> Source:
+    return Source(window, _process_id(window))
+
+
+def _integrity(process: int) -> int | None:
+    """How much Windows trusts a process, or nothing if it does not tell."""
+    token = wintypes.HANDLE()
+    if not _advapi32.OpenProcessToken(process, _TOKEN_QUERY, ctypes.byref(token)):
+        return None
+    try:
+        size = wintypes.DWORD()
+        label = ctypes.create_string_buffer(256)
+        if not _advapi32.GetTokenInformation(
+            token, _TOKEN_INTEGRITY, label, len(label), ctypes.byref(size)
+        ):
+            return None
+        # The label starts with the address of the identifier, whose last part is the level.
+        identifier = ctypes.c_void_p.from_buffer(label)
+        count = _advapi32.GetSidSubAuthorityCount(identifier)[0]
+        return _advapi32.GetSidSubAuthority(identifier, count - 1)[0]
+    finally:
+        _kernel32.CloseHandle(token)
+
+
+def takes_keys(process_id: int) -> bool:
+    """Whether Windows lets this app send keys to a program. It does not report a refusal."""
+    own = _integrity(_kernel32.GetCurrentProcess())
+    process = _kernel32.OpenProcess(_LIMITED_INFORMATION, False, process_id)
+    if not process:
+        return False
+    try:
+        other = _integrity(process)
+    finally:
+        _kernel32.CloseHandle(process)
+    return own is not None and other is not None and other <= own
+
+
+def bring_to_front(window: int) -> None:
+    """Ask Windows to show and activate a window of another program."""
+    if _user32.IsIconic(window):
+        _user32.ShowWindowAsync(window, _RESTORE)
+    _user32.SetForegroundWindow(window)
 
 
 def _down(key: int) -> bool:
@@ -221,11 +305,25 @@ def pointer_used() -> bool:
     return any(state & 0x8001 for state in states)
 
 
+def keys_released() -> bool:
+    """Whether nothing is held that would reach the next window or change a shortcut there."""
+    return not (modifiers_down() or pointer_buttons_down() or _down(_RETURN) or _down(_SPACE))
+
+
 def copy_selection() -> bool:
+    return _press_with_ctrl("C")
+
+
+def paste() -> bool:
+    return _press_with_ctrl("V")
+
+
+def _press_with_ctrl(letter: str) -> bool:
+    key = ord(letter)
     inputs = (_Input * 4)(
         *(
             _Input(1, _InputData(keyboard=_KeyInput(key, 0, flags, 0, _COPY_MARKER)))
-            for key, flags in ((_CTRL, 0), (ord("C"), 0), (ord("C"), 2), (_CTRL, 2))
+            for key, flags in ((_CTRL, 0), (key, 0), (key, 2), (_CTRL, 2))
         )
     )
     return _user32.SendInput(len(inputs), inputs, ctypes.sizeof(_Input)) == len(inputs)

@@ -5,35 +5,17 @@ tests start it as a program.
 """
 
 import ctypes
-import sys
 from ctypes import wintypes
 from threading import Thread
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
-user32.CreateWindowStationW.restype = wintypes.HANDLE
-user32.SetProcessWindowStation.argtypes = (wintypes.HANDLE,)
-user32.CreateDesktopW.argtypes = (
-    wintypes.LPCWSTR,
-    wintypes.LPCWSTR,
-    wintypes.LPVOID,
-    wintypes.DWORD,
-    wintypes.DWORD,
-    wintypes.LPVOID,
-)
-user32.CreateDesktopW.restype = wintypes.HANDLE
-user32.SetThreadDesktop.argtypes = (wintypes.HANDLE,)
+from window_station import enter, user32
 
-station = user32.CreateWindowStationW(None, 0, 0x37F, None)
-if not station or not user32.SetProcessWindowStation(station):
-    sys.exit("no window station")
-desktop = user32.CreateDesktopW("check", None, None, 0, 0x1FF, None)
-if not desktop or not user32.SetThreadDesktop(desktop):
-    sys.exit("no desktop")
+desktop, _name = enter()
 
 from dlx_tray.ui import _win32_clipboard as clipboard  # noqa: E402
 
 TEXT, BITMAP, DIB, UNICODE, METAFILE = 1, 2, 8, 13, 14
-EXCLUDE, HISTORY, CLOUD, HTML, OLE, OTHER = clipboard._registered(
+EXCLUDE, HISTORY, CLOUD, HTML, OLE, OTHER = clipboard.registered(
     "ExcludeClipboardContentFromMonitorProcessing",
     "CanIncludeInClipboardHistory",
     "CanUploadToCloudClipboard",
@@ -56,11 +38,11 @@ def number() -> int:
 def fill(*formats: tuple[int, bytes | None]) -> None:
     """Copy as another app would do it. Without data only the format is there."""
     window = clipboard._user32.CreateWindowExW(
-        0, "STATIC", None, 0, 0, 0, 0, 0, clipboard._MESSAGE_ONLY, None, None, None
+        0, "STATIC", None, 0, 0, 0, 0, 0, clipboard.MESSAGE_ONLY, None, None, None
     )
     assert user32.OpenClipboard(wintypes.HWND(window)) and user32.EmptyClipboard()
     for kind, data in formats:
-        handle = clipboard._handle(kind, data) if data is not None else None
+        handle = clipboard.memory(kind, data) if data is not None else None
         clipboard._user32.SetClipboardData(kind, handle)
     # The window stays, because a format without data goes with its owner.
     user32.CloseClipboard()

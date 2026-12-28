@@ -259,7 +259,7 @@ def test_everything_uses_the_new_address(
         assert result(shell) == "[UK] Before"
         write(shell, "After")
         assert not item(shell, "translate").isEnabled()
-        hotkey.selection_ready.emit("Too early")
+        hotkey.selection_ready.emit("Too early", None)
         assert shell.popup.view is not None
         assert shell.popup.view.controller.message == WAITING
         shell.popup.view.controller.close()
@@ -271,7 +271,7 @@ def test_everything_uses_the_new_address(
         _wait_for(shell, qtbot, "DLX ready")
         translate(shell, qtbot)
         assert result(shell) == "[UK] After"
-        hotkey.selection_ready.emit("Popup")
+        hotkey.selection_ready.emit("Popup", None)
         popup = shell.popup.view.controller
         qtbot.waitUntil(lambda: popup.tone == "done")
         popup.close()
@@ -300,7 +300,7 @@ def test_the_popup_names_the_way_to_start_dlx(
 
     def check(shell: Shell) -> None:
         _wait_for(shell, qtbot, GONE)
-        hotkey.selection_ready.emit("Selected")
+        hotkey.selection_ready.emit("Selected", None)
         assert shell.popup.view is not None
         popup = shell.popup.view.controller
         assert popup.message == "DLX did not start. Start it in the main window."
@@ -685,7 +685,7 @@ def test_an_external_server_is_never_restarted(
 
 
 def _select(shell: Shell, hotkey: SelectionHotkey, text: str) -> SelectionController:
-    hotkey.selection_ready.emit(text)
+    hotkey.selection_ready.emit(text, None)
     assert shell.popup.view is not None
     return shell.popup.view.controller
 

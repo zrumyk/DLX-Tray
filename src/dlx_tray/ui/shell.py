@@ -120,6 +120,7 @@ from dlx_tray.ui.window_placement import (
 )
 
 if TYPE_CHECKING:
+    from dlx_tray.ui._win32_hotkey import Source
     from dlx_tray.ui.window_frame import WindowFrame
 
 log = logging.getLogger(__name__)
@@ -2267,11 +2268,11 @@ class Shell(QObject):
     def set_glossary_provider(self, cloud: AiTranslator | None, budget: int) -> None:
         self.glossary.set_provider(cloud, budget)
 
-    @Slot(str)
-    def translate_selection(self, text: str) -> None:
+    @Slot(str, object)
+    def translate_selection(self, text: str, source: Source | None) -> None:
         """Show the translation of a selected text in the popup."""
         if not self.is_closing and not self.dialog_open:
-            self.popup.translate(text)
+            self.popup.translate(text, source)
 
     def _takes_text(self) -> bool:
         """Whether a text of the popup has a place to go now."""

@@ -17,7 +17,8 @@ if sys.platform == "win32":
 
 
 class SelectionHotkey(QObject):
-    selection_ready = Signal(str)
+    # The text, and the window that it came from.
+    selection_ready = Signal(str, object)
     _activated = Signal(object, object)
 
     def __init__(self, parent: QObject | None = None) -> None:
@@ -80,6 +81,11 @@ class SelectionHotkey(QObject):
         if self._hook is not None:
             self._hook.stop()
             self._hook = None
+
+    def finish_clipboard(self) -> None:
+        """Give the clipboard back now, because somebody else is about to use it."""
+        self._clear()
+        self._keeper.stop()
 
     def _input_serial(self) -> int:
         return self._hook.input_serial if self._hook is not None else -1
@@ -179,7 +185,7 @@ class SelectionHotkey(QObject):
             matches = text == self._first
             self._clear()
             if matches:
-                self.selection_ready.emit(text)
+                self.selection_ready.emit(text, native.source_of(capture.window))
         else:
             self._first = text
             self._capture = replace(capture, copy=True)
