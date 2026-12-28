@@ -12,6 +12,8 @@ from pytestqt.qtbot import QtBot
 from dlx_tray.core.models import Formality, Language, TranslationResult
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.retry import RetryPolicy
+from dlx_tray.ui.saved_controller import SavedTranslations
+from dlx_tray.ui.selection_controller import FinishedSelection
 from dlx_tray.ui.selection_popup import PopupService, SelectionPopup
 
 LANGUAGES = [{"code": "UK", "name": "Ukrainian"}, {"code": "EN-US", "name": "English"}]
@@ -47,7 +49,13 @@ def popup(qtbot: QtBot, translator: _Translator) -> Iterator[SelectionPopup]:
     parent = QObject()
     engine = QQmlEngine(parent)
     popup = SelectionPopup(
-        engine, QObject(parent), LANGUAGES, lambda: Language.UK, lambda: True, parent
+        engine,
+        QObject(parent),
+        LANGUAGES,
+        SavedTranslations(parent),
+        lambda: Language.UK,
+        lambda: True,
+        parent,
     )
     popup.set_service(
         PopupService(
@@ -76,7 +84,13 @@ def _record(order: list[str], name: str) -> Callable[[], None]:
 def test_nothing_opens_before_the_app_is_ready(qtbot: QtBot) -> None:
     parent = QObject()
     popup = SelectionPopup(
-        QQmlEngine(parent), parent, LANGUAGES, lambda: Language.UK, lambda: True, parent
+        QQmlEngine(parent),
+        parent,
+        LANGUAGES,
+        SavedTranslations(parent),
+        lambda: Language.UK,
+        lambda: True,
+        parent,
     )
     popup.translate("Text")
     assert popup.view is None
@@ -130,6 +144,30 @@ def test_the_text_goes_to_ai_after_the_popup_is_gone(popup: SelectionPopup, qtbo
     controller.open_in_ai()
     qtbot.waitUntil(lambda: bool(seen))
     assert seen == [("Text", True)]
+
+
+def test_only_the_popup_with_the_taken_translation_closes(
+    popup: SelectionPopup, qtbot: QtBot
+) -> None:
+    asked: list[FinishedSelection] = []
+    popup.text_requested.connect(asked.append)
+    popup.translate("Text")
+    assert popup.view is not None
+    controller = popup.view.controller
+    # Nothing can be handed over before the end.
+    controller.open_in_text()
+    assert not asked
+    qtbot.waitUntil(lambda: controller.tone == "done")
+    controller.open_in_text()
+    assert [selection.translation.target_text for selection in asked] == ["[UK] Text"]
+    # The user went on while the Text page asked something.
+    controller.choose_language("EN-US")
+    popup.taken(asked[0])
+    qtbot.waitUntil(lambda: controller.tone == "done")
+    controller.open_in_text()
+    popup.taken(asked[1])
+    qtbot.waitUntil(lambda: popup.view is None)
+    popup.taken(asked[1])
 
 
 def test_the_chosen_languages_are_passed_on(popup: SelectionPopup) -> None:

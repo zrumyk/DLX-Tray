@@ -55,6 +55,13 @@ def document_text(document: QTextDocument) -> str:
     return document.toRawText().replace("\u2029", "\n")
 
 
+def as_on_page(text: str) -> str:
+    """The text as the Text page would give it back, for example with its line ends."""
+    document = QTextDocument()
+    document.setPlainText(text)
+    return document_text(document)
+
+
 @dataclass(frozen=True, slots=True)
 class ChunkFailure:
     number: int
@@ -949,7 +956,7 @@ class TranslationController(QObject):
         cost: JobCost | None = None,
         options: TranslationOptions | None = None,
     ) -> None:
-        """Put a finished translation of another page into the text documents."""
+        """Put a finished translation of another page or the popup into the text documents."""
         self.source_language, self.target_language = shown.source_lang, shown.target_lang
         self.languages_changed.emit()
         self._clear_detected()
@@ -958,7 +965,10 @@ class TranslationController(QObject):
         cursor = QTextCursor(self.source_document)
         cursor.select(QTextCursor.SelectionType.Document)
         # Undo brings back the text that was there.
-        cursor.insertText(shown.source_text)
+        if self._loader is not None:
+            self._loader.insert(cursor, shown.source_text)
+        else:
+            cursor.insertText(shown.source_text)
         self.text_replaced.emit(self.source_document)
         self.replace_text(self.result_document, shown.target_text)
         self.clear_status()

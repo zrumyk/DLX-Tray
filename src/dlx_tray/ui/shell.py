@@ -93,6 +93,7 @@ from dlx_tray.ui.recovery_controller import Recovery
 from dlx_tray.ui.saved_controller import SavedTranslations
 from dlx_tray.ui.screen_capture import ScreenCapture
 from dlx_tray.ui.screen_translation import ScreenTranslation, ScreenTranslator
+from dlx_tray.ui.selection_controller import FinishedSelection
 from dlx_tray.ui.selection_popup import SelectionPopup
 from dlx_tray.ui.settings_page import MakeController, SettingsPage
 from dlx_tray.ui.status_controller import StatusController
@@ -442,12 +443,15 @@ class Shell(QObject):
             self._engine,
             self._focus_frames,
             self._target_languages,
+            self.saved,
             lambda: self.translation.target_language,
             self._takes_text,
             self,
         )
         self.translation.languages_changed.connect(self.popup.page_language_changed)
         self.popup.ai_requested.connect(self.open_selection_in_ai)
+        self.popup.text_requested.connect(self.open_selection_in_text)
+        self._loader.changed.connect(self.popup.update_continuation)
         self.dialog_changed.connect(self.popup.update_continuation)
         self.busy_changed.connect(self.popup.update_continuation)
         self.capture = ScreenCapture(self._engine, self._pictures, self)
@@ -2259,7 +2263,28 @@ class Shell(QObject):
 
     def _takes_text(self) -> bool:
         """Whether a text of the popup has a place to go now."""
-        return not self.is_busy and not self.dialog_open and not self.is_closing
+        # While a long text goes into the page, its service cannot be changed.
+        loading = self.translation.is_loading
+        return not (self.is_busy or loading or self.dialog_open or self.is_closing)
+
+    @Slot(object)
+    def open_selection_in_text(self, selection: FinishedSelection) -> None:
+        """Show the translation of the popup on the Text page. This sends nothing."""
+        if not self._takes_text():
+            return
+        self.restore_from_tray()
+        if self.settings.dirty:
+            # The popup keeps the translation if the user wants to go on with the settings.
+            self._ask_to_discard_settings(partial(self.open_selection_in_text, selection))
+            return
+        # The page has its own switch, so it has to be open first.
+        self.page_requested.emit("text")
+        # DLX belongs to the standard sheet. The one of AI stays with its text.
+        self.tools.set_ai_mode(False)
+        self.translation.show_translation(
+            selection.translation, selection.result, selection.glossaries
+        )
+        self.popup.taken(selection)
 
     @Slot(str)
     def open_selection_in_ai(self, text: str) -> None:

@@ -3387,6 +3387,10 @@
         <translation>Переклад</translation>
     </message>
     <message>
+        <source>Open in Text</source>
+        <translation>Відкрити в Тексті</translation>
+    </message>
+    <message>
         <source>Open in AI</source>
         <translation>Відкрити в ШІ</translation>
     </message>

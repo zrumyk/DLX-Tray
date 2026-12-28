@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from time import monotonic
 from typing import Literal
 
@@ -13,13 +14,16 @@ from dlx_tray.core.models import (
     Language,
     ProviderUnavailableError,
     RateLimitedError,
+    TermGlossary,
     TranslationError,
 )
 from dlx_tray.core.pipeline import FailureAction, JobResult
 from dlx_tray.core.retry import whole_seconds
+from dlx_tray.services.history import Translation
 from dlx_tray.ui.qt_property import qt_property
+from dlx_tray.ui.saved_controller import SavedTranslations
 from dlx_tray.ui.term_hint import TermHint
-from dlx_tray.ui.translation_controller import document_text
+from dlx_tray.ui.translation_controller import as_on_page, document_text
 from dlx_tray.ui.workers import SelectionWorker, WorkerThread
 
 Tone = Literal["done", "wait", "problem"]
@@ -40,6 +44,15 @@ def second_language(target: Language, chosen: Language | None) -> Language:
     )
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class FinishedSelection:
+    """A finished translation, with what the Text page needs to show it as its own."""
+
+    translation: Translation
+    result: JobResult
+    glossaries: tuple[TermGlossary, ...]
+
+
 class SelectionController(QObject):
     """The translation of a selected text, which can be replaced by another one."""
 
@@ -52,6 +65,8 @@ class SelectionController(QObject):
     own_chosen = Signal(object)
     # The user chose another language for texts that are already in the target language.
     second_chosen = Signal(object)
+    # The Text page is to take the finished translation. The popup stays until it has done so.
+    text_requested = Signal(object)
     # Emitted once nothing runs any more. The value says whether to continue in AI mode.
     finished = Signal(bool)
 
@@ -62,6 +77,7 @@ class SelectionController(QObject):
         languages: Sequence[dict[str, str]],
         parent: QObject | None = None,
         *,
+        saved: SavedTranslations,
         page_language: Callable[[], Language],
         cooldown_deadline: Callable[[], float],
         can_open_in_ai: Callable[[], bool],
@@ -104,6 +120,15 @@ class SelectionController(QObject):
         self._close_result: bool | None = None
         self._message = ""
         self._tone: Tone = "wait"
+        # Nothing before the end of a translation, and after an error.
+        self.selection: FinishedSelection | None = None
+        self._star_key: bytes | None = None
+        self._saved = saved
+        # Whether the entry is to be there once the star that was pressed here is stored.
+        self._starring: bool | None = None
+        self._star_problem = ""
+        saved.changed.connect(self.changed)
+        saved.message_changed.connect(self._star_stored)
 
     # Values and actions for QML
 
@@ -173,6 +198,49 @@ class SelectionController(QObject):
     def can_open_in_ai(self) -> bool:
         return self._can_open_in_ai() and self._can_continue and self._close_result is None
 
+    @qt_property(bool, notify=changed)
+    def can_open_in_text(self) -> bool:
+        return self.selection is not None and self._can_continue and self._close_result is None
+
+    @qt_property(bool, notify=changed)
+    def can_star(self) -> bool:
+        """Whether the translation can be saved or removed. A text without words has none."""
+        return (
+            self.selection is not None
+            and bool(self.selection.translation.provider)
+            and self._saved.can_change
+            and self._close_result is None
+        )
+
+    @qt_property(bool, notify=changed)
+    def is_starred(self) -> bool:
+        return self._star_key is not None and self._saved.contains(self._star_key)
+
+    @Slot()
+    def toggle_star(self) -> None:
+        if self.can_star and self.selection is not None:
+            self._starring = not self.is_starred
+            self._saved.toggle(self.selection.translation)
+
+    @Slot(str)
+    def _star_stored(self, message: str) -> None:
+        """Tell the result here, because the main window can be out of sight."""
+        if self._starring is None:
+            return
+        wanted, self._starring = self._starring, None
+        if self.is_starred is not wanted:
+            self._star_problem = message
+            self._show(message, "problem")
+            return
+        if self._message == self._star_problem:
+            self._show(self.tr("Translation complete."), "done", announce=False)
+        self.announced.emit(message)
+
+    @Slot()
+    def open_in_text(self) -> None:
+        if self.can_open_in_text:
+            self.text_requested.emit(self.selection)
+
     @Slot()
     def copy(self) -> None:
         QGuiApplication.clipboard().setText(document_text(self.document))
@@ -240,7 +308,8 @@ class SelectionController(QObject):
         """
         if self._close_result is not None:
             return False
-        self.text = text
+        # The star and the Text page need the same text for the same entry.
+        self.text = as_on_page(text)
         self._second = second
         self._has_own = own is not None
         self._translate_into(own or self._page_language())
@@ -255,6 +324,7 @@ class SelectionController(QObject):
         self._shown = target
         self._next_second = second
         self._detected = None
+        self.selection = self._star_key = self._starring = None
         self._translation_error = False
         self._waits_for_dlx = False
         self._cooldown_timer.stop()
@@ -356,10 +426,26 @@ class SelectionController(QObject):
         self.document.setPlainText(result.text)
         self._detected = result.detected_source
         self.hint.show(result.missing_terms)
-        self.changed.emit()
-        if not result.cancelled and not self._translation_error:
+        if result.cancelled or self._translation_error:
+            self.changed.emit()
+        else:
+            self._keep(result)
             self._cooldown_timer.stop()
             self._show(self.tr("Translation complete."), "done")
+
+    def _keep(self, result: JobResult) -> None:
+        """Keep the translation as the Text page would have made it with a detected language."""
+        assert self._worker is not None
+        translation = Translation(
+            source_lang=Language.AUTO,
+            target_lang=self._shown,
+            source_text=self.text,
+            target_text=result.text,
+            provider=", ".join(dict.fromkeys(filter(None, result.chunk_providers))),
+            annotations=result.annotations,
+        )
+        self._star_key = translation.key
+        self.selection = FinishedSelection(translation, result, self._worker.glossaries)
 
     @Slot()
     def _failed(self) -> None:

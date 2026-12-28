@@ -24,6 +24,7 @@ from dlx_tray.core.models import (
     Chunk,
     Formality,
     Language,
+    TermGlossary,
     TranslationCancelledError,
     TranslationError,
 )
@@ -443,6 +444,10 @@ class SelectionWorker(TranslationWorker):
     ) -> None:
         super().__init__(job, text, Language.AUTO, target, Formality.DEFAULT, open_history)
         self._second = second
+
+    @property
+    def glossaries(self) -> tuple[TermGlossary, ...]:
+        return self._job.default_options.term_glossaries
 
     def _translate_text(self, text: str, on_progress: ProgressCallback) -> JobResult:
         result = super()._translate_text(text, on_progress)
