@@ -6,9 +6,9 @@ from collections.abc import Sequence
 from html import escape
 
 from PySide6.QtCore import QObject, Signal, Slot
-from PySide6.QtGui import QGuiApplication
 
 from dlx_tray.core.models import MissingTerm
+from dlx_tray.ui.app_clipboard import app_clipboard
 from dlx_tray.ui.qt_property import qt_property
 
 
@@ -52,4 +52,4 @@ class TermHint(QObject):
     @Slot(int)
     def copy(self, index: int) -> None:
         if 0 <= index < len(self._terms):
-            QGuiApplication.clipboard().setText(self._terms[index].target_term)
+            app_clipboard().setText(self._terms[index].target_term)

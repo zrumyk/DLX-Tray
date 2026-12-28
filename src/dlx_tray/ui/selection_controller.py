@@ -5,10 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from time import monotonic
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
-from PySide6.QtGui import QGuiApplication, QTextDocument
+from PySide6.QtGui import QTextDocument
 
 from dlx_tray.core.models import (
     Language,
@@ -21,11 +21,16 @@ from dlx_tray.core.pipeline import FailureAction, JobResult
 from dlx_tray.core.retry import whole_seconds
 from dlx_tray.core.second_language import second_language
 from dlx_tray.services.history import Translation
+from dlx_tray.ui.app_clipboard import app_clipboard
 from dlx_tray.ui.qt_property import qt_property
 from dlx_tray.ui.saved_controller import SavedTranslations
 from dlx_tray.ui.term_hint import TermHint
+from dlx_tray.ui.text_insertion import Insertion
 from dlx_tray.ui.translation_controller import as_on_page, document_text
 from dlx_tray.ui.workers import SelectionWorker, WorkerThread
+
+if TYPE_CHECKING:
+    from dlx_tray.ui._win32_hotkey import Source
 
 Tone = Literal["done", "wait", "problem"]
 
@@ -58,6 +63,8 @@ class SelectionController(QObject):
     second_chosen = Signal(object)
     # The Text page is to take the finished translation. The popup stays until it has done so.
     text_requested = Signal(object)
+    # The translation is to replace the text in the window that it came from.
+    insert_requested = Signal(str, object)
     # Emitted once nothing runs any more. The value says whether to continue in AI mode.
     finished = Signal(bool)
 
@@ -118,6 +125,10 @@ class SelectionController(QObject):
         # Whether the entry is to be there once the star that was pressed here is stored.
         self._starring: bool | None = None
         self._star_problem = ""
+        # The window that the text came from.
+        self._source: Source | None = None
+        self._is_inserting = False
+        self._insert_problem = ""
         saved.changed.connect(self.changed)
         saved.message_changed.connect(self._star_stored)
 
@@ -232,9 +243,64 @@ class SelectionController(QObject):
         if self.can_open_in_text:
             self.text_requested.emit(self.selection)
 
+    @qt_property(bool, notify=changed)
+    def can_insert(self) -> bool:
+        return (
+            self.selection is not None
+            and self._source is not None
+            and not self._is_inserting
+            and self._close_result is None
+        )
+
+    @qt_property(str, notify=changed)
+    def insert_problem(self) -> str:
+        """Why the translation was not inserted, and what the user can do."""
+        return self._insert_problem
+
+    @Slot()
+    def insert(self) -> None:
+        if self.can_insert:
+            self._is_inserting = True
+            self._insert_problem = ""
+            self.changed.emit()
+            self.insert_requested.emit(document_text(self.document), self._source)
+
+    def insertion_ended(self, result: Insertion | None) -> None:
+        """Tell how it ended, or nothing if it was about an earlier translation."""
+        self._is_inserting = False
+        self._insert_problem = self._describe(result) if result is not None else ""
+        self.changed.emit()
+        if self._insert_problem:
+            self.announced.emit(self._insert_problem)
+
+    def _describe(self, result: Insertion) -> str:
+        match result:
+            case Insertion.TAKEN | Insertion.CANCELLED:
+                return ""
+            case Insertion.NOT_COPIED:
+                return self.tr(
+                    "Could not copy the translation, because another program is using the "
+                    "clipboard. Try again."
+                )
+            case Insertion.NOT_TAKEN:
+                return self.tr(
+                    "The program has not taken the translation yet. It is copied: if it does not "
+                    "appear there, paste it yourself with Ctrl+V."
+                )
+            case Insertion.CLOSED:
+                reason = self.tr("The window that the text came from is closed.")
+            case Insertion.PROTECTED:
+                reason = self.tr(
+                    "That program runs as administrator, and Windows does not let text be "
+                    "inserted there."
+                )
+            case Insertion.NOT_IN_FRONT:
+                reason = self.tr("The window that the text came from did not come to the front.")
+        return reason + " " + self.tr("The translation is copied. Paste it yourself: Ctrl+V.")
+
     @Slot()
     def copy(self) -> None:
-        QGuiApplication.clipboard().setText(document_text(self.document))
+        app_clipboard().setText(document_text(self.document))
 
     @Slot(str)
     def choose_language(self, code: str) -> None:
@@ -292,7 +358,13 @@ class SelectionController(QObject):
         else:
             self.changed.emit()
 
-    def translate(self, text: str, own: Language | None, second: Language | None) -> bool:
+    def translate(
+        self,
+        text: str,
+        own: Language | None,
+        second: Language | None,
+        source: Source | None = None,
+    ) -> bool:
         """Show another text instead of the present one. A popup that closes takes none.
 
         Without a language of its own the popup uses the one of the Text page.
@@ -301,6 +373,7 @@ class SelectionController(QObject):
             return False
         # The star and the Text page need the same text for the same entry.
         self.text = as_on_page(text)
+        self._source = source
         self._second = second
         self._has_own = own is not None
         self._translate_into(own or self._page_language())
@@ -316,6 +389,7 @@ class SelectionController(QObject):
         self._next_second = second
         self._detected = None
         self.selection = self._star_key = self._starring = None
+        self._insert_problem = ""
         self._translation_error = False
         self._waits_for_dlx = False
         self._cooldown_timer.stop()

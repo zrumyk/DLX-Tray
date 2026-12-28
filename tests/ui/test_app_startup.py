@@ -966,7 +966,7 @@ def test_explicit_ai_works_in_editor_and_file_without_waiting_for_dlx(
             translate(shell, qtbot, "file_translate")
             assert result(shell) == "AI: Short file segment"
 
-            hotkey.selection_ready.emit("Selection")
+            hotkey.selection_ready.emit("Selection", None)
             assert shell.popup.view is not None
             popup = shell.popup.view.controller
             assert popup.message.startswith("Waiting for DLX.") and not popup.can_copy
@@ -1152,7 +1152,7 @@ def test_disabled_ai_sends_nothing_and_keeps_saved_data(
         assert result(shell) == "[UK] Hello"
         assert ai_is_disabled()
 
-        hotkey.selection_ready.emit("Selected text")
+        hotkey.selection_ready.emit("Selected text", None)
         assert shell.popup.view is not None
         popup = shell.popup.view.controller
         assert not popup.offers_ai

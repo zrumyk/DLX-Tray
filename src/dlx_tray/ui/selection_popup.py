@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 from PySide6.QtGui import QGuiApplication
@@ -15,7 +16,11 @@ from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui.saved_controller import SavedTranslations
 from dlx_tray.ui.selection_controller import FinishedSelection, SelectionController
 from dlx_tray.ui.selection_window import SelectionWindow
+from dlx_tray.ui.text_insertion import Insertion
 from dlx_tray.ui.workers import SelectionWorker
+
+if TYPE_CHECKING:
+    from dlx_tray.ui._win32_hotkey import Source
 
 
 @dataclass(frozen=True)
@@ -46,6 +51,11 @@ class SelectionPopup(QObject):
     ai_requested = Signal(str)
     # The Text page is to take a finished translation, and then calls taken().
     text_requested = Signal(object)
+    # The translation is to replace the text in the window that it came from. Whoever does that
+    # calls insertion_ended() then.
+    insert_requested = Signal(str, object)
+    # The popup has closed before the translation was taken.
+    insert_cancelled = Signal()
 
     def __init__(
         self,
@@ -68,14 +78,19 @@ class SelectionPopup(QObject):
         # Whether the main window could take the text now.
         self._can_continue = can_continue
         self._service: PopupService | None = None
+        # The translation that is being inserted.
+        self._inserting: FinishedSelection | None = None
         # Continues a close or an exit once the popup is gone.
         self._after: Callable[[], None] | None = None
 
     def set_service(self, service: PopupService) -> None:
         self._service = service
 
-    def translate(self, text: str) -> None:
-        """Translate a selected text, unless the user works in the popup or in a system dialog."""
+    def translate(self, text: str, source: Source | None = None) -> None:
+        """Translate a selected text, unless the user works in the popup or in a system dialog.
+
+        Without the window that it came from, the translation cannot be inserted.
+        """
         service = self._service
         if service is None or (self.view is not None and self.view.is_active):
             return
@@ -83,7 +98,7 @@ class SelectionPopup(QObject):
             return
         own, second = service.own_language(), service.second_language()
         if self.view is not None:
-            if self.view.controller.translate(text, own, second):
+            if self.view.controller.translate(text, own, second, source):
                 self.view.activate()
             return
         controller = SelectionController(
@@ -99,7 +114,7 @@ class SelectionPopup(QObject):
         )
         controller.own_chosen.connect(self.own_chosen)
         controller.second_chosen.connect(self.second_chosen)
-        controller.translate(text, own, second)
+        controller.translate(text, own, second, source)
         self.show(controller)
 
     def _make_worker(
@@ -116,6 +131,7 @@ class SelectionPopup(QObject):
         self.view = SelectionWindow(self._engine, controller)
         self.view.window.installEventFilter(self._event_filter)
         controller.text_requested.connect(self.text_requested)
+        controller.insert_requested.connect(self._insert)
         # The signal can come from a handler of the window that is to be deleted.
         controller.finished.connect(self._finished, Qt.ConnectionType.QueuedConnection)
         self.update_continuation()
@@ -143,6 +159,25 @@ class SelectionPopup(QObject):
         if self.view is not None:
             self.view.window.setOpacity(shown)
 
+    @Slot(str, object)
+    def _insert(self, text: str, source: Source) -> None:
+        assert self.view is not None
+        self._inserting = self.view.controller.selection
+        self.insert_requested.emit(text, source)
+
+    @Slot(object)
+    def insertion_ended(self, result: Insertion) -> None:
+        """Close the popup if the translation was taken, or tell in it why not."""
+        selection, self._inserting = self._inserting, None
+        if self.view is None:
+            return
+        controller = self.view.controller
+        # Another translation can be there by now.
+        is_shown = selection is not None and controller.selection is selection
+        controller.insertion_ended(result if is_shown else None)
+        if is_shown and result is Insertion.TAKEN:
+            controller.close()
+
     # The end
 
     def taken(self, selection: FinishedSelection) -> None:
@@ -165,6 +200,8 @@ class SelectionPopup(QObject):
     @Slot(bool)
     def _finished(self, open_in_ai: bool) -> None:
         view, self.view = self.view, None
+        if self._inserting is not None:
+            self.insert_cancelled.emit()
         text = ""
         if view is not None:
             text = view.controller.text

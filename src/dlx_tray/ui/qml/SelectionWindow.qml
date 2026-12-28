@@ -267,6 +267,30 @@ Window {
             Layout.leftMargin: Theme.gapMedium
             Layout.rightMargin: Theme.gapMedium
         }
+        // Why the translation was not inserted.
+        RowLayout {
+            visible: root.controller.insert_problem
+            Layout.leftMargin: Theme.gapLarge
+            Layout.rightMargin: Theme.gapLarge
+            Layout.bottomMargin: Theme.gapSmall
+            spacing: Theme.gap
+
+            Icon {
+                Layout.alignment: Qt.AlignTop
+                size: 14
+                text: "\uE7BA"
+                color: Theme.warn
+            }
+            ThemedText {
+                objectName: "selection_insert_problem"
+                Layout.fillWidth: true
+                text: root.controller.insert_problem
+                font.pixelSize: Theme.noteText
+                wrapMode: Text.Wrap
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+        }
         // On the left where the text can go on, on the right what to do with the translation.
         // Two rows take what does not fit into one.
         GridLayout {
@@ -323,6 +347,14 @@ Window {
                     primary: true
                     text: qsTr("Try again")
                     onClicked: root.controller.retry()
+                }
+                ActionButton {
+                    objectName: "selection_insert"
+                    visible: !root.controller.has_failed
+                    enabled: root.controller.can_insert
+                    text: qsTr("Insert")
+                    hint: qsTr("Replace the selected text with the translation, without formatting")
+                    onClicked: root.controller.insert()
                 }
                 CopyButton {
                     objectName: "selection_copy"

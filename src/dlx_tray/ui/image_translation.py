@@ -22,7 +22,6 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor,
-    QGuiApplication,
     QImage,
     QImageWriter,
     QPainter,
@@ -36,6 +35,7 @@ from dlx_tray.services import ocr
 from dlx_tray.services.history import Translation
 from dlx_tray.services.picture_text import PARAGRAPH, Paragraph
 from dlx_tray.ui.ai_cost import JobCost
+from dlx_tray.ui.app_clipboard import app_clipboard
 from dlx_tray.ui.images_page import ImagesPage, PictureProvider
 from dlx_tray.ui.notes_controller import describe_notes
 from dlx_tray.ui.qt_property import qt_property
@@ -328,7 +328,7 @@ class ImageTranslation(QObject):
     @Slot()
     def copy(self) -> None:
         if self._stage == "done":
-            QGuiApplication.clipboard().setText(document_text(self.document))
+            app_clipboard().setText(document_text(self.document))
 
     @Slot()
     def back(self) -> None:

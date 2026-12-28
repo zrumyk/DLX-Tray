@@ -56,12 +56,12 @@ _gdi32.SetEnhMetaFileBits.argtypes = (wintypes.UINT, ctypes.c_char_p)
 _gdi32.SetEnhMetaFileBits.restype = wintypes.HANDLE
 _gdi32.DeleteEnhMetaFile.argtypes = (wintypes.HANDLE,)
 
-_MESSAGE_ONLY = wintypes.HWND(-3)
+MESSAGE_ONLY = wintypes.HWND(-3)
 _MOVEABLE = 0x0002
 _METAFILE = 14
 
 
-def _registered(*names: str) -> tuple[int, ...]:
+def registered(*names: str) -> tuple[int, ...]:
     return tuple(_user32.RegisterClipboardFormatW(name) for name in names)
 
 
@@ -69,19 +69,19 @@ def _registered(*names: str) -> tuple[int, ...]:
 # draw. Windows makes a bitmap and an old metafile again from the formats beside them.
 _NO_MEMORY = {2, 3, 9, 0x80, 0x82, 0x83, 0x8E, *range(0x200, 0x300)}
 # OLE keeps references to the object of the app here, which are wrong in another copy.
-_OLE_INTERNAL = set(_registered("DataObject", "Ole Private Data"))
+_OLE_INTERNAL = set(registered("DataObject", "Ole Private Data"))
 # Text, pictures, files and formatted text are read before the many formats of an Office app.
 _MAIN = {
     *(1, 7, 8, 13, 15, 16, 17),
-    *_registered("HTML Format", "Rich Text Format", "PNG", "Preferred DropEffect"),
+    *registered("HTML Format", "Rich Text Format", "PNG", "Preferred DropEffect"),
 }
 # An app asks with these to keep its content, for example a password, out of every history. The
 # mere presence counts, so they stay even if they have no data.
 _PRIVATE = set(
-    _registered("ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore")
+    registered("ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore")
 )
 # A DWORD of 0 keeps the content out of the history of Windows and off other devices.
-_NOT_AGAIN = _registered("CanIncludeInClipboardHistory", "CanUploadToCloudClipboard")
+_NOT_AGAIN = registered("CanIncludeInClipboardHistory", "CanUploadToCloudClipboard")
 _ZERO = bytes(4)
 
 _OPEN_SECONDS = 0.5
@@ -120,7 +120,7 @@ def _own_window() -> Iterator[int | None]:
     takes data only from a window. The data stays when the window goes.
     """
     window = _user32.CreateWindowExW(
-        0, "STATIC", None, 0, 0, 0, 0, 0, _MESSAGE_ONLY, None, None, None
+        0, "STATIC", None, 0, 0, 0, 0, 0, MESSAGE_ONLY, None, None, None
     )
     try:
         yield window
@@ -130,7 +130,7 @@ def _own_window() -> Iterator[int | None]:
 
 
 @contextmanager
-def _opened(window: int | None) -> Iterator[bool]:
+def opened(window: int | None) -> Iterator[bool]:
     opened = bool(window and _user32.OpenClipboard(window))
     try:
         yield opened
@@ -147,8 +147,8 @@ def read_clipboard(is_cancelled: Callable[[], bool]) -> ClipboardContent | None:
     limit = monotonic() + _OPEN_SECONDS
     with _own_window() as window:
         while True:
-            with _opened(window) as opened:
-                if opened:
+            with opened(window) as is_open:
+                if is_open:
                     return _read(is_cancelled)
             if monotonic() >= limit or is_cancelled():
                 return None
@@ -207,7 +207,7 @@ def _format_data(kind: int) -> bytes:
         _kernel32.GlobalUnlock(handle)
 
 
-def _handle(kind: int, data: bytes) -> int | None:
+def memory(kind: int, data: bytes) -> int | None:
     if kind == _METAFILE:
         return _gdi32.SetEnhMetaFileBits(len(data), data)
     handle = _kernel32.GlobalAlloc(_MOVEABLE, len(data))
@@ -222,7 +222,7 @@ def _handle(kind: int, data: bytes) -> int | None:
     return handle
 
 
-def _free(kind: int, handle: int) -> None:
+def free(kind: int, handle: int) -> None:
     if kind == _METAFILE:
         _gdi32.DeleteEnhMetaFile(handle)
     else:
@@ -239,8 +239,8 @@ def give_back(content: ClipboardContent, sequence: int) -> tuple[GiveBack, int]:
     if formats:
         formats += tuple((kind, _ZERO) for kind in _NOT_AGAIN)
     with _own_window() as window:
-        with _opened(window) as opened:
-            result = _replace(formats, sequence) if opened else GiveBack.BUSY
+        with opened(window) as is_open:
+            result = replace(formats, sequence) if is_open else GiveBack.BUSY
         if result is GiveBack.DONE:
             # Windows counts once more when the clipboard is closed. If somebody else has filled it
             # by now, the number from before cannot match, and that is right.
@@ -250,13 +250,14 @@ def give_back(content: ClipboardContent, sequence: int) -> tuple[GiveBack, int]:
         return result, sequence
 
 
-def _replace(formats: tuple[tuple[int, bytes], ...], sequence: int) -> GiveBack:
-    if _user32.GetClipboardSequenceNumber() != sequence:
+def replace(formats: tuple[tuple[int, bytes], ...], sequence: int | None) -> GiveBack:
+    """Fill the open clipboard if it has this number, or in any case without one."""
+    if sequence is not None and _user32.GetClipboardSequenceNumber() != sequence:
         return GiveBack.CHANGED
     handles: list[tuple[int, int]] = []
     try:
         for kind, data in formats:
-            handle = _handle(kind, data)
+            handle = memory(kind, data)
             if handle is None:
                 return GiveBack.FAILED
             handles.append((kind, handle))
@@ -269,4 +270,4 @@ def _replace(formats: tuple[tuple[int, bytes], ...], sequence: int) -> GiveBack:
         return GiveBack.FAILED if handles else GiveBack.DONE
     finally:
         for kind, handle in handles:
-            _free(kind, handle)
+            free(kind, handle)

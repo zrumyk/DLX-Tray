@@ -3374,6 +3374,30 @@
         <source>DLX was rate-limited. Try again.</source>
         <translation>Обмеження частоти запитів DLX минуло. Повторіть спробу.</translation>
     </message>
+    <message>
+        <source>Could not copy the translation, because another program is using the clipboard. Try again.</source>
+        <translation>Не вдалося скопіювати переклад, бо буфер обміну зайняла інша програма. Спробуйте ще раз.</translation>
+    </message>
+    <message>
+        <source>The program has not taken the translation yet. It is copied: if it does not appear there, paste it yourself with Ctrl+V.</source>
+        <translation>Програма поки не взяла переклад. Його скопійовано: якщо він там не з'явиться, вставте його самі: Ctrl+V.</translation>
+    </message>
+    <message>
+        <source>The window that the text came from is closed.</source>
+        <translation>Вікно, з якого взято текст, закрите.</translation>
+    </message>
+    <message>
+        <source>That program runs as administrator, and Windows does not let text be inserted there.</source>
+        <translation>Та програма працює від імені адміністратора, і Windows не дає вставити туди текст.</translation>
+    </message>
+    <message>
+        <source>The window that the text came from did not come to the front.</source>
+        <translation>Вікно, з якого взято текст, не вийшло на передній план.</translation>
+    </message>
+    <message>
+        <source>The translation is copied. Paste it yourself: Ctrl+V.</source>
+        <translation>Переклад скопійовано, вставте його самі: Ctrl+V.</translation>
+    </message>
 </context>
 <context>
     <name>SelectionWindow</name>
@@ -3416,6 +3440,14 @@
     <message>
         <source>Close</source>
         <translation>Закрити</translation>
+    </message>
+    <message>
+        <source>Insert</source>
+        <translation>Вставити</translation>
+    </message>
+    <message>
+        <source>Replace the selected text with the translation, without formatting</source>
+        <translation>Замінити виділений текст перекладом, без оформлення</translation>
     </message>
 </context>
 <context>

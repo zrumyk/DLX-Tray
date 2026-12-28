@@ -81,7 +81,7 @@ def test_every_route_uses_the_glossary(
                 "The glossary suggests: <b>pier → мол &lt;b&gt;</b>"
             )
             # The selection
-            hotkey.selection_ready.emit(TEXT)
+            hotkey.selection_ready.emit(TEXT, None)
             popup = shell.popup.view
             assert popup is not None
             qtbot.waitUntil(lambda: popup.controller.tone == "done")
@@ -161,7 +161,7 @@ def test_no_route_uses_a_paused_glossary(
             translate(shell, qtbot)
             assert result(shell) == plain and not shell._text_hint.terms
             # The selection
-            hotkey.selection_ready.emit(TEXT)
+            hotkey.selection_ready.emit(TEXT, None)
             popup = shell.popup.view
             assert popup is not None
             qtbot.waitUntil(lambda: popup.controller.tone == "done")

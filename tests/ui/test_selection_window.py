@@ -45,6 +45,7 @@ from dlx_tray.ui.selection_controller import SelectionController
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.selection_window import beside, inside, list_place
 from dlx_tray.ui.shell import Shell
+from dlx_tray.ui.text_insertion import Insertion
 from dlx_tray.ui.workers import SelectionWorker
 
 if sys.platform == "win32":
@@ -146,7 +147,7 @@ def test_popup_translates_and_keeps_the_text_page(
 ) -> None:
     def check(shell: Shell) -> None:
         shell.translation.replace_text(shell.translation.source_document, "Main window draft")
-        hotkey.selection_ready.emit("Text from another application")
+        hotkey.selection_ready.emit("Text from another application", None)
         popup = shell.popup.view
         assert popup is not None and popup.window.isVisible()
         # The main window stays usable.
@@ -164,14 +165,14 @@ def test_popup_translates_and_keeps_the_text_page(
         shell.window.requestActivate()
         qtbot.waitUntil(shell.window.isActive)
         place = popup.window.position()
-        hotkey.selection_ready.emit("Another text")
+        hotkey.selection_ready.emit("Another text", None)
         assert shell.popup.view is popup and not popup.controller.can_copy
         qtbot.waitUntil(lambda: popup.controller.tone == "done")
         assert _part(shell, "selection_text").property("text") == "[UK] Another text"
         assert popup.window.position() == place
         # In the popup itself the shortcut only copies.
         qtbot.waitUntil(popup.window.isActive)
-        hotkey.selection_ready.emit("A part of the translation")
+        hotkey.selection_ready.emit("A part of the translation", None)
         assert popup.controller.text == "Another text"
         assert item(shell, "source_text").property("text") == "Main window draft"
         assert not item(shell, "result_text").property("text")
@@ -179,7 +180,7 @@ def test_popup_translates_and_keeps_the_text_page(
         _press(shell, "selection_close")
         qtbot.waitUntil(lambda: shell.popup.view is None)
         assert not shell.is_closed
-        hotkey.selection_ready.emit("A third text")
+        hotkey.selection_ready.emit("A third text", None)
         qtbot.waitUntil(lambda: _part(shell, "selection_copy").isEnabled())
         assert _part(shell, "selection_text").property("text") == "[UK] A third text"
 
@@ -222,7 +223,7 @@ def test_popup_in_ai_mode_uses_only_dlx(
             shell.tools.set_ai_mode(True)
             shell.translation.replace_text(shell.translation.source_document, "Keep this draft")
             qtbot.waitUntil(lambda: shell.tray.selection_status == "DLX ready")
-            hotkey.selection_ready.emit(captured)
+            hotkey.selection_ready.emit(captured, None)
             assert shell.popup.view is not None
             popup = shell.popup.view.controller
             if step == "ok":
@@ -274,7 +275,7 @@ def test_open_in_ai_waits_for_translate(
 
         def check(shell: Shell) -> None:
             click(shell, "nav_history")
-            hotkey.selection_ready.emit("Selected source")
+            hotkey.selection_ready.emit("Selected source", None)
             _press(shell, "selection_ai")
             qtbot.waitUntil(lambda: shell.ai_mode)
             assert shell.popup.view is None and not shell.tools.include_notes
@@ -452,11 +453,11 @@ def test_open_questions_pause_the_shortcut(
         hotkey._hook = hook
         shell._ask("Delete?", "Really?", "Delete", Mock())
         assert hook._paused and hotkey._is_blocked()
-        hotkey.selection_ready.emit("Selected")
+        hotkey.selection_ready.emit("Selected", None)
         assert shell.popup.view is None
         shell.answer_question(False, False)
         assert not hook._paused and not hotkey._is_blocked()
-        hotkey.selection_ready.emit("Selected")
+        hotkey.selection_ready.emit("Selected", None)
         assert shell.popup.view is not None and not hook._paused
         shell._ask("Delete?", "Really?", "Delete", Mock())
         assert hook._paused
@@ -485,7 +486,7 @@ def test_no_popup_opens_while_the_app_closes(
         try:
             qtbot.waitUntil(started.is_set)
             assert not shell.window.close()
-            hotkey.selection_ready.emit("Selection")
+            hotkey.selection_ready.emit("Selection", None)
             assert shell.popup.view is None
         finally:
             release.set()
@@ -1031,7 +1032,7 @@ def test_the_second_language_is_chosen_in_the_popup_and_kept(
     targets: list[str] = []
 
     def check(shell: Shell) -> None:
-        hotkey.selection_ready.emit("Гавань")
+        hotkey.selection_ready.emit("Гавань", None)
         assert shell.popup.view is not None
         popup = shell.popup.view.controller
         qtbot.waitUntil(lambda: popup._thread is None)
@@ -1047,7 +1048,7 @@ def test_the_second_language_is_chosen_in_the_popup_and_kept(
         assert f'"second_lang": "{chosen}"' in saved
         shell.window.requestActivate()
         qtbot.waitUntil(shell.window.isActive)
-        hotkey.selection_ready.emit("Порт")
+        hotkey.selection_ready.emit("Порт", None)
         qtbot.waitUntil(lambda: popup.tone == "done")
         assert popup.target_code == chosen and popup.is_redirected
 
@@ -1075,7 +1076,7 @@ def test_the_language_of_the_popup_survives_a_restart(
         if shell.popup.view is not None:
             shell.window.requestActivate()
             qtbot.waitUntil(shell.window.isActive)
-        hotkey.selection_ready.emit(text)
+        hotkey.selection_ready.emit(text, None)
         assert shell.popup.view is not None
         popup = shell.popup.view.controller
         qtbot.waitUntil(lambda: popup.tone == "done")
@@ -1590,3 +1591,85 @@ def test_every_button_fits_the_narrowest_popup(
             QTest.keyClick(window, Qt.Key.Key_Tab)
             reached.add(window.activeFocusItem())
         assert reached.issuperset(parts)
+
+
+SOURCE = object()
+
+
+@pytest.fixture
+def insertable(
+    shell: Shell, show: Callable[..., SelectionController], qtbot: QtBot
+) -> tuple[SelectionController, list[tuple[str, object]]]:
+    popup = show(_Scripted(lambda: "Гавань"))
+    requests: list[tuple[str, object]] = []
+    shell.popup.insert_requested.connect(lambda text, source: requests.append((text, source)))
+    # Without the window of the text there is nowhere to insert it.
+    _finish(shell, popup, qtbot)
+    assert not popup.can_insert
+    popup.translate("Harbour", None, None, SOURCE)  # type: ignore[arg-type]
+    assert not popup.can_insert
+    _finish(shell, popup, qtbot)
+    assert popup.can_insert
+    return popup, requests
+
+
+def test_insert_closes_the_popup_only_when_the_text_was_taken(
+    shell: Shell, insertable: tuple[SelectionController, list[tuple[str, object]]], qtbot: QtBot
+) -> None:
+    popup, requests = insertable
+    announced: list[str] = []
+    popup.announced.connect(announced.append)
+    _press(shell, "selection_insert")
+    assert requests == [(popup.document.toPlainText(), SOURCE)]
+    assert not _part(shell, "selection_insert").isEnabled()
+    shell.popup.insertion_ended(Insertion.CLOSED)
+    problem = _part(shell, "selection_insert_problem")
+    assert problem.isVisible() and problem.property("text") == announced[-1]
+    assert "closed" in announced[-1] and "Ctrl+V" in announced[-1]
+    # The user can try again, and the old reason goes away.
+    _press(shell, "selection_insert")
+    shell.popup.insertion_ended(Insertion.CANCELLED)
+    assert popup.can_insert and not problem.isVisible()
+    _press(shell, "selection_insert")
+    assert len(requests) == 3 and not problem.isVisible()
+    shell.popup.insertion_ended(Insertion.TAKEN)
+    qtbot.waitUntil(lambda: shell.popup.view is None)
+    # A late answer finds no popup.
+    shell.popup.insertion_ended(Insertion.NOT_TAKEN)
+
+
+def test_closing_the_popup_cancels_the_insertion(
+    shell: Shell, insertable: tuple[SelectionController, list[tuple[str, object]]], qtbot: QtBot
+) -> None:
+    popup, _requests = insertable
+    popup.insert()
+    with qtbot.waitSignal(shell.popup.insert_cancelled, timeout=1000):
+        popup.close()
+
+
+def test_an_insertion_says_nothing_about_a_later_translation(
+    shell: Shell, insertable: tuple[SelectionController, list[tuple[str, object]]], qtbot: QtBot
+) -> None:
+    popup, _requests = insertable
+    for result in (Insertion.TAKEN, Insertion.NOT_TAKEN):
+        popup.insert()
+        popup.translate("Port", None, None, SOURCE)  # type: ignore[arg-type]
+        shell.popup.insertion_ended(result)
+        assert shell.popup.view is not None and not popup.insert_problem
+        _finish(shell, popup, qtbot)
+        assert popup.can_insert
+
+
+@pytest.mark.parametrize(
+    "result", [result for result in Insertion if result.name not in ("TAKEN", "CANCELLED")]
+)
+def test_every_obstacle_has_its_words(
+    result: Insertion,
+    insertable: tuple[SelectionController, list[tuple[str, object]]],
+    shell: Shell,
+) -> None:
+    popup, _requests = insertable
+    popup.insert()
+    shell.popup.insertion_ended(result)
+    copied = "cop" in popup.insert_problem and "Ctrl+V" in popup.insert_problem
+    assert copied is (result is not Insertion.NOT_COPIED) and popup.insert_problem

@@ -10,7 +10,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Literal
 
 from PySide6.QtCore import QObject, QRect, QThread, QTimer, Signal, Slot
-from PySide6.QtGui import QGuiApplication, QImage, QScreen
+from PySide6.QtGui import QImage, QScreen
 from PySide6.QtQml import QQmlEngine
 
 from dlx_tray.core.models import (
@@ -23,6 +23,7 @@ from dlx_tray.core.pipeline import FailureAction, JobResult
 from dlx_tray.core.retry import whole_seconds
 from dlx_tray.services import ocr
 from dlx_tray.services.ocr import Recognition
+from dlx_tray.ui.app_clipboard import app_clipboard
 from dlx_tray.ui.images_page import PictureProvider, ScaledPicture
 from dlx_tray.ui.overlay_window import OverlayWindow
 from dlx_tray.ui.qt_property import qt_property
@@ -514,7 +515,7 @@ class ScreenTranslation(QObject):
     def copy(self) -> None:
         self._begin_action()
         if self.can_copy:
-            QGuiApplication.clipboard().setText(self.text)
+            app_clipboard().setText(self.text)
 
     @Slot()
     def edit(self) -> None:

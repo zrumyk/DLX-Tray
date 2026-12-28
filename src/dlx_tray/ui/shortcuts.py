@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from PySide6.QtCore import QCoreApplication, QObject, Slot
 
 from dlx_tray.config import Settings
 from dlx_tray.ui.capture_hotkey import CaptureHotkey
 from dlx_tray.ui.selection_hotkey import SelectionHotkey
 from dlx_tray.ui.shell import Shell
+from dlx_tray.ui.text_insertion import TextInsertion
+
+if TYPE_CHECKING:
+    from dlx_tray.ui._win32_hotkey import Source
 
 
 class Shortcuts(QObject):
@@ -22,6 +28,11 @@ class Shortcuts(QObject):
         self._wanted: tuple[str, str] | None = None
         self._selection = SelectionHotkey(self)
         self._selection.selection_ready.connect(window.translate_selection)
+        self._insertion = TextInsertion(self)
+        self._insertion.ended.connect(window.popup.insertion_ended)
+        self._insertion.finished.connect(self._window_changed)
+        window.popup.insert_requested.connect(self._insert)
+        window.popup.insert_cancelled.connect(self._insertion.cancel)
         self._capture = capture = CaptureHotkey(self)
         capture.requested.connect(window.capture_from_hotkey)
         capture.cancelled.connect(window.escape_pressed)
@@ -61,9 +72,19 @@ class Shortcuts(QObject):
     @Slot()
     def _window_changed(self) -> None:
         window = self._window
-        self._selection.set_paused(window.shortcuts_blocked)
+        # A copy for another text would get into the way of the insertion.
+        self._selection.set_paused(window.shortcuts_blocked or self._insertion.is_running)
         self._capture.set_paused(window.shortcuts_blocked)
         self._capture.set_capturing(window.capture_waits or window.capture.is_active)
+
+    @Slot(str, object)
+    def _insert(self, text: str, source: Source) -> None:
+        # The last one may still wait before it gives the clipboard back.
+        self._insertion.stop()
+        # Otherwise the selection would count as the earlier content of the clipboard.
+        self._selection.finish_clipboard()
+        self._insertion.start(text, source)
+        self._window_changed()
 
     @Slot()
     def _showing_changed(self) -> None:
@@ -71,5 +92,6 @@ class Shortcuts(QObject):
 
     @Slot()
     def stop(self) -> None:
+        self._insertion.stop()
         self._selection.stop()
         self._capture.stop()

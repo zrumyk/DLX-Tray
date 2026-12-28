@@ -5,6 +5,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from os import getpid
 from pathlib import Path
 from threading import Event
 from unittest.mock import Mock
@@ -96,7 +97,6 @@ def desk(monkeypatch: pytest.MonkeyPatch, qapp: QApplication) -> Desk:
     monkeypatch.setattr(native, "pointer_used", desk.click)
     monkeypatch.setattr(native, "copy_selection", desk.request)
     monkeypatch.setattr(native, "clipboard_sequence", lambda: desk.number)
-    monkeypatch.setattr(native, "clipboard_belongs_to", lambda window: desk.owner == window)
     monkeypatch.setattr(native, "clipboard_comes_from", lambda window: desk.owner == window)
     monkeypatch.setattr(clipboard, "read_clipboard", desk.read)
     monkeypatch.setattr(clipboard, "give_back", desk.give_back)
@@ -153,7 +153,7 @@ def test_a_capture_gives_the_clipboard_back(
     with qtbot.waitSignal(hotkey.selection_ready, timeout=100) as ready:
         press(hotkey)
         run(hotkey, desk, 1)
-    assert ready.args == ["Selection"]
+    assert ready.args == ["Selection", native.Source(EDITOR, 0)]
     assert desk.requests == 2
     assert desk.returned == ["Earlier"] and desk.text == "Earlier"
     # Nothing is held any more.
@@ -499,3 +499,13 @@ def test_an_own_window_is_part_of_its_app(monkeypatch: pytest.MonkeyPatch) -> No
     assert not native.clipboard_comes_from(1)
     monkeypatch.setattr(native._user32, "GetClipboardOwner", lambda: None)
     assert not native.clipboard_comes_from(1)
+
+
+def test_a_text_of_this_app_has_no_window_to_insert_into(
+    hotkey: SelectionHotkey, desk: Desk, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(native, "source_of", lambda window: native.Source(window, getpid()))
+    with qtbot.waitSignal(hotkey.selection_ready, timeout=100) as ready:
+        press(hotkey)
+        run(hotkey, desk, 1)
+    assert ready.args == ["Selection", None]

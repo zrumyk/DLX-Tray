@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Iterable
 from dataclasses import replace
+from os import getpid
 from time import monotonic
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
@@ -17,7 +18,8 @@ if sys.platform == "win32":
 
 
 class SelectionHotkey(QObject):
-    selection_ready = Signal(str)
+    # The text, and the window that it came from.
+    selection_ready = Signal(str, object)
     _activated = Signal(object, object)
 
     def __init__(self, parent: QObject | None = None) -> None:
@@ -81,6 +83,11 @@ class SelectionHotkey(QObject):
             self._hook.stop()
             self._hook = None
 
+    def finish_clipboard(self) -> None:
+        """Give the clipboard back now, because somebody else is about to use it."""
+        self._clear()
+        self._keeper.stop()
+
     def _input_serial(self) -> int:
         return self._hook.input_serial if self._hook is not None else -1
 
@@ -140,7 +147,7 @@ class SelectionHotkey(QObject):
             return
 
         sequence = native.clipboard_sequence()
-        if not sequence or not native.clipboard_belongs_to(capture.window):
+        if not sequence or not native.clipboard_comes_from(capture.window):
             return
         # A clipboard update can arrive before Windows renders the selected text.
         if sequence == capture.sequence and self._clipboard_updates == capture.clipboard_updates:
@@ -149,7 +156,7 @@ class SelectionHotkey(QObject):
         if (
             sequence != capture.sequence
             and native.clipboard_sequence() == sequence
-            and native.clipboard_belongs_to(capture.window)
+            and native.clipboard_comes_from(capture.window)
             and self._is_current(capture)
             and text.strip()
         ):
@@ -179,7 +186,9 @@ class SelectionHotkey(QObject):
             matches = text == self._first
             self._clear()
             if matches:
-                self.selection_ready.emit(text)
+                source = native.source_of(capture.window)
+                # A text of this app has no other program to go back to.
+                self.selection_ready.emit(text, source if source.process != getpid() else None)
         else:
             self._first = text
             self._capture = replace(capture, copy=True)

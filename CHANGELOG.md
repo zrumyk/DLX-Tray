@@ -10,6 +10,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **The popup has its own language.** The language you choose in the popup stays for the next texts and after a restart. Until you choose one, the popup follows the **Text** page, and an arrow beside the language takes it back there.
 - **Save a translation in the popup.** The star at the top of the popup keeps the translation in **Saved** and removes it again, also when the history is off.
 - **Open in Text.** The popup hands its text, translation, and languages over to the **Text** page. Nothing is sent again, and no Gemini key is needed. **Ctrl+Z** there brings back the text you were working on.
+- **Insert the translation instead of the selected text.** One button in the popup brings the window that the text came from back to the front and replaces the selection there, as plain text. **Ctrl+Z** there brings the original back, and the clipboard gets its earlier content back once the program has taken the translation.
+  If the window is closed, does not come to the front, or belongs to a program that runs as administrator, or if the program does not take the translation, the popup stays, says why, and leaves the translation in the clipboard, unless another program is using it.
 - **A second language on the Text page.** If your text is already in the target language, the page says so instead of only "Translation complete." One button translates it into your second language, the same one as in the popup, and makes that the target language. Nothing is sent before you press it. This also works with AI and while you type.
 
 ### Changed
@@ -17,6 +19,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - If the detected language does not fit into the first row of the popup, it stands in a line below.
 
 ### Fixed
+- The selection hotkey also accepts a copy from a part of the window that belongs to another process, as in apps that show their content with a built-in browser.
 - **The app no longer gets stuck when the update window does not appear.** Before, the update buttons did nothing then, and the app could not be closed. Now the app says so after 2 seconds, the buttons work again, and the log records what is known about the cause.
 
 ## [4.10.2] - 2026-12-28
