@@ -20,6 +20,10 @@ log = logging.getLogger(__name__)
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+# These keep the other threads of Python out. The system has thousands of threads to go through,
+# and a wait for Python after each one took 10 seconds beside a busy window.
+_quick_kernel32 = ctypes.PyDLL("kernel32")
+_quick_user32 = ctypes.PyDLL("user32")
 
 _window_proc = ctypes.WINFUNCTYPE(
     ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
@@ -120,14 +124,14 @@ _user32.GetClipboardOwner.restype = wintypes.HWND
 _user32.GetOpenClipboardWindow.restype = wintypes.HWND
 _user32.GetClipboardSequenceNumber.restype = wintypes.DWORD
 _user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
-_user32.GetGUIThreadInfo.argtypes = (wintypes.DWORD, ctypes.POINTER(_ThreadWindows))
+_quick_user32.GetGUIThreadInfo.argtypes = (wintypes.DWORD, ctypes.POINTER(_ThreadWindows))
 _kernel32.GetModuleHandleW.argtypes = (wintypes.LPCWSTR,)
 _kernel32.GetModuleHandleW.restype = wintypes.HMODULE
 _kernel32.GetCurrentThreadId.restype = wintypes.DWORD
 _kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
 _kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-_kernel32.Thread32First.argtypes = (wintypes.HANDLE, ctypes.POINTER(_ThreadEntry))
-_kernel32.Thread32Next.argtypes = (wintypes.HANDLE, ctypes.POINTER(_ThreadEntry))
+_quick_kernel32.Thread32First.argtypes = (wintypes.HANDLE, ctypes.POINTER(_ThreadEntry))
+_quick_kernel32.Thread32Next.argtypes = (wintypes.HANDLE, ctypes.POINTER(_ThreadEntry))
 _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
 _advapi32.OpenThreadWaitChainSession.argtypes = (wintypes.DWORD, wintypes.LPVOID)
 _advapi32.OpenThreadWaitChainSession.restype = wintypes.HANDLE
@@ -171,13 +175,13 @@ def _threads_with_messages(processes: set[int]) -> list[int]:
     windows = _ThreadWindows()
     windows.size = ctypes.sizeof(windows)
     try:
-        more = _kernel32.Thread32First(snapshot, ctypes.byref(entry))
+        more = _quick_kernel32.Thread32First(snapshot, ctypes.byref(entry))
         while more:
-            if entry.process in processes and _user32.GetGUIThreadInfo(
+            if entry.process in processes and _quick_user32.GetGUIThreadInfo(
                 entry.thread, ctypes.byref(windows)
             ):
                 found.append(entry.thread)
-            more = _kernel32.Thread32Next(snapshot, ctypes.byref(entry))
+            more = _quick_kernel32.Thread32Next(snapshot, ctypes.byref(entry))
     finally:
         _kernel32.CloseHandle(snapshot)
     return found
