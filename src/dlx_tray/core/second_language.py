@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Set as AbstractSet
+
 from dlx_tray.core.models import Language
 
 
@@ -15,8 +17,20 @@ def second_language(target: Language, chosen: Language | None) -> Language:
     )
 
 
-def is_already_in(target: Language, text: str, translation: str, detected: Language | None) -> bool:
-    """Whether the answer of a service shows that the text was in the target language."""
+def is_already_in(
+    target: Language,
+    text: str,
+    translation: str,
+    detected: Language | None,
+    translated_from: AbstractSet[Language] = frozenset(),
+) -> bool:
+    """Whether the answer of a service shows that the text was in the target language.
+
+    ``detected`` is the language of the first part. A text with changed parts in another language
+    needed its translation.
+    """
+    if any(language.base is not target.base for language in translated_from):
+        return False
 
     def is_unchanged() -> bool:
         return translation.split() == text.split()

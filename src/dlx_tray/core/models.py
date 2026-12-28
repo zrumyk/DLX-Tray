@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal
 
@@ -236,6 +236,17 @@ class TranslationResult:
     ai_cache_epoch: str | None = None
     # Whether DLX got the text with glossary terms in it.
     has_terms: bool = False
+    # The languages of the parts that the answer changed.
+    translated_from: frozenset[Language] = field(default=frozenset(), compare=False)
+
+
+def translated_languages(parts: Iterable[tuple[str, TranslationResult]]) -> frozenset[Language]:
+    """The detected languages of the parts whose translation differs from the source."""
+    return frozenset(
+        result.detected_source
+        for source, result in parts
+        if result.detected_source is not None and result.text.split() != source.split()
+    )
 
 
 @dataclass(frozen=True, slots=True)

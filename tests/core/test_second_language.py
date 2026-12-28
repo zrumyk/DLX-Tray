@@ -2,7 +2,7 @@
 
 import pytest
 
-from dlx_tray.core.models import Language
+from dlx_tray.core.models import Language, TranslationResult, translated_languages
 from dlx_tray.core.second_language import is_already_in, second_language
 
 
@@ -48,3 +48,20 @@ def test_the_answer_shows_whether_the_text_needed_none(
 ) -> None:
     answer = "Other words" if changed else "Some\u00a0words\n"
     assert is_already_in(target, "Some words", answer, detected) is expected
+
+
+def test_a_text_with_translated_parts_needed_its_translation() -> None:
+    uk, en = Language.UK, Language.EN
+    # The first part names Ukrainian, but others were translated.
+    assert not is_already_in(uk, "Порт one", "Порт один", uk, {en})
+    assert is_already_in(uk, "Порт тут", "Порт там", uk, {uk})
+    assert is_already_in(Language.EN_US, "colour", "color", en, {en})
+
+
+def test_only_changed_parts_count() -> None:
+    answers = [
+        ("Port", TranslationResult("Port", Language.EN, "dlx")),
+        ("Hafen", TranslationResult("Порт", Language.DE, "dlx")),
+        ("harbour", TranslationResult("Гавань", None, "dlx")),
+    ]
+    assert translated_languages(answers) == {Language.DE}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, Qt, Signal, Slot
 
 from dlx_tray.core.models import Language
 from dlx_tray.core.second_language import second_language
@@ -36,7 +36,10 @@ class SecondLanguage(QObject):
         self._translate = translate
         self._chosen: Callable[[], Language | None] = lambda: None
         automatic.translated.connect(self._show_outcome)
-        translation.state_changed.connect(self._drop_outcome)
+        # An edit first changes the text and then starts the pause of the translation while typing.
+        later = Qt.ConnectionType.QueuedConnection
+        translation.state_changed.connect(self._drop_outcome, later)
+        automatic.changed.connect(self._drop_outcome, later)
         translation.state_changed.connect(self.changed)
 
     def set_choice(self, chosen: Callable[[], Language | None]) -> None:
@@ -71,10 +74,13 @@ class SecondLanguage(QObject):
     def _show_outcome(self) -> None:
         """Name the reason also after a translation while typing, which has no other outcome."""
         translation = self._translation
-        if self.is_offered and translation.shows_text:
+        offered = self.is_offered and translation.shows_text
+        if offered and self._status.message == translation.already_text:
+            return
+        self._status.drop_outcome()
+        # A message about something else stays.
+        if offered and not self._status.message:
             translation.message_changed.emit(translation.outcome_text)
-        else:
-            self._status.drop_outcome()
 
     @Slot()
     def _drop_outcome(self) -> None:
@@ -82,6 +88,6 @@ class SecondLanguage(QObject):
         translation = self._translation
         if self.is_offered or self._status.message != translation.already_text:
             return
-        # The next answer is near, and a screen reader would hear the same words after each pause.
-        if not (self._automatic.enabled and translation.has_source):
+        # Until the next answer the words stay, or a screen reader would hear them after each pause.
+        if not self._automatic.expects_answer:
             self._status.drop_outcome()

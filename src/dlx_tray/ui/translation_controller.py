@@ -544,6 +544,7 @@ class TranslationController(QObject):
         cost: JobCost | None = None,
         options: TranslationOptions | None = None,
         detected: Language | None = None,
+        translated_from: frozenset[Language] = frozenset(),
     ) -> None:
         source, target = self.languages
         document = self.source_document if document is None else document
@@ -557,7 +558,7 @@ class TranslationController(QObject):
             detected = source
         # A text without words went to no service.
         self._already_in[document] = bool(provider) and is_already_in(
-            target, source_text, target_text, detected
+            target, source_text, target_text, detected, translated_from
         )
         self._hinted[document] = made_with.glossaries if made_with is not None else ()
         self._translated[document] = Translation(
@@ -592,6 +593,7 @@ class TranslationController(QObject):
             missing_terms=missing_terms,
             made_with=MadeWith(glossaries, typing=True),
             detected=result.detected_source,
+            translated_from=result.translated_from,
         )
         detected = result.detected_source
         if self.source_language != Language.AUTO or detected is None or not detected.can_be_target:
@@ -1021,6 +1023,7 @@ class TranslationController(QObject):
                 cost=cost,
                 options=options,
                 detected=result.detected_source,
+                translated_from=result.translated_from,
             )
         elif cost is not None:
             self._partly[self.source_document] = self.languages
@@ -1124,6 +1127,7 @@ class TranslationController(QObject):
                 cost=self.job_cost,
                 options=self.running_options,
                 detected=result.detected_source,
+                translated_from=result.translated_from,
             )
 
     def glossaries_of(self, result: JobResult) -> MadeWith | None:

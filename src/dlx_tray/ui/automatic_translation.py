@@ -184,6 +184,16 @@ class AutomaticTranslation(QObject):
         return self._state or ("outdated" if self._is_idle else "")
 
     @property
+    def expects_answer(self) -> bool:
+        """Whether a translation of the present text comes without the user."""
+        return (
+            self.enabled
+            and self._make_request is not None
+            and self._state in ("", "translating")
+            and (self._typing.isActive() or self._waiting or self._request is not None)
+        )
+
+    @property
     def _is_idle(self) -> bool:
         """Whether a text without its translation waits for the user."""
         return not (

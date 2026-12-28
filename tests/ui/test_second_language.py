@@ -3,7 +3,7 @@
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from threading import Event
-from typing import cast
+from typing import Any, cast
 from unittest.mock import Mock
 
 import httpx
@@ -20,11 +20,12 @@ from tests.ui.conftest import RunShell
 from tests.ui.qml_view import click, item, open_page, result, use_ai, write
 
 from dlx_tray.config import Settings, UiLanguage
-from dlx_tray.core.models import Formality, Language, TranslationResult
+from dlx_tray.core.models import Formality, Language, RateLimitedError, TranslationResult
 from dlx_tray.core.pipeline import TranslationJob
 from dlx_tray.core.single_request import SingleRequest
 from dlx_tray.providers.deeplx import DeeplxTranslator
 from dlx_tray.providers.gemini_usage import GeminiLimits
+from dlx_tray.services.cache import TranslationCache
 from dlx_tray.services.history import HistoryStore
 from dlx_tray.ui.localization import interface_language
 from dlx_tray.ui.shell import Shell
@@ -171,15 +172,19 @@ def test_a_text_without_words_is_not_in_a_language(shell: Shell) -> None:
     assert not _offered(shell)
 
 
-def test_the_words_belong_to_this_text_and_language(shell: Shell, translate: Translate) -> None:
+def test_the_words_belong_to_this_text_and_language(
+    shell: Shell, translate: Translate, qtbot: QtBot
+) -> None:
     translate()
     shell.translation.choose_target("DE")
-    assert not _offered(shell) and shell.status.text == "DLX ready"
+    assert not _offered(shell)
+    qtbot.waitUntil(lambda: shell.status.text == "DLX ready")
     shell.translation.choose_target("UK")
     assert _offered(shell)
     translate()
     write(shell, "Інший текст")
-    assert not _offered(shell) and shell.status.text == "DLX ready"
+    assert not _offered(shell)
+    qtbot.waitUntil(lambda: shell.status.text == "DLX ready")
 
 
 def test_without_a_connection_the_button_waits(
@@ -233,7 +238,86 @@ def test_translation_while_typing_asks_only_after_the_click(
     shell.translation.choose_target("UK")
     qtbot.waitUntil(lambda: _offered(shell))
     shell.clear_source()
-    assert not _offered(shell) and shell.status.text == "DLX ready"
+    assert not _offered(shell)
+    qtbot.waitUntil(lambda: shell.status.text == "DLX ready")
+
+
+@pytest.mark.parametrize("end", ["failed", "too_long", "stopped", "off", "disconnected"])
+def test_the_words_go_if_no_answer_to_the_new_text_comes(
+    shell: Shell, qtbot: QtBot, translate: Translate, end: str
+) -> None:
+    echo = Echo()
+    shell.set_dlx_connection("DLX ready", TranslationJob(translator=echo, request_delay=0))
+    shell.automatic._typing.setInterval(30)
+    shell.automatic.set_connection(SingleRequest(cast(DeeplxTranslator, echo)))
+    shell.automatic.set_enabled(True)
+    write(shell, TEXT)
+    qtbot.waitUntil(lambda: _offered(shell))
+    if end == "failed":
+        echo.translate = Mock(side_effect=RuntimeError)
+    elif end == "stopped":
+        echo.translate = Mock(side_effect=RateLimitedError("invented", retry_after=0.05))
+    elif end == "disconnected":
+        shell.automatic.set_connection(None)
+        shell.set_dlx_connection("DLX is unavailable")
+        assert shell.status.text == ALREADY
+    elif end == "off":
+        shell.automatic._typing.setInterval(60_000)
+    write(shell, "The harbour is empty." * (1_000 if end == "too_long" else 1))
+    if end == "off":
+        qtbot.wait(20)
+        assert shell.status.message == ALREADY
+        shell.automatic.set_enabled(False)
+    qtbot.waitUntil(lambda: shell.status.message == "")
+    if end in ("failed", "too_long", "stopped"):
+        qtbot.waitUntil(lambda: shell.automatic.state == end)
+
+
+@pytest.mark.parametrize("typing", [False, True])
+def test_a_text_with_translated_parts_is_not_called_ready(
+    shell: Shell, qtbot: QtBot, translate: Translate, tmp_path: Path, typing: bool
+) -> None:
+    class Mixed(Echo):
+        """Name the language of every request by itself, as DLX does."""
+
+        def translate(self, texts: Sequence[str], *args: Any, **options: Any) -> Any:
+            english = "harbour" in texts[0]
+            self.detected = Language.EN if english else Language.UK
+            return super().translate(texts, *args, **options)
+
+    mixed = Mixed()
+    # Short lines go together, so each language needs a part of its own.
+    first = TEXT * 90 + "\n"
+    if not typing:
+        translate(mixed, first + "\n".join(f"The harbour {n}. " * 80 for n in range(9)))
+        assert len({text for text, _source, _target in mixed.asked}) > 2
+    else:
+        cache = TranslationCache(tmp_path / "cache.db")
+        shell.set_dlx_connection("DLX ready", TranslationJob(translator=mixed))
+        shell.automatic._typing.setInterval(30)
+        shell.automatic.set_connection(SingleRequest(cast(DeeplxTranslator, mixed), cache=cache))
+        shell.automatic.set_enabled(True)
+        write(shell, TEXT)
+        qtbot.waitUntil(lambda: _offered(shell))
+        # The first paragraph comes from the cache, so only the new one is asked for.
+        write(shell, f"{TEXT}\n\nThe harbour is empty.")
+        qtbot.waitUntil(lambda: shell.automatic.state == "current")
+    assert shell.translation.detected_source is Language.UK
+    assert not _offered(shell) and shell.status.message != ALREADY
+
+
+def test_an_answer_while_typing_leaves_another_message(
+    shell: Shell, qtbot: QtBot, translate: Translate
+) -> None:
+    echo = Echo()
+    shell.set_dlx_connection("DLX ready", TranslationJob(translator=echo, request_delay=0))
+    shell.automatic._typing.setInterval(30)
+    shell.automatic.set_connection(SingleRequest(cast(DeeplxTranslator, echo)))
+    shell.automatic.set_enabled(True)
+    write(shell, TEXT)
+    shell.show_message("Another message")
+    qtbot.waitUntil(lambda: _offered(shell))
+    assert shell.status.message == "Another message"
 
 
 def test_an_answer_behind_another_page_leaves_its_status(
@@ -290,7 +374,8 @@ def test_ai_names_its_price_before_the_click(shell: Shell, qtbot: QtBot, tmp_pat
     assert item(shell, BUTTON).property("leadsToAi")
     # The other sheet has no translation yet, and this one keeps its words.
     use_ai(shell, False)
-    assert not _offered(shell) and shell.status.message == ""
+    assert not _offered(shell)
+    qtbot.waitUntil(lambda: shell.status.message == "")
     use_ai(shell)
     assert _offered(shell) and targets == ["UK"]
     click(shell, BUTTON)
@@ -345,7 +430,7 @@ def test_the_smallest_window_has_room_for_the_longest_name(
         assert button.mapToItem(note, QPointF(0, button.height())).y() <= note.height()
         copy = item(shell, "copy_result")
         assert note.mapToScene(QPointF(0, note.height())).y() <= copy.mapToScene(QPointF()).y()
-        # At least two lines of the translation stay in sight.
+        # At least two lines of the translation stay in sight while no notes of AI stand below.
         assert item(shell, "result_pane").height() >= 60
         shell.second.set_choice(lambda: Language.DE)
         shell.window.resize(2000, 640)
