@@ -112,7 +112,7 @@ class ClipboardKeeper(QObject):
         else:
             self.observe()
         if self._content is not None and native.clipboard_sequence() == self._sequence:
-            if self._content.missing:
+            if self._content.missing and not (self._awaited or self._has_copy):
                 log.warning("Could not keep %s formats of the clipboard", self._content.missing)
             return True
         # Something new came before the first copy, so this is what has to be kept.
@@ -165,7 +165,12 @@ class ClipboardKeeper(QObject):
         while self._content is not None and self._has_copy and monotonic() < limit:
             self._begin_return()
             self._end_return()
-            sleep(0.01)
+            if self._has_copy:
+                # Another program was faster or has the clipboard open.
+                sleep(0.01)
+                self.observe()
+        if self._has_copy:
+            log.warning("Could not give the clipboard its earlier content back")
         self._forget()
 
     def _forget(self) -> None:

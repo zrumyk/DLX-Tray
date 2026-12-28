@@ -374,6 +374,7 @@ def test_an_app_that_hangs_does_not_stop_the_window(
     assert waiting is not None
     # These return although the other app still holds the thread.
     keeper._step()
+    assert keeper._return is waiting and keeper._content is not None
     hotkey._hook = None
     hotkey.stop()
     assert waiting.thread.is_alive() and keeper._content is None
@@ -397,6 +398,46 @@ def test_a_given_up_capture_ends_the_reading(
     assert hotkey._capture is None and reading.is_cancelled is True
 
 
+def test_the_end_of_the_app_leaves_a_copy_of_the_user(
+    hotkey: SelectionHotkey, desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+
+    def give_back(
+        content: "clipboard.ClipboardContent", number: int
+    ) -> "tuple[clipboard.GiveBack, int]":
+        nonlocal calls
+        calls += 1
+        desk.copy("Copied by the user", OTHER_APP)
+        return desk.give_back(content, number)
+
+    monkeypatch.setattr(clipboard, "give_back", give_back)
+    press(hotkey)
+    poll_until_copied(hotkey, desk, 2)
+    hotkey._keeper.stop()
+    # The first look at the new number is enough.
+    assert calls == 1 and desk.text == "Copied by the user"
+
+
+def test_a_busy_clipboard_at_the_end_is_logged(
+    hotkey: SelectionHotkey,
+    desk: Desk,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    press(hotkey)
+    poll_until_copied(hotkey, desk, 2)
+    desk.is_open = True
+
+    def later(seconds: float) -> None:
+        desk.now += seconds
+
+    monkeypatch.setattr(clipboard_keeper, "sleep", later)
+    hotkey._keeper.stop()
+    assert "Could not give the clipboard its earlier content back" in caplog.messages
+    assert hotkey._keeper._content is None
+
+
 def test_a_format_that_cannot_be_kept_is_logged(
     hotkey: SelectionHotkey,
     desk: Desk,
@@ -406,7 +447,7 @@ def test_a_format_that_cannot_be_kept_is_logged(
     content = clipboard.ClipboardContent(((16, b"1"),), 1, missing=1)
     monkeypatch.setattr(clipboard, "read_clipboard", lambda _cancelled: content)
     press(hotkey)
-    poll_until_copied(hotkey, desk)
+    poll_until_copied(hotkey, desk, 2)
     assert [record.getMessage() for record in caplog.records] == [
         "Could not keep 1 formats of the clipboard"
     ]
