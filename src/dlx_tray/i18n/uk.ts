@@ -3371,6 +3371,10 @@
         <translation>Мова перекладу</translation>
     </message>
     <message>
+        <source>Back to the language of the Text page: %1</source>
+        <translation>Повернути мову сторінки «Текст»: %1</translation>
+    </message>
+    <message>
         <source>Detected: %1</source>
         <translation>Визначено мову: %1</translation>
     </message>

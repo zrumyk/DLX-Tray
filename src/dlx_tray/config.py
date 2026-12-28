@@ -251,6 +251,8 @@ class Settings(BaseSettings):
     check_updates: bool = True
     # The target over the screen. Until the first choice there it follows the Text page.
     screen_lang: Language | None = None
+    # The target of the popup. Until the first choice there it follows the Text page.
+    popup_lang: Language | None = None
     # Where the popup sends a text that is already in the target language. At first English.
     second_lang: Language | None = None
     # The language of the text over the screen. At first it is the one of the Images page.
@@ -350,6 +352,7 @@ class Settings(BaseSettings):
         "image_lang",
         "screen_lang",
         "screen_source_lang",
+        "popup_lang",
         "second_lang",
         mode="before",
     )
@@ -369,7 +372,7 @@ class Settings(BaseSettings):
             raise ValueError("Regional language variants are valid only as targets")
         return value
 
-    @field_validator("target_lang", "screen_lang", "second_lang")
+    @field_validator("target_lang", "screen_lang", "popup_lang", "second_lang")
     @classmethod
     def _validate_target(cls, value: Language | None) -> Language | None:
         if value is not None and not value.can_be_target:

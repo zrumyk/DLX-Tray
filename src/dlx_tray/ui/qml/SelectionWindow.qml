@@ -15,6 +15,7 @@ Window {
     readonly property int mostHeight: 420
     readonly property real wantedHeight: Math.min(mostHeight, body.implicitHeight)
     property Item resting: closeButton
+    readonly property string detected: controller.detected_name && !controller.is_redirected ? qsTr("Detected: %1").arg(controller.detected_name) : ""
     onWantedHeightChanged: if (visible) frame.fit()
 
     width: 460
@@ -89,14 +90,42 @@ Window {
                     most: root.width * 0.6
                     onChosen: code => root.controller.choose_language(code)
                 }
-                ElidedText {
+                // Only while the popup has a language of its own, so it also shows that.
+                ActionButton {
+                    objectName: "selection_follow"
+                    visible: root.controller.has_own_language
+                    quiet: true
+                    implicitWidth: 34
+                    horizontalPadding: 9
+                    glyph: "\uE7A7"
+                    glyphColor: Theme.accent
+                    hint: qsTr("Back to the language of the Text page: %1").arg(root.controller.page_language_name)
+                    onClicked: {
+                        // The button goes away, so the focus must not stay in it.
+                        body.forceActiveFocus();
+                        root.controller.follow_page();
+                        if (pane.visible)
+                            pane.takeFocus();
+                    }
+                }
+                ThemedText {
+                    id: source
                     objectName: "selection_source"
                     Layout.fillWidth: true
-                    text: root.controller.detected_name && !root.controller.is_redirected ? qsTr("Detected: %1").arg(root.controller.detected_name) : ""
+                    // Without the room for it the line below takes it.
+                    readonly property bool fits: Math.ceil(sentence.advanceWidth) < width
+
+                    text: fits ? root.detected : ""
                     color: Theme.muted
                     font.pixelSize: Theme.noteText
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
+
+                    TextMetrics {
+                        id: sentence
+                        font: source.font
+                        text: root.detected
+                    }
                 }
                 ActionButton {
                     id: closeButton
@@ -114,6 +143,19 @@ Window {
                     }
                 }
             }
+        }
+        ThemedText {
+            objectName: "selection_source_below"
+            visible: root.detected && !source.fits
+            Layout.fillWidth: true
+            Layout.leftMargin: Theme.gapLarge
+            Layout.rightMargin: Theme.gapLarge
+            text: root.detected
+            color: Theme.muted
+            font.pixelSize: Theme.noteText
+            wrapMode: Text.Wrap
+            Accessible.role: Accessible.StaticText
+            Accessible.name: text
         }
         RowLayout {
             visible: root.controller.is_redirected

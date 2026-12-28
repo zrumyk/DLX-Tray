@@ -285,6 +285,7 @@ def _run_window(
             cooldown_deadline=cooldown_deadline,
             can_open_in_ai=lambda: gemini is not None,
             dlx_comes_back=dlx_comes_back,
+            own_language=lambda: settings.popup_lang,
             second_language=lambda: settings.second_lang,
         )
     )
@@ -496,7 +497,7 @@ def _run_window(
 
     window.glossary.choice_changed.connect(save_glossary_choice)
 
-    def save_language(name: str, language: Language) -> None:
+    def save_language(name: str, language: Language | None) -> None:
         updated = settings.model_copy(update={name: language})
         try:
             updated.save(changes_from=settings)
@@ -505,6 +506,7 @@ def _run_window(
             window.show_message(QCoreApplication.translate("Startup", "Could not save settings."))
         setattr(settings, name, language)
 
+    window.popup.own_chosen.connect(partial(save_language, "popup_lang"))
     window.popup.second_chosen.connect(partial(save_language, "second_lang"))
     window.screen_translation.target_chosen.connect(partial(save_language, "screen_lang"))
     window.screen_translation.source_chosen.connect(partial(save_language, "screen_source_lang"))

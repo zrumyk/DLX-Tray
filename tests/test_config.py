@@ -447,9 +447,16 @@ def test_a_damaged_list_of_apps_does_not_stop_the_start(
     assert Settings.model_validate({"ignored_apps": saved}).ignored_apps == expected
 
 
-def test_the_apps_and_the_second_language_are_in_a_backup() -> None:
-    data: dict[str, object] = {"ignored_apps": ["game.exe"], "second_lang": "DE"}
+def test_the_apps_and_the_languages_of_the_popup_are_in_a_backup() -> None:
+    data: dict[str, object] = {
+        "ignored_apps": ["game.exe"],
+        "second_lang": "DE",
+        "popup_lang": "PL",
+    }
     assert portable_preferences(data) == data
+    # A backup of an earlier version, and one with a language that nobody can translate into.
+    assert Settings.model_validate(portable_preferences({"second_lang": "DE"})).popup_lang is None
+    assert portable_preferences({"theme": "dark", "popup_lang": "AUTO"}) == {"theme": "dark"}
 
 
 def test_the_apps_can_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -300,11 +300,12 @@ def test_exit_closes_the_popup(shell: Shell, qtbot: QtBot) -> None:
         lambda: "Starting DLX…",
         shell.target_languages,
         shell,
+        page_language=lambda: Language.UK,
         cooldown_deadline=lambda: 0.0,
         can_open_in_ai=lambda: False,
         dlx_comes_back=lambda: False,
     )
-    popup.translate("Text", Language.UK, Language.EN_US)
+    popup.translate("Text", None, None)
     shell.popup.show(popup)
     assert shell.popup.view is not None and shell.popup.view.window.isVisible()
     with qtbot.waitSignal(shell.closed):

@@ -127,8 +127,9 @@ Select text in another Windows app and press **Ctrl+C** twice quickly to transla
 The shortcut copies the selection to the clipboard and translates it through DLX. The popup opens beside
 the pointer, and the main window stays usable.
 
-- The language of the text is detected. The translation goes into the target language of the main window. Choose another
-  one at the top of the popup to translate the same text again.
+- The language of the text is detected. The translation goes into the target language of the **Text** page. Choose another
+  one at the top of the popup to translate the same text again. The popup keeps it for the next texts and after a
+  restart. The arrow beside it, which appears then, goes back to the language of the **Text** page.
 - A text that is already in the target language goes to your second language, which takes two requests to DLX. At first
   that is English, or Ukrainian if English is the target. Choose another one in the popup, and it stays.
 - While DLX starts or comes back, the text waits in the popup and is translated by itself when DLX is ready.
