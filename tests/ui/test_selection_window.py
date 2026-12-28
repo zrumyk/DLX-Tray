@@ -1411,13 +1411,16 @@ def test_a_star_that_cannot_be_stored_says_so(
 ) -> None:
     popup = show(_Scripted(lambda: "Привіт"))
     _finish(shell, popup, qtbot)
+    problems: list[str] = []
+    popup.announced.connect(problems.append)
     with monkeypatch.context() as patch:
         patch.setattr(SavedStore, "add", Mock(side_effect=OSError("disk")))
-        _press(shell, "selection_star")
-        _wait_for_star(shell, qtbot)
-    assert _part(shell, "selection_problem").property("text") == (
-        "Could not change the saved translations."
-    )
+        for _ in range(2):
+            _press(shell, "selection_star")
+            _wait_for_star(shell, qtbot)
+    problem = "Could not change the saved translations."
+    assert _part(shell, "selection_problem").property("text") == problem
+    assert problems == [problem] * 2
     assert not popup.is_starred and popup.can_open_in_text
     _press(shell, "selection_star")
     _wait_for_star(shell, qtbot)

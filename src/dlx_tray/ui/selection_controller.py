@@ -230,10 +230,10 @@ class SelectionController(QObject):
         wanted, self._starring = self._starring, None
         if self.is_starred is not wanted:
             self._star_problem = message
-            self._show(message, "problem")
-            return
-        if self._message == self._star_problem:
+            self._show(message, "problem", announce=False)
+        elif self._message == self._star_problem:
             self._show(self.tr("Translation complete."), "done", announce=False)
+        # Every press gets an answer, also the same one again.
         self.announced.emit(message)
 
     @Slot()

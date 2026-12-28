@@ -2279,7 +2279,7 @@ class Shell(QObject):
             return
         # The page has its own switch, so it has to be open first.
         self.page_requested.emit("text")
-        # DLX belongs to the standard sheet. The one of AI stays with its text.
+        # DLX belongs to the standard sheet.
         self.tools.set_ai_mode(False)
         self.translation.show_translation(
             selection.translation, selection.result, selection.glossaries
