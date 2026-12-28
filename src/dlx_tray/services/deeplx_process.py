@@ -140,10 +140,11 @@ class DLXProcess:
         """Ask the server itself for a sign of life. This sends nothing to DeepL."""
         with httpx.Client(trust_env=False) as client:  # trust_env: see ADR-017
             try:
-                client.get(self.base_url + "/", timeout=timeout)
+                # The body does not matter, not even a broken one.
+                with client.stream("GET", self.base_url + "/", timeout=timeout):
+                    return True
             except httpx.TransportError:
                 return False
-        return True
 
     def start(self) -> None:
         """Spawn DLX and wait until ``GET /`` answers 200.
@@ -174,16 +175,21 @@ class DLXProcess:
         """Terminate DLX if it runs. Safe to call more than once."""
         process, job = self._process, self._job
         self._process, self._job = None, None
-        if process is not None and process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=STOP_TIMEOUT)
-            except subprocess.TimeoutExpired:  # pragma: no cover - TerminateProcess is immediate
-                process.kill()
-                process.wait(timeout=STOP_TIMEOUT)
-            log.info("DLX stopped (pid %s)", process.pid)
-        if job is not None:
-            job.close()
+        try:
+            if process is not None and process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=STOP_TIMEOUT)
+                except (
+                    subprocess.TimeoutExpired
+                ):  # pragma: no cover - TerminateProcess is immediate
+                    process.kill()
+                    process.wait(timeout=STOP_TIMEOUT)
+                log.info("DLX stopped (pid %s)", process.pid)
+        finally:
+            # This also ends a process that could not be terminated.
+            if job is not None:
+                job.close()
 
     def __enter__(self) -> Self:
         self.start()

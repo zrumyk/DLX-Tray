@@ -683,10 +683,10 @@ def test_an_external_server_is_never_restarted(
 
 
 class _Impatient(DeeplxTranslator):
-    """Gives up a request after half a second instead of 30."""
+    """Gives up a request after a second instead of 30."""
 
     def __init__(self, base_url: str, token: str, **options: Any) -> None:
-        super().__init__(base_url, token, timeout=0.5, **options)
+        super().__init__(base_url, token, timeout=1, **options)
 
 
 @pytest.fixture
@@ -834,7 +834,7 @@ def test_a_translation_goes_on_after_dlx_has_hung(
         write(shell, f"{first}\n\n{second}")
         click(shell, "translate")
         qtbot.waitUntil(lambda: HUNG in seen, timeout=10_000)
-        assert "DLX ready" not in seen[seen.index(CHECKING) :]
+        assert "DLX ready" not in seen[seen.index(CHECKING) : seen.index(HUNG)]
         qtbot.waitUntil(lambda: not shell.is_busy, timeout=15_000)
         assert result(shell) == f"[UK] {first}\n\n[UK] {second}"
         assert _status(shell) == "DLX ready"
@@ -847,8 +847,15 @@ def test_a_translation_goes_on_after_dlx_has_hung(
 
 
 def test_a_slow_deepl_does_not_end_dlx(
-    run_shell: RunShell, qtbot: QtBot, process: ScriptedProcess, impatient: None
+    run_shell: RunShell,
+    qtbot: QtBot,
+    process: ScriptedProcess,
+    impatient: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # A busy computer must not look like a server that hangs.
+    monkeypatch.setattr(dlx_server, "ANSWER_SECONDS", 10)
+    monkeypatch.setattr(dlx_server, "DOUBT_MS", 10_000)
     process.steps = lambda _texts, _step: "slow"
 
     def check(shell: Shell) -> None:

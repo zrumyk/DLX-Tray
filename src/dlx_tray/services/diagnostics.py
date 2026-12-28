@@ -79,6 +79,7 @@ _SAFE_MESSAGES = re.compile(
 # These messages name an exception type. A type outside _ERROR_NAMES is redacted on its own.
 _ERROR_MESSAGES = re.compile(
     r"(?:DLX unreachable: "
+    r"|Could not end DLX: "
     r"|Could not initialize single-instance control: "
     r"|(?:Translation provider (?:dlx|deepl|cloud_ai) failed"
     r"|Translation failed for chunk \d+"

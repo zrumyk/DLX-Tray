@@ -72,7 +72,7 @@ class _Question(QThread):
         try:
             # This can take seconds.
             self._process.stop()
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except (OSError, subprocess.SubprocessError) as exc:
             log.warning("Could not end DLX: %s", type(exc).__name__)
 
 

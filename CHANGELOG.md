@@ -7,7 +7,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
-- **DLX that hangs is started again.** If a translation gets no answer, the app asks DLX on your computer for a sign of life. If there is none within 5 seconds, it starts DLX again, and the translation goes on after its finished part. If only DeepL is slow, DLX is left alone.
+- **DLX that hangs is started again.** If a translation gets no answer, the app asks DLX on your computer for a sign of life. If there is none within 5 seconds, it starts DLX again, and the translation goes on after its finished part while it has retries left. If only DeepL is slow, DLX is left alone.
 
 ## [4.10.1] - 2026-12-27
 

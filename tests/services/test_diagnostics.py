@@ -125,6 +125,7 @@ def test_report_names_every_project_error(tmp_path: Path) -> None:
         "Could not load the Ukrainian Qt catalog",
         "Could not restore the previous Gemini keys",
         "DLX unreachable: ConnectError",
+        "Could not end DLX: PermissionError",
         "DLX ended by itself",
         "DLX does not answer any more",
         "DLX answers, so only the translation is slow",

@@ -12,6 +12,7 @@ import sys
 import time
 from pathlib import Path
 from time import monotonic
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -250,6 +251,31 @@ def test_no_answer_times_out_and_kills_the_child(
     assert pidfile.is_file()
     # The fake's own pid may be a grandchild (venv launcher); the Job Object kills it too.
     assert wait_until(lambda: not pid_alive(int(pidfile.read_text(encoding="ascii"))))
+
+
+def test_a_broken_answer_is_a_sign_of_life(monkeypatch: pytest.MonkeyPatch) -> None:
+    process = Mock(spec=DLXProcess)
+    process.base_url = "http://127.0.0.1:1"
+    broken = httpx.Response(
+        500, headers={"Content-Encoding": "gzip"}, stream=httpx.ByteStream(b"x")
+    )
+    transport = httpx.MockTransport(lambda _request: broken)
+    client = httpx.Client(transport=transport)
+    monkeypatch.setattr(deeplx_process.httpx, "Client", lambda **_options: client)
+    assert DLXProcess.is_answering(process, 1)
+
+
+def test_a_process_that_cannot_be_terminated_ends_with_its_job(
+    fake_mode: pytest.MonkeyPatch,
+) -> None:
+    process = DLXProcess(FAKE_COMMAND, startup_timeout=15)
+    process.start()
+    pid, child = process.pid, process._process
+    assert pid is not None and child is not None
+    fake_mode.setattr(child, "terminate", Mock(side_effect=PermissionError))
+    with pytest.raises(PermissionError):
+        process.stop()
+    assert wait_until(lambda: not pid_alive(pid))
 
 
 def test_a_sign_of_life_needs_a_server_that_answers() -> None:
