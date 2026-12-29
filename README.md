@@ -25,6 +25,8 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
   shortcut (`Ctrl+C` twice by default, or `Ctrl+Shift+<letter>`).
   The popup opens beside the pointer and uses DLX. A text that is already in the target language goes to your second language.
   Insert the translation instead of the selected text, keep it with the star, or open it on the **Text** page.
+- If a text on the **Text** page is already in the target language, the page says so and offers your second language.
+  Nothing more is sent before you press the button.
 - Pause the shortcuts from the tray icon, and choose apps in which they do nothing.
 - Translate text on the screen in its place: press `Ctrl+Shift+Y` and select an area. The language of the text is found
   among 30, and you can choose it. The recognised text goes to DLX at once, unless the app is not sure about its language. PNG, JPG, and BMP images can be opened, dropped, or pasted, and nothing is sent before **Translate**. Their
@@ -136,8 +138,8 @@ the pointer, and the main window stays usable.
 - While DLX starts or comes back, the text waits in the popup and is translated by itself when DLX is ready.
 - The star keeps the translation in **Saved**, also when the history is off. Press it again to remove the translation.
 - **Insert** replaces the selected text in the window it came from with the translation, without formatting. **Ctrl+Z** there brings the
-  original back. If that does not work, for example because the window is closed or its program runs as administrator, the popup says why, and the
-  translation is in the clipboard.
+  original back. If the program does not take the translation, for example because the window is closed or its program runs as administrator, the popup says why, and the
+  translation is in the clipboard, unless another program is using it.
 - **Open in Text** shows the text and its translation on the **Text** page and sends nothing. **Ctrl+Z** there brings back
   the text that was on the page.
 - Press the shortcut again on another text, and the popup shows that one. Inside the popup it only copies.
@@ -145,7 +147,7 @@ the pointer, and the main window stays usable.
 
 In **Settings → General**, set **Selection hotkey** to `Ctrl+Shift` plus a Latin letter (for example,
 `Ctrl+Shift+K`), or clear the field to disable it. With such a shortcut the clipboard gets its earlier content back,
-for example a text, a picture or files. **Ctrl+C** twice leaves the copied text there. Something that you copy meanwhile always stays.
+for example a text, a picture or files. **Ctrl+C** twice leaves the copied text there. Something that you copy meanwhile stays.
 
 ## Text from the Screen and Images
 
