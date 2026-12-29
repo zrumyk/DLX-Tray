@@ -1,12 +1,16 @@
-<!-- v4.10.2 -->
+<!-- v4.11.0 -->
 ## English
 
-- **DLX that hangs is started again.** If a translation gets no answer, the app checks DLX on your computer and starts it again, usually about 40 seconds after the request. The finished part of the translation stays.
-- **A slow DeepL is no reason for a restart.** As long as DLX itself answers, the app leaves it alone.
-- **The popup waits for DLX.** A text that you select while DLX starts is translated by itself as soon as DLX is ready.
+- **Insert the translation instead of the selected text.** **Insert** in the popup replaces the selection in the window it came from. **Ctrl+Z** there brings the original back. If the program does not take the translation, the popup says why.
+- **More in the popup.** It keeps a language of its own, saves a translation with the star, and hands it over to the **Text** page without another request.
+- **A second language on the Text page.** If a text is already in the target language, the page says so and offers your second language. Nothing more is sent before you press the button.
+- **Your clipboard stays.** After a shortcut with `Ctrl+Shift` and a letter, the clipboard gets its earlier content back. `Ctrl+C` twice still leaves the copied text there.
+- **Update window:** if it does not appear, the app says so and no longer gets stuck.
 
 ## Українська
 
-- **Завислий DLX запускається знову.** Якщо переклад лишається без відповіді, програма перевіряє DLX на вашому комп'ютері й запускає його знову, зазвичай приблизно через 40 секунд після запиту. Готова частина перекладу лишається.
-- **Повільний DeepL не є причиною для перезапуску.** Поки сам DLX відповідає, програма його не чіпає.
-- **Спливне вікно чекає на DLX.** Текст, виділений під час запуску DLX, перекладається сам, щойно DLX буде готовий.
+- **Переклад замість виділеного тексту.** Кнопка **Вставити** у спливному вікні замінює виділене у вікні, з якого взято текст. **Ctrl+Z** там повертає оригінал. Якщо програма не взяла переклад, спливне вікно каже чому.
+- **Більше у спливному вікні.** Воно пам'ятає власну мову, зберігає переклад зірочкою й передає його на сторінку **Текст** без нового запиту.
+- **Друга мова на сторінці «Текст».** Якщо текст уже мовою перекладу, сторінка каже про це й пропонує вашу другу мову. До натискання кнопки більше нічого не надсилається.
+- **Буфер обміну лишається вашим.** Після комбінації `Ctrl+Shift` з літерою в буфер повертається попередній вміст. Після подвійного `Ctrl+C` там, як і раніше, скопійований текст.
+- **Вікно оновлення:** якщо воно не з'являється, програма каже про це й більше не зависає.
