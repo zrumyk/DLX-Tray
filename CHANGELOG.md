@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.11.0] - 2026-12-29
+
 ### Added
 - **The popup has its own language.** The language you choose in the popup stays for the next texts and after a restart. Until you choose one, the popup follows the **Text** page, and an arrow beside the language takes it back there.
 - **Save a translation in the popup.** The star at the top of the popup keeps the translation in **Saved** and removes it again, also when the history is off.
@@ -598,7 +600,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pre-commit hooks and CI on Windows.
 - Script to download the pinned DLX v1.3.1 binary with SHA-256 verification.
 
-[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.10.2...HEAD
+[Unreleased]: https://github.com/zrumyk/DLX-Tray/compare/v4.11.0...HEAD
+[4.11.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.10.2...v4.11.0
 [4.10.2]: https://github.com/zrumyk/DLX-Tray/compare/v4.10.1...v4.10.2
 [4.10.1]: https://github.com/zrumyk/DLX-Tray/compare/v4.10.0...v4.10.1
 [4.10.0]: https://github.com/zrumyk/DLX-Tray/compare/v4.9.1...v4.10.0

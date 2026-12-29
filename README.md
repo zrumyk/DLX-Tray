@@ -24,6 +24,7 @@ the development branch. See the [changelog](CHANGELOG.md) for released versions.
 - Translate selected text from any Windows application in a popup using a configurable global
   shortcut (`Ctrl+C` twice by default, or `Ctrl+Shift+<letter>`).
   The popup opens beside the pointer and uses DLX. A text that is already in the target language goes to your second language.
+  Insert the translation instead of the selected text, keep it with the star, or open it on the **Text** page.
 - Pause the shortcuts from the tray icon, and choose apps in which they do nothing.
 - Translate text on the screen in its place: press `Ctrl+Shift+Y` and select an area. The language of the text is found
   among 30, and you can choose it. The recognised text goes to DLX at once, unless the app is not sure about its language. PNG, JPG, and BMP images can be opened, dropped, or pasted, and nothing is sent before **Translate**. Their
@@ -411,7 +412,8 @@ and maximum are 45,000.
 | `4.9.1` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.9.1) | DLX starts again by itself after a failure, **Start DLX** in the status bar, and words for the price of a scan |
 | `4.10.0` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.10.0) | A popup beside the pointer with a choice of language, a pause for the shortcuts, and apps without shortcuts |
 | `4.10.1` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.10.1) | A minimized window stays in the taskbar, and the app says when a stored key cannot be read |
-| `4.10.2` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | DLX that hangs is started again, and the popup waits until DLX is ready |
+| `4.10.2` | [Released](https://github.com/zrumyk/DLX-Tray/releases/tag/v4.10.2) | DLX that hangs is started again, and the popup waits until DLX is ready |
+| `4.11.0` | [Installer availability](https://github.com/zrumyk/DLX-Tray/releases) | A translation inserted instead of the selected text, a language, a star, and **Open in Text** in the popup, a second language on the **Text** page, and a clipboard that keeps its content |
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each published version.
 
